@@ -193,6 +193,12 @@ export function TwoFactorSetupDialog({
       return;
     }
     if (!/^\d{6}$/.test(value)) {
+      // A refusal empties the field for the next code. Turning on with it still empty, by reflex once
+      // the sixth digit has sent the code by itself, keeps the refusal's reason on screen.
+      if (value === "" && codeError !== null) {
+        codeInput.current?.focus();
+        return;
+      }
       setCodeError(t("errors.code"));
       return;
     }
@@ -318,21 +324,24 @@ export function TwoFactorSetupDialog({
                 copyLabel={t("twoFactor.copyKey")}
                 className="mt-0.5 text-xs break-all"
               />
-              {/* For a key that was shared or shown somewhere: the password again, then another key. */}
-              <Button
-                size="sm"
-                variant="ghost"
-                className="-ml-2.5 mt-1"
-                onClick={() => {
-                  setSetup(null);
-                  setCode("");
-                  setCodeError(null);
-                  setBanner(null);
-                  setNewKey(true);
-                }}
-              >
-                {t("twoFactor.newKey")}
-              </Button>
+              {/* For a key that was shared or shown somewhere: the password again, then another key. On a line
+                  of its own: next to the key, its padding covered part of the copy button. */}
+              <div className="mt-1">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="-ml-2.5"
+                  onClick={() => {
+                    setSetup(null);
+                    setCode("");
+                    setCodeError(null);
+                    setBanner(null);
+                    setNewKey(true);
+                  }}
+                >
+                  {t("twoFactor.newKey")}
+                </Button>
+              </div>
             </div>
             <Field label={t("twoFactor.codeLabel")} error={codeError} hint={t("twoFactor.codeLabelHint")}>
               <CodeInput

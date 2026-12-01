@@ -158,6 +158,38 @@ describe("setting up two-factor sign-in", () => {
     expect(dialog().queryByText("Worded by the server.")).toBeNull();
   });
 
+  it("keeps a refusal's reason when Turn on is pressed on the emptied field", async () => {
+    await reachScanStep();
+    respond(400, {
+      error: {
+        code: "two_factor_clock_off",
+        message: "Worded by the server.",
+        fields: { code: "Worded by the server." },
+        params: { offset: "1 h" },
+      },
+    });
+    const reason =
+      "Your phone's clock is about 1 h off, so its codes don't match. Set its date and time to automatic, then try again.";
+    // The sixth digit sends the code by itself; pressing Turn on afterwards is a reflex.
+    fireEvent.change(dialog().getByLabelText("6-digit code"), { target: { value: "123456" } });
+    await dialog().findByText(reason);
+
+    fireEvent.click(dialog().getByRole("button", { name: "Turn on" }));
+
+    expect(dialog().getByText(reason)).toBeTruthy();
+    expect(dialog().queryByText("Enter the 6-digit code.")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("still asks for six digits when Turn on is pressed before any code", async () => {
+    await reachScanStep();
+
+    fireEvent.click(dialog().getByRole("button", { name: "Turn on" }));
+
+    expect(dialog().getByText("Enter the 6-digit code.")).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("starts over with a new key when asked, after the password again", async () => {
     await reachScanStep();
     fireEvent.click(dialog().getByRole("button", { name: "Use a new key" }));
