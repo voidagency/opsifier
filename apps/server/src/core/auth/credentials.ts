@@ -1,6 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import type { SessionUser, UserRole } from "@opsifier/contract";
-import { and, eq, gt, inArray, isNull, lte, ne, or } from "drizzle-orm";
+import type { SessionKind, SessionUser, UserRole } from "@opsifier/contract";
+import { and, desc, eq, gt, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { type Db, type DbHandle, isStorageFailure } from "../db";
 import { apiTokens, sessions, users } from "../db/schema";
@@ -16,6 +16,8 @@ export const PLAIN_HTTP_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 
 /** Avoids a write on every request while keeping "last used" accurate to the minute. */
 const TOKEN_USE_WRITE_INTERVAL_MS = 60_000;
+/** The app's session starts its 30 days over when it is used, at most once a day. */
+const MOBILE_SESSION_RENEWAL_MS = 24 * 60 * 60 * 1000;
 
 export type UserRow = typeof users.$inferSelect;
 export type SessionRow = typeof sessions.$inferSelect;
@@ -74,6 +76,10 @@ export interface NewSession {
    * ports: it gets a second secret, which only pages of the panel's own address can read.
    */
   bound?: boolean;
+  /** A browser when left out. */
+  kind?: SessionKind;
+  /** What the command line or the app said about itself. */
+  client?: string | null;
   ip: string | null;
   userAgent: string | null;
   now: number;
@@ -94,7 +100,10 @@ export function insertSession(
     ip: input.ip,
     userAgent: input.userAgent === null ? null : input.userAgent.slice(0, 512),
     bindingHash: binding === null ? null : hashToken(binding),
+    kind: input.kind ?? "browser",
+    client: input.client ?? null,
     createdAt: new Date(input.now),
+    lastUsedAt: new Date(input.now),
     expiresAt: new Date(input.now + ttl),
   };
   db.insert(sessions).values(session).run();
@@ -149,7 +158,39 @@ export function findSessionPrincipal(
   ) {
     return null;
   }
+  recordSessionUse(db, row.session, now);
   return { kind: "session", sessionId: row.session.id, user: row.user };
+}
+
+/**
+ * Notes when a session was last used, to the minute. The app's session also starts its 30 days over,
+ * at most once a day: a phone in use stays signed in, one left in a drawer for a month does not. Only
+ * a session that was given the full 30 days does, which one opened over plain HTTP never is.
+ */
+function recordSessionUse(db: DbHandle, session: SessionRow, now: number): void {
+  const renew =
+    session.kind === "mobile" &&
+    session.expiresAt.getTime() - session.createdAt.getTime() >= REMEMBERED_SESSION_TTL_MS &&
+    now + REMEMBERED_SESSION_TTL_MS - session.expiresAt.getTime() >= MOBILE_SESSION_RENEWAL_MS;
+  const lastUsed = session.lastUsedAt?.getTime() ?? 0;
+  if (!renew && now - lastUsed < TOKEN_USE_WRITE_INTERVAL_MS) {
+    return;
+  }
+  try {
+    db.update(sessions)
+      .set(
+        renew
+          ? { lastUsedAt: new Date(now), expiresAt: new Date(now + REMEMBERED_SESSION_TTL_MS) }
+          : { lastUsedAt: new Date(now) },
+      )
+      .where(eq(sessions.id, session.id))
+      .run();
+  } catch (error) {
+    // Bookkeeping, as for keys: signing in must keep working while storage is failing.
+    if (!isStorageFailure(error)) {
+      throw error;
+    }
+  }
 }
 
 /** Whether a session is still valid, for connections that outlive their upgrade request. */
@@ -164,6 +205,26 @@ export function isSessionActive(db: DbHandle, sessionId: string, now: number): b
 
 export function deleteSession(db: DbHandle, sessionId: string): void {
   db.delete(sessions).where(eq(sessions.id, sessionId)).run();
+}
+
+/** The sessions of a user that still work, the most recently used first. */
+export function listUserSessions(db: DbHandle, userId: string, now: number): SessionRow[] {
+  return db
+    .select()
+    .from(sessions)
+    .where(and(eq(sessions.userId, userId), gt(sessions.expiresAt, new Date(now))))
+    .orderBy(desc(sql`coalesce(${sessions.lastUsedAt}, ${sessions.createdAt})`), desc(sessions.createdAt))
+    .all();
+}
+
+/** Ends one session of a user. False when they have none by that id. */
+export function deleteUserSession(db: DbHandle, userId: string, sessionId: string): boolean {
+  const ended = db
+    .delete(sessions)
+    .where(and(eq(sessions.id, sessionId), eq(sessions.userId, userId)))
+    .returning({ id: sessions.id })
+    .all();
+  return ended.length > 0;
 }
 
 /** Ends every session of a user but one, and returns the ids that were ended. */

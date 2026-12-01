@@ -1,10 +1,12 @@
 import type {
+  AccountSessionList,
   ActionDetail,
   ActionEntry,
   ActionPage,
   BackupsDocument,
   CallerIdentity,
   CliLoginCollect,
+  CliLoginKind,
   CliLoginSession,
   CliLoginStart,
   CliLoginStarted,
@@ -112,6 +114,8 @@ export const ROUTES = {
   logout: { method: "POST", path: "/api/v1/auth/logout" },
   cliLoginStart: { method: "POST", path: "/api/v1/auth/cli/start" },
   cliLoginToken: { method: "POST", path: "/api/v1/auth/cli/token" },
+  sessions: { method: "GET", path: "/api/v1/me/sessions" },
+  endSession: { method: "DELETE", path: "/api/v1/me/sessions/{session}" },
   users: { method: "GET", path: "/api/v1/users" },
   updateUser: { method: "PUT", path: "/api/v1/users/{user}" },
   setUserActive: { method: "POST", path: "/api/v1/users/{user}/active" },
@@ -257,9 +261,16 @@ export function panelApi(client: PanelClient) {
 
     /** Ends the session the call is made with: a person's session from `opsifier login --web`. */
     logout: () => call<unknown>(ROUTES.logout),
-    /** Unauthenticated: asks to sign the command line in as a person, approved in a browser. */
-    startCliLogin: (client: string) =>
-      call<CliLoginStarted>(ROUTES.cliLoginStart, {}, { body: { client } satisfies CliLoginStart }),
+    /**
+     * Unauthenticated: asks to sign the command line in as a person, approved in a browser. The
+     * Opsifier app asks with `kind: "mobile"`, which a panel from before it refuses with 400.
+     */
+    startCliLogin: (client: string, kind?: CliLoginKind) =>
+      call<CliLoginStarted>(
+        ROUTES.cliLoginStart,
+        {},
+        { body: (kind === undefined ? { client } : { client, kind }) satisfies CliLoginStart },
+      ),
     /** Unauthenticated: the session once approved, `{ status: "pending" }` until then. */
     collectCliLogin: (deviceCode: string) =>
       call<CliLoginSession | { status: "pending" }>(
@@ -267,6 +278,11 @@ export function panelApi(client: PanelClient) {
         {},
         { body: { deviceCode } satisfies CliLoginCollect },
       ),
+
+    /** Where the account is signed in: a person's session only, never an API key. */
+    sessions: () => call<AccountSessionList>(ROUTES.sessions),
+    /** Signs one of the account's other sessions out: a lost phone, say. */
+    endSession: (session: string) => call<unknown>(ROUTES.endSession, { session }),
 
     /** Accounts: a person's session only, never an API key. */
     users: () => call<UserList>(ROUTES.users),

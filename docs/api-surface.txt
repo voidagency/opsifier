@@ -1,6 +1,6 @@
 # The public API, one fact per line. Generated: see apps/server/src/api-surface.test.ts.
 # Operation, then its inputs and each field of its answers (`!` means required).
-# documented-changes: 66
+# documented-changes: 67
 GET /api/v1/actions
   200 items![].actorEmail!: null|string
   200 items![].createdAt!: string
@@ -74,6 +74,7 @@ GET /api/v1/auth/cli/requests/{code}
   200 address!: null|string
   200 client!: string
   200 expiresAt!: string
+  200 kind!: enum(command-line|mobile)
   200 requestedAt!: string
   200 sameAddress!: boolean
   200 userCode!: string
@@ -108,6 +109,7 @@ POST /api/v1/auth/cli/start
   429
   503
   body client!: string
+  body kind: enum(command-line|mobile)
 POST /api/v1/auth/cli/token
   200 expiresAt!: string
   200 status!: enum(approved)
@@ -647,6 +649,26 @@ DELETE /api/v1/me/api-keys/{key}
   403
   404
   path key!: string
+GET /api/v1/me/sessions
+  200 sessions![].client!: null|string
+  200 sessions![].createdAt!: string
+  200 sessions![].current!: boolean
+  200 sessions![].expiresAt!: string
+  200 sessions![].id!: string
+  200 sessions![].ip!: null|string
+  200 sessions![].kind!: enum(browser|command-line|mobile)
+  200 sessions![].lastUsedAt!: null|string
+  200 sessions![].userAgent!: null|string
+  401
+  403
+DELETE /api/v1/me/sessions/{session}
+  200 ok!: enum(true)
+  400
+  401
+  403
+  404
+  409
+  path session!: string
 GET /api/v1/monitor/services/trends
   200 from: string
   200 origin: enum(docker|host|simulated)

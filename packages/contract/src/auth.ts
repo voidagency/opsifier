@@ -165,13 +165,27 @@ export const twoFactorPolicyState = z.object({
 export type TwoFactorPolicyState = z.infer<typeof twoFactorPolicyState>;
 
 /**
+ * What asks to sign in as a person: the command line, or the Opsifier app on a phone. The app's
+ * session lasts 30 days and starts over each day it is used, and its approval page sends the person
+ * back to the app.
+ */
+export const cliLoginKind = z.enum(["command-line", "mobile"]);
+export type CliLoginKind = z.infer<typeof cliLoginKind>;
+
+/**
  * Signing the command line in as a person (`opsifier login --web`). The command line asks for a
  * request, the person approves it in a signed-in browser, and the command line receives a session of
- * its own: account administration, which API keys can never reach, then works from a terminal.
+ * its own: account administration, which API keys can never reach, then works from a terminal. The
+ * Opsifier app signs in the same way.
  */
 export const cliLoginStart = z.strictObject({
   /** What the command line says about itself, shown on the approval page: its host name, say. */
   client: z.string().trim().min(1, "Required").max(120, "Must be at most 120 characters"),
+  /**
+   * The command line when left out. A panel from before this field refuses it with 400: the app can
+   * then ask again without it, for a session of a day.
+   */
+  kind: cliLoginKind.optional(),
 });
 export type CliLoginStart = z.infer<typeof cliLoginStart>;
 
@@ -208,6 +222,7 @@ export const cliLoginPending = z.object({ status: z.literal("pending") });
 export const cliLoginRequest = z.object({
   userCode: z.string(),
   client: z.string(),
+  kind: cliLoginKind,
   /** The address the request came from, when known. */
   address: z.string().nullable(),
   /** Whether it is the address of the browser looking at it: a different one deserves a second look. */
@@ -231,3 +246,34 @@ export const cliLoginPath = z.object({
 
 /** The answer to an approval or a refusal. */
 export const cliLoginAnswered = z.object({ status: z.enum(["approved", "denied"]) });
+
+/** Where a session was opened: a browser, the command line, or the Opsifier app on a phone. */
+export const sessionKind = z.enum(["browser", "command-line", "mobile"]);
+export type SessionKind = z.infer<typeof sessionKind>;
+
+/** A session of the signed-in account, without its secret. */
+export const accountSession = z.object({
+  id: z.string(),
+  kind: sessionKind,
+  /** What the command line or the app said about itself: its device name, say. Null for a browser. */
+  client: z.string().nullable(),
+  /** How a browser describes itself. Null for the command line and the app. */
+  userAgent: z.string().nullable(),
+  /** The address it was opened from, when known. */
+  ip: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+  /** Kept to the minute. Null for a session not used since this was first recorded. */
+  lastUsedAt: z.iso.datetime().nullable(),
+  expiresAt: z.iso.datetime(),
+  /** Whether it is the session this request was made with. */
+  current: z.boolean(),
+});
+export type AccountSession = z.infer<typeof accountSession>;
+
+/** GET /api/v1/me/sessions, the most recently used first. */
+export const accountSessionList = z.object({ sessions: z.array(accountSession) });
+export type AccountSessionList = z.infer<typeof accountSessionList>;
+
+export const accountSessionPath = z.object({
+  session: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/, "Invalid id"),
+});

@@ -1,5 +1,6 @@
 import type { CliLoginSession, CliLoginStarted } from "@opsifier/contract";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { REMEMBERED_SESSION_TTL_MS } from "../../core/auth";
 import {
   apiErrorOf,
   call,
@@ -58,6 +59,7 @@ describe("signing the command line in as a person", () => {
 
     expect((await view(started.userCode)).body).toMatchObject({
       client: "laptop",
+      kind: "command-line",
       userCode: started.userCode,
     });
     expect((await answer(started.userCode, "approve", { currentPassword: TEST_PASSWORD })).status).toBe(200);
@@ -137,5 +139,71 @@ describe("signing the command line in as a person", () => {
     const after = await asSession(token, "/api/v1/users");
     expect(after.status).toBe(401);
     expect(apiErrorOf(after).code).toBe("invalid_session");
+  });
+});
+
+describe("signing the Opsifier app in", () => {
+  const PANEL = "https://panel.example.com";
+  const DAY = 24 * 60 * 60 * 1000;
+
+  /** The app asks over HTTPS, the only way it reaches a panel; the person approves in a browser. */
+  async function signInApp(base = PANEL): Promise<CliLoginSession> {
+    const started = (
+      await call<CliLoginStarted>(context.app, `${base}/api/v1/auth/cli/start`, {
+        method: "POST",
+        body: { client: "Ada's phone", kind: "mobile" },
+      })
+    ).body;
+    await answer(started.userCode, "approve", { currentPassword: TEST_PASSWORD });
+    return (
+      await call<CliLoginSession>(context.app, `${base}/api/v1/auth/cli/token`, {
+        method: "POST",
+        body: { deviceCode: started.deviceCode },
+      })
+    ).body;
+  }
+
+  it("says on the approval page that it is the app", async () => {
+    const started = (
+      await call<CliLoginStarted>(context.app, `${PANEL}/api/v1/auth/cli/start`, {
+        method: "POST",
+        body: { client: "Ada's phone", kind: "mobile" },
+      })
+    ).body;
+    expect((await view(started.userCode)).body).toMatchObject({ client: "Ada's phone", kind: "mobile" });
+  });
+
+  it("gives it a session of 30 days", async () => {
+    const session = await signInApp();
+    expect(Date.parse(session.expiresAt) - context.deps.now()).toBe(REMEMBERED_SESSION_TTL_MS);
+  });
+
+  it("keeps a phone in use signed in, and signs out one left unused for 30 days", async () => {
+    const { token } = await signInApp();
+
+    context.advance(20 * DAY);
+    expect((await asSession(token, "/api/v1/me/sessions")).status).toBe(200);
+    context.advance(20 * DAY);
+    expect((await asSession(token, "/api/v1/me/sessions")).status).toBe(200);
+    context.advance(30 * DAY + 1);
+    expect((await asSession(token, "/api/v1/me/sessions")).status).toBe(401);
+  });
+
+  it("is held to 12 hours over plain HTTP, used or not", async () => {
+    const { token, expiresAt } = await signInApp("http://localhost");
+    expect(Date.parse(expiresAt) - context.deps.now()).toBe(12 * 60 * 60 * 1000);
+
+    context.advance(11 * 60 * 60 * 1000);
+    expect((await asSession(token, "/api/v1/me/sessions")).status).toBe(200);
+    context.advance(60 * 60 * 1000 + 1);
+    expect((await asSession(token, "/api/v1/me/sessions")).status).toBe(401);
+  });
+
+  it("refuses a kind it does not know", async () => {
+    const response = await call(context.app, "/api/v1/auth/cli/start", {
+      method: "POST",
+      body: { client: "watch", kind: "watch" },
+    });
+    expect(response.status).toBe(400);
   });
 });

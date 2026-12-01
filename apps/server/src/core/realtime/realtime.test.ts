@@ -19,6 +19,7 @@ import {
   PANEL_PROTOCOL,
   REALTIME_PATH,
   RealtimeHub,
+  SESSION_PROTOCOL_PREFIX,
 } from "./index";
 
 let context: TestContext;
@@ -180,6 +181,49 @@ describe("authentication at upgrade", () => {
         }),
       ),
     ).toBe(403);
+  });
+
+  describe("with a session the client names itself, as the app does", () => {
+    /** A session held the way the app holds it: a token, and no cookie. */
+    const appToken = () => {
+      const [user] = context.deps.db.select().from(users).all();
+      return insertSession(context.deps.db, {
+        userId: user?.id as string,
+        persistent: true,
+        secure: true,
+        kind: "mobile",
+        client: "Ada's phone",
+        ip: null,
+        userAgent: "Opsifier app on Ada's phone",
+        now: context.deps.now(),
+      }).token;
+    };
+
+    const openNamed = (token: string, headers: Record<string, string> = {}) => {
+      const socket = new WebSocket(
+        `ws://127.0.0.1:${port}${REALTIME_PATH}`,
+        [PANEL_PROTOCOL, `${SESSION_PROTOCOL_PREFIX}${token}`],
+        { headers },
+      );
+      socket.on("error", () => {});
+      sockets.push(socket);
+      return socket;
+    };
+
+    it("connects without a cookie or an Origin, and never echoes the token", async () => {
+      const socket = openNamed(appToken());
+      expect(await outcome(socket)).toBe(101);
+      expect(socket.protocol).toBe(PANEL_PROTOCOL);
+    });
+
+    it("connects whatever the Origin: only someone holding the token can name it", async () => {
+      expect(await outcome(openNamed(appToken(), { Origin: "https://evil.example" }))).toBe(101);
+    });
+
+    it("refuses a token that opens no session, a valid cookie beside it or not", async () => {
+      expect(await outcome(openNamed("x".repeat(43)))).toBe(401);
+      expect(await outcome(openNamed("x".repeat(43), { Origin: origin(), Cookie: cookie }))).toBe(401);
+    });
   });
 
   describe("behind a trusted proxy", () => {

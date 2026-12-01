@@ -26,6 +26,7 @@ import {
   useCopy,
 } from "../../ui";
 import { applySession, authApi, useCurrentUser } from "../auth/session";
+import { SessionList } from "./SessionList";
 
 function Section({
   title,
@@ -535,6 +536,15 @@ function TwoFactorSection({ enabled }: { enabled: boolean }) {
   );
 }
 
+function SessionsSection() {
+  const { t } = useTranslation("settings");
+  return (
+    <Section title={t("sessions.title")} description={t("sessions.description")}>
+      <SessionList />
+    </Section>
+  );
+}
+
 export function AuthenticationPage() {
   const user = useCurrentUser();
   if (!user) {
@@ -544,6 +554,7 @@ export function AuthenticationPage() {
     <>
       <CredentialsSection email={user.email} />
       <TwoFactorSection enabled={user.twoFactorEnabled} />
+      <SessionsSection />
     </>
   );
 }

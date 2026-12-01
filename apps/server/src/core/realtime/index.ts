@@ -35,13 +35,19 @@ export const PANEL_PROTOCOL = "opsifier";
  * session opened over plain HTTP as a subprotocol of its own.
  */
 export const BINDING_PROTOCOL_PREFIX = "opsifier-binding.";
+/**
+ * A session named by the client itself, as the `Authorization: Session` header does over HTTP: the
+ * Opsifier app and the command line hold their session as a token, not a cookie.
+ */
+export const SESSION_PROTOCOL_PREFIX = "opsifier-session.";
 
-function protocolBinding(header: string | string[] | undefined): string | undefined {
+/** The value of the first subprotocol offered with this prefix. */
+function protocolValue(header: string | string[] | undefined, prefix: string): string | undefined {
   const value = Array.isArray(header) ? header.join(",") : header;
   for (const part of value?.split(",") ?? []) {
     const protocol = part.trim();
-    if (protocol.startsWith(BINDING_PROTOCOL_PREFIX)) {
-      return protocol.slice(BINDING_PROTOCOL_PREFIX.length);
+    if (protocol.startsWith(prefix)) {
+      return protocol.slice(prefix.length);
     }
   }
   return undefined;
@@ -231,33 +237,10 @@ export class RealtimeHub {
       rejectUpgrade(socket, 400, "bad_request", "Expected a WebSocket upgrade.");
       return;
     }
-    const forwardedProto = request.headers["x-forwarded-proto"];
-    const scheme = resolveRequestScheme(
-      {
-        encrypted: (request.socket as { encrypted?: boolean }).encrypted === true,
-        peer: request.socket.remoteAddress,
-        forwardedProto: Array.isArray(forwardedProto) ? forwardedProto.join(",") : forwardedProto,
-      },
-      this.config.trustedProxies,
-    );
-    if (
-      !isOriginAllowed(
-        request.headers.origin,
-        { host: request.headers.host, scheme },
-        this.config.allowedOrigins,
-      )
-    ) {
-      rejectUpgrade(socket, 403, "origin_rejected", "This page is not allowed to connect.");
+    const principal = this.authenticateUpgrade(request, socket);
+    if (principal === undefined) {
       return;
     }
-
-    const cookie = sessionCookieName(scheme);
-    const token = parseCookies(request.headers.cookie ?? "", cookie)[cookie];
-    const binding = protocolBinding(request.headers["sec-websocket-protocol"]);
-    const principal =
-      token === undefined
-        ? null
-        : findSessionPrincipal(this.db, token, this.now(), binding, { bound: scheme === "http" });
     if (principal === null || principal.kind !== "session") {
       rejectUpgrade(socket, 401, "unauthenticated", "Sign in to continue.");
       return;
@@ -284,6 +267,46 @@ export class RealtimeHub {
       const client = this.track(webSocket, sessionId, principal.user.id);
       webSocket.on("message", (data, isBinary) => this.receive(client, data, isBinary));
     });
+  }
+
+  /**
+   * The session an upgrade request opens: null when it opens none, undefined once it was refused
+   * outright. A session the client names itself needs no Origin check: that check protects cookies,
+   * which a browser sends on its own, while a page can only name a token it already holds.
+   */
+  private authenticateUpgrade(request: IncomingMessage, socket: Duplex): Principal | null | undefined {
+    const offered = request.headers["sec-websocket-protocol"];
+    const binding = protocolValue(offered, BINDING_PROTOCOL_PREFIX);
+    const named = protocolValue(offered, SESSION_PROTOCOL_PREFIX);
+    if (named !== undefined) {
+      return findSessionPrincipal(this.db, named, this.now(), binding);
+    }
+
+    const forwardedProto = request.headers["x-forwarded-proto"];
+    const scheme = resolveRequestScheme(
+      {
+        encrypted: (request.socket as { encrypted?: boolean }).encrypted === true,
+        peer: request.socket.remoteAddress,
+        forwardedProto: Array.isArray(forwardedProto) ? forwardedProto.join(",") : forwardedProto,
+      },
+      this.config.trustedProxies,
+    );
+    if (
+      !isOriginAllowed(
+        request.headers.origin,
+        { host: request.headers.host, scheme },
+        this.config.allowedOrigins,
+      )
+    ) {
+      rejectUpgrade(socket, 403, "origin_rejected", "This page is not allowed to connect.");
+      return undefined;
+    }
+
+    const cookie = sessionCookieName(scheme);
+    const token = parseCookies(request.headers.cookie ?? "", cookie)[cookie];
+    return token === undefined
+      ? null
+      : findSessionPrincipal(this.db, token, this.now(), binding, { bound: scheme === "http" });
   }
 
   /** Puts a connection under the heartbeat and the session checks. */

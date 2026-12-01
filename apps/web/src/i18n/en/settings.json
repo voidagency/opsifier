@@ -56,6 +56,23 @@
     "recoveryCodeHint": "One of the codes you saved when you turned this on.",
     "currentPasswordHint": "Confirms that it's you."
   },
+  "sessions": {
+    "title": "Where you are signed in",
+    "description": "The browsers, command lines and phones that hold a session of your account. Sign out any you don't recognise, or a phone you lost.",
+    "app": "Opsifier app on {{client}}",
+    "commandLine": "Command line on {{client}}",
+    "browser": "A browser",
+    "browserOn": "{{browser}} on {{system}}",
+    "browserOnSystem": "A browser on {{system}}",
+    "now": "In use now",
+    "lastUsed": "Last used {{when}}",
+    "current": "This session",
+    "signOut": "Sign out",
+    "signOutOf": "Sign out {{label}}",
+    "signOutTitle": "Sign this session out?",
+    "signOutDescription": "{{label}} will have to sign in again. Its open connections close at once.",
+    "signedOut": "Signed out"
+  },
   "errors": {
     "email": "Enter a valid email address.",
     "currentPassword": "Enter your current password.",

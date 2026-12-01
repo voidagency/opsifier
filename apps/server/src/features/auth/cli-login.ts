@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
+import type { CliLoginKind } from "@opsifier/contract";
 
 /** How long a request waits for someone to approve it. */
 export const CLI_LOGIN_TTL_MS = 10 * 60 * 1000;
@@ -14,6 +15,8 @@ type Status = "pending" | "approved" | "denied" | "collected";
 export interface CliLoginEntry {
   userCode: string;
   client: string;
+  /** The command line, or the Opsifier app on a phone. */
+  kind: CliLoginKind;
   address: string | null;
   requestedAt: number;
   expiresAt: number;
@@ -54,7 +57,11 @@ export class CliLogins {
 
   constructor(private readonly now: () => number) {}
 
-  start(client: string, address: string | null): { deviceCode: string; entry: CliLoginEntry } | null {
+  start(
+    client: string,
+    kind: CliLoginKind,
+    address: string | null,
+  ): { deviceCode: string; entry: CliLoginEntry } | null {
     this.sweep();
     if (this.byDevice.size >= MAX_PENDING) {
       return null;
@@ -68,6 +75,7 @@ export class CliLogins {
     const entry: CliLoginEntry = {
       userCode,
       client,
+      kind,
       address,
       requestedAt,
       expiresAt: requestedAt + CLI_LOGIN_TTL_MS,

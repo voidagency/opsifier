@@ -67,7 +67,12 @@ async function reachCodesStep() {
 beforeEach(async () => {
   await i18n.changeLanguage("en");
   fetchMock.mockReset();
-  vi.stubGlobal("fetch", fetchMock);
+  // The list of where the account is signed in loads by itself: these tests count every other call.
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+    String(input).includes("/me/sessions")
+      ? Promise.resolve(new Response(JSON.stringify({ sessions: [] }), { status: 200 }))
+      : fetchMock(input, init),
+  );
 });
 
 afterEach(() => {

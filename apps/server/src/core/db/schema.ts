@@ -106,7 +106,15 @@ export const sessions = sqliteTable(
      * browser also sends to the server's other ports, does not open the session.
      */
     bindingHash: text("binding_hash"),
+    /** Where it was opened: a browser, the command line, or the Opsifier app on a phone. */
+    kind: text("kind", { enum: ["browser", "command-line", "mobile"] })
+      .notNull()
+      .default("browser"),
+    /** What the command line or the app said about itself. Null for a browser. */
+    client: text("client"),
     createdAt: millis("created_at").notNull(),
+    /** Kept to the minute, for the list of where the account is signed in. */
+    lastUsedAt: millis("last_used_at"),
     expiresAt: millis("expires_at").notNull(),
   },
   (table) => [

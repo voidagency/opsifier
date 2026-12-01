@@ -1,5 +1,6 @@
 import {
   type AcceptInvitationRequest,
+  accountSessionList,
   type ChangeCredentialsRequest,
   type CheckInvitationRequest,
   type CliLoginApprove,
@@ -78,6 +79,8 @@ export const authApi = {
     api.post(`/auth/cli/requests/${encodeURIComponent(code)}/approve`, { body, schema: cliLoginAnswered }),
   denyCliLogin: (code: string) =>
     api.post(`/auth/cli/requests/${encodeURIComponent(code)}/deny`, { schema: cliLoginAnswered }),
+  sessions: () => api.get("/me/sessions", { schema: accountSessionList }),
+  endSession: (id: string) => api.delete(`/me/sessions/${encodeURIComponent(id)}`),
   checkInvitation: (body: CheckInvitationRequest) =>
     api.post("/auth/invitation/check", { body, schema: invitationPreview }),
   acceptInvitation: (body: AcceptInvitationRequest) =>

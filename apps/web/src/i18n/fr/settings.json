@@ -56,6 +56,23 @@
     "recoveryCodeHint": "Un des codes enregistrés quand vous avez activé cette option.",
     "currentPasswordHint": "Confirme qu'il s'agit bien de vous."
   },
+  "sessions": {
+    "title": "Où votre compte est connecté",
+    "description": "Les navigateurs, lignes de commande et téléphones qui ont une session de votre compte. Déconnectez ceux que vous ne reconnaissez pas, ou un téléphone perdu.",
+    "app": "App Opsifier sur {{client}}",
+    "commandLine": "Ligne de commande sur {{client}}",
+    "browser": "Un navigateur",
+    "browserOn": "{{browser}} sur {{system}}",
+    "browserOnSystem": "Un navigateur sur {{system}}",
+    "now": "Utilisée en ce moment",
+    "lastUsed": "Utilisée {{when}}",
+    "current": "Cette session",
+    "signOut": "Déconnecter",
+    "signOutOf": "Déconnecter {{label}}",
+    "signOutTitle": "Déconnecter cette session ?",
+    "signOutDescription": "{{label}} devra se reconnecter. Ses connexions ouvertes se ferment aussitôt.",
+    "signedOut": "Session déconnectée"
+  },
   "errors": {
     "email": "Saisissez une adresse e-mail valide.",
     "currentPassword": "Saisissez votre mot de passe actuel.",

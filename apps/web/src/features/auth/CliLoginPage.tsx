@@ -1,19 +1,23 @@
 import { useQuery } from "@tanstack/react-query";
 import { useSearch } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../lib/api";
+import { cn } from "../../lib/cn";
 import { formatRelativeTime } from "../../lib/format";
 import { errorMessage, useForm } from "../../lib/forms";
-import { Button, ErrorState, Field, FormBanner, Input, PasswordInput, Skeleton } from "../../ui";
+import { Button, buttonClass, ErrorState, Field, FormBanner, Input, PasswordInput, Skeleton } from "../../ui";
 import { AuthLayout } from "./AuthLayout";
+import { APP_RETURN_URL, returnToApp } from "./app-return";
 import { authApi, useCurrentUser } from "./session";
 
 type Outcome = "waiting" | "approved" | "denied";
 
 /**
- * Where a person approves `opsifier login --web`. Approving hands the command line a session of this
- * account for a day, so the page says what asks, from where, and wants the code or the password again.
+ * Where a person approves `opsifier login --web`, or the Opsifier app signing in the same way.
+ * Approving hands the command line a session of this account for a day, the app one for 30 days, so
+ * the page says what asks, from where, and wants the code or the password again. Once answered, the
+ * app gets the person back.
  */
 export function CliLoginPage() {
   const { t, i18n } = useTranslation(["auth", "common"]);
@@ -29,6 +33,16 @@ export function CliLoginPage() {
     retry: false,
     staleTime: Number.POSITIVE_INFINITY,
   });
+  const app = request.data?.kind === "mobile";
+  /** The app's own wording where it differs from the command line's. */
+  const text = (key: string, options: Record<string, string> = {}) =>
+    t(`cliLogin.${app ? `app${key[0]?.toUpperCase()}${key.slice(1)}` : key}`, options);
+
+  useEffect(() => {
+    if (app && outcome !== "waiting") {
+      returnToApp();
+    }
+  }, [app, outcome]);
 
   const form = useForm({
     t,
@@ -57,10 +71,15 @@ export function CliLoginPage() {
     const done = outcome === "approved";
     return (
       <AuthLayout
-        title={t(done ? "cliLogin.approvedTitle" : "cliLogin.deniedTitle")}
-        description={t(done ? "cliLogin.approvedDescription" : "cliLogin.deniedDescription")}
+        title={done ? text("approvedTitle") : t("cliLogin.deniedTitle")}
+        description={done ? text("approvedDescription") : text("deniedDescription")}
       >
-        {null}
+        {app ? (
+          // In case the browser did not follow the address on its own: a tap always does.
+          <a href={APP_RETURN_URL} className={cn(buttonClass("primary", "lg"), "w-full")}>
+            {t("cliLogin.backToApp")}
+          </a>
+        ) : null}
       </AuthLayout>
     );
   }
@@ -97,14 +116,14 @@ export function CliLoginPage() {
   const warning = asked.sameAddress
     ? null
     : asked.address === null
-      ? t("cliLogin.unknownAddress")
-      : t("cliLogin.otherAddress", { address: asked.address });
+      ? text("unknownAddress")
+      : text("otherAddress", { address: asked.address });
   return (
-    <AuthLayout title={t("cliLogin.title")} description={t("cliLogin.description", { client: asked.client })}>
+    <AuthLayout title={text("title")} description={text("description", { client: asked.client })}>
       <form onSubmit={form.handleSubmit} noValidate className="grid gap-4">
         {form.banner && <FormBanner>{form.banner}</FormBanner>}
         <div className="grid gap-1">
-          <p className="text-sm text-muted">{t("cliLogin.codeLabel")}</p>
+          <p className="text-sm text-muted">{text("codeLabel")}</p>
           <p className="font-mono text-2xl tracking-widest">{asked.userCode}</p>
           <p className="text-xs text-muted">
             {t("cliLogin.requested", { when: formatRelativeTime(asked.requestedAt, i18n.language) })}
@@ -129,7 +148,7 @@ export function CliLoginPage() {
           )}
         </Field>
         <Button type="submit" variant="primary" size="lg" pending={form.pending} className="w-full">
-          {t("cliLogin.approve")}
+          {text("approve")}
         </Button>
         <Button
           type="button"

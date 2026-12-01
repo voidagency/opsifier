@@ -1,4 +1,5 @@
 import {
+  type AccountSession,
   type ChangeCredentialsRequest,
   type CliLoginApprove,
   type CliLoginRequest,
@@ -23,6 +24,7 @@ import {
   clockOffsetSteps,
   deleteOtherSessions,
   deleteSession,
+  deleteUserSession,
   describeClockOffset,
   ensureSetupToken,
   generateRecoveryCodes,
@@ -30,6 +32,7 @@ import {
   hashPassword,
   hashRecoveryCode,
   insertSession,
+  listUserSessions,
   matchTotpStep,
   type Principal,
   purgeExpiredSessions,
@@ -551,7 +554,11 @@ export function createAuthService(deps: AppDeps) {
     /** A command line asks to sign in as a person. Nothing is granted until someone approves it. */
     startCliLogin(input: CliLoginStart, meta: RequestMeta): CliLoginStarted {
       rateLimiter.consume([{ key: `cli-login:address:${meta.ip}`, rule: authLimits.loginPerAddress }]);
-      const started = cliLogins.start(input.client, meta.ip === UNKNOWN_IP ? null : meta.ip);
+      const started = cliLogins.start(
+        input.client,
+        input.kind ?? "command-line",
+        meta.ip === UNKNOWN_IP ? null : meta.ip,
+      );
       if (started === null) {
         throw serviceUnavailable(
           "cli_login_busy",
@@ -587,17 +594,22 @@ export function createAuthService(deps: AppDeps) {
       if (user === undefined || user.deactivatedAt !== null) {
         throw new AppError(410, "cli_login_gone", "The account that approved this sign-in no longer exists.");
       }
+      const { client, kind } = collected.entry;
+      const app = kind === "mobile";
       const { token, session } = insertSession(db, {
         userId: user.id,
-        persistent: false,
+        // The app's session lasts 30 days, and starts them over while it is used.
+        persistent: app,
         secure: meta.secure,
+        kind,
+        client,
         ip: meta.ip === UNKNOWN_IP ? null : meta.ip,
-        userAgent: `opsifier command line on ${collected.entry.client}`,
+        userAgent: app ? `Opsifier app on ${client}` : `opsifier command line on ${client}`,
         now: now(),
       });
       actions.record({
         type: "auth.cli-login",
-        title: `Signed in the command line on ${collected.entry.client}`,
+        title: app ? `Signed in the Opsifier app on ${client}` : `Signed in the command line on ${client}`,
         actorEmail: user.email,
       });
       return {
@@ -617,6 +629,7 @@ export function createAuthService(deps: AppDeps) {
       return {
         userCode: entry.userCode,
         client: entry.client,
+        kind: entry.kind,
         address: entry.address,
         sameAddress: entry.address !== null && entry.address === meta.ip,
         requestedAt: new Date(entry.requestedAt).toISOString(),
@@ -663,6 +676,40 @@ export function createAuthService(deps: AppDeps) {
     endSession(sessionId: string): void {
       deleteSession(db, sessionId);
       realtime.disconnectSessions([sessionId]);
+    },
+
+    /** Where this account is signed in: browsers, command lines and phones, without their secrets. */
+    listSessions(principal: SessionPrincipal): AccountSession[] {
+      return listUserSessions(db, principal.user.id, now()).map((session) => ({
+        id: session.id,
+        kind: session.kind,
+        client: session.client,
+        userAgent: session.kind === "browser" ? session.userAgent : null,
+        ip: session.ip,
+        createdAt: session.createdAt.toISOString(),
+        lastUsedAt: session.lastUsedAt?.toISOString() ?? null,
+        expiresAt: session.expiresAt.toISOString(),
+        current: session.id === principal.sessionId,
+      }));
+    },
+
+    /**
+     * Signs a phone, a command line or another browser of this account out, at once: its open
+     * connections close too. The session making the request ends by signing out instead.
+     */
+    endOwnSession(principal: SessionPrincipal, sessionId: string): void {
+      if (sessionId === principal.sessionId) {
+        throw conflict("current_session", "This is the session you are using: sign out instead.");
+      }
+      if (!deleteUserSession(db, principal.user.id, sessionId)) {
+        throw notFound("This session has already ended, or is not one of yours.");
+      }
+      realtime.disconnectSessions([sessionId]);
+      actions.record({
+        type: "auth.session-ended",
+        title: "Signed out a session from the settings",
+        actorEmail: principal.user.email,
+      });
     },
   };
 }

@@ -52,4 +52,33 @@ describe("upgrading the database", () => {
     expect(left.n).toBe(0);
     expect(users.n).toBe(1);
   });
+
+  it("tells the command line's sessions from a browser's when sessions gain a kind", () => {
+    scratch = mkdtempSync(join(tmpdir(), "opsifier-migrations-"));
+    const file = join(scratch, "panel.db");
+
+    const before = openDatabase(file, migrationsBefore("0030_sessions_kind"));
+    const run = (sql: string) => before.db.$client.prepare(sql).run();
+    run(
+      "INSERT INTO users (id, email, name, password_hash, role, created_at, updated_at) VALUES ('u1', 'ada@example.com', 'Ada', 'x', 'admin', 0, 0)",
+    );
+    run(
+      "INSERT INTO sessions (id, token_hash, user_id, persistent, user_agent, created_at, expires_at) VALUES ('s1', 'h1', 'u1', 0, 'opsifier command line on build-box', 0, 4102444800000)",
+    );
+    run(
+      "INSERT INTO sessions (id, token_hash, user_id, persistent, user_agent, created_at, expires_at) VALUES ('s2', 'h2', 'u1', 1, 'Mozilla/5.0', 0, 4102444800000)",
+    );
+    before.close();
+
+    const after = openDatabase(file);
+    const rows = after.db.$client
+      .prepare("SELECT id, kind, client, last_used_at AS lastUsedAt FROM sessions ORDER BY id")
+      .all();
+    after.close();
+
+    expect(rows).toEqual([
+      { id: "s1", kind: "command-line", client: "build-box", lastUsedAt: null },
+      { id: "s2", kind: "browser", client: null, lastUsedAt: null },
+    ]);
+  });
 });

@@ -1,5 +1,7 @@
-import { createRoute } from "@hono/zod-openapi";
+import { createRoute, z } from "@hono/zod-openapi";
 import {
+  accountSessionList,
+  accountSessionPath,
   changeCredentialsRequest,
   cliLoginAnswered,
   cliLoginApprove,
@@ -152,7 +154,7 @@ const cliStartRoute = createRoute({
   security: [],
   summary: "Ask to sign the command line in as a person",
   description:
-    "Returns a secret device code for the command line and a short code for the person, who approves the request in a signed-in browser within ten minutes.",
+    "Returns a secret device code for the command line and a short code for the person, who approves the request in a signed-in browser within ten minutes. The Opsifier app asks the same way, with `kind: mobile`.",
   request: { body: jsonBody(cliLoginStart) },
   responses: {
     201: jsonResponse(cliLoginStarted, "The request, waiting for a person to approve it."),
@@ -172,7 +174,10 @@ const cliTokenRoute = createRoute({
     "Asked every few seconds with the device code. Pending until a person answers; once approved, the session is handed over once.",
   request: { body: jsonBody(cliLoginCollect) },
   responses: {
-    200: jsonResponse(cliLoginSession, "The session, valid for a day."),
+    200: jsonResponse(
+      cliLoginSession,
+      "The session: a day for the command line, 30 days for the app, started over each day it is used.",
+    ),
     202: jsonResponse(cliLoginPending, "Nobody has answered yet."),
     400: invalid,
     410: errorResponse("Refused, expired or unknown: start again."),
@@ -201,7 +206,7 @@ const cliApproveRoute = createRoute({
   tags,
   summary: "Approve a command line sign-in request",
   description:
-    "Gives the command line a session of this account for a day. The person proves who they are again: with their two-factor code when they have one, else with their password.",
+    "Gives the command line a session of this account for a day, or the Opsifier app one for 30 days. The person proves who they are again: with their two-factor code when they have one, else with their password.",
   request: { params: cliLoginPath, body: jsonBody(cliLoginApprove) },
   responses: {
     200: jsonResponse(cliLoginAnswered, "Approved: the command line receives its session."),
@@ -224,6 +229,41 @@ const cliDenyRoute = createRoute({
     401: denied,
     403: errorResponse("Only a person signed in can answer."),
     404: errorResponse("Expired, already answered, or unknown."),
+  },
+});
+
+const sessionsPath = "/api/v1/me/sessions";
+const sessionOnly = errorResponse("Only a person signed in can do this, never an API key.");
+
+const listSessionsRoute = createRoute({
+  method: "get",
+  path: sessionsPath,
+  tags,
+  summary: "List where you are signed in",
+  description:
+    "The browsers, command lines and phones holding a session of your account, without their secrets.",
+  responses: {
+    200: jsonResponse(accountSessionList, "Your sessions, the most recently used first."),
+    401: denied,
+    403: sessionOnly,
+  },
+});
+
+const endSessionRoute = createRoute({
+  method: "delete",
+  path: `${sessionsPath}/{session}`,
+  tags,
+  summary: "Sign one of your sessions out",
+  description:
+    "Ends it at once and closes its open connections: a lost phone, say. The session making the request is refused: sign out instead.",
+  request: { params: accountSessionPath },
+  responses: {
+    200: jsonResponse(z.object({ ok: z.literal(true) }), "Signed out."),
+    400: invalid,
+    401: denied,
+    403: sessionOnly,
+    404: errorResponse("Already ended, or not one of yours."),
+    409: errorResponse("`current_session`: the session making the request."),
   },
 });
 
@@ -299,6 +339,15 @@ export const feature: Feature = {
       requireSessionPrincipal(c);
       service.denyCliLogin(c.req.valid("param").code);
       return c.json({ status: "denied" as const }, 200);
+    });
+
+    app.openapi(listSessionsRoute, (c) =>
+      c.json({ sessions: service.listSessions(requireSessionPrincipal(c)) }, 200),
+    );
+
+    app.openapi(endSessionRoute, (c) => {
+      service.endOwnSession(requireSessionPrincipal(c), c.req.valid("param").session);
+      return c.json({ ok: true as const }, 200);
     });
 
     app.openapi(credentialsRoute, async (c) => {
