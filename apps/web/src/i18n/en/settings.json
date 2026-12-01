@@ -38,6 +38,7 @@
     "qrLabel": "QR code holding the setup key",
     "setupKey": "Setup key",
     "copyKey": "Copy setup key",
+    "newKey": "Use a new key",
     "codeLabel": "6-digit code",
     "confirm": "Turn on",
     "enabled": "Two-factor sign-in is on",
@@ -51,7 +52,7 @@
       "enter": "Enter the 6-digit code the app shows."
     },
     "recoverySaveFirst": "Tick the box once your codes are saved.",
-    "codeLabelHint": "The 6-digit code your app shows right now.",
+    "codeLabelHint": "The 6-digit code your app shows right now. It follows the phone's clock: keep it on automatic.",
     "recoveryCodeHint": "One of the codes you saved when you turned this on.",
     "currentPasswordHint": "Confirms that it's you."
   },

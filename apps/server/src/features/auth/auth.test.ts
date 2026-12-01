@@ -3,16 +3,20 @@ import {
   passwordMaxLength,
   type SessionState,
   type TwoFactorSetup,
+  twoFactorClockOffCode,
   twoFactorRequiredCode,
 } from "@opsifier/contract";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   BINDING_HEADER,
+  CLOCK_OFFSET_MAX_STEPS,
+  clockOffsetSteps,
   createApiToken,
   findTokenPrincipal,
   hashToken,
   insertSession,
+  matchTotpStep,
   PLAIN_HTTP_SESSION_TTL_MS,
   REMEMBERED_SESSION_TTL_MS,
   SECURE_SESSION_COOKIE,
@@ -669,6 +673,19 @@ describe("two-factor authentication", () => {
 
   const begin = (currentPassword = TEST_PASSWORD) =>
     authPost<TwoFactorSetup>(app, "two-factor/begin", { currentPassword }, cookie);
+  const enable = (code: string) => authPost<SessionState>(app, "two-factor/enable", { code }, cookie);
+
+  /** Wrong now and on any clock within twelve hours, so the answer is a plain refusal. */
+  function codeThatFitsNoClock(secret: string): string {
+    const now = context.deps.now();
+    for (let n = 0; ; n++) {
+      const code = String(n).padStart(6, "0");
+      const fitsNow = matchTotpStep(secret, code, { now, afterStep: null }) !== null;
+      if (!fitsNow && clockOffsetSteps(secret, code, { now, maxSteps: CLOCK_OFFSET_MAX_STEPS }) === null) {
+        return code;
+      }
+    }
+  }
   const disable = (body: Record<string, unknown>) =>
     authPost<SessionState>(app, "two-factor/disable", { currentPassword: TEST_PASSWORD, ...body }, cookie);
 
@@ -711,13 +728,70 @@ describe("two-factor authentication", () => {
   });
 
   it("rejects a wrong code without enabling anything", async () => {
-    await begin();
-    const result = await authPost(app, "two-factor/enable", { code: "000000" }, cookie);
+    const started = await begin();
+    const result = await enable(codeThatFitsNoClock(started.body.secret));
 
     expect(result.status).toBe(400);
     expect(apiErrorOf(result).code).toBe("invalid_two_factor_code");
     expect(apiErrorOf(result).fields).toHaveProperty("code");
     expect(allUsers()[0]?.totpSecret).toBeNull();
+  });
+
+  it("says how far off the phone's clock is when its code fits another time", async () => {
+    const started = await begin();
+    const anHourAhead = await enable(totpAt(started.body.secret, context.deps.now() + 60 * 60 * 1000));
+
+    expect(anHourAhead.status).toBe(400);
+    expect(apiErrorOf(anHourAhead).code).toBe(twoFactorClockOffCode);
+    expect(apiErrorOf(anHourAhead).params).toEqual({ offset: "1 h" });
+    expect(apiErrorOf(anHourAhead).fields).toHaveProperty("code");
+    expect(allUsers()[0]?.totpSecret).toBeNull();
+
+    const sevenMinutesBehind = await enable(totpAt(started.body.secret, context.deps.now() - 7 * 60 * 1000));
+    expect(apiErrorOf(sevenMinutesBehind).params).toEqual({ offset: "7 min" });
+
+    // Half a minute either way is still accepted as it was.
+    const right = await enable(totpAt(started.body.secret, context.deps.now() - 29_000));
+    expect(right.status).toBe(200);
+  });
+
+  it("shows the same key when the setup is opened again, until it expires", async () => {
+    const first = await begin();
+    context.advance(5 * 60 * 1000);
+    const again = await begin();
+    expect(again.body.secret).toBe(first.body.secret);
+    expect(again.body.otpauthUri).toBe(first.body.otpauthUri);
+
+    // Opening it again gave the key another 15 minutes.
+    context.advance(FIFTEEN_MINUTES - 1000);
+    expect((await begin()).body.secret).toBe(first.body.secret);
+    context.advance(FIFTEEN_MINUTES + 1);
+    expect((await begin()).body.secret).not.toBe(first.body.secret);
+  });
+
+  it("starts over with a new key when asked, for one that was shared", async () => {
+    const first = await begin();
+    const replaced = await authPost<TwoFactorSetup>(
+      app,
+      "two-factor/begin",
+      { currentPassword: TEST_PASSWORD, newKey: true },
+      cookie,
+    );
+    expect(replaced.status).toBe(200);
+    expect(replaced.body.secret).not.toBe(first.body.secret);
+
+    // The shared key no longer finishes the setup; the new one does.
+    expect((await enable(totpAt(first.body.secret, context.deps.now()))).status).toBe(400);
+    expect((await enable(totpAt(replaced.body.secret, context.deps.now()))).status).toBe(200);
+  });
+
+  it("lets the entry added at the first opening finish a setup opened twice", async () => {
+    const first = await begin();
+    await begin();
+
+    const result = await enable(totpAt(first.body.secret, context.deps.now()));
+    expect(result.status).toBe(200);
+    expect(allUsers()[0]?.totpSecret).not.toBeNull();
   });
 
   it("cannot be finished after the setup has expired", async () => {

@@ -1,6 +1,6 @@
 # The public API, one fact per line. Generated: see apps/server/src/api-surface.test.ts.
 # Operation, then its inputs and each field of its answers (`!` means required).
-# documented-changes: 64
+# documented-changes: 66
 GET /api/v1/actions
   200 items![].actorEmail!: null|string
   200 items![].createdAt!: string
@@ -241,6 +241,7 @@ POST /api/v1/auth/two-factor/begin
   409
   429
   body currentPassword!: string
+  body newKey: boolean
 POST /api/v1/auth/two-factor/disable
   200 status!: enum(needs-setup)
   200 status!: enum(signed-in)

@@ -16,7 +16,7 @@ export function errorMessage(error: unknown, t: TFunction): string {
     if (error.isNetworkError) {
       return t("common:errors.network");
     }
-    return t(`common:apiErrors.${error.code}`, { defaultValue: error.message });
+    return t(`common:apiErrors.${error.code}`, { ...error.params, defaultValue: error.message });
   }
   return t("common:errors.unexpected");
 }
@@ -38,7 +38,7 @@ export function applyApiError<K extends string>(
     const entries = Object.entries(error.fields);
     // A specific failure naming one field, like a wrong password: the field gets the translated
     // reason, and the banner stays general so the two don't repeat each other.
-    const specific = t(`common:apiErrors.${error.code}`, { defaultValue: "" });
+    const specific = t(`common:apiErrors.${error.code}`, { ...error.params, defaultValue: "" });
     if (specific && error.code !== "validation_failed" && entries.length === 1) {
       const name = entries[0]?.[0] ?? "";
       if ((fieldNames as readonly string[]).includes(name)) {

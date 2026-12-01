@@ -106,7 +106,10 @@ const beginTwoFactorRoute = createRoute({
   tags,
   request: { body: jsonBody(twoFactorBegin) },
   responses: {
-    200: jsonResponse(twoFactorSetup, "A new secret. It stays inactive until confirmed."),
+    200: jsonResponse(
+      twoFactorSetup,
+      "The key of the setup under way, or a new one. It stays inactive until confirmed.",
+    ),
     400: invalid,
     401: denied,
     409: errorResponse("Two-factor authentication is already on."),
@@ -306,7 +309,8 @@ export const feature: Feature = {
 
     app.openapi(beginTwoFactorRoute, async (c) => {
       const principal = requireSessionPrincipal(c);
-      return c.json(await service.beginTwoFactor(principal, c.req.valid("json").currentPassword), 200);
+      const { currentPassword, newKey } = c.req.valid("json");
+      return c.json(await service.beginTwoFactor(principal, currentPassword, newKey === true), 200);
     });
 
     app.openapi(enableTwoFactorRoute, (c) => {

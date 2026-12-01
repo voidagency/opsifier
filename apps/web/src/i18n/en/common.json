@@ -62,6 +62,7 @@
     "service_renaming": "This service can't be renamed.",
     "invalid_credentials": "That email and password don't match.",
     "invalid_two_factor_code": "That code didn't work. Check your authenticator app and try again.",
+    "two_factor_clock_off": "Your phone's clock is about {{offset}} off, so its codes don't match. Set its date and time to automatic, then try again.",
     "invalid_recovery_code": "That recovery code didn't work. Each one can only be used once.",
     "invalid_setup_token": "That setup code isn't right. Check the server log and try again.",
     "invalid_current_password": "That password isn't correct.",

@@ -12,14 +12,18 @@ import {
   type SetupRequest,
   type TwoFactorDisable,
   type TwoFactorSetup,
+  twoFactorClockOffCode,
   twoFactorRequiredCode,
 } from "@opsifier/contract";
 import { eq } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import {
   buildOtpauthUri,
+  CLOCK_OFFSET_MAX_STEPS,
+  clockOffsetSteps,
   deleteOtherSessions,
   deleteSession,
+  describeClockOffset,
   ensureSetupToken,
   generateRecoveryCodes,
   generateTotpSecret,
@@ -117,6 +121,18 @@ export function createAuthService(deps: AppDeps) {
 
   function reserveSensitive(userId: string): RateLimitReservation {
     return rateLimiter.consume([{ key: `sensitive:${userId}`, rule: authLimits.sensitivePerUser }]);
+  }
+
+  /** The setup under way, or null when there is none or it can no longer be read. */
+  function readPendingTotp(sealed: string | null, userId: string): PendingTotp | null {
+    if (sealed === null) {
+      return null;
+    }
+    try {
+      return JSON.parse(secrets.unseal(sealed, pendingTotpContext(userId))) as PendingTotp;
+    } catch {
+      return null;
+    }
   }
 
   /** A browser's session. Over plain HTTP it comes with the second secret its pages send back. */
@@ -395,8 +411,15 @@ export function createAuthService(deps: AppDeps) {
      * Generates a setup secret and keeps it apart from the active one, so opening the dialog
      * and walking away never touches a working second factor. It takes the password: a session
      * on its own, stolen or left open, must not be able to lock the owner out with a new device.
+     * Opening it again while a setup is under way shows the same key, for another 15 minutes: an
+     * authenticator entry already added keeps working, instead of a second one with the same name.
+     * `newKey` starts over with another, for a key that was shared or shown somewhere.
      */
-    async beginTwoFactor(principal: SessionPrincipal, currentPassword: string): Promise<TwoFactorSetup> {
+    async beginTwoFactor(
+      principal: SessionPrincipal,
+      currentPassword: string,
+      newKey = false,
+    ): Promise<TwoFactorSetup> {
       const { user } = principal;
       if (user.totpSecret !== null) {
         throw conflict("two_factor_already_enabled", "Two-factor authentication is already on.");
@@ -405,7 +428,10 @@ export function createAuthService(deps: AppDeps) {
       await assertCurrentPassword(user, currentPassword);
       attempt.refund();
 
-      const secret = generateTotpSecret();
+      const underWay = newKey
+        ? null
+        : readPendingTotp(repo.findUserById(db, user.id)?.totpPendingSecret ?? null, user.id);
+      const secret = underWay !== null && underWay.expiresAt > now() ? underWay.secret : generateTotpSecret();
       const pending: PendingTotp = { secret, expiresAt: now() + PENDING_TOTP_TTL_MS };
       repo.setPendingTotp(
         db,
@@ -439,6 +465,16 @@ export function createAuthService(deps: AppDeps) {
 
       const step = matchTotpStep(pending.secret, code, { now: now(), afterStep: null });
       if (step === null) {
+        // The usual reason a scanned key never works is the phone's clock: say so, and by how much.
+        const offset = clockOffsetSteps(pending.secret, code, {
+          now: now(),
+          maxSteps: CLOCK_OFFSET_MAX_STEPS,
+        });
+        if (offset !== null) {
+          const about = describeClockOffset(offset);
+          const message = `Your phone's clock is about ${about} off, so its codes don't match. Set its date and time to automatic, then try again.`;
+          throw badRequest(twoFactorClockOffCode, message, { code: message }, { offset: about });
+        }
         throw badRequest("invalid_two_factor_code", WRONG_CODE, { code: WRONG_CODE });
       }
 

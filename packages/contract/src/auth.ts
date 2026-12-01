@@ -90,6 +90,11 @@ export type LoginRequest = z.infer<typeof loginRequest>;
 
 /** Returned with 401 when the password is right but a 2FA code is needed. */
 export const twoFactorRequiredCode = "two_factor_required";
+/**
+ * A setup code that would be right on a phone whose clock is off by more than the half minute
+ * either way the check allows. `params.offset` says by about how much, as « 7 min » or « 1 h ».
+ */
+export const twoFactorClockOffCode = "two_factor_clock_off";
 
 /** POST /api/v1/auth/credentials */
 export const changeCredentialsRequest = z.object({
@@ -99,9 +104,13 @@ export const changeCredentialsRequest = z.object({
 });
 export type ChangeCredentialsRequest = z.infer<typeof changeCredentialsRequest>;
 
-/** POST /api/v1/auth/two-factor/begin. A stolen session must not be able to enrol its own device. */
+/**
+ * POST /api/v1/auth/two-factor/begin. A stolen session must not be able to enrol its own device.
+ * A setup under way keeps its key; `newKey` starts over with another, for one that was shared.
+ */
 export const twoFactorBegin = z.object({
   currentPassword: existingPassword,
+  newKey: z.boolean().optional(),
 });
 export type TwoFactorBegin = z.infer<typeof twoFactorBegin>;
 

@@ -138,6 +138,41 @@ describe("setting up two-factor sign-in", () => {
     expect(screen.queryByText(codes[0] as string)).toBeNull();
   });
 
+  it("says how far off the phone's clock is, worded by the panel", async () => {
+    await reachScanStep();
+    respond(400, {
+      error: {
+        code: "two_factor_clock_off",
+        message: "Worded by the server.",
+        fields: { code: "Worded by the server." },
+        params: { offset: "1 h" },
+      },
+    });
+    fireEvent.change(dialog().getByLabelText("6-digit code"), { target: { value: "123456" } });
+
+    expect(
+      await dialog().findByText(
+        "Your phone's clock is about 1 h off, so its codes don't match. Set its date and time to automatic, then try again.",
+      ),
+    ).toBeTruthy();
+    expect(dialog().queryByText("Worded by the server.")).toBeNull();
+  });
+
+  it("starts over with a new key when asked, after the password again", async () => {
+    await reachScanStep();
+    fireEvent.click(dialog().getByRole("button", { name: "Use a new key" }));
+    expect(passwordField()).toBeTruthy();
+
+    const replacement = "KRSXG5CTMVRXEZLU";
+    respond(200, { secret: replacement, otpauthUri: `otpauth://totp/Opsifier:a?secret=${replacement}` });
+    fireEvent.change(passwordField(), { target: { value: "my current password" } });
+    fireEvent.click(dialog().getByRole("button", { name: "Continue" }));
+
+    await screen.findByText(replacement);
+    expect(bodyOf(0)).toEqual({ currentPassword: "my current password" });
+    expect(bodyOf(1)).toEqual({ currentPassword: "my current password", newKey: true });
+  });
+
   it("has the French wording too", async () => {
     await reachCodesStep();
     await i18n.changeLanguage("fr");

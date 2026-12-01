@@ -23,6 +23,8 @@ export class ApiError extends Error {
     message: string,
     /** Per-field messages for validation failures. Empty when there are none. */
     readonly fields: Readonly<Record<string, string>> = {},
+    /** Values the translation of `code` can use, such as how far off a clock is. */
+    readonly params: Readonly<Record<string, string | number>> = {},
   ) {
     super(message);
   }
@@ -163,8 +165,8 @@ async function toApiError(response: Response): Promise<ApiError> {
   if (!parsed.success) {
     return fallback;
   }
-  const { code, message, fields } = parsed.data.error;
-  return new ApiError(response.status, code, message, fields ?? {});
+  const { code, message, fields, params } = parsed.data.error;
+  return new ApiError(response.status, code, message, fields ?? {}, params ?? {});
 }
 
 async function request<T>(method: Method, path: string, options: RequestOptions<T> = {}): Promise<T> {

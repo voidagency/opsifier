@@ -38,6 +38,7 @@
     "qrLabel": "Code QR contenant la clé de configuration",
     "setupKey": "Clé de configuration",
     "copyKey": "Copier la clé de configuration",
+    "newKey": "Utiliser une nouvelle clé",
     "codeLabel": "Code à 6 chiffres",
     "confirm": "Activer",
     "enabled": "La connexion à deux facteurs est activée",
@@ -51,7 +52,7 @@
       "enter": "Saisissez le code à 6 chiffres affiché par l'application."
     },
     "recoverySaveFirst": "Cochez la case une fois vos codes enregistrés.",
-    "codeLabelHint": "Le code à 6 chiffres affiché par votre application.",
+    "codeLabelHint": "Le code à 6 chiffres affiché par votre application. Il dépend de l'heure du téléphone : laissez-la en automatique.",
     "recoveryCodeHint": "Un des codes enregistrés quand vous avez activé cette option.",
     "currentPasswordHint": "Confirme qu'il s'agit bien de vous."
   },

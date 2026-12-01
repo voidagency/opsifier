@@ -7,6 +7,7 @@ import type { $ZodIssue } from "zod/v4/core";
 import { DockerUnsupportedError } from "../docker/driver";
 
 type Fields = Record<string, string>;
+type Params = Record<string, string | number>;
 
 /** Every failure a route deliberately reports. Anything else becomes a 500 with no detail. */
 export class AppError extends Error {
@@ -18,13 +19,15 @@ export class AppError extends Error {
     message: string,
     readonly fields?: Fields,
     readonly headers?: Record<string, string>,
+    /** Values the client's translation of `code` can use. */
+    readonly params?: Params,
   ) {
     super(message);
   }
 }
 
-export const badRequest = (code: string, message: string, fields?: Fields) =>
-  new AppError(400, code, message, fields);
+export const badRequest = (code: string, message: string, fields?: Fields, params?: Params) =>
+  new AppError(400, code, message, fields, undefined, params);
 export const unauthorized = (code: string, message: string, fields?: Fields) =>
   new AppError(401, code, message, fields);
 export const forbidden = (code: string, message: string, fields?: Fields) =>
@@ -38,8 +41,15 @@ export const tooManyRequests = (retryAfterSeconds: number) =>
   });
 export const serviceUnavailable = (code: string, message: string) => new AppError(503, code, message);
 
-export function errorBody(code: string, message: string, fields?: Fields): ApiError {
-  return { error: fields === undefined ? { code, message } : { code, message, fields } };
+export function errorBody(code: string, message: string, fields?: Fields, params?: Params): ApiError {
+  return {
+    error: {
+      code,
+      message,
+      ...(fields === undefined ? {} : { fields }),
+      ...(params === undefined ? {} : { params }),
+    },
+  };
 }
 
 type Issue = Pick<$ZodIssue, "path" | "message" | "code"> & { keys?: readonly string[] };
@@ -107,7 +117,7 @@ export function createErrorHandler(logger: Logger): ErrorHandler {
       for (const [name, value] of Object.entries(error.headers ?? {})) {
         c.header(name, value);
       }
-      return c.json(errorBody(error.code, error.message, error.fields), error.status);
+      return c.json(errorBody(error.code, error.message, error.fields, error.params), error.status);
     }
     if (error instanceof DockerUnsupportedError) {
       return c.json(errorBody("docker_unsupported", error.message), 503);

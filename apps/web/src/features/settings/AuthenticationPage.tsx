@@ -135,6 +135,8 @@ export function TwoFactorSetupDialog({
   const [password, setPassword] = useState("");
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [setup, setSetup] = useState<TwoFactorSetup | null>(null);
+  // Set when someone asks to start over: the next key replaces the one under way.
+  const [newKey, setNewKey] = useState(false);
   const [code, setCode] = useState("");
   const [codeError, setCodeError] = useState<string | null>(null);
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
@@ -149,6 +151,7 @@ export function TwoFactorSetupDialog({
       setPassword("");
       setPasswordError(null);
       setSetup(null);
+      setNewKey(false);
       setCode("");
       setCodeError(null);
       setRecoveryCodes(null);
@@ -169,7 +172,10 @@ export function TwoFactorSetupDialog({
     setPasswordError(null);
     setBanner(null);
     try {
-      setSetup(await authApi.beginTwoFactor({ currentPassword: password }));
+      setSetup(
+        await authApi.beginTwoFactor({ currentPassword: password, ...(newKey ? { newKey: true } : {}) }),
+      );
+      setNewKey(false);
       setPassword("");
     } catch (error) {
       if (error instanceof ApiError && error.fields.currentPassword) {
@@ -312,6 +318,21 @@ export function TwoFactorSetupDialog({
                 copyLabel={t("twoFactor.copyKey")}
                 className="mt-0.5 text-xs break-all"
               />
+              {/* For a key that was shared or shown somewhere: the password again, then another key. */}
+              <Button
+                size="sm"
+                variant="ghost"
+                className="-ml-2.5 mt-1"
+                onClick={() => {
+                  setSetup(null);
+                  setCode("");
+                  setCodeError(null);
+                  setBanner(null);
+                  setNewKey(true);
+                }}
+              >
+                {t("twoFactor.newKey")}
+              </Button>
             </div>
             <Field label={t("twoFactor.codeLabel")} error={codeError} hint={t("twoFactor.codeLabelHint")}>
               <CodeInput
