@@ -3,6 +3,7 @@ import {
   actionEntry,
   addStudioGithubKeyRequest,
   addStudioProjectRequest,
+  checkStudioModelRequest,
   createdStudioGuestLink,
   createStudioGuestLinkRequest,
   deletedStudioGithubKey,
@@ -12,6 +13,7 @@ import {
   destroyRequest,
   linkStudioAppRequest,
   replaceStudioGithubKeyRequest,
+  saveStudioModelRequest,
   servicePath,
   setStudioMembersRequest,
   studioAppDetail,
@@ -32,6 +34,11 @@ import {
   studioIsolated,
   studioMembers,
   studioMessageRequest,
+  studioModelCheck,
+  studioModelDone,
+  studioModelPath,
+  studioModelSetting,
+  studioModelSettingList,
   studioModels,
   studioOverview,
   studioPreviewStart,
@@ -65,6 +72,13 @@ import {
 } from "./github-keys";
 import { linkGonePage, registerGuestPages } from "./guest-pages";
 import { isolateAllStudioApps, isolateStudioApp } from "./isolate";
+import {
+  checkStudioModel,
+  listStudioModelSettings,
+  removeStudioModel,
+  saveStudioModel,
+  setDefaultStudioModel,
+} from "./model-settings";
 import { pauseStudioProject, resumeStudioProject } from "./pause";
 import { refreshPreviewDockerfiles } from "./preview";
 import { addStudioProject } from "./projects";
@@ -226,6 +240,98 @@ const checkGithubKeyRoute = createRoute({
     401: denied,
     403: refused,
     404: missing,
+  },
+});
+
+const MODELS = `${SETTINGS}/models`;
+const noModel = errorResponse("The agent server has no such model.");
+const modelRefused = errorResponse(
+  "The Studio is off or the agent server's service is not running, or the agent server refused the change: an agent profile works with the model, or the model's key or address comes from a provider connection.",
+);
+
+const modelSettingsRoute = createRoute({
+  method: "get",
+  path: MODELS,
+  tags,
+  description:
+    "The agent server's models as the Studio works with them, managed here instead of in the agent server's own interface: name, model, address, limits, which one conversations start with, and whether each has a key, never the key itself.",
+  responses: {
+    200: jsonResponse(studioModelSettingList, "The models."),
+    401: denied,
+    403: refused,
+    409: blocked,
+    503: unreachable,
+  },
+});
+
+const saveModelRoute = createRoute({
+  method: "put",
+  path: `${MODELS}/{model}`,
+  tags,
+  description:
+    "Adds a model to the agent server, or changes one. The key travels once, to the agent server, which keeps it encrypted: left out, a model keeps its key. The settings the panel does not show stay as they were. A project with an agent server of its own gets the change at its next conversation.",
+  request: { params: studioModelPath, body: jsonBody(saveStudioModelRequest) },
+  responses: {
+    200: jsonResponse(studioModelSetting, "The model, as the agent server saved it."),
+    400: invalid,
+    401: denied,
+    403: refused,
+    404: noModel,
+    409: modelRefused,
+    503: unreachable,
+  },
+});
+
+const checkModelRoute = createRoute({
+  method: "post",
+  path: `${MODELS}/{model}/check`,
+  tags,
+  description:
+    "Asks the model for one word, through the agent server, with the settings the body changes: before they are saved, or, with an empty body, as the model is. Slow answers and rate limits pass, since they say nothing of the settings.",
+  request: { params: studioModelPath, body: jsonBody(checkStudioModelRequest) },
+  responses: {
+    200: jsonResponse(studioModelCheck, "What the model answered."),
+    400: invalid,
+    401: denied,
+    403: refused,
+    404: noModel,
+    409: modelRefused,
+    503: unreachable,
+  },
+});
+
+const removeModelRoute = createRoute({
+  method: "delete",
+  path: `${MODELS}/{model}`,
+  tags,
+  description:
+    "Removes a model from the agent server. The agent server refuses while one of its agent profiles works with it.",
+  request: { params: studioModelPath },
+  responses: {
+    200: jsonResponse(studioModelDone, "Removed."),
+    400: invalid,
+    401: denied,
+    403: refused,
+    409: modelRefused,
+    503: unreachable,
+  },
+});
+
+const defaultModelRoute = createRoute({
+  method: "post",
+  path: `${MODELS}/{model}/default`,
+  tags,
+  description:
+    "Makes the model the one Studio conversations start with when nobody chooses another: the agent server's active model.",
+  request: { params: studioModelPath },
+  responses: {
+    200: jsonResponse(studioModelDone, "The model conversations start with."),
+    400: invalid,
+    401: denied,
+    403: refused,
+    404: noModel,
+    409: modelRefused,
+    503: unreachable,
   },
 });
 
@@ -963,6 +1069,31 @@ export const feature: Feature = {
     );
     app.openapi(checkGithubKeyRoute, async (c) =>
       c.json(await checkGithubKey(deps, c.req.valid("param").key), 200),
+    );
+
+    app.openapi(modelSettingsRoute, async (c) => c.json(await listStudioModelSettings(deps), 200));
+    app.openapi(saveModelRoute, async (c) =>
+      c.json(
+        await saveStudioModel(
+          deps,
+          c.req.valid("param").model,
+          c.req.valid("json"),
+          actorOf(requirePrincipal(c)),
+        ),
+        200,
+      ),
+    );
+    app.openapi(checkModelRoute, async (c) =>
+      c.json(await checkStudioModel(deps, c.req.valid("param").model, c.req.valid("json")), 200),
+    );
+    app.openapi(removeModelRoute, async (c) =>
+      c.json(await removeStudioModel(deps, c.req.valid("param").model, actorOf(requirePrincipal(c))), 200),
+    );
+    app.openapi(defaultModelRoute, async (c) =>
+      c.json(
+        await setDefaultStudioModel(deps, c.req.valid("param").model, actorOf(requirePrincipal(c))),
+        200,
+      ),
     );
 
     app.openapi(checkRoute, async (c) => {

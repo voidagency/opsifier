@@ -87,7 +87,9 @@ export class PanelClient {
         headers,
         body:
           options.raw !== undefined
-            ? options.raw.body
+            ? // Node's fetch and React Native's both send any Uint8Array. The DOM's types, which the app is
+              // checked against, only name the ones on an ArrayBuffer.
+              (options.raw.body as RequestInit["body"])
             : options.body === undefined
               ? undefined
               : JSON.stringify(options.body),

@@ -1,0 +1,11 @@
+---
+import Support from "../../components/Support.astro";
+import { content } from "../../content";
+import Base from "../../layouts/Base.astro";
+
+const t = content.fr;
+---
+
+<Base locale="fr" title={`${t.support.title} | Opsifier`} description={t.support.description} path="/fr/support/" otherPath="/support/">
+  <Support locale="fr" />
+</Base>

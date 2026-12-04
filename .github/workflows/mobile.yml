@@ -1,0 +1,78 @@
+# Builds the Opsifier app for iPhone and Android on Expo's build servers (EAS), and sends it to the stores.
+#
+#   tag mobile-v1.2.3   a production build of both apps, each then sent to its store: TestFlight on
+#                       Apple's side, the internal testing track on Google's. Nothing reaches the public
+#                       until someone releases it from App Store Connect and the Play Console. The tag has
+#                       to match the version in apps/mobile/app.json.
+#   manual run          a build of the chosen profile, for both platforms or one, sent nowhere.
+#
+# It needs EXPO_TOKEN, a robot token of the Expo organization, in the `mobile` environment. The store
+# credentials (the App Store Connect API key, the Play service account) live in EAS, never here.
+name: Mobile
+
+on:
+  push:
+    tags: ["mobile-v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: EAS build profile
+        type: choice
+        options: [preview, simulator, production]
+        default: preview
+      platform:
+        description: Platform
+        type: choice
+        options: [all, ios, android]
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build on EAS
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: mobile
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.3
+      - run: bun install --frozen-lockfile
+      - name: The app's own checks
+        run: |
+          bun run --filter '@opsifier/mobile' typecheck
+          ./node_modules/.bin/vitest run apps/mobile
+      - name: The tag matches the app's version
+        if: startsWith(github.ref, 'refs/tags/mobile-v')
+        working-directory: apps/mobile
+        run: |
+          version="$(node -p "require('./app.json').expo.version")"
+          if [ "mobile-v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "app.json says $version, the tag says $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+      - name: Build both apps and send them to the stores' testing tracks
+        if: startsWith(github.ref, 'refs/tags/mobile-v')
+        working-directory: apps/mobile
+        run: eas build --platform all --profile production --non-interactive --no-wait --auto-submit
+      - name: Build
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: apps/mobile
+        env:
+          PROFILE: ${{ inputs.profile }}
+          PLATFORM: ${{ inputs.platform }}
+        run: eas build --platform "$PLATFORM" --profile "$PROFILE" --non-interactive --no-wait

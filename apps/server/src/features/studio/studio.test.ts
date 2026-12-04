@@ -93,6 +93,8 @@ function installFakeAgent() {
     conversations: new Map<string, FakeConversation>(),
     /** An agent server older than `/interrupt`. */
     knowsNoInterrupt: false,
+    /** The kind of agent its active agent profile runs, when it says. */
+    agentKind: undefined as string | undefined,
   };
   const ok = (body: unknown, status = 200) => ({ status, text: JSON.stringify(body) });
 
@@ -103,7 +105,11 @@ function installFakeAgent() {
       return ok({ title: "OpenHands Agent Server", version: "1.62.0" });
     }
     if (url.pathname === "/api/agent-profiles") {
-      return ok({ profiles: [{ id: "profile-1", name: "default" }], active_agent_profile_id: "profile-1" });
+      const kind = agent.agentKind === undefined ? {} : { agent_kind: agent.agentKind };
+      return ok({
+        profiles: [{ id: "profile-1", name: "default", ...kind }],
+        active_agent_profile_id: "profile-1",
+      });
     }
     if (url.pathname === "/api/profiles") {
       return ok({ active_profile: "qwen-rtx", profiles: PROFILES });
@@ -891,6 +897,25 @@ describe("a Studio conversation", () => {
       host: null,
       private: false,
     });
+  });
+
+  it("starts a conversation nobody chose a model for with the default one, which Settings, Studio sets", async () => {
+    const agent = installFakeAgent();
+
+    const { body: started } = await start("Bonjour");
+
+    const additions = agent.conversations.get(started.id)?.started.agent_launch_additions as Raw;
+    expect(additions.llm_profile_ref).toBe("qwen-rtx");
+  });
+
+  it("leaves the model to an agent profile that runs another agent than OpenHands'", async () => {
+    const agent = installFakeAgent();
+    agent.agentKind = "acp";
+
+    const { body: started } = await start("Bonjour");
+
+    const additions = agent.conversations.get(started.id)?.started.agent_launch_additions as Raw;
+    expect(additions.llm_profile_ref).toBeUndefined();
   });
 
   it("refuses a model the agent server does not have", async () => {

@@ -2,12 +2,14 @@ import {
   type AddStudioGithubKeyRequest,
   type AddStudioProjectRequest,
   actionEntry,
+  type CheckStudioModelRequest,
   type CreateStudioGuestLinkRequest,
   createdStudioGuestLink,
   deletedStudioGithubKey,
   deletedStudioGuestLink,
   deletedStudioRemark,
   type LinkStudioAppRequest,
+  type SaveStudioModelRequest,
   type SetStudioMembersRequest,
   type StudioApp,
   type StudioMessageRequest,
@@ -24,6 +26,10 @@ import {
   studioIsolateAll,
   studioIsolated,
   studioMembers,
+  studioModelCheck,
+  studioModelDone,
+  studioModelSetting,
+  studioModelSettingList,
   studioModels,
   studioOverview,
   studioPreviewStart,
@@ -54,6 +60,12 @@ const conversationPath = (project: string, service: string, id: string) =>
 export const studioGithubKeysQuery = queryOptions({
   queryKey: [...studioKey, "github-keys"] as const,
   queryFn: ({ signal }) => api.get("/settings/studio/github-keys", { schema: studioGithubKeyList, signal }),
+});
+
+/** Settings, Studio, Models: the agent server's models, as the panel manages them. */
+export const studioModelSettingsQuery = queryOptions({
+  queryKey: [...studioKey, "model-settings"] as const,
+  queryFn: ({ signal }) => api.get("/settings/studio/models", { schema: studioModelSettingList, signal }),
 });
 
 export const studioOverviewQuery = queryOptions({
@@ -168,6 +180,14 @@ export const studioApi = {
     api.delete(`/settings/studio/github-keys/${id}`, { schema: deletedStudioGithubKey }),
   checkGithubKey: (id: string) =>
     api.post(`/settings/studio/github-keys/${id}/check`, { schema: studioGithubKeyCheck }),
+  saveModel: (name: string, body: SaveStudioModelRequest) =>
+    api.put(`/settings/studio/models/${segment(name)}`, { body, schema: studioModelSetting }),
+  checkModel: (name: string, body: CheckStudioModelRequest = {}) =>
+    api.post(`/settings/studio/models/${segment(name)}/check`, { body, schema: studioModelCheck }),
+  removeModel: (name: string) =>
+    api.delete(`/settings/studio/models/${segment(name)}`, { schema: studioModelDone }),
+  makeDefaultModel: (name: string) =>
+    api.post(`/settings/studio/models/${segment(name)}/default`, { schema: studioModelDone }),
   /** Takes the project out, with what the Studio made for it. Its folder stays. */
   remove: (project: string, service: string, confirm: string) =>
     api.post(`${appPath(project, service)}/remove`, { body: { confirm }, schema: actionEntry }),

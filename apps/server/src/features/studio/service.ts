@@ -21,7 +21,7 @@ import { listDomainRows, primaryUrl } from "../service-tabs/domains/service";
 import { findService, findServiceById, type ServiceRecord } from "../services/repo";
 import { requireService, type ServiceTarget, writeProxyConfig } from "../services/service";
 import { indexActiveActions, type LiveState, readLiveState, summarize } from "../services/status";
-import { AGENT_KEY_PLACEHOLDER, callAgent, expectJson } from "./agent";
+import { AGENT_KEY_PLACEHOLDER, type AgentReply, callAgent, expectJson } from "./agent";
 import {
   agentModeOf,
   awakeOwnAgent,
@@ -577,7 +577,7 @@ async function startConversationOn(
   const setup = await callAgent(deps, agent, [
     { method: "GET", path: "/api/agent-profiles" },
     { method: "GET", path: "/api/settings/secrets" },
-    ...(message.model === undefined ? [] : [{ method: "GET" as const, path: "/api/profiles" }]),
+    { method: "GET", path: "/api/profiles" },
   ]);
   const profiles = expectJson(setup.replies[0], setup.keyFound);
   const secrets = expectJson(setup.replies[1], setup.keyFound);
@@ -593,6 +593,7 @@ async function startConversationOn(
       });
     }
   }
+  const llmProfile = message.model ?? defaultModelFor(profiles, profileId, setup.replies[2]);
   const names = (isRecord(secrets) && Array.isArray(secrets.secrets) ? secrets.secrets : [])
     .map((secret) => (isRecord(secret) ? stringOrNull(secret.name) : null))
     .filter((name): name is string => name !== null);
@@ -607,7 +608,7 @@ async function startConversationOn(
         agent_profile_id: profileId,
         agent_launch_additions: {
           system_message_suffix_append: studioContext(deps, agent, target, app.workspaceDir, mode === "own"),
-          ...(message.model === undefined ? {} : { llm_profile_ref: message.model }),
+          ...(llmProfile === null ? {} : { llm_profile_ref: llmProfile }),
         },
         workspace: { working_dir: app.workspaceDir, kind: "LocalWorkspace" },
         secrets: Object.fromEntries(
@@ -795,6 +796,29 @@ function safeJson(text: string): unknown {
   } catch {
     return null;
   }
+}
+
+/**
+ * The model a conversation starts with when nobody chose one: the agent server's active model, which
+ * Settings, Studio sets. The active agent profile may name another of its own, so the Studio names this
+ * one itself, unless that profile runs an agent other than OpenHands', which takes no model from it.
+ * Null leaves it to the agent server, as when it has no active model or its models cannot be read.
+ */
+function defaultModelFor(
+  agentProfiles: unknown,
+  profileId: string,
+  reply: AgentReply | undefined,
+): string | null {
+  const profile =
+    isRecord(agentProfiles) && Array.isArray(agentProfiles.profiles)
+      ? agentProfiles.profiles.filter(isRecord).find((one) => one.id === profileId)
+      : undefined;
+  if (profile !== undefined && (stringOrNull(profile.agent_kind) ?? "openhands") !== "openhands") {
+    return null;
+  }
+  const models = reply?.status === 200 ? toStudioModels(safeJson(reply.text)) : null;
+  const active = models?.active ?? null;
+  return active !== null && models?.models.some((model) => model.profile === active) === true ? active : null;
 }
 
 /** The agent server's model profiles, and the one a conversation starts with when none is chosen. */

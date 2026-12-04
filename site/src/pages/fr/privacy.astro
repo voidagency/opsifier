@@ -1,0 +1,11 @@
+---
+import Privacy from "../../components/Privacy.astro";
+import { content } from "../../content";
+import Base from "../../layouts/Base.astro";
+
+const t = content.fr;
+---
+
+<Base locale="fr" title={`${t.privacy.title} | Opsifier`} description={t.privacy.description} path="/fr/privacy/" otherPath="/privacy/">
+  <Privacy locale="fr" />
+</Base>

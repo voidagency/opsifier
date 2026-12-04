@@ -18,6 +18,7 @@
 !packages/client/package.json
 !packages/cli/package.json
 !packages/mcp/package.json
+!apps/mobile/package.json
 !templates
 !scripts/install-builders.mjs
 !LICENSE

@@ -246,7 +246,13 @@
     "studio_version_unsafe": "Les réglages git propres au projet lancent des commandes quand des fichiers sont lus ou écrits : le panel laisse son dossier tel quel.",
     "studio_version_busy": "La version affichée est en train de changer. Réessayez dans un instant.",
     "studio_project_paused": "Ce projet est en pause : reprenez-le d'abord.",
-    "server_address_configured": "La configuration du serveur fixe son IP (OPSIFIER_SERVER_IP). Pour la changer, relancez l'installateur avec --server-ip et la nouvelle IP."
+    "server_address_configured": "La configuration du serveur fixe son IP (OPSIFIER_SERVER_IP). Pour la changer, relancez l'installateur avec --server-ip et la nouvelle IP.",
+    "studio_model_connection": "La clé et l'adresse de ce modèle viennent d'une connexion du serveur d'agent : changez-les dans son interface.",
+    "studio_model_key_unreadable": "Le serveur d'agent n'a pas transmis la clé de ce modèle, qu'un enregistrement perdrait : redonnez sa clé.",
+    "studio_model_in_use": "Un profil d'agent du serveur d'agent travaille avec ce modèle ({{detail}}). Mettez un autre modèle par défaut, puis réessayez.",
+    "studio_model_refused": "Le serveur d'agent a refusé : {{detail}}",
+    "studio_model_invalid": "Le serveur d'agent refuse ces réglages : {{detail}}",
+    "studio_model_agent_profile": "Le modèle est maintenant le modèle actif, mais le serveur d'agent n'a pas voulu le donner à son profil d'agent : {{detail}}"
   },
   "retention": {
     "removed": "Supprimé",

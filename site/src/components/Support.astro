@@ -1,0 +1,50 @@
+---
+import { content, type Locale, REPORT_VULNERABILITY, REPOSITORY } from "../content";
+import Sprite from "./Sprite.astro";
+
+interface Props {
+  locale: Locale;
+}
+
+const { locale } = Astro.props;
+const t = content[locale];
+const home = locale === "en" ? "/" : "/fr/";
+---
+
+<Sprite />
+
+<article class="page wrap on-light">
+  <h1>{t.support.title}</h1>
+  <p class="page__lead">{t.support.lead}</p>
+
+  <h2>{t.support.beforeTitle}</h2>
+  <ul>
+    {t.support.before.map((item) => <li>{item}</li>)}
+  </ul>
+  <p><a href="/docs/install/" hreflang="en">{t.support.install}</a></p>
+
+  <h2>{t.support.signInTitle}</h2>
+  <ol>
+    {t.support.signIn.map((step) => <li>{step}</li>)}
+  </ol>
+
+  <h2>{t.support.problemsTitle}</h2>
+  {
+    t.support.problems.map((problem) => (
+      <>
+        <h3>{problem.title}</h3>
+        <p>{problem.body}</p>
+      </>
+    ))
+  }
+
+  <h2>{t.support.helpTitle}</h2>
+  <p>{t.support.help}</p>
+  <a class="btn btn--navy" href={`${REPOSITORY}/issues/new`} rel="noopener">
+    {t.support.action}
+    <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12H20M14 6l6 6-6 6"></path></svg>
+  </a>
+  <p><a href={REPORT_VULNERABILITY} rel="noopener">{t.support.security}</a></p>
+
+  <p class="page__back"><a href={home}>{t.support.back}</a></p>
+</article>

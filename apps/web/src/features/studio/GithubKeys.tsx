@@ -29,7 +29,7 @@ export function GithubKeysSection({ ownAgents }: { ownAgents: boolean }) {
   return (
     <section className="grid max-w-[620px] gap-3 border-t pt-5" aria-labelledby="studio-github-keys-title">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-[min(100%,20rem)] flex-1">
           <h3 id="studio-github-keys-title" className="font-medium">
             {t("githubKeys.title")}
           </h3>

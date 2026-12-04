@@ -146,7 +146,102 @@ const en = {
     license: "Apache 2.0",
     vulnerability: "Report a vulnerability",
     abuse: "Report abuse",
+    privacy: "Privacy",
+    support: "App support",
     independent: "An independent project, not affiliated with any other control panel vendor.",
+  },
+  privacy: {
+    title: "Privacy policy of the Opsifier app",
+    description:
+      "What the Opsifier app for iPhone and Android handles, where it sends it, and what it keeps on your phone. It collects nothing for us.",
+    lead: "The Opsifier app for iPhone and Android connects your phone to the Opsifier panels you run on your own servers. It collects no data for us, and none for anyone else.",
+    sections: [
+      {
+        title: "What the app sends, and where",
+        body: [
+          "The app talks only to the panel addresses you add. It sends them what you ask for, such as a list of services, logs or a deployment, over HTTPS and with the session the panel gave it.",
+          "Nothing goes to VOID, who publishes the app, or to anyone else: no analytics, no advertising, no crash reporting service.",
+        ],
+      },
+      {
+        title: "What stays on your phone",
+        body: [
+          "The address of each panel, the email of your account on it, your language and whether the lock is on.",
+          "Each panel's session is kept in the phone's secure storage, the Keychain on iPhone and the Keystore on Android. It opens only while the phone is unlocked and is never part of a backup.",
+        ],
+      },
+      {
+        title: "What your panel records",
+        body: [
+          "Your panel keeps its own records on your server: the actions you start from the app, and the phone among the places your account is signed in, with its model name and network address.",
+          "You can sign the phone out from the app, or from the panel's Settings, Authentication.",
+        ],
+      },
+      {
+        title: "Face ID, Touch ID and fingerprints",
+        body: [
+          "When you turn the lock on, the phone recognises your face or fingerprint itself. The app only learns whether it succeeded.",
+        ],
+      },
+      {
+        title: "Deleting your data",
+        body: [
+          "Signing out of a server in the app ends its session and deletes everything the app kept about it. Removing the app deletes the rest.",
+          "The app creates no account: accounts belong to your panel and its administrator.",
+        ],
+      },
+      {
+        title: "Children",
+        body: ["The app is meant for people who run servers. It is not directed at children."],
+      },
+      {
+        title: "Changes and contact",
+        body: [
+          "We update this page whenever the app changes what it handles. Questions go to the project's issue tracker on GitHub.",
+        ],
+      },
+    ],
+    contact: "Ask a question",
+    updated: "Last updated on 3 December 2026.",
+    back: "Back to the home page",
+  },
+  support: {
+    title: "Help with the Opsifier app",
+    description:
+      "How to sign the Opsifier app for iPhone and Android in to your panel, fix what usually goes wrong, and ask for help.",
+    lead: "The Opsifier app follows and runs the services of Opsifier panels you host yourself. Here is how to get started, and where to ask when something goes wrong.",
+    beforeTitle: "Before you start",
+    before: [
+      "An Opsifier panel reachable over HTTPS. Version 0.24 or later keeps the app signed in for 30 days at a time.",
+      "An account on that panel. The app creates none: ask the panel's administrator.",
+    ],
+    install: "Install Opsifier on a server",
+    signInTitle: "Signing in",
+    signIn: [
+      "In the app, choose Add a server and enter your panel's address.",
+      "The panel opens in your browser. Sign in there as usual, with your two-factor code if you use one.",
+      "Check that the panel shows the same code as the app, then approve. The app signs in by itself.",
+    ],
+    problemsTitle: "When something goes wrong",
+    problems: [
+      {
+        title: "No Opsifier panel answers at this address",
+        body: "Use the panel's https:// address, and check that your phone can reach it, on mobile data as well as on Wi-Fi.",
+      },
+      {
+        title: "Your session has ended",
+        body: "Sessions last 30 days and start over each day you use the app. Choose Sign in again to approve the phone once more.",
+      },
+      {
+        title: "A lost or stolen phone",
+        body: "From a computer, open your panel, go to Settings, Authentication, and sign the phone out in Where your account is signed in.",
+      },
+    ],
+    helpTitle: "Ask for help",
+    help: "Open an issue on GitHub with what you did and what you saw. Issues are public, so leave out addresses, names and anything secret.",
+    action: "Open an issue",
+    security: "Report a vulnerability privately",
+    back: "Back to the home page",
   },
   abuse: {
     title: "Report abuse of an opsifier.dev address",
@@ -371,7 +466,102 @@ const fr: Content = {
     license: "Apache 2.0",
     vulnerability: "Signaler une vulnérabilité",
     abuse: "Signaler un abus",
+    privacy: "Confidentialité",
+    support: "Aide de l'app",
     independent: "Un projet indépendant, sans lien avec un autre éditeur de panneau de contrôle.",
+  },
+  privacy: {
+    title: "Politique de confidentialité de l'app Opsifier",
+    description:
+      "Ce que l'app Opsifier pour iPhone et Android traite, où elle l'envoie et ce qu'elle garde sur votre téléphone. Elle ne collecte rien pour nous.",
+    lead: "L'app Opsifier pour iPhone et Android relie votre téléphone aux panneaux Opsifier que vous faites tourner sur vos propres serveurs. Elle ne collecte aucune donnée pour nous, ni pour personne d'autre.",
+    sections: [
+      {
+        title: "Ce que l'app envoie, et où",
+        body: [
+          "L'app ne parle qu'aux adresses de panneaux que vous ajoutez. Elle leur envoie ce que vous demandez, par exemple une liste de services, des logs ou un déploiement, en HTTPS et avec la session que le panneau lui a donnée.",
+          "Rien ne part chez VOID, qui publie l'app, ni chez personne d'autre : ni mesure d'audience, ni publicité, ni service de rapports de plantage.",
+        ],
+      },
+      {
+        title: "Ce qui reste sur votre téléphone",
+        body: [
+          "L'adresse de chaque panneau, l'e-mail de votre compte sur celui-ci, votre langue et l'état du verrou.",
+          "La session de chaque panneau est gardée dans le stockage sécurisé du téléphone : le trousseau sur iPhone, le Keystore sur Android. Elle ne s'ouvre que téléphone déverrouillé et n'entre jamais dans une sauvegarde.",
+        ],
+      },
+      {
+        title: "Ce que votre panneau enregistre",
+        body: [
+          "Votre panneau tient ses propres registres sur votre serveur : les actions que vous lancez depuis l'app, et le téléphone parmi les endroits où votre compte est connecté, avec son modèle et son adresse réseau.",
+          "Vous pouvez déconnecter le téléphone depuis l'app, ou depuis le panneau, dans Réglages, Authentification.",
+        ],
+      },
+      {
+        title: "Face ID, Touch ID et empreintes",
+        body: [
+          "Quand vous activez le verrou, c'est le téléphone qui reconnaît votre visage ou votre empreinte. L'app apprend seulement si c'est réussi.",
+        ],
+      },
+      {
+        title: "Supprimer vos données",
+        body: [
+          "Se déconnecter d'un serveur dans l'app ferme sa session et efface tout ce que l'app en gardait. Supprimer l'app efface le reste.",
+          "L'app ne crée aucun compte : les comptes appartiennent à votre panneau et à son administrateur.",
+        ],
+      },
+      {
+        title: "Enfants",
+        body: ["L'app s'adresse aux personnes qui gèrent des serveurs. Elle ne vise pas les enfants."],
+      },
+      {
+        title: "Changements et contact",
+        body: [
+          "Nous mettons cette page à jour dès que l'app change ce qu'elle traite. Les questions vont au suivi des tickets du projet sur GitHub.",
+        ],
+      },
+    ],
+    contact: "Poser une question",
+    updated: "Dernière mise à jour le 3 décembre 2026.",
+    back: "Retour à l'accueil",
+  },
+  support: {
+    title: "Aide pour l'app Opsifier",
+    description:
+      "Comment connecter l'app Opsifier pour iPhone et Android à votre panneau, régler ce qui coince le plus souvent et demander de l'aide.",
+    lead: "L'app Opsifier suit et pilote les services des panneaux Opsifier que vous hébergez vous-même. Voici comment démarrer, et où demander quand quelque chose ne va pas.",
+    beforeTitle: "Avant de commencer",
+    before: [
+      "Un panneau Opsifier joignable en HTTPS. À partir de la version 0.24, l'app reste connectée 30 jours d'affilée.",
+      "Un compte sur ce panneau. L'app n'en crée aucun : demandez à l'administrateur du panneau.",
+    ],
+    install: "Installer Opsifier sur un serveur",
+    signInTitle: "Se connecter",
+    signIn: [
+      "Dans l'app, choisissez Ajouter un serveur et indiquez l'adresse de votre panneau.",
+      "Le panneau s'ouvre dans votre navigateur. Connectez-vous comme d'habitude, avec votre code de double authentification si vous en avez un.",
+      "Vérifiez que le panneau affiche le même code que l'app, puis approuvez. L'app se connecte d'elle-même.",
+    ],
+    problemsTitle: "Quand quelque chose ne va pas",
+    problems: [
+      {
+        title: "Aucun panneau Opsifier ne répond à cette adresse",
+        body: "Utilisez l'adresse https:// du panneau, et vérifiez que votre téléphone peut le joindre, en données mobiles comme en Wi-Fi.",
+      },
+      {
+        title: "Votre session a pris fin",
+        body: "Les sessions durent 30 jours et repartent chaque jour où vous utilisez l'app. Choisissez Se reconnecter pour approuver le téléphone de nouveau.",
+      },
+      {
+        title: "Un téléphone perdu ou volé",
+        body: "Depuis un ordinateur, ouvrez votre panneau, allez dans Réglages, Authentification, et déconnectez le téléphone dans Où votre compte est connecté.",
+      },
+    ],
+    helpTitle: "Demander de l'aide",
+    help: "Ouvrez un ticket sur GitHub avec ce que vous avez fait et ce que vous avez vu. Les tickets sont publics : n'y mettez ni adresses, ni noms, ni rien de secret.",
+    action: "Ouvrir un ticket",
+    security: "Signaler une vulnérabilité en privé",
+    back: "Retour à l'accueil",
   },
   abuse: {
     title: "Signaler un abus sur une adresse opsifier.dev",

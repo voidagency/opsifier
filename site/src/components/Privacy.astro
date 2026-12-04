@@ -1,0 +1,38 @@
+---
+import { content, type Locale, REPOSITORY } from "../content";
+import Sprite from "./Sprite.astro";
+
+interface Props {
+  locale: Locale;
+}
+
+const { locale } = Astro.props;
+const t = content[locale];
+const home = locale === "en" ? "/" : "/fr/";
+---
+
+<Sprite />
+
+<article class="page wrap on-light">
+  <h1>{t.privacy.title}</h1>
+  <p class="page__lead">{t.privacy.lead}</p>
+
+  {
+    t.privacy.sections.map((section) => (
+      <>
+        <h2>{section.title}</h2>
+        {section.body.map((paragraph) => (
+          <p>{paragraph}</p>
+        ))}
+      </>
+    ))
+  }
+
+  <a class="btn btn--navy" href={`${REPOSITORY}/issues/new`} rel="noopener">
+    {t.privacy.contact}
+    <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12H20M14 6l6 6-6 6"></path></svg>
+  </a>
+
+  <p>{t.privacy.updated}</p>
+  <p class="page__back"><a href={home}>{t.privacy.back}</a></p>
+</article>

@@ -1,0 +1,35 @@
+import { QueryClientProvider } from "@tanstack/react-query";
+import { Stack } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import { I18nProvider, useT } from "../src/i18n/I18nProvider";
+import { LockGate } from "../src/lock/LockGate";
+import { queryClient } from "../src/state/query";
+import { useStackOptions } from "../src/ui/navigation";
+
+export default function RootLayout() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <I18nProvider>
+        <StatusBar style="auto" />
+        <LockGate>
+          <RootStack />
+        </LockGate>
+      </I18nProvider>
+    </QueryClientProvider>
+  );
+}
+
+function RootStack() {
+  const t = useT();
+  const options = useStackOptions();
+  return (
+    <Stack screenOptions={options}>
+      <Stack.Screen name="index" options={{ headerShown: false }} />
+      <Stack.Screen name="add-server" options={{ title: t("addServer.title"), presentation: "modal" }} />
+      <Stack.Screen name="servers" options={{ title: t("servers.title") }} />
+      <Stack.Screen name="[server]" options={{ headerShown: false }} />
+      <Stack.Screen name="auth/done" options={{ headerShown: false, animation: "none" }} />
+      <Stack.Screen name="+not-found" options={{ headerShown: false }} />
+    </Stack>
+  );
+}

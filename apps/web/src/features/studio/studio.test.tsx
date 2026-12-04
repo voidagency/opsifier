@@ -131,6 +131,7 @@ const base = (extra: FakeRoute = {}): FakeRoute => ({
   [`GET ${APP}`]: detail(),
   [`GET ${APP}/conversations/${CONVERSATION}/events`]: page(),
   "GET /studio/models": { active: "qwen-rtx", models: [QWEN] },
+  "GET /settings/studio/models": { models: [] },
   ...extra,
 });
 
@@ -1750,6 +1751,145 @@ describe("the Studio's settings", () => {
     );
     expect(await screen.findByText("voidagency")).toBeTruthy();
     expect(screen.queryByText(/github_pat_/)).toBeNull();
+  });
+
+  describe("models", () => {
+    const on = { ...settings, enabled: true };
+    const gateway = {
+      name: "qwen-35b",
+      model: "openai/Qwen/Qwen3.6-35B-A3B",
+      baseUrl: "https://ai-gateway.example.com/v1",
+      host: "ai-gateway.example.com",
+      private: false,
+      apiKeySet: true,
+      timeout: 900,
+      numRetries: 1,
+      maxInputTokens: 262_144,
+      connection: false,
+      default: true,
+    };
+    const rtx = {
+      ...gateway,
+      name: "qwen-rtx",
+      model: "openai/Qwen/Qwen3.6-27B",
+      baseUrl: "http://100.89.0.1:8000/v1",
+      host: "100.89.0.1",
+      private: true,
+      default: false,
+    };
+
+    /** Fills the dialog as someone adding Hamza's gateway would. */
+    const fillGateway = (dialog: HTMLElement) => {
+      fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "qwen-35b" } });
+      fireEvent.change(within(dialog).getByLabelText("Model"), {
+        target: { value: "openai/Qwen/Qwen3.6-35B-A3B" },
+      });
+      fireEvent.change(within(dialog).getByLabelText(/API address/), {
+        target: { value: "https://ai-gateway.example.com/v1" },
+      });
+      fireEvent.change(within(dialog).getByLabelText(/API key/), {
+        target: { value: "sk-gateway-0123456789" },
+      });
+      fireEvent.change(within(dialog).getByLabelText(/Context/), { target: { value: "262144" } });
+    };
+
+    it("adds a model once it answers, makes the first one the default, and never shows its key back", async () => {
+      const server = installFakeServer(
+        base({
+          "GET /settings/studio": on,
+          "POST /settings/studio/models/qwen-35b/check": { ok: true, message: null },
+          "PUT /settings/studio/models/qwen-35b": gateway,
+        }),
+      );
+      renderApp("/settings/server/studio");
+
+      expect(await screen.findByText(/No model yet/)).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Add a model" }));
+      const dialog = await screen.findByRole("dialog");
+      fillGateway(dialog);
+      server.set({ "GET /settings/studio/models": { models: [gateway] } });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+      const sent = {
+        model: "openai/Qwen/Qwen3.6-35B-A3B",
+        baseUrl: "https://ai-gateway.example.com/v1",
+        apiKey: "sk-gateway-0123456789",
+        timeout: 900,
+        numRetries: 1,
+        maxInputTokens: 262_144,
+      };
+      await waitFor(() =>
+        expect(server.calls.find((call) => call.method === "PUT")?.body).toEqual({
+          ...sent,
+          makeDefault: true,
+        }),
+      );
+      expect(server.calls.find((call) => call.path.endsWith("/check"))?.body).toEqual(sent);
+      expect(await screen.findByText("qwen-35b")).toBeTruthy();
+      expect(screen.getByText("Default")).toBeTruthy();
+      expect(screen.queryByText(/sk-gateway/)).toBeNull();
+    });
+
+    it("says what the model answered when it refuses, and saves anyway on request", async () => {
+      const server = installFakeServer(
+        base({
+          "GET /settings/studio": on,
+          "GET /settings/studio/models": { models: [rtx] },
+          "POST /settings/studio/models/qwen-35b/check": {
+            ok: false,
+            message: "Incorrect API key provided: ***",
+          },
+          "PUT /settings/studio/models/qwen-35b": gateway,
+        }),
+      );
+      renderApp("/settings/server/studio");
+
+      // The button waits for the list.
+      expect(await screen.findByText("qwen-rtx")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Add a model" }));
+      const dialog = await screen.findByRole("dialog");
+      fillGateway(dialog);
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+      expect(
+        await within(dialog).findByText(
+          "The model did not answer, nothing is saved: Incorrect API key provided: ***",
+        ),
+      ).toBeTruthy();
+      expect(server.calls.some((call) => call.method === "PUT")).toBe(false);
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save anyway" }));
+
+      await waitFor(() => expect(server.calls.some((call) => call.method === "PUT")).toBe(true));
+      expect(server.calls.filter((call) => call.path.endsWith("/check"))).toHaveLength(1);
+    });
+
+    it("tests a saved model as it is, and makes another one the default", async () => {
+      const server = installFakeServer(
+        base({
+          "GET /settings/studio": on,
+          "GET /settings/studio/models": { models: [gateway, rtx] },
+          "POST /settings/studio/models/qwen-rtx/check": { ok: true, message: null },
+          "POST /settings/studio/models/qwen-rtx/default": { name: "qwen-rtx" },
+        }),
+      );
+      renderApp("/settings/server/studio");
+
+      const row = (await screen.findByText("qwen-rtx")).closest("li") as HTMLElement;
+      fireEvent.click(within(row).getByRole("button", { name: "Test" }));
+      fireEvent.click(within(row).getByRole("button", { name: "Make default" }));
+
+      await waitFor(() =>
+        expect(server.calls.map((call) => `${call.method} ${call.path}`)).toEqual(
+          expect.arrayContaining([
+            "POST /settings/studio/models/qwen-rtx/check",
+            "POST /settings/studio/models/qwen-rtx/default",
+          ]),
+        ),
+      );
+      expect(
+        server.calls.find((call) => call.path === "/settings/studio/models/qwen-rtx/check")?.body,
+      ).toEqual({});
+    });
   });
 
   it("gives the projects still on the shared agent server their own, and says which could not move", async () => {

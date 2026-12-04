@@ -1,7 +1,17 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.6/schema.json",
   "files": {
-    "includes": ["**", "!**/dist", "!**/node_modules", "!research", "!site", "!**/drizzle/meta"]
+    "includes": [
+      "**",
+      "!**/dist",
+      "!**/node_modules",
+      "!research",
+      "!site",
+      "!**/drizzle/meta",
+      "!apps/mobile/.expo",
+      "!apps/mobile/ios",
+      "!apps/mobile/android"
+    ]
   },
   "formatter": {
     "indentStyle": "space",
@@ -13,5 +23,17 @@
     "rules": {
       "preset": "recommended"
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["apps/mobile/**"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noReactNativeRawText": { "level": "error", "options": { "skip": ["Muted"] } }
+          }
+        }
+      }
+    }
+  ]
 }

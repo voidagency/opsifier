@@ -246,7 +246,13 @@
     "studio_version_unsafe": "The project's own git settings run commands as files are read or written: the panel leaves its folder as it is.",
     "studio_version_busy": "The version shown is changing. Try again in a moment.",
     "studio_project_paused": "This project is on pause: resume it first.",
-    "server_address_configured": "The server's configuration sets its IP (OPSIFIER_SERVER_IP). To change it, run the installer again with --server-ip and the new IP."
+    "server_address_configured": "The server's configuration sets its IP (OPSIFIER_SERVER_IP). To change it, run the installer again with --server-ip and the new IP.",
+    "studio_model_connection": "This model's key and address come from a connection of the agent server: change them in its own interface.",
+    "studio_model_key_unreadable": "The agent server did not hand over this model's key, which saving would lose: give its key again.",
+    "studio_model_in_use": "An agent profile of the agent server works with this model ({{detail}}). Make another model the default, then try again.",
+    "studio_model_refused": "The agent server refused: {{detail}}",
+    "studio_model_invalid": "The agent server refuses these settings: {{detail}}",
+    "studio_model_agent_profile": "The model is the active one now, but the agent server would not give it to its agent profile: {{detail}}"
   },
   "retention": {
     "removed": "Removed",

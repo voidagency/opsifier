@@ -7,7 +7,7 @@ const isRecord = (value: unknown): value is Raw =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const text = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
 
-function hostOf(baseUrl: string | null): string | null {
+export function hostOf(baseUrl: string | null): string | null {
   if (baseUrl === null) {
     return null;
   }

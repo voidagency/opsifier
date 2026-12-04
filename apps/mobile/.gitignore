@@ -1,0 +1,18 @@
+# What Expo makes on this machine, and native projects EAS makes again for each build.
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+ios/
+android/
+
+# Signing material never belongs in the repository: EAS and the vault keep it.
+*.jks
+*.keystore
+*.p8
+*.p12
+*.key
+*.mobileprovision
+credentials.json
+google-services.json
+GoogleService-Info.plist

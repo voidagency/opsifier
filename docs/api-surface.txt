@@ -1,6 +1,6 @@
 # The public API, one fact per line. Generated: see apps/server/src/api-surface.test.ts.
 # Operation, then its inputs and each field of its answers (`!` means required).
-# documented-changes: 67
+# documented-changes: 68
 GET /api/v1/actions
   200 items![].actorEmail!: null|string
   200 items![].createdAt!: string
@@ -5566,6 +5566,81 @@ POST /api/v1/settings/studio/github-keys/{key}/check
   403
   404
   path key!: string
+GET /api/v1/settings/studio/models
+  200 models![].apiKeySet!: boolean
+  200 models![].baseUrl!: null|string
+  200 models![].connection!: boolean
+  200 models![].default!: boolean
+  200 models![].host!: null|string
+  200 models![].maxInputTokens!: integer|null
+  200 models![].model!: null|string
+  200 models![].name!: string
+  200 models![].numRetries!: integer|null
+  200 models![].private!: boolean
+  200 models![].timeout!: integer|null
+  401
+  403
+  409
+  503
+DELETE /api/v1/settings/studio/models/{model}
+  200 name!: string
+  400
+  401
+  403
+  409
+  503
+  path model!: string
+PUT /api/v1/settings/studio/models/{model}
+  200 apiKeySet!: boolean
+  200 baseUrl!: null|string
+  200 connection!: boolean
+  200 default!: boolean
+  200 host!: null|string
+  200 maxInputTokens!: integer|null
+  200 model!: null|string
+  200 name!: string
+  200 numRetries!: integer|null
+  200 private!: boolean
+  200 timeout!: integer|null
+  400
+  401
+  403
+  404
+  409
+  503
+  body apiKey: null|string
+  body baseUrl: null|string
+  body makeDefault: boolean
+  body maxInputTokens!: integer|null
+  body model!: string
+  body numRetries!: integer
+  body timeout!: integer|null
+  path model!: string
+POST /api/v1/settings/studio/models/{model}/check
+  200 message!: null|string
+  200 ok!: boolean
+  400
+  401
+  403
+  404
+  409
+  503
+  body apiKey: null|string
+  body baseUrl: null|string
+  body maxInputTokens: integer|null
+  body model: string
+  body numRetries: integer
+  body timeout: integer|null
+  path model!: string
+POST /api/v1/settings/studio/models/{model}/default
+  200 name!: string
+  400
+  401
+  403
+  404
+  409
+  503
+  path model!: string
 GET /api/v1/settings/two-factor
   200 accountsWithout!: integer
   200 canChange!: boolean

@@ -20,6 +20,7 @@ COPY packages/contract/package.json packages/contract/
 COPY packages/client/package.json packages/client/
 COPY packages/cli/package.json packages/cli/
 COPY packages/mcp/package.json packages/mcp/
+COPY apps/mobile/package.json apps/mobile/
 RUN bun install --frozen-lockfile --ignore-scripts
 COPY apps/server apps/server
 COPY apps/web apps/web

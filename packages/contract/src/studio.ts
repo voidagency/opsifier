@@ -405,6 +405,99 @@ export const studioModels = z.object({
 });
 export type StudioModels = z.infer<typeof studioModels>;
 
+/** A model's name on the agent server, as its profile there is called: `qwen-35b`. */
+export const studioModelName = z
+  .string()
+  .regex(
+    /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/,
+    "Letters, digits, dots, dashes and underscores, starting with a letter or a digit",
+  );
+
+export const studioModelPath = z.object({ model: studioModelName });
+
+/**
+ * One of the agent server's models, as Settings, Studio manages it: what the agent calls, where, and how
+ * long it waits for it. Its key goes in and never comes back: `apiKeySet` says whether it has one.
+ */
+export const studioModelSetting = z.object({
+  name: z.string(),
+  /** As LiteLLM names it, provider first: `openai/Qwen/Qwen3.6-35B-A3B` for a server that speaks OpenAI's API. */
+  model: z.string().nullable(),
+  baseUrl: z.string().nullable(),
+  host: z.string().nullable(),
+  /** Whether what the model is sent stays on private addresses. */
+  private: z.boolean(),
+  apiKeySet: z.boolean(),
+  /** Seconds the agent waits for each answer. Null waits as long as it takes. */
+  timeout: z.number().int().nullable(),
+  /** How many times the agent asks again after a call that failed. */
+  numRetries: z.number().int().nullable(),
+  /** The model's context, in tokens. Null leaves it to what the agent server knows of the model. */
+  maxInputTokens: z.number().int().nullable(),
+  /** Its key and address come from a provider connection, set in the agent server's own interface. */
+  connection: z.boolean(),
+  /** The model a conversation starts with when nobody chooses one. */
+  default: z.boolean(),
+});
+export type StudioModelSetting = z.infer<typeof studioModelSetting>;
+
+/** GET /api/v1/settings/studio/models */
+export const studioModelSettingList = z.object({ models: z.array(studioModelSetting) });
+export type StudioModelSettingList = z.infer<typeof studioModelSettingList>;
+
+const modelBaseUrl = z
+  .url("Enter a full URL")
+  .max(500, "Must be at most 500 characters")
+  .refine((value) => /^https?:\/\//i.test(value), "Must start with http:// or https://");
+
+const modelFields = {
+  model: z
+    .string()
+    .trim()
+    .min(1, "Required")
+    .max(200, "Must be at most 200 characters")
+    .regex(/^\S+$/, "A model name has no spaces"),
+  /** Left out, the model keeps its address. Null: the provider's own. */
+  baseUrl: modelBaseUrl.nullable().optional(),
+  /** Left out, the model keeps its key. Null removes it. */
+  apiKey: z
+    .string()
+    .trim()
+    .min(1, "Required")
+    .max(2000, "Must be at most 2000 characters")
+    .nullable()
+    .optional(),
+  timeout: z.number().int().min(1).max(86_400).nullable(),
+  numRetries: z.number().int().min(0).max(20),
+  maxInputTokens: z.number().int().min(1_000).max(10_000_000).nullable(),
+};
+
+/**
+ * PUT /api/v1/settings/studio/models/{model}: adds the model, or changes it. The key travels once, to
+ * the agent server, which keeps it encrypted.
+ */
+export const saveStudioModelRequest = z.strictObject({
+  ...modelFields,
+  /** Makes it the model conversations start with. */
+  makeDefault: z.boolean().optional(),
+});
+export type SaveStudioModelRequest = z.infer<typeof saveStudioModelRequest>;
+
+/**
+ * POST /api/v1/settings/studio/models/{model}/check: asks the model for one word, with what the body
+ * changes of its settings. An empty body checks the model as it is saved.
+ */
+export const checkStudioModelRequest = z.strictObject(modelFields).partial();
+export type CheckStudioModelRequest = z.infer<typeof checkStudioModelRequest>;
+
+/** What the model answered a check: `message` says why it failed, as the model's provider put it. */
+export const studioModelCheck = z.object({ ok: z.boolean(), message: z.string().nullable() });
+export type StudioModelCheck = z.infer<typeof studioModelCheck>;
+
+/** DELETE /api/v1/settings/studio/models/{model} and POST .../{model}/default */
+export const studioModelDone = z.object({ name: z.string() });
+export type StudioModelDone = z.infer<typeof studioModelDone>;
+
 /** GET .../conversations/{conversation}/events: the events after `after`, oldest first. */
 export const studioEventPage = z.object({
   items: z.array(studioEvent),
