@@ -5,6 +5,7 @@ import {
   isValidRoutePath,
 } from "@opsifier/contract";
 import { assertHostname, InvalidProxyInputError, PANEL_SERVICE } from "../../../core/proxy";
+import { exceptionRouters } from "./exceptions";
 import { type CompiledMiddlewares, routerMiddlewares } from "./middlewares";
 
 export interface DomainInput {
@@ -30,6 +31,8 @@ export interface DomainInput {
   middlewares?: readonly string[];
   /** Where a Compose stack's domain goes instead of the service. Null until a child is chosen. */
   upstreamHost?: string | null;
+  /** An exception of the service names this whole domain: its routes never ask for its basic auth. */
+  skipBasicAuth?: boolean;
 }
 
 export interface ProxyRouter {
@@ -55,6 +58,8 @@ export interface DomainsInput {
   /** A stopped service keeps its routers but has no servers, so its domains answer 503. */
   stopped: boolean;
   middlewares: CompiledMiddlewares;
+  /** The conditions under which a request reaches the service without its basic auth. */
+  exceptions?: readonly string[];
 }
 
 export interface CompiledDomains {
@@ -68,8 +73,16 @@ export interface CompiledDomains {
 
 const CERT_RESOLVER = "letsencrypt";
 
-/** Under every exact host's default priority, which is its rule's length (30 at the very least). */
-const WILDCARD_PRIORITY_CEILING = 29;
+/**
+ * A route's twins sit one notch over it, for an exception of its service or an exemption from the
+ * server's gate, and the exemption of a twin one more. A deeper path starts above all three.
+ */
+const WILDCARD_PRIORITY_STEP = 3;
+/**
+ * Under every exact host's default priority, which is its rule's length (30 at the very least), with
+ * the two notches of a route's twins on top.
+ */
+const WILDCARD_PRIORITY_CEILING = 27;
 /** Above the protected server's robots.txt for any host, which sits one notch over the catch-all. */
 const WILDCARD_PRIORITY_FLOOR = 3;
 
@@ -121,10 +134,14 @@ export const routeRule = (host: string, path: string, wildcard: boolean): string
 
 /**
  * Deeper paths win among wildcards, and every wildcard ranks below every exact host. Only a path
- * nested under another can ever compete with it, so depth ranks them without running out of numbers.
+ * nested under another can ever compete with it, so depth ranks them. Paths eight levels deep or more
+ * share the ceiling.
  */
 export const wildcardPriority = (path: string): number =>
-  Math.min(WILDCARD_PRIORITY_FLOOR + pathBase(path).split("/").length - 1, WILDCARD_PRIORITY_CEILING);
+  Math.min(
+    WILDCARD_PRIORITY_FLOOR + WILDCARD_PRIORITY_STEP * (pathBase(path).split("/").length - 1),
+    WILDCARD_PRIORITY_CEILING,
+  );
 
 /** The middleware that takes a route's path off the request. Null when there is nothing to take off. */
 export function stripPathMiddleware(
@@ -189,6 +206,7 @@ export function compileDomains({
   domains,
   stopped,
   middlewares,
+  exceptions = [],
 }: DomainsInput): CompiledDomains {
   const routers: Record<string, ProxyRouter> = {};
   const services: Record<string, ProxyService> = {};
@@ -217,23 +235,35 @@ export function compileDomains({
       domainSpecific.push(prefix);
     }
 
-    const chain = (entry: "http" | "https") =>
-      routerMiddlewares(domain, entry, middlewares, { stopped, domainSpecific });
+    const auth = middlewares.auth !== null && domain.skipBasicAuth !== true;
+    const chain = (entry: "http" | "https", withAuth = auth) =>
+      routerMiddlewares(domain, entry, middlewares, { stopped, domainSpecific, withAuth });
+    // Each route first, then the twins that let its exceptions through, which are only ever narrower.
+    const add = (router: string, entry: "http" | "https", route: ProxyRouter) => {
+      routers[router] = route;
+      if (auth && exceptions.length > 0) {
+        Object.assign(routers, exceptionRouters(router, route, chain(entry, false), exceptions));
+      }
+    };
 
-    routers[`http-${name}`] = withOptional({ rule, entryPoints: ["web"], service }, domain, chain("http"));
+    add(`http-${name}`, "http", withOptional({ rule, entryPoints: ["web"], service }, domain, chain("http")));
     if (domain.https) {
-      routers[`https-${name}`] = withOptional(
-        {
-          rule,
-          entryPoints: ["websecure"],
-          service,
-          tls: {
-            certResolver: domain.certificateResolver ?? CERT_RESOLVER,
-            domains: [{ main: certificateHost }],
+      add(
+        `https-${name}`,
+        "https",
+        withOptional(
+          {
+            rule,
+            entryPoints: ["websecure"],
+            service,
+            tls: {
+              certResolver: domain.certificateResolver ?? CERT_RESOLVER,
+              domains: [{ main: certificateHost }],
+            },
           },
-        },
-        domain,
-        chain("https"),
+          domain,
+          chain("https"),
+        ),
       );
     }
     const transport = upstreamTransport(domain);

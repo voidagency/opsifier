@@ -153,6 +153,8 @@ export interface DomainDialogProps {
   onSaved: () => Promise<unknown>;
   /** For a Compose stack: the children a domain can reach. */
   composeServices?: readonly string[];
+  /** An exception of the service's basic auth names the domain being edited. */
+  exempt?: boolean;
 }
 
 const COMPOSE_NONE = "__none__";
@@ -164,6 +166,7 @@ function DomainForm({
   onOpenChange,
   onSaved,
   composeServices,
+  exempt = false,
 }: Omit<DomainDialogProps, "open">) {
   const { t } = useTranslation(["service-domains", "common", "compose"]);
   const [tab, setTab] = useState<Name>("details");
@@ -231,6 +234,12 @@ function DomainForm({
     "upstreamCa",
   ];
 
+  // An exception that names this domain goes with its name: under another one, it asks again.
+  const dropsException =
+    exempt &&
+    domain !== undefined &&
+    (form.values.host.trim().toLowerCase() !== domain.host || form.values.wildcard !== domain.wildcard);
+
   return (
     <Dialog
       open
@@ -284,6 +293,7 @@ function DomainForm({
                 autoCapitalize="none"
               />
             </Field>
+            {dropsException && <FormBanner tone="warning">{t("dialog.exceptionDropped")}</FormBanner>}
             <Field label={t("dialog.path")} hint={t("dialog.pathHint")} error={errors.path}>
               <Input
                 {...form.field("path")}
@@ -454,6 +464,7 @@ function DomainForm({
             {form.values.wildcard && form.values.https && (
               <FormBanner tone="warning">{t("dialog.wildcardUnverified")}</FormBanner>
             )}
+            {dropsException && <FormBanner tone="warning">{t("dialog.exceptionDropped")}</FormBanner>}
           </TabsContent>
         </Tabs>
       </div>

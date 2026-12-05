@@ -1,6 +1,6 @@
 {
   "title": "Basic authentication",
-  "description": "Ask visitors for a name and password on every domain of this service. It takes effect at once. Passwords are kept encrypted, and the activity log notes who shows one.",
+  "description": "Ask visitors for a name and password on every domain of this service, unless an exception lets them through. It takes effect at once. Passwords are kept encrypted, and the activity log notes who shows one.",
   "add": "Add a user",
   "edit": "Edit this user",
   "delete": "Remove this user",
@@ -33,8 +33,48 @@
     "passwordKeep": "Leave empty to keep the current password.",
     "usernameHint": "The name visitors sign in with."
   },
+  "exceptions": {
+    "title": "Exceptions",
+    "description": "Let some requests through without the password, such as the forms a front end sends, or a whole domain. One matching exception is enough.",
+    "warning": "Lets requests through without the password",
+    "empty": "No exceptions: every request asks for the password.",
+    "idle": "With no users, the service asks for no password of its own, so these exceptions change nothing.",
+    "gateNote": "This server is not in production, so these requests are still asked for the server's own password. An administrator can let them past it too, under Settings › Purpose › Exemptions.",
+    "gateLink": "Open the exemptions",
+    "add": "Add an exception",
+    "added": "Exception added",
+    "kind": "Type",
+    "kindHint": "An HTTP method on a path, a path, the visitor's address, or a whole domain.",
+    "kinds": {
+      "method": "Method",
+      "path": "Path",
+      "ip": "IP range",
+      "domain": "Domain"
+    },
+    "hints": {
+      "method": "POST for forms, and OPTIONS for the check a browser makes before sending one to another site.",
+      "path": "Exactly this path, or everything under it with /webform/*.",
+      "ip": "An address, or a range such as 203.0.113.0/24.",
+      "domain": "Every request to this domain, whatever its path."
+    },
+    "methodPath": "On the path",
+    "methodPathHint": "A method only gets through on one path: most sites answer any method with their pages. For example /webform_rest/* for webforms.",
+    "domainPlaceholder": "Choose a domain",
+    "noDomains": "No domain left to choose",
+    "domainGone": "Deleted domain",
+    "remove": "Remove this exception",
+    "removeTitle": "Remove this exception?",
+    "removeDescription": "{{value}} will ask for the password again.",
+    "removeConfirm": "Remove",
+    "removed": "Exception removed"
+  },
   "errors": {
     "username": "Enter a username with no spaces or colons.",
-    "password": "Enter a password of up to 72 bytes."
+    "password": "Enter a password of up to 72 bytes.",
+    "method": "Choose a method.",
+    "methodPath": "Enter the path this method gets through on, such as /webform or /webform/*.",
+    "path": "Enter a path such as /webform, or /webform/* for everything under it.",
+    "ip": "Enter an address or a range such as 203.0.113.0/24, no wider than /8.",
+    "domain": "Choose one of this service's domains."
   }
 }

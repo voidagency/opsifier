@@ -1,17 +1,22 @@
-import type {
-  BasicAuthEntry,
-  CreateBasicAuthRequest,
-  RevealedSecret,
-  StoredBasicAuthEntry,
-  UpdateBasicAuthRequest,
+import {
+  type BasicAuthEntry,
+  type BasicAuthException,
+  type CreateBasicAuthExceptionRequest,
+  type CreateBasicAuthRequest,
+  MAX_BASIC_AUTH_EXCEPTIONS,
+  type RevealedSecret,
+  type StoredBasicAuthEntry,
+  type StoredBasicAuthException,
+  type UpdateBasicAuthRequest,
 } from "@opsifier/contract";
 import bcrypt from "bcryptjs";
 import { nanoid } from "nanoid";
 import type { AppDeps } from "../../../core/context";
-import { conflict, notFound } from "../../../core/errors";
+import { badRequest, conflict, notFound } from "../../../core/errors";
 import { saveServiceSpec } from "../../services/repo";
 import { requireService, type ServiceTarget, writeProxyConfig } from "../../services/service";
-import { BASIC_AUTH_PASSWORD_CONTEXT } from "../../services/spec";
+import { type AppServiceSpec, BASIC_AUTH_PASSWORD_CONTEXT } from "../../services/spec";
+import { externalUrl, listDomainRows } from "../domains/service";
 
 /** Traefik checks this cost on every request, so it stays as low as bcrypt's usual default. */
 const BCRYPT_COST = 10;
@@ -22,12 +27,19 @@ const toEntry = ({ id, username, sealedPassword }: StoredBasicAuthEntry): BasicA
   revealable: sealedPassword !== null,
 });
 
-async function apply(deps: AppDeps, target: ServiceTarget, basicAuth: StoredBasicAuthEntry[]): Promise<void> {
+async function save(
+  deps: AppDeps,
+  target: ServiceTarget,
+  change: Pick<AppServiceSpec, "basicAuth"> | Pick<AppServiceSpec, "basicAuthExceptions">,
+): Promise<void> {
   const record = requireService(deps, target);
-  const spec = { ...record.spec, basicAuth };
+  const spec = { ...record.spec, ...change };
   saveServiceSpec(deps.db, target.projectName, target.serviceName, spec, new Date(deps.now()));
   await writeProxyConfig(deps, target, spec);
 }
+
+const apply = (deps: AppDeps, target: ServiceTarget, basicAuth: StoredBasicAuthEntry[]): Promise<void> =>
+  save(deps, target, { basicAuth });
 
 /** The hash for Traefik, and the password sealed so that it can be shown again. */
 async function protect(
@@ -144,4 +156,75 @@ export function revealBasicAuthPassword(
     actorEmail,
   });
   return { value };
+}
+
+/** The address of each of the service's domains, by id, as its Domains tab shows it. */
+function domainAddresses(deps: AppDeps, target: ServiceTarget): Map<string, string> {
+  return new Map(listDomainRows(deps.db, target).map((row) => [row.id, externalUrl(row)]));
+}
+
+const toException = (
+  exception: StoredBasicAuthException,
+  domains: ReadonlyMap<string, string>,
+): BasicAuthException => ({
+  ...exception,
+  domain: exception.kind === "domain" ? (domains.get(exception.value) ?? null) : null,
+});
+
+export function listBasicAuthExceptions(deps: AppDeps, target: ServiceTarget): BasicAuthException[] {
+  const domains = domainAddresses(deps, target);
+  return requireService(deps, target).spec.basicAuthExceptions.map((exception) =>
+    toException(exception, domains),
+  );
+}
+
+const DUPLICATE = "This exception is already in the list";
+const NOT_A_DOMAIN = "Choose one of this service's domains";
+
+/** Applied at once: the proxy lets these requests through without the service's basic auth. */
+export async function addBasicAuthException(
+  deps: AppDeps,
+  target: ServiceTarget,
+  request: CreateBasicAuthExceptionRequest,
+): Promise<BasicAuthException> {
+  const current = requireService(deps, target).spec.basicAuthExceptions;
+  const domains = domainAddresses(deps, target);
+  if (request.kind === "domain" && !domains.has(request.value)) {
+    throw badRequest("basic_auth_exception_domain", `${NOT_A_DOMAIN}.`, { value: NOT_A_DOMAIN });
+  }
+  const path = request.kind === "method" ? request.path : undefined;
+  if (
+    current.some(
+      (exception) =>
+        exception.kind === request.kind && exception.value === request.value && exception.path === path,
+    )
+  ) {
+    throw conflict("basic_auth_exception_exists", DUPLICATE, { value: DUPLICATE });
+  }
+  if (current.length >= MAX_BASIC_AUTH_EXCEPTIONS) {
+    throw conflict(
+      "basic_auth_exceptions_full",
+      `A service can have at most ${MAX_BASIC_AUTH_EXCEPTIONS} exceptions.`,
+    );
+  }
+  const exception: StoredBasicAuthException = {
+    id: nanoid(),
+    kind: request.kind,
+    value: request.value,
+    ...(path === undefined ? {} : { path }),
+  };
+  await save(deps, target, { basicAuthExceptions: [...current, exception] });
+  return toException(exception, domains);
+}
+
+export async function deleteBasicAuthException(
+  deps: AppDeps,
+  target: ServiceTarget,
+  id: string,
+): Promise<void> {
+  const current = requireService(deps, target).spec.basicAuthExceptions;
+  if (!current.some((exception) => exception.id === id)) {
+    throw notFound("This exception does not exist.");
+  }
+  await save(deps, target, { basicAuthExceptions: current.filter((exception) => exception.id !== id) });
 }

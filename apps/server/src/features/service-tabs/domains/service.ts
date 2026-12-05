@@ -18,6 +18,7 @@ const DEFAULT_PORT = 80;
 
 export const toCompileDomains = (rows: readonly DomainRow[]): CompileDomain[] =>
   rows.map((row) => ({
+    id: row.id,
     host: row.host,
     path: row.path,
     stripPath: row.stripPath,

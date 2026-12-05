@@ -21,6 +21,7 @@ import {
 import { useOpenSite } from "../../../server-purpose/open-site";
 import { DomainProtectionLamp } from "../../../server-purpose/ProtectionIndicator";
 import { domainsQuery, serviceKey, useServiceParams } from "../../api";
+import { basicAuthExceptionsQuery } from "../security/api";
 import { domainsApi, domainTlsQuery } from "./api";
 import { DomainDialog } from "./DomainDialog";
 
@@ -63,12 +64,15 @@ function CertificateState({ domain, tls }: { domain: DomainEntry; tls: DomainTls
 function DomainRow({
   domain,
   tls,
+  exempt,
   onEdit,
   onDelete,
   onMakePrimary,
 }: {
   domain: DomainEntry;
   tls: DomainTlsState | undefined;
+  /** An exception of the service's basic auth names this domain. */
+  exempt: boolean;
   onEdit: () => void;
   onDelete: () => void;
   onMakePrimary: () => void;
@@ -108,6 +112,7 @@ function DomainRow({
           {!domain.https && <span className="text-xs whitespace-nowrap text-muted">{t("httpOnly")}</span>}
           {domain.wildcard && <Badge tone="accent">{t("wildcard")}</Badge>}
           {domain.stripPath && domain.path !== "/" && <Badge>{t("pathStripped")}</Badge>}
+          {exempt && <Badge>{t("noBasicAuth")}</Badge>}
         </span>
         <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
           <span aria-hidden="true">→</span>
@@ -160,6 +165,12 @@ export function DomainsTab({ composeServices }: { composeServices?: readonly str
       ),
     [tls],
   );
+  // The domains an exception spares the service's basic auth. A role that can't read them sees none.
+  const { data: exceptions } = useQuery(basicAuthExceptionsQuery(project, service));
+  const exempt = useMemo(
+    () => new Set(exceptions?.exceptions.flatMap(({ kind, value }) => (kind === "domain" ? [value] : []))),
+    [exceptions],
+  );
   const [pending, setPending] = useState<Pending | null>(null);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: serviceKey(project, service) });
@@ -208,12 +219,14 @@ export function DomainsTab({ composeServices }: { composeServices?: readonly str
                 key={domain.id}
                 domain={domain}
                 tls={tlsById.get(domain.id)}
+                exempt={exempt.has(domain.id)}
                 onEdit={() => setPending({ kind: "edit", domain })}
                 onDelete={() => setPending({ kind: "delete", domain })}
                 onMakePrimary={() => setPending({ kind: "primary", domain })}
               />
             ))}
           </ul>
+          <p className="max-w-[640px] text-xs text-muted">{t("internalHint")}</p>
           <div>{add}</div>
         </div>
       )}
@@ -223,6 +236,7 @@ export function DomainsTab({ composeServices }: { composeServices?: readonly str
         project={project}
         service={service}
         domain={pending?.kind === "edit" ? pending.domain : undefined}
+        exempt={pending?.kind === "edit" && exempt.has(pending.domain.id)}
         composeServices={composeServices}
         onOpenChange={(open) => {
           if (!open) {

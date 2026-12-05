@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { BASE_FILE, renderBaseConfig } from "../../../core/proxy";
+import { BASE_FILE, NO_METHOD_OVERRIDE_MIDDLEWARE, renderBaseConfig } from "../../../core/proxy";
+import { compileDomains } from "./domains";
+import { compileMiddlewares } from "./middlewares";
 import {
   auditRoutingFiles,
   EXEMPT_ROUTER_PREFIX,
@@ -430,8 +432,8 @@ describe("the gate remembering a browser", () => {
 });
 
 describe("exemptions", () => {
-  const withExemption = (kind: "path" | "ip", value: string) =>
-    protect(appConfig(), { ...on, exemptions: [{ kind, value }] });
+  const withExemption = (kind: "path" | "ip" | "method", value: string, path?: string) =>
+    protect(appConfig(), { ...on, exemptions: [{ kind, value, ...(path === undefined ? {} : { path }) }] });
 
   it("adds a route for an exact path that needs no credentials but keeps the header", () => {
     const { http } = withExemption("path", "/healthz");
@@ -454,6 +456,27 @@ describe("exemptions", () => {
     ).toBe(`(${rule}) && ClientIP(\`203.0.113.0/24\`)`);
   });
 
+  it("adds a route for a method on its path, without the method override headers", () => {
+    expect(
+      withExemption("method", "POST", "/webform/*").http.routers[`${EXEMPT_ROUTER_PREFIX}https-shop_web-0-0`],
+    ).toMatchObject({
+      rule: `(${rule}) && (Method(\`POST\`) && PathPrefix(\`/webform/\`))`,
+      middlewares: [NOINDEX_MIDDLEWARE, NO_METHOD_OVERRIDE_MIDDLEWARE, "opsifier-error-bad-gateway"],
+    });
+  });
+
+  it.each([
+    ["a method it does not know", "post", "/webform/*"],
+    ["a method on no path", "POST", undefined],
+    ["a method on the whole site", "POST", "/*"],
+  ])("adds no route for %s", (_case, value, path) => {
+    expect(
+      Object.keys(withExemption("method", value, path).http.routers).filter((name) =>
+        name.startsWith(EXEMPT_ROUTER_PREFIX),
+      ),
+    ).toEqual([]);
+  });
+
   it("stays above a wildcard's priority by one, not by the length of its rule", () => {
     const { http } = protect(
       { http: { routers: { w: { rule: "HostRegexp(`^x$`)", priority: 5, service: "s" } } } },
@@ -467,6 +490,163 @@ describe("exemptions", () => {
     const { http } = withExemption("path", "/`) || Host(`evil");
 
     expect(Object.keys(http.routers).filter((name) => name.startsWith(EXEMPT_ROUTER_PREFIX))).toEqual([]);
+  });
+});
+
+describe("a service's own exceptions behind the gate", () => {
+  const AUTH = "opsifier-auth-shop_web";
+  const CLIENT_HASH = `$2b$10$${"s".repeat(53)}`;
+  const CLIENT = `client:${CLIENT_HASH}`;
+  const TWIN = "opsifier-except-https-shop_web-0";
+  const POST_WEBFORM = "(Method(`POST`) && PathPrefix(`/webform/`))";
+  const TOKEN = "d".repeat(64);
+  const remembering: ProtectionPlan = {
+    ...on,
+    remember: { address: "http://opsifier:3000/api/proxy-pages/gate", tokensFor: () => [TOKEN] },
+  };
+
+  /** A service's routing file as the panel writes it: its own users, and requests they don't apply to. */
+  const service = (options: { exceptions?: string[]; frontDomain?: boolean } = {}) => {
+    const middlewares = compileMiddlewares({
+      qualifiedName: "shop_web",
+      basicAuth: [{ id: "u", username: "client", passwordHash: CLIENT_HASH }],
+    });
+    const compiled = compileDomains({
+      qualifiedName: "shop_web",
+      domains: [{ host: HOST, path: "/", port: 80, https: true, skipBasicAuth: options.frontDomain }],
+      stopped: false,
+      middlewares,
+      exceptions: options.exceptions ?? [POST_WEBFORM],
+    });
+    return {
+      http: {
+        routers: compiled.routers,
+        services: compiled.services,
+        middlewares: { ...middlewares.definitions, ...compiled.middlewares },
+      },
+    };
+  };
+  const passTwins = (routers: Record<string, unknown>) =>
+    Object.keys(routers).filter(
+      (name) => name.startsWith(PASS_ROUTER_PREFIX) || name.startsWith(PASS_BASIC_ROUTER_PREFIX),
+    );
+
+  it("lets the service's users past the gate where an exception spares them, and takes their password off there", () => {
+    const { http } = protect(service());
+    const routeGate = `${GATE_MIDDLEWARE}-https-shop_web-0`;
+    const twinGate = `${GATE_MIDDLEWARE}-${TWIN}`;
+
+    expect(http.routers["https-shop_web-0"]?.middlewares).toEqual([
+      NOINDEX_MIDDLEWARE,
+      routeGate,
+      "opsifier-error-bad-gateway",
+      AUTH,
+    ]);
+    expect(http.middlewares?.[routeGate]).toMatchObject({
+      basicAuth: { users: ["alice:$2y$10$hash", CLIENT], removeHeader: false },
+    });
+    expect(http.routers[TWIN]?.middlewares).toEqual([
+      NOINDEX_MIDDLEWARE,
+      twinGate,
+      NO_METHOD_OVERRIDE_MIDDLEWARE,
+      "opsifier-error-bad-gateway",
+    ]);
+    expect(http.middlewares?.[twinGate]).toMatchObject({
+      basicAuth: { users: ["alice:$2y$10$hash", CLIENT], removeHeader: true },
+    });
+  });
+
+  it("strips back to what the panel wrote, and protecting twice changes nothing", () => {
+    const once = protect(service());
+
+    expect(protect(once)).toEqual(once);
+    expect(stripProtection(once)).toEqual(service());
+  });
+
+  it("asks for no password at all where both an exception and an exemption let a request through", () => {
+    const { http } = protect(service(), {
+      ...on,
+      exemptions: [{ kind: "method", value: "POST", path: "/webform/*" }],
+    });
+
+    expect(http.routers[`${EXEMPT_ROUTER_PREFIX}${TWIN}-0`]).toMatchObject({
+      rule: `((${rule}) && (${POST_WEBFORM})) && ${POST_WEBFORM}`,
+      priority: rule.length + 2,
+      middlewares: [NOINDEX_MIDDLEWARE, NO_METHOD_OVERRIDE_MIDDLEWARE, "opsifier-error-bad-gateway"],
+    });
+    // The exemption alone still leaves the service's own password, one step lower.
+    expect(http.routers[`${EXEMPT_ROUTER_PREFIX}https-shop_web-0-0`]).toMatchObject({
+      priority: rule.length + 1,
+      middlewares: [NOINDEX_MIDDLEWARE, NO_METHOD_OVERRIDE_MIDDLEWARE, "opsifier-error-bad-gateway", AUTH],
+    });
+  });
+
+  it("on a domain an exception names, accepts the service's users at the gate and still remembers browsers", () => {
+    const { http } = protect(service({ frontDomain: true, exceptions: [] }), remembering);
+    const gate = `${GATE_MIDDLEWARE}-https-shop_web-0`;
+
+    expect(http.routers["https-shop_web-0"]?.middlewares).toEqual([
+      NOINDEX_MIDDLEWARE,
+      gate,
+      "opsifier-error-bad-gateway",
+    ]);
+    expect(http.middlewares?.[gate]).toMatchObject({
+      basicAuth: { users: ["alice:$2y$10$hash", CLIENT], removeHeader: true },
+    });
+    expect(http.routers[`${PASS_ROUTER_PREFIX}https-shop_web-0`]?.middlewares).toEqual([
+      NOINDEX_MIDDLEWARE,
+      "opsifier-error-bad-gateway",
+    ]);
+    expect(http.routers[`${PASS_BASIC_ROUTER_PREFIX}https-shop_web-0`]?.middlewares).toEqual([
+      NOINDEX_MIDDLEWARE,
+      GATE_STRIP_MIDDLEWARE,
+      "opsifier-error-bad-gateway",
+    ]);
+  });
+
+  it("gives an exception's twin no cookie twin, its rule naming no one host for certain", () => {
+    const { http } = protect(service(), remembering);
+
+    expect(passTwins(http.routers)).toEqual([]);
+    expect(soleHost(http.routers[TWIN]?.rule ?? "")).toBeNull();
+  });
+
+  it("counts a twin on its route's domain in the audit, and open once its gate is gone", () => {
+    const base = { file: BASE_FILE, config: protectBaseConfig({ http: { routers: {} } }, on) };
+    const config = protect(service({ exceptions: [POST_WEBFORM, "PathPrefix(`/api/`)"] }), {
+      ...on,
+      exemptions: [{ kind: "method", value: "OPTIONS", path: "/api/*" }],
+    });
+
+    expect(auditRoutingFiles([base, { file: "shop__web.yaml", config }], true).domains).toEqual([
+      { host: HOST, path: "/", wildcard: false, file: "shop__web.yaml", protected: true },
+    ]);
+
+    const twin = config.http.routers[TWIN];
+    if (twin !== undefined) {
+      twin.middlewares = [NOINDEX_MIDDLEWARE, "opsifier-error-bad-gateway"];
+    }
+    expect(auditRoutingFiles([base, { file: "shop__web.yaml", config }], true).domains).toEqual([
+      { host: HOST, path: "/", wildcard: false, file: "shop__web.yaml", protected: false },
+    ]);
+  });
+
+  it("counts a route named like a twin on its own domain when its rule is not its route's", () => {
+    const base = { file: BASE_FILE, config: protectBaseConfig({ http: { routers: {} } }, on) };
+    const config = protect(service({ exceptions: ["PathPrefix(`/api/`)"] }), on);
+    config.http.routers[TWIN] = {
+      ...config.http.routers[TWIN],
+      rule: "Host(`other.example.test`) && PathPrefix(`/`)",
+      middlewares: [NOINDEX_MIDDLEWARE, "opsifier-error-bad-gateway"],
+    } as (typeof config.http.routers)[string];
+
+    expect(auditRoutingFiles([base, { file: "shop__web.yaml", config }], true).domains).toContainEqual({
+      host: "other.example.test",
+      path: "/",
+      wildcard: false,
+      file: "shop__web.yaml",
+      protected: false,
+    });
   });
 });
 

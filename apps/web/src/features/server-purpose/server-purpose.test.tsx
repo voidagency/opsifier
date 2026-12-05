@@ -353,6 +353,44 @@ describe("the settings page", () => {
     expect(server.calls.filter((call) => call.method === "POST")).toHaveLength(0);
   });
 
+  it("offers the methods from a list, starting on POST, and sends one with the path it is limited to", async () => {
+    const { server } = await open({
+      "GET /server-purpose": state(),
+      "POST /server-purpose/allowlist": {
+        id: "e3",
+        project: "shop",
+        service: "web",
+        kind: "method",
+        value: "POST",
+        path: "/webform/*",
+        createdAt: "2026-01-01T00:00:00.000Z",
+      },
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Method" }));
+    expect(screen.getByRole("combobox", { name: "Method" }).textContent).toBe("POST");
+    fireEvent.click(screen.getByRole("combobox", { name: "Service" }));
+    fireEvent.click(await screen.findByRole("option", { name: "shop/web" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add an exemption" }));
+
+    // A method alone would open every page of most sites: it needs its path.
+    expect(await screen.findByText(/Enter the path this method gets through on/)).toBeTruthy();
+    expect(server.calls.some((call) => call.method === "POST")).toBe(false);
+
+    fireEvent.change(screen.getByLabelText("On the path"), { target: { value: "/webform/*" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add an exemption" }));
+
+    await waitFor(() =>
+      expect(server.calls.find((call) => call.method === "POST")?.body).toEqual({
+        project: "shop",
+        service: "web",
+        kind: "method",
+        value: "POST",
+        path: "/webform/*",
+      }),
+    );
+  });
+
   it("explains certificate logs without recommending a wildcard nobody has verified", async () => {
     await open({ "GET /server-purpose": state() });
 

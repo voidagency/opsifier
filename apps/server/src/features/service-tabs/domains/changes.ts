@@ -8,7 +8,7 @@ import { badRequest, conflict, notFound } from "../../../core/errors";
 import { assertHostAvailableForPanel } from "../../server/panel-host";
 import { compileService } from "../../services/compile";
 import { builtImageName } from "../../services/compile/names";
-import { findService, listServiceRecords, type ServiceRecord } from "../../services/repo";
+import { findService, listServiceRecords, type ServiceRecord, saveServiceSpec } from "../../services/repo";
 import { assertRuntimeCertain } from "../../services/runtime-state";
 import { requireProject, requireService, type ServiceTarget, writeProxyConfig } from "../../services/service";
 import { findRedirectLoop } from "../redirects/loops";
@@ -209,6 +209,10 @@ export async function updateDomain(
       assertRouteFree(tx, target, fields, id);
     }
     updateDomainRow(tx, id, { ...toColumns(fields), updatedAt: now });
+    // An exception names the domain as it was: under another name, it starts out asking again.
+    if (current.host !== fields.host || current.wildcard !== fields.wildcard) {
+      forgetDomainExceptions(tx, target, id, now);
+    }
     if (!sameRoute(current, fields) || current.https !== fields.https) {
       assertNoRedirectLoop(tx, target, fields);
     }
@@ -220,6 +224,25 @@ export async function updateDomain(
   return toEntry(row);
 }
 
+/**
+ * A basic auth exception that names a domain goes with that domain, and with its name when that
+ * changes, so that a domain added or renamed later starts out asking for the service's password.
+ */
+function forgetDomainExceptions(tx: DbHandle, target: ServiceTarget, id: string, now: Date): void {
+  const record = findService(tx, target.projectName, target.serviceName);
+  const exceptions = record?.spec.basicAuthExceptions ?? [];
+  const kept = exceptions.filter((exception) => !(exception.kind === "domain" && exception.value === id));
+  if (record !== undefined && kept.length !== exceptions.length) {
+    saveServiceSpec(
+      tx,
+      target.projectName,
+      target.serviceName,
+      { ...record.spec, basicAuthExceptions: kept },
+      now,
+    );
+  }
+}
+
 export async function deleteDomain(deps: AppDeps, target: ServiceTarget, id: string): Promise<void> {
   requireService(deps, target);
   assertRuntimeCertain(deps, target);
@@ -227,6 +250,7 @@ export async function deleteDomain(deps: AppDeps, target: ServiceTarget, id: str
   await applyRouteChange(deps, target, (tx) => {
     const current = requireDomain(tx, target, id);
     deleteDomainRow(tx, id);
+    forgetDomainExceptions(tx, target, id, now);
     if (current.isPrimary) {
       // The service keeps something to Open and to offer `$(PRIMARY_DOMAIN)`, if it can.
       const next = listServiceDomains(tx, target.projectName, target.serviceName).find(

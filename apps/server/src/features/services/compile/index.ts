@@ -3,6 +3,7 @@ import type { AppServiceSpec } from "../spec";
 import { compileDeploy } from "./deploy";
 import { type CompiledDomains, compileDomains, type DomainInput } from "./domains";
 import { compileEnv } from "./env";
+import { exceptionConditions, exemptDomainIds } from "./exceptions";
 import { compileMiddlewares } from "./middlewares";
 import { compileMounts, type MountFile, type MountVolume } from "./mounts";
 import { appNetworks, builtImageName, idLabel, qualifiedName } from "./names";
@@ -13,6 +14,8 @@ const DEFAULT_PORT = 80;
 
 export interface CompileDomain extends DomainInput {
   primary: boolean;
+  /** The domain's id, which a basic auth exception names it by. */
+  id?: string;
 }
 
 export interface CompileInput {
@@ -62,11 +65,15 @@ export function compileService(input: CompileInput): CompiledService {
     basicAuth: spec.basicAuth,
     maintenance: spec.maintenance,
   });
+  const exemptDomains = exemptDomainIds(spec.basicAuthExceptions);
   const compiledDomains = compileDomains({
     qualifiedName: name,
-    domains,
+    domains: domains.map((domain) =>
+      domain.id !== undefined && exemptDomains.has(domain.id) ? { ...domain, skipBasicAuth: true } : domain,
+    ),
     stopped: spec.stopped,
     middlewares,
+    exceptions: exceptionConditions(spec.basicAuthExceptions),
   });
   const definitions = { ...middlewares.definitions, ...compiledDomains.middlewares };
   const proxyConfig: ProxyConfig = {

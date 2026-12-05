@@ -1,14 +1,18 @@
-import { isAllowlistIp, isAllowlistPath, isValidHostname } from "@opsifier/contract";
+import { isValidHostname } from "@opsifier/contract";
 import {
   BASE_FILE,
+  exceptionOrigin,
   hostMatcher,
   InvalidProxyInputError,
+  NO_METHOD_OVERRIDE_MIDDLEWARE,
   PANEL_SERVICE,
   PROXY_PAGES_PREFIX,
   REDIRECT_HTTPS_MIDDLEWARE,
+  SERVICE_AUTH_PREFIX,
   STUDIO_GUEST_ROUTER_PREFIX,
   STUDIO_SIGNIN_PREFIX,
 } from "../../../core/proxy";
+import { isMethodCondition, requestCondition } from "./exceptions";
 
 /**
  * What a non-production server adds to every route. Pure, and it works on the routing files
@@ -66,8 +70,10 @@ const ROBOTS_MATCHER = "Path(`/robots.txt`)";
 const LOCKED_USER = `locked:$2y$10$${"*".repeat(53)}`;
 
 export interface ProtectionExemption {
-  kind: "path" | "ip";
+  kind: "path" | "ip" | "method";
   value: string;
+  /** The one path a method is let through on. */
+  path?: string;
 }
 
 export interface ProtectionPlan {
@@ -285,15 +291,8 @@ function entryRouter(source: Router, host: string): Router {
 }
 
 /** Exactly where the exemption says, and never wider than the route it belongs to. */
-function exemptionMatcher({ kind, value }: ProtectionExemption): string | null {
-  if (kind === "ip") {
-    return isAllowlistIp(value) ? `ClientIP(\`${value}\`)` : null;
-  }
-  if (!isAllowlistPath(value)) {
-    return null;
-  }
-  return value.endsWith("/*") ? `PathPrefix(\`${value.slice(0, -1)}\`)` : `Path(\`${value}\`)`;
-}
+const exemptionMatcher = ({ kind, value, path }: ProtectionExemption): string | null =>
+  requestCondition(kind, value, path);
 
 function gatedChain(chain: readonly string[], gate: string | readonly string[] | null): string[] {
   const gates = gate === null ? [] : typeof gate === "string" ? [gate] : gate;
@@ -364,30 +363,46 @@ function rememberedTokens(router: Router, remember: GateRemember | null): readon
   return tokens.length > 0 && tokens.every((token) => GATE_TOKEN.test(token)) ? tokens : [];
 }
 
+/** The users a route asks for itself, by the basic auth layers in its chain. */
+const ownUsers = (chain: readonly string[], definitions: Record<string, unknown>): string[] =>
+  chain.flatMap((middleware) => {
+    const definition = definitions[middleware];
+    return isBasicAuth(definition) ? (definition.basicAuth.users ?? []) : [];
+  });
+
+/** The users of the service's own basic auth, under its Security tab, whichever routes ask for them. */
+const serviceUsers = (definitions: Record<string, unknown>): string[] =>
+  Object.entries(definitions).flatMap(([name, definition]) =>
+    name.startsWith(SERVICE_AUTH_PREFIX) && isBasicAuth(definition) ? (definition.basicAuth.users ?? []) : [],
+  );
+
 /**
  * One gate per request is all HTTP allows: a browser sends a single Authorization header, so two
  * independent basic auth layers can never both pass. A route with its own users therefore gets a gate
- * that also lets those users in, and its own layer still has the last word.
+ * that also lets those users in, and its own layer still has the last word. A route an exception
+ * spares the service's own password lets the service's users past the gate all the same, as every
+ * other route of the service does: they keep getting in with what they were given. There the gate
+ * takes the password off itself, since no layer comes after it to do so.
  */
 function gateFor(
   name: string,
   router: Router,
-  definitions: Record<string, unknown>,
+  own: readonly string[],
+  service: readonly string[],
   plan: ProtectionPlan,
   added: Record<string, unknown>,
 ): string | null {
   if (behindPanelSignIn(router.middlewares ?? [])) {
     return null;
   }
-  const own = (router.middlewares ?? []).flatMap((middleware) => {
-    const definition = definitions[middleware];
-    return isBasicAuth(definition) ? (definition.basicAuth.users ?? []) : [];
-  });
-  if (own.length === 0) {
+  const accepted = own.length > 0 ? own : service;
+  if (accepted.length === 0) {
     return GATE_MIDDLEWARE;
   }
   const gate = `${GATE_MIDDLEWARE}-${name}`;
-  added[gate] = { basicAuth: { users: [...gateUsers(plan), ...own], realm: REALM, removeHeader: false } };
+  added[gate] = {
+    basicAuth: { users: [...gateUsers(plan), ...accepted], realm: REALM, removeHeader: own.length === 0 },
+  };
   return gate;
 }
 
@@ -408,19 +423,26 @@ export function protectServiceConfig(input: unknown, plan: ProtectionPlan): Rout
   const seenRobots = new Set<string>();
   const seenEntries = new Set<string>();
   const remember = rememberOf(plan);
+  const users = serviceUsers(definitions);
 
   for (const [name, router] of Object.entries(config.http.routers)) {
     const chain = router.middlewares ?? [];
-    const gate = gateFor(name, router, definitions, plan, added);
+    const own = ownUsers(chain, definitions);
+    const gate = gateFor(name, router, own, users, plan, added);
     // The server's own gate remembers a browser: the panel checks the password once, and the route's
     // twins let the browser's cookie through, for what a page asks without the password, such as a
     // service worker's requests. One twin passes the request on as it came, a token of the site's own
     // included; the other takes off the gate's password, which a browser keeps sending once typed.
-    const tokens = gate === GATE_MIDDLEWARE ? rememberedTokens(router, remember) : [];
+    // The cookie stands in for the server's password only: a route asking for its own gets no twin.
+    const tokens = gate !== null && own.length === 0 ? rememberedTokens(router, remember) : [];
     if (tokens.length > 0) {
       routers[name] = {
         ...router,
-        middlewares: gatedChain(chain, [GATE_CHECK_MIDDLEWARE, GATE_STRIP_MIDDLEWARE]),
+        // Where the service's users get past the gate too, its own check stays: the panel's knows only the server's.
+        middlewares: gatedChain(
+          chain,
+          gate === GATE_MIDDLEWARE ? [GATE_CHECK_MIDDLEWARE, GATE_STRIP_MIDDLEWARE] : gate,
+        ),
       };
       // Just above its own route, never above another route the request would otherwise take.
       const priority = (router.priority ?? router.rule.length) + 1;
@@ -465,7 +487,13 @@ export function protectServiceConfig(input: unknown, plan: ProtectionPlan): Rout
           rule: `(${router.rule}) && ${matcher}`,
           // Just above its own route, so it can't take a path another service is answering on.
           priority: (router.priority ?? router.rule.length) + 1,
-          middlewares: [NOINDEX_MIDDLEWARE, ...chain],
+          middlewares: [
+            NOINDEX_MIDDLEWARE,
+            ...(isMethodCondition(matcher) && !chain.includes(NO_METHOD_OVERRIDE_MIDDLEWARE)
+              ? [NO_METHOD_OVERRIDE_MIDDLEWARE]
+              : []),
+            ...chain,
+          ],
         };
       }
     });
@@ -564,7 +592,8 @@ function isGated(
   );
 }
 
-const EXEMPTION_CONDITION = /^(?:ClientIP|Path|PathPrefix)\(`[^`]*`\)$/;
+const EXEMPTION_CONDITION =
+  /^(?:(?:ClientIP|Path|PathPrefix)\(`[^`]*`\)|\(Method\(`[A-Z]+`\) && (?:Path|PathPrefix)\(`[^`]*`\)\))$/;
 const TWIN_TOKENS = new RegExp(`${GATE_COOKIE}=\\(\\?:([0-9a-f|]+)\\)`);
 
 /** The route a twin or an exemption was made from, by its name. */
@@ -642,7 +671,12 @@ function auditServiceFile(file: string, input: unknown, shared: Record<string, u
       chain[0] === NOINDEX_MIDDLEWARE &&
       isGated(chain, shared, own) &&
       robots.has(`${hostMatcher(router.rule) ?? "*"}|${entryKey(router)}`);
-    note(router.rule, isProtected);
+    // An exception's twin is a narrower copy of its route: it counts on that route's domain, never as one
+    // of its own. Only what reads as one, though: anything else under such a name counts on its own rule.
+    const origin = exceptionOrigin(name);
+    const made = origin === null ? undefined : byName[origin];
+    const twin = made !== undefined && router.rule.startsWith(`(${made.rule}) && `);
+    note(twin ? made.rule : router.rule, isProtected);
   }
   return [...domains.values()];
 }

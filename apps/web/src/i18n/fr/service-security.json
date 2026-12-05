@@ -1,6 +1,6 @@
 {
   "title": "Authentification basique",
-  "description": "Demandez un nom et un mot de passe aux visiteurs sur tous les domaines de ce service. Effet immédiat. Les mots de passe sont gardés chiffrés, et l'activité note qui en affiche un.",
+  "description": "Demandez un nom et un mot de passe aux visiteurs sur tous les domaines de ce service, sauf exceptions. Effet immédiat. Les mots de passe sont gardés chiffrés, et l'activité note qui en affiche un.",
   "add": "Ajouter un utilisateur",
   "edit": "Modifier cet utilisateur",
   "delete": "Retirer cet utilisateur",
@@ -33,8 +33,48 @@
     "passwordKeep": "Laissez vide pour garder le mot de passe actuel.",
     "usernameHint": "Le nom saisi par les visiteurs pour se connecter."
   },
+  "exceptions": {
+    "title": "Exceptions",
+    "description": "Laissez passer certaines requêtes sans le mot de passe, comme les formulaires qu'envoie un front, ou tout un domaine. Il suffit qu'une exception corresponde.",
+    "warning": "Laisse passer des requêtes sans le mot de passe",
+    "empty": "Aucune exception : chaque requête demande le mot de passe.",
+    "idle": "Sans utilisateur, le service ne demande pas son propre mot de passe : ces exceptions ne changent rien.",
+    "gateNote": "Ce serveur n'est pas en production : ces requêtes doivent quand même passer son propre mot de passe. Un administrateur peut aussi les en dispenser, dans Réglages › Rôle › Exemptions.",
+    "gateLink": "Ouvrir les exemptions",
+    "add": "Ajouter une exception",
+    "added": "Exception ajoutée",
+    "kind": "Type",
+    "kindHint": "Une méthode HTTP sur un chemin, un chemin, l'adresse du visiteur, ou tout un domaine.",
+    "kinds": {
+      "method": "Méthode",
+      "path": "Chemin",
+      "ip": "Plage IP",
+      "domain": "Domaine"
+    },
+    "hints": {
+      "method": "POST pour les formulaires, et OPTIONS pour la vérification que fait le navigateur avant d'en envoyer un vers un autre site.",
+      "path": "Exactement ce chemin, ou tout ce qui se trouve dessous avec /webform/*.",
+      "ip": "Une adresse, ou une plage comme 203.0.113.0/24.",
+      "domain": "Toutes les requêtes vers ce domaine, quel que soit le chemin."
+    },
+    "methodPath": "Sur le chemin",
+    "methodPathHint": "Une méthode ne passe que sur un chemin : la plupart des sites répondent à n'importe quelle méthode par leurs pages. Par exemple /webform_rest/* pour des webforms.",
+    "domainPlaceholder": "Choisissez un domaine",
+    "noDomains": "Plus aucun domaine à choisir",
+    "domainGone": "Domaine supprimé",
+    "remove": "Retirer cette exception",
+    "removeTitle": "Retirer cette exception ?",
+    "removeDescription": "{{value}} demandera de nouveau le mot de passe.",
+    "removeConfirm": "Retirer",
+    "removed": "Exception retirée"
+  },
   "errors": {
     "username": "Saisissez un nom sans espaces ni deux-points.",
-    "password": "Saisissez un mot de passe de 72 octets au plus."
+    "password": "Saisissez un mot de passe de 72 octets au plus.",
+    "method": "Choisissez une méthode.",
+    "methodPath": "Saisissez le chemin où passe cette méthode, comme /webform ou /webform/*.",
+    "path": "Saisissez un chemin comme /webform, ou /webform/* pour tout ce qui se trouve dessous.",
+    "ip": "Saisissez une adresse ou une plage comme 203.0.113.0/24, pas plus large que /8.",
+    "domain": "Choisissez un des domaines de ce service."
   }
 }

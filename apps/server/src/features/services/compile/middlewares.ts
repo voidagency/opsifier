@@ -11,6 +11,7 @@ import {
   InvalidProxyInputError,
   maintenancePagePath,
   REDIRECT_HTTPS_MIDDLEWARE,
+  SERVICE_AUTH_PREFIX,
   STOPPED_MIDDLEWARE,
 } from "../../../core/proxy";
 import type { DomainInput } from "./domains";
@@ -38,6 +39,8 @@ export interface CompiledMiddlewares {
   definitions: Record<string, unknown>;
   /** Attached to every router of the service, after the per-domain ones. */
   attached: string[];
+  /** The service's own basic auth, among `attached`. Null while it has no users. */
+  auth: string | null;
   /** The middleware that replaces the path with the maintenance page, while that is on. */
   maintenance: string | null;
 }
@@ -93,17 +96,18 @@ export function compileMiddlewares(input: MiddlewaresInput): CompiledMiddlewares
   const { qualifiedName, redirects = [], basicAuth = [] } = input;
   const definitions: Record<string, unknown> = {};
   const attached: string[] = [];
+  let auth: string | null = null;
 
   if (basicAuth.length > 0) {
     basicAuth.forEach(assertBasicAuthEntry);
-    const name = `opsifier-auth-${qualifiedName}`;
-    definitions[name] = {
+    auth = `${SERVICE_AUTH_PREFIX}${qualifiedName}`;
+    definitions[auth] = {
       basicAuth: {
         users: basicAuth.map((entry) => `${entry.username}:${entry.passwordHash}`),
         removeHeader: true,
       },
     };
-    attached.push(name);
+    attached.push(auth);
   }
 
   const redirectDefinitions = compileRedirects(qualifiedName, redirects);
@@ -115,7 +119,7 @@ export function compileMiddlewares(input: MiddlewaresInput): CompiledMiddlewares
     definitions[maintenance.name] = maintenance.definition;
   }
 
-  return { definitions, attached, maintenance: maintenance?.name ?? null };
+  return { definitions, attached, auth, maintenance: maintenance?.name ?? null };
 }
 
 export interface RouterMiddlewareOptions {
@@ -123,6 +127,8 @@ export interface RouterMiddlewareOptions {
   stopped?: boolean;
   /** Applied closest to the service, skipped while the maintenance page stands in for it. */
   domainSpecific?: readonly string[];
+  /** False for a route that lets requests through without the service's own basic auth. */
+  withAuth?: boolean;
 }
 
 /** The middlewares one router of one domain gets, in order. */
@@ -138,7 +144,9 @@ export function routerMiddlewares(
     BAD_GATEWAY_MIDDLEWARE,
     ...(options.stopped === true && !inMaintenance ? [STOPPED_MIDDLEWARE] : []),
     ...(domain.middlewares ?? []),
-    ...middlewares.attached,
+    ...(options.withAuth === false
+      ? middlewares.attached.filter((name) => name !== middlewares.auth)
+      : middlewares.attached),
     ...(middlewares.maintenance === null ? (options.domainSpecific ?? []) : [middlewares.maintenance]),
   ];
 }

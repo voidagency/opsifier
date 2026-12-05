@@ -130,12 +130,14 @@ export function allowlistIpProblem(value: string): string | null {
 
 export const isAllowlistIp = (value: string): boolean => allowlistIpProblem(value) === null;
 
-const pathValue = z
+/** A path an exemption, or a service's own exception, can name. */
+export const allowlistPathValue = z
   .string()
   .trim()
   .refine(isAllowlistPath, "Enter a path such as /healthz, or /hooks/* for everything under it");
 
-const ipValue = z
+/** An address or a range an exemption, or a service's own exception, can name. */
+export const allowlistIpValue = z
   .string()
   .trim()
   .superRefine((value, context) => {
@@ -144,6 +146,20 @@ const ipValue = z
       context.addIssue({ code: "custom", message: problem });
     }
   });
+
+/**
+ * The methods an exemption, or a service's own exception, can name, always on one path: most sites
+ * answer a POST or an OPTIONS to a page with that page, and frameworks such as Symfony, Laravel and
+ * Rails take a header or a field for the real method. A browser sends a form with POST, and asks
+ * with OPTIONS before it sends one to another site. CONNECT and TRACE never reach a site that is
+ * worth letting them through to.
+ */
+export const exemptMethods = ["POST", "OPTIONS", "PUT", "PATCH", "DELETE", "GET", "HEAD"] as const;
+export const exemptMethod = z.enum(exemptMethods);
+export type ExemptMethod = z.infer<typeof exemptMethod>;
+
+export const isExemptMethod = (value: string): value is ExemptMethod =>
+  (exemptMethods as readonly string[]).includes(value);
 
 /** bcrypt ignores whatever comes after its 72nd byte, so a longer password is refused instead. */
 function utf8Length(value: string): number {
@@ -260,7 +276,7 @@ export type ProtectionUserResult = z.infer<typeof protectionUserResult>;
 
 export const protectionUserPath = z.object({ id: z.string().min(1).max(64) });
 
-export const allowlistKinds = ["path", "ip"] as const;
+export const allowlistKinds = ["path", "ip", "method"] as const;
 export const allowlistKind = z.enum(allowlistKinds);
 export type AllowlistKind = z.infer<typeof allowlistKind>;
 
@@ -268,8 +284,9 @@ const allowlistTarget = z.object({ project: projectName, service: resourceName }
 
 /** POST /api/v1/server-purpose/allowlist */
 export const createAllowlistEntryRequest = z.discriminatedUnion("kind", [
-  allowlistTarget.extend({ kind: z.literal("path"), value: pathValue }),
-  allowlistTarget.extend({ kind: z.literal("ip"), value: ipValue }),
+  allowlistTarget.extend({ kind: z.literal("path"), value: allowlistPathValue }),
+  allowlistTarget.extend({ kind: z.literal("ip"), value: allowlistIpValue }),
+  allowlistTarget.extend({ kind: z.literal("method"), value: exemptMethod, path: allowlistPathValue }),
 ]);
 export type CreateAllowlistEntryRequest = z.infer<typeof createAllowlistEntryRequest>;
 
@@ -279,6 +296,8 @@ export const allowlistEntry = z.object({
   service: z.string(),
   kind: allowlistKind,
   value: z.string(),
+  /** The one path a method is let through on. Only a method has one. */
+  path: z.string().optional(),
   createdAt: z.iso.datetime(),
 });
 export type AllowlistEntry = z.infer<typeof allowlistEntry>;

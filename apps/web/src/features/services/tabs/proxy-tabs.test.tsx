@@ -121,6 +121,15 @@ describe("the domains tab", () => {
     expect(screen.getAllByRole("button", { name: "Edit this domain" })).toHaveLength(2);
   });
 
+  it("says what the internal address is for, and that it skips the proxy", async () => {
+    installFakeServer(base({ [DOMAINS]: { domains: [domain()] } }));
+    renderApp("/projects/shop/app/web/domains");
+
+    expect(await screen.findByText("http://shop_web:80/")).toBeTruthy();
+    expect(screen.getByText(/how the project's other services reach this one/)).toBeTruthy();
+    expect(screen.getByText(/no basic auth/)).toBeTruthy();
+  });
+
   it("leads each domain with its certificate state, from what the proxy holds", async () => {
     installFakeServer(
       base({
@@ -680,6 +689,176 @@ describe("the security tab", () => {
   });
 });
 
+const EXCEPTIONS = "GET /projects/shop/services/web/basic-auth-exceptions";
+const ADD_EXCEPTION = "POST /projects/shop/services/web/basic-auth-exceptions";
+const front = domain({
+  id: "d2",
+  host: "front.example.test",
+  primary: false,
+  url: "https://front.example.test/",
+});
+const listed = {
+  exceptions: [
+    { id: "x1", kind: "path", value: "/webform", domain: null },
+    { id: "x2", kind: "domain", value: "d2", domain: "https://front.example.test/" },
+  ],
+};
+const purposeState = (protection: boolean) => ({
+  purpose: protection ? "staging" : "production",
+  protection,
+  domains: [],
+  protectedCount: 0,
+  totalCount: 0,
+  problems: [],
+  confirmation: "PUBLIC 0",
+});
+const withUser = { [BASIC_AUTH]: { entries: [{ id: "a1", username: "bob", revealable: true }] } };
+
+describe("the security tab's exceptions", () => {
+  it("stay out of the way while no one is asked for a password", async () => {
+    installFakeServer(base({ [BASIC_AUTH]: { entries: [] }, [EXCEPTIONS]: { exceptions: [] } }));
+    renderApp("/projects/shop/app/web/security");
+
+    expect(await screen.findByText("This service is open to everyone")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Exceptions" })).toBeNull();
+  });
+
+  it("list each exception, a domain by its address, and say the server's own password still applies", async () => {
+    installFakeServer(
+      base({
+        ...withUser,
+        [EXCEPTIONS]: listed,
+        [DOMAINS]: { domains: [domain(), front] },
+        "GET /server-purpose": purposeState(true),
+      }),
+    );
+    renderApp("/projects/shop/app/web/security");
+
+    expect(await screen.findByRole("heading", { name: "Exceptions" })).toBeTruthy();
+    expect(await screen.findByText("/webform")).toBeTruthy();
+    expect(screen.getByText("https://front.example.test/")).toBeTruthy();
+    expect(await screen.findByText(/still asked for the server's own password/)).toBeTruthy();
+  });
+
+  it("say nothing of the server's password on a production server", async () => {
+    installFakeServer(
+      base({ ...withUser, [EXCEPTIONS]: listed, "GET /server-purpose": purposeState(false) }),
+    );
+    renderApp("/projects/shop/app/web/security");
+
+    expect(await screen.findByText("/webform")).toBeTruthy();
+    expect(screen.queryByText(/still asked for the server's own password/)).toBeNull();
+  });
+
+  it("start on POST, the method a sent form uses, and add it on the path it is limited to", async () => {
+    const server = installFakeServer(
+      base({
+        ...withUser,
+        [EXCEPTIONS]: { exceptions: [] },
+        [ADD_EXCEPTION]: { id: "x3", kind: "method", value: "POST", path: "/webform/*", domain: null },
+      }),
+    );
+    renderApp("/projects/shop/app/web/security");
+
+    expect(await screen.findByText("No exceptions: every request asks for the password.")).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "Method" }).textContent).toBe("POST");
+    fireEvent.click(screen.getByRole("button", { name: "Add an exception" }));
+
+    // A method alone would open every page of most sites: it needs its path.
+    expect(await screen.findByText(/Enter the path this method gets through on/)).toBeTruthy();
+    expect(server.calls.some((entry) => entry.method === "POST")).toBe(false);
+
+    fireEvent.change(screen.getByLabelText("On the path"), { target: { value: "/webform/*" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add an exception" }));
+
+    expect(await screen.findByText("Exception added")).toBeTruthy();
+    expect(server.calls.find((entry) => entry.method === "POST")?.body).toEqual({
+      kind: "method",
+      value: "POST",
+      path: "/webform/*",
+    });
+  });
+
+  it("show a method with its path in the list", async () => {
+    installFakeServer(
+      base({
+        ...withUser,
+        [EXCEPTIONS]: {
+          exceptions: [{ id: "x4", kind: "method", value: "OPTIONS", path: "/api/*", domain: null }],
+        },
+      }),
+    );
+    renderApp("/projects/shop/app/web/security");
+
+    expect(await screen.findByText("OPTIONS /api/*")).toBeTruthy();
+  });
+
+  it("offer only the domains no exception names, and send the one chosen by its id", async () => {
+    const server = installFakeServer(
+      base({
+        ...withUser,
+        [EXCEPTIONS]: listed,
+        [DOMAINS]: { domains: [domain(), front] },
+        [ADD_EXCEPTION]: { id: "x3", kind: "domain", value: "d1", domain: "https://shop-web.example.test/" },
+      }),
+    );
+    renderApp("/projects/shop/app/web/security");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Domain" }));
+    fireEvent.click(screen.getByRole("combobox", { name: "Domain" }));
+    expect(await screen.findByRole("option", { name: "https://shop-web.example.test/" })).toBeTruthy();
+    expect(screen.queryByRole("option", { name: "https://front.example.test/" })).toBeNull();
+    fireEvent.click(screen.getByRole("option", { name: "https://shop-web.example.test/" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add an exception" }));
+
+    expect(await screen.findByText("Exception added")).toBeTruthy();
+    expect(server.calls.find((entry) => entry.method === "POST")?.body).toEqual({
+      kind: "domain",
+      value: "d1",
+    });
+  });
+
+  it("check a path before sending it", async () => {
+    const server = installFakeServer(base({ ...withUser, [EXCEPTIONS]: { exceptions: [] } }));
+    renderApp("/projects/shop/app/web/security");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Path" }));
+    fireEvent.change(screen.getByLabelText("Path"), { target: { value: "webform" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add an exception" }));
+
+    expect(await screen.findByText(/Enter a path such as \/webform/)).toBeTruthy();
+    expect(server.calls.some((entry) => entry.method === "POST")).toBe(false);
+  });
+
+  it("ask before removing one, then remove it", async () => {
+    const server = installFakeServer(
+      base({
+        ...withUser,
+        [EXCEPTIONS]: listed,
+        "DELETE /projects/shop/services/web/basic-auth-exceptions/x1": { id: "x1" },
+      }),
+    );
+    renderApp("/projects/shop/app/web/security");
+
+    const [first] = await screen.findAllByRole("button", { name: "Remove this exception" });
+    fireEvent.click(first as HTMLElement);
+    expect(await screen.findByText("/webform will ask for the password again.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+
+    expect(await screen.findByText("Exception removed")).toBeTruthy();
+    expect(server.calls.find((entry) => entry.method === "DELETE")?.path).toBe(
+      "/projects/shop/services/web/basic-auth-exceptions/x1",
+    );
+  });
+
+  it("say they change nothing once the last user is gone", async () => {
+    installFakeServer(base({ [BASIC_AUTH]: { entries: [] }, [EXCEPTIONS]: listed }));
+    renderApp("/projects/shop/app/web/security");
+
+    expect(await screen.findByText(/these exceptions change nothing/)).toBeTruthy();
+  });
+});
+
 const maintenance = {
   enabled: false,
   title: "",
@@ -690,6 +869,23 @@ const maintenance = {
   hideLinks: false,
 };
 const MAINTENANCE = "GET /projects/shop/services/web/maintenance";
+
+describe("the domains an exception names", () => {
+  it("are marked in the domains tab, and editing one warns that another name drops its exception", async () => {
+    installFakeServer(base({ ...withUser, [EXCEPTIONS]: listed, [DOMAINS]: { domains: [domain(), front] } }));
+    renderApp("/projects/shop/app/web/domains");
+
+    expect(await screen.findByText("No basic auth")).toBeTruthy();
+    expect(screen.getAllByText("No basic auth")).toHaveLength(1);
+    const row = screen.getByText("No basic auth").closest("li");
+    expect(row?.textContent).toContain("front.example.test");
+
+    fireEvent.click(within(row as HTMLElement).getByRole("button", { name: "Edit this domain" }));
+    expect(screen.queryByText(/its exception is removed/)).toBeNull();
+    fireEvent.change(await screen.findByLabelText("Hostname"), { target: { value: "other.example.test" } });
+    expect(await screen.findByText(/its exception is removed/)).toBeTruthy();
+  });
+});
 
 describe("the maintenance tab", () => {
   it("starts off, and turns on with its fields", async () => {

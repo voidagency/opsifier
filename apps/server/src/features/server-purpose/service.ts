@@ -453,6 +453,7 @@ export async function addAllowlistEntry(
   actorEmail: string | undefined,
 ): Promise<AllowlistEntry> {
   const { project, service, kind, value } = request;
+  const path = request.kind === "method" ? request.path : undefined;
   if (findService(deps.db, project, service) === undefined) {
     throw notFound("This service does not exist.");
   }
@@ -462,13 +463,14 @@ export async function addAllowlistEntry(
     service,
     kind,
     value,
+    ...(path === undefined ? {} : { path }),
     createdAt: new Date(deps.now()).toISOString(),
   };
   await applied(
     deps,
     {
       type: "server.allowlist",
-      title: `Exempt ${value} on ${project}/${service} from the server's protection`,
+      title: `Exempt ${path === undefined ? value : `${value} ${path}`} on ${project}/${service} from the server's protection`,
       project,
       service,
       actorEmail,
@@ -476,7 +478,7 @@ export async function addAllowlistEntry(
     () =>
       changeState(deps, (before) => {
         const own = before.allowlist.filter((item) => item.project === project && item.service === service);
-        if (own.some((item) => item.kind === kind && item.value === value)) {
+        if (own.some((item) => item.kind === kind && item.value === value && item.path === path)) {
           throw conflict("allowlist_entry_exists", "This entry is already on the list.", {
             value: "This entry is already on the list",
           });

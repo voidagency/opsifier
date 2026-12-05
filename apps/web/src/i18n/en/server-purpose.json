@@ -102,7 +102,7 @@
   },
   "allowlist": {
     "title": "Exemptions",
-    "description": "Paths or address ranges of one service that may skip the password, for callbacks and health checks.",
+    "description": "Paths, address ranges or methods on a path of one service that may skip the password, for callbacks, health checks and forms sent from another site.",
     "warning": "Each exemption is a way around the password. Keep them few and narrow.",
     "empty": "No exemptions.",
     "added": "Exemption added",
@@ -112,18 +112,23 @@
     "kind": "Kind",
     "kinds": {
       "path": "Path",
-      "ip": "IP range"
+      "ip": "IP range",
+      "method": "Method"
     },
     "path": "Path",
     "pathHint": "Exactly this path, or everything under it with /hooks/*.",
     "ip": "IP range",
     "ipHint": "One address, or a range such as 203.0.113.0/24.",
+    "method": "Method",
+    "methodHint": "POST for forms, and OPTIONS for the check a browser makes before sending one to another site.",
+    "methodPath": "On the path",
+    "methodPathHint": "A method only gets through on one path: most sites answer any method with their pages. For example /webform_rest/* for webforms.",
     "remove": "Remove this exemption",
     "removeTitle": "Remove this exemption?",
     "removeDescription": "{{value}} will ask for the password again.",
     "removeConfirm": "Remove",
     "removed": "Exemption removed",
-    "kindHint": "By path, or by the visitor's address.",
+    "kindHint": "By path, by the visitor's address, or by HTTP method.",
     "serviceHint": "The service that skips the password."
   },
   "certificates": {
@@ -136,6 +141,8 @@
     "password": "Use at least 12 characters, and no more than 72 bytes.",
     "target": "Choose a service.",
     "path": "Enter a path such as /healthz, or /hooks/* for everything under it.",
-    "ip": "Enter an address or a range such as 203.0.113.0/24, no wider than /8."
+    "ip": "Enter an address or a range such as 203.0.113.0/24, no wider than /8.",
+    "method": "Choose a method.",
+    "methodPath": "Enter the path this method gets through on, such as /webform or /webform/*."
   }
 }

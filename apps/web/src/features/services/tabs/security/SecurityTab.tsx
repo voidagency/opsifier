@@ -18,8 +18,9 @@ import {
   toast,
 } from "../../../../ui";
 import { serviceKey, useServiceParams } from "../../api";
-import { basicAuthApi, basicAuthQuery } from "./api";
+import { basicAuthApi, basicAuthExceptionsQuery, basicAuthQuery } from "./api";
 import { BasicAuthDialog } from "./BasicAuthDialog";
+import { ExceptionsSection } from "./ExceptionsSection";
 
 type Pending =
   | { kind: "create" }
@@ -27,6 +28,8 @@ type Pending =
   | { kind: "delete"; entry: BasicAuthEntry };
 
 const MASK = "••••••••••";
+const sectionClass =
+  "grid gap-x-10 gap-y-4 border-b px-4 py-6 last:border-b-0 md:px-6 lg:grid-cols-[minmax(0,260px)_minmax(0,620px)] lg:px-8";
 const iconButton =
   "inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-muted hover:bg-wash hover:text-ink disabled:opacity-45";
 
@@ -144,7 +147,11 @@ export function SecurityTab() {
   const { project, service } = useServiceParams();
   const queryClient = useQueryClient();
   const { data, isPending, isError, error, refetch } = useQuery(basicAuthQuery(project, service));
+  const exceptions = useQuery(basicAuthExceptionsQuery(project, service));
   const [pending, setPending] = useState<Pending | null>(null);
+  const hasUsers = (data?.entries.length ?? 0) > 0;
+  // Nothing to make an exception to until the service asks for a password, unless some are left from before.
+  const showExceptions = hasUsers || (exceptions.data?.exceptions.length ?? 0) > 0;
   // Bumped on every change, so that no password shown before it stays on screen after it.
   const [generation, setGeneration] = useState(0);
 
@@ -237,38 +244,49 @@ export function SecurityTab() {
   };
 
   return (
-    <section className="grid gap-x-10 gap-y-4 px-4 py-6 md:px-6 lg:grid-cols-[minmax(0,260px)_minmax(0,620px)] lg:px-8">
-      <SectionIntro pictogram="access" title={t("title")} description={t("description")} />
-      {body()}
+    <div>
+      <section className={sectionClass}>
+        <SectionIntro pictogram="access" title={t("title")} description={t("description")} />
+        {body()}
 
-      {(pending?.kind === "create" || pending?.kind === "edit") && (
-        <BasicAuthDialog
+        {(pending?.kind === "create" || pending?.kind === "edit") && (
+          <BasicAuthDialog
+            project={project}
+            service={service}
+            entry={pending.kind === "edit" ? pending.entry : undefined}
+            onClose={close}
+            onSaved={refresh}
+          />
+        )}
+
+        <ConfirmDialog
+          open={pending?.kind === "delete"}
+          onOpenChange={(open) => !open && close()}
+          title={t("deleteDialog.title")}
+          description={
+            pending?.kind === "delete"
+              ? t("deleteDialog.description", { username: pending.entry.username })
+              : undefined
+          }
+          confirmLabel={t("deleteDialog.confirm")}
+          onConfirm={async () => {
+            if (pending?.kind === "delete") {
+              await basicAuthApi.remove(project, service, pending.entry.id);
+              await refresh();
+              toast.success(t("deleted"));
+            }
+          }}
+        />
+      </section>
+      {showExceptions && (
+        <ExceptionsSection
           project={project}
           service={service}
-          entry={pending.kind === "edit" ? pending.entry : undefined}
-          onClose={close}
-          onSaved={refresh}
+          hasUsers={hasUsers}
+          className={sectionClass}
+          onChanged={refresh}
         />
       )}
-
-      <ConfirmDialog
-        open={pending?.kind === "delete"}
-        onOpenChange={(open) => !open && close()}
-        title={t("deleteDialog.title")}
-        description={
-          pending?.kind === "delete"
-            ? t("deleteDialog.description", { username: pending.entry.username })
-            : undefined
-        }
-        confirmLabel={t("deleteDialog.confirm")}
-        onConfirm={async () => {
-          if (pending?.kind === "delete") {
-            await basicAuthApi.remove(project, service, pending.entry.id);
-            await refresh();
-            toast.success(t("deleted"));
-          }
-        }}
-      />
-    </section>
+    </div>
   );
 }

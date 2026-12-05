@@ -4,6 +4,7 @@ import {
   allowlistKinds,
   createAllowlistEntryRequest,
   createProtectionUserRequest,
+  exemptMethods,
   type ProtectedDomain,
   type ProtectionUser,
   type ServerPurpose,
@@ -487,6 +488,10 @@ function CredentialsSection() {
   );
 }
 
+/** What an exemption lets through, as the list shows it: a method with its path, such as `POST /webform/*`. */
+const exemptionText = (entry: AllowlistEntry): string =>
+  entry.path === undefined ? entry.value : `${entry.value} ${entry.path}`;
+
 function AllowlistRow({ entry, onRemove }: { entry: AllowlistEntry; onRemove: () => void }) {
   const { t } = useTranslation("server-purpose");
   return (
@@ -494,7 +499,7 @@ function AllowlistRow({ entry, onRemove }: { entry: AllowlistEntry; onRemove: ()
       <Lamp state="degraded" size="sm" still label={t("allowlist.warning")} />
       <span className="grid min-w-0 gap-0.5">
         <span className="flex min-w-0 items-center gap-2">
-          <MonoValue value={entry.value} truncate className="text-sm" />
+          <MonoValue value={exemptionText(entry)} truncate className="text-sm" />
           <span className="text-xs text-muted">{t(`allowlist.kinds.${entry.kind}`)}</span>
         </span>
         <span className="font-mono text-xs text-muted">
@@ -513,25 +518,26 @@ function AllowlistRow({ entry, onRemove }: { entry: AllowlistEntry; onRemove: ()
 function AllowlistForm({ services }: { services: ReadonlyArray<{ project: string; service: string }> }) {
   const { t } = useTranslation(["server-purpose", "common"]);
   const queryClient = useQueryClient();
-  const initial = { target: "", kind: "path" as AllowlistKind, value: "" };
+  const initial = { target: "", kind: "path" as AllowlistKind, value: "", path: "" };
+  const request = (values: typeof initial) => {
+    const [project = "", service = ""] = values.target.split("/");
+    return { project, service, kind: values.kind, value: values.value, path: values.path };
+  };
   const form = useForm({
     t,
     initialValues: initial,
     validate: (values) => {
-      const [project = "", service = ""] = values.target.split("/");
       const missing = values.target === "" ? { target: t("errors.target") } : {};
       return {
         ...missing,
-        ...schemaErrors<"value">(
-          createAllowlistEntryRequest,
-          { project, service, kind: values.kind, value: values.value },
-          { value: values.kind === "path" ? t("errors.path") : t("errors.ip") },
-        ),
+        ...schemaErrors<"value" | "path">(createAllowlistEntryRequest, request(values), {
+          value: t(`errors.${values.kind}`),
+          path: t("errors.methodPath"),
+        }),
       };
     },
     onSubmit: async (values) => {
-      const [project = "", service = ""] = values.target.split("/");
-      await purposeApi.addAllowlistEntry({ project, service, kind: values.kind, value: values.value });
+      await purposeApi.addAllowlistEntry(createAllowlistEntryRequest.parse(request(values)));
       await refreshPurpose(queryClient);
       form.reset(initial);
       toast.success(t("allowlist.added"));
@@ -556,7 +562,13 @@ function AllowlistForm({ services }: { services: ReadonlyArray<{ project: string
         <Segmented
           label={t("allowlist.kind")}
           value={form.values.kind}
-          onChange={(value) => form.set("kind", value)}
+          onChange={(kind) => {
+            // A method is picked from a list: neither side keeps what was typed for the other.
+            if (kind === "method" || form.values.kind === "method") {
+              form.set("value", kind === "method" ? "POST" : "");
+            }
+            form.set("kind", kind);
+          }}
           options={allowlistKinds.map((kind) => ({ value: kind, label: t(`allowlist.kinds.${kind}`) }))}
         />
       </Field>
@@ -565,8 +577,31 @@ function AllowlistForm({ services }: { services: ReadonlyArray<{ project: string
         hint={t(`allowlist.${form.values.kind}Hint`)}
         error={form.errors.value}
       >
-        <Input {...form.field("value")} mono autoComplete="off" spellCheck={false} />
+        {form.values.kind === "method" ? (
+          <Select
+            value={form.values.value}
+            onValueChange={(value) => form.set("value", value)}
+            options={exemptMethods.map((method) => ({ value: method, label: method }))}
+          />
+        ) : (
+          <Input {...form.field("value")} mono autoComplete="off" spellCheck={false} />
+        )}
       </Field>
+      {form.values.kind === "method" && (
+        <Field
+          label={t("allowlist.methodPath")}
+          hint={t("allowlist.methodPathHint")}
+          error={form.errors.path}
+        >
+          <Input
+            {...form.field("path")}
+            mono
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="/webform/*"
+          />
+        </Field>
+      )}
       <div>
         <Button type="submit" pending={form.pending} icon={<Plus aria-hidden="true" className="size-4" />}>
           {t("allowlist.add")}
@@ -610,7 +645,9 @@ function AllowlistSection() {
         open={removing !== null}
         onOpenChange={(open) => !open && setRemoving(null)}
         title={t("allowlist.removeTitle")}
-        description={t("allowlist.removeDescription", { value: removing?.value })}
+        description={t("allowlist.removeDescription", {
+          value: removing === null ? undefined : exemptionText(removing),
+        })}
         confirmLabel={t("allowlist.removeConfirm")}
         tone="primary"
         onConfirm={async () => {

@@ -2,6 +2,7 @@
   "expo": {
     "name": "Opsifier",
     "slug": "opsifier",
+    "owner": "voidagency",
     "scheme": "opsifier",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -60,6 +61,11 @@
           }
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "422abd2d-5a6b-4fc0-80a2-46ad4b42b1c5"
+      }
+    }
   }
 }

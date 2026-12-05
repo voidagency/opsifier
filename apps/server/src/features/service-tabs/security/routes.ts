@@ -1,10 +1,15 @@
 import { createRoute } from "@hono/zod-openapi";
 import {
   basicAuthEntry,
+  basicAuthException,
+  basicAuthExceptionList,
+  basicAuthExceptionPath,
   basicAuthList,
   basicAuthPath,
+  createBasicAuthExceptionRequest,
   createBasicAuthRequest,
   deletedBasicAuth,
+  deletedBasicAuthException,
   revealedSecret,
   servicePath,
   updateBasicAuthRequest,
@@ -14,8 +19,11 @@ import type { Feature } from "../../../core/context";
 import { errorResponse, jsonBody, jsonResponse } from "../../../core/openapi";
 import {
   addBasicAuth,
+  addBasicAuthException,
   deleteBasicAuth,
+  deleteBasicAuthException,
   listBasicAuth,
+  listBasicAuthExceptions,
   revealBasicAuthPassword,
   updateBasicAuth,
 } from "./service";
@@ -103,6 +111,54 @@ const revealRoute = createRoute({
   },
 });
 
+const EXCEPTIONS = "/api/v1/projects/{project}/services/{service}/basic-auth-exceptions";
+
+const listExceptionsRoute = createRoute({
+  method: "get",
+  path: EXCEPTIONS,
+  tags,
+  request: { params: servicePath },
+  responses: {
+    200: jsonResponse(
+      basicAuthExceptionList,
+      "The requests that reach the service without its basic auth. They change nothing while it has no users.",
+    ),
+    400: invalid,
+    401: denied,
+    404: missing,
+  },
+});
+
+const createExceptionRoute = createRoute({
+  method: "post",
+  path: EXCEPTIONS,
+  tags,
+  description:
+    "Lets one method, one path (exactly, or everything under it with `/*`), one address or range, or one of the service's domains by its id through without the service's basic auth, at once. Any one exception is enough. A server that is not in production still asks for its own password: its exemptions are separate. The Docker service is not touched.",
+  request: { params: servicePath, body: jsonBody(createBasicAuthExceptionRequest) },
+  responses: {
+    201: jsonResponse(basicAuthException, "The new exception."),
+    400: invalid,
+    401: denied,
+    404: missing,
+    409: errorResponse("This exception is already in the list, or the list is full."),
+  },
+});
+
+const deleteExceptionRoute = createRoute({
+  method: "delete",
+  path: `${EXCEPTIONS}/{exception}`,
+  tags,
+  description: "Asks for the service's basic auth again for these requests, at once.",
+  request: { params: basicAuthExceptionPath },
+  responses: {
+    200: jsonResponse(deletedBasicAuthException, "Removed."),
+    400: invalid,
+    401: denied,
+    404: errorResponse("No such service or exception."),
+  },
+});
+
 const target = (params: { project: string; service: string }) => ({
   projectName: params.project,
   serviceName: params.service,
@@ -152,6 +208,39 @@ export const feature: Feature = {
       await deleteBasicAuth(deps, target(params), params.entry);
       record(params, `Remove a basic auth user of ${params.project}/${params.service}`, requirePrincipal(c));
       return c.json({ id: params.entry }, 200);
+    });
+
+    app.openapi(listExceptionsRoute, (c) =>
+      c.json({ exceptions: listBasicAuthExceptions(deps, target(c.req.valid("param"))) }, 200),
+    );
+
+    app.openapi(createExceptionRoute, async (c) => {
+      const params = c.req.valid("param");
+      const request = c.req.valid("json");
+      const exception = await addBasicAuthException(deps, target(params), request);
+      const what =
+        exception.kind === "domain"
+          ? (exception.domain ?? exception.value)
+          : exception.path === undefined
+            ? exception.value
+            : `${exception.value} ${exception.path}`;
+      record(
+        params,
+        `Let ${what} through without the basic auth of ${params.project}/${params.service}`,
+        requirePrincipal(c),
+      );
+      return c.json(exception, 201);
+    });
+
+    app.openapi(deleteExceptionRoute, async (c) => {
+      const params = c.req.valid("param");
+      await deleteBasicAuthException(deps, target(params), params.exception);
+      record(
+        params,
+        `Ask for the basic auth of ${params.project}/${params.service} again where an exception let requests through`,
+        requirePrincipal(c),
+      );
+      return c.json({ id: params.exception }, 200);
     });
 
     app.openapi(revealRoute, (c) => {

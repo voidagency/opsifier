@@ -6,6 +6,7 @@ import {
   redirectsSpec,
   resourcesSpec,
   storedBasicAuthEntry,
+  storedBasicAuthException,
 } from "@opsifier/contract";
 import { z } from "zod";
 import { storedBox } from "../box/spec";
@@ -58,6 +59,20 @@ export const appServiceSpec = z.object({
   template: storedTemplateRef.nullable().default(null),
   redirects: redirectsSpec,
   basicAuth: z.array(storedBasicAuthEntry).default([]),
+  /**
+   * Requests that reach the service without its basic auth. Nothing while it has no users. Each is
+   * read on its own: one this panel can't read, such as one of a kind a later version added, is left
+   * out and asks for the password again, and the service stays readable.
+   */
+  basicAuthExceptions: z
+    .array(z.unknown())
+    .transform((items) =>
+      items.flatMap((item) => {
+        const parsed = storedBasicAuthException.safeParse(item);
+        return parsed.success ? [parsed.data] : [];
+      }),
+    )
+    .default([]),
   maintenance: maintenanceSettings.prefault({}),
 });
 export type AppServiceSpec = z.infer<typeof appServiceSpec>;

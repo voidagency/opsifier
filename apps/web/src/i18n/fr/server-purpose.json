@@ -102,7 +102,7 @@
   },
   "allowlist": {
     "title": "Exemptions",
-    "description": "Chemins ou plages d'adresses d'un service qui peuvent se passer du mot de passe, pour les rappels et les sondes.",
+    "description": "Chemins, plages d'adresses ou méthodes sur un chemin d'un service qui peuvent se passer du mot de passe, pour les rappels, les sondes et les formulaires envoyés depuis un autre site.",
     "warning": "Chaque exemption contourne le mot de passe. Gardez-les rares et étroites.",
     "empty": "Aucune exemption.",
     "added": "Exemption ajoutée",
@@ -112,18 +112,23 @@
     "kind": "Type",
     "kinds": {
       "path": "Chemin",
-      "ip": "Plage IP"
+      "ip": "Plage IP",
+      "method": "Méthode"
     },
     "path": "Chemin",
     "pathHint": "Exactement ce chemin, ou tout ce qui se trouve dessous avec /hooks/*.",
     "ip": "Plage IP",
     "ipHint": "Une adresse, ou une plage comme 203.0.113.0/24.",
+    "method": "Méthode",
+    "methodHint": "POST pour les formulaires, et OPTIONS pour la vérification que fait le navigateur avant d'en envoyer un vers un autre site.",
+    "methodPath": "Sur le chemin",
+    "methodPathHint": "Une méthode ne passe que sur un chemin : la plupart des sites répondent à n'importe quelle méthode par leurs pages. Par exemple /webform_rest/* pour des webforms.",
     "remove": "Retirer cette exemption",
     "removeTitle": "Retirer cette exemption ?",
     "removeDescription": "{{value}} demandera de nouveau le mot de passe.",
     "removeConfirm": "Retirer",
     "removed": "Exemption retirée",
-    "kindHint": "Par chemin, ou selon l'adresse du visiteur.",
+    "kindHint": "Par chemin, selon l'adresse du visiteur, ou par méthode HTTP.",
     "serviceHint": "Le service dispensé de mot de passe."
   },
   "certificates": {
@@ -136,6 +141,8 @@
     "password": "Au moins 12 caractères, et pas plus de 72 octets.",
     "target": "Choisissez un service.",
     "path": "Saisissez un chemin comme /healthz, ou /hooks/* pour tout ce qui se trouve dessous.",
-    "ip": "Saisissez une adresse ou une plage comme 203.0.113.0/24, pas plus large que /8."
+    "ip": "Saisissez une adresse ou une plage comme 203.0.113.0/24, pas plus large que /8.",
+    "method": "Choisissez une méthode.",
+    "methodPath": "Saisissez le chemin où passe cette méthode, comme /webform ou /webform/*."
   }
 }

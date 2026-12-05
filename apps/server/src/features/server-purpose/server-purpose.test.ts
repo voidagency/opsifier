@@ -13,6 +13,7 @@ import {
 import bcrypt from "bcryptjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
+import { z } from "zod";
 import { apiErrorOf, call, signInMember, TEST_ORIGIN, type TestContext } from "../../testing/harness";
 import { requirementFor } from "../access/policy";
 import { type DatabaseTestContext, setupDatabaseTests } from "../databases/testing";
@@ -31,7 +32,7 @@ import {
 } from "../services/compile/protection";
 import { findService } from "../services/repo";
 import { writeProxyConfig } from "../services/service";
-import { putSetting } from "../system/repo";
+import { getSetting, putSetting } from "../system/repo";
 import { readProtection, saveProtection, seedProtection } from "./repo";
 import { refreshGateCookies } from "./service";
 
@@ -182,6 +183,26 @@ async function produceEveryKindOfRoute(): Promise<void> {
     host: "locked.example.test",
     middlewares: ["forward@file"],
   });
+
+  // A service whose own basic auth lets a method, and one of its domains, through.
+  await suite.api("/projects/shop/services", "POST", { name: "excepted" });
+  const excepted = "/projects/shop/services/excepted";
+  await suite.api(`${excepted}/basic-auth`, "POST", { username: "owner", password: "a long enough secret" });
+  await suite.api(`${excepted}/domains`, "POST", { host: "back.example.test" });
+  const front = await suite.api<{ id: string }>(`${excepted}/domains`, "POST", {
+    host: "front.example.test",
+  });
+  for (const exception of [
+    { kind: "method", value: "POST", path: "/webform/*" },
+    { kind: "domain", value: front.body.id },
+  ]) {
+    expect((await suite.api(`${excepted}/basic-auth-exceptions`, "POST", exception)).status).toBe(201);
+  }
+  expect(
+    allRouters().some(
+      ({ file, name }) => file === "shop__excepted.yaml" && name.startsWith("opsifier-except-"),
+    ),
+  ).toBe(true);
 
   // A service in maintenance, and one that is stopped.
   await suite.api("/projects/shop/services", "POST", { name: "paused" });
@@ -1048,6 +1069,10 @@ describe("the allowlist", () => {
     ["ip", "2001:db8::1/64"],
     ["ip", "not-an-ip"],
     ["ip", ""],
+    ["method", "CONNECT"],
+    ["method", "post"],
+    ["method", "POST`) || Host(`evil"],
+    ["method", ""],
   ])("refuses the %s entry %s", async (kind, value) => {
     const result = await add({ kind, value });
 
@@ -1067,6 +1092,107 @@ describe("the allowlist", () => {
     ["ip", "2001:db8::1"],
   ])("accepts the %s entry %s", async (kind, value) => {
     expect((await add({ kind, value })).status).toBe(201);
+  });
+
+  it.each([
+    ["POST", "/webform/*"],
+    ["OPTIONS", "/api/submit"],
+  ])("accepts the method %s on %s", async (value, path) => {
+    const created = await add({ kind: "method", value, path });
+
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({ kind: "method", value, path });
+  });
+
+  it.each([[undefined], ["/"], ["/*"], ["webform"], ["/a`) || Host(`evil"]])(
+    "refuses a method on the path %j: alone, it would open every page",
+    async (path) => {
+      const result = await add({ kind: "method", value: "POST", ...(path === undefined ? {} : { path }) });
+
+      expect(result.status).toBe(400);
+      expect(apiErrorOf(result).fields?.path).toBeDefined();
+      expect(allRouters().some(({ name }) => name.startsWith("opsifier-protect-exempt-"))).toBe(false);
+    },
+  );
+
+  it("lets a method past the gate on every route of the service", async () => {
+    await suite.api("/projects/shop/services/web/domains", "POST", {
+      host: "web.example.test",
+      https: false,
+    });
+
+    expect((await add({ kind: "method", value: "POST", path: "/webform/*" })).status).toBe(201);
+
+    const exempt = allRouters().filter(({ name }) => name.startsWith("opsifier-protect-exempt-"));
+    expect(exempt.length).toBeGreaterThan(0);
+    for (const { router } of exempt) {
+      expect(router.rule).toMatch(/\) && \(Method\(`POST`\) && PathPrefix\(`\/webform\/`\)\)$/);
+      expect(gated(router)).toBe(false);
+    }
+  });
+
+  it("stores a method where a panel rolled back to 0.25.0 still reads everything else", async () => {
+    await add({ kind: "method", value: "OPTIONS", path: "/api/*" });
+    await add({ kind: "path", value: "/hooks/*" });
+    await add({ kind: "method", value: "POST", path: "/webform/*" });
+    await add({ kind: "ip", value: "203.0.113.7" });
+
+    // What 0.25.0 parses: a kind it doesn't know makes the whole row unreadable, a key it doesn't know is dropped.
+    const earlier = z.object({
+      purpose: z.enum(["development", "staging", "production"]).nullable(),
+      users: z.array(
+        z.object({
+          id: z.string(),
+          username: z.string(),
+          passwordHash: z.string(),
+          createdAt: z.iso.datetime(),
+        }),
+      ),
+      allowlist: z.array(
+        z.object({
+          id: z.string(),
+          project: z.string(),
+          service: z.string(),
+          kind: z.enum(["path", "ip"]),
+          value: z.string(),
+          createdAt: z.iso.datetime(),
+        }),
+      ),
+    });
+    const before = earlier.safeParse(getSetting(context.deps.db, "server_protection"));
+
+    expect(before.success).toBe(true);
+    expect(before.data?.allowlist.map(({ value }) => value)).toEqual(["/hooks/*", "203.0.113.7"]);
+    expect(readProtection(context.deps.db).allowlist.map(({ kind, value }) => `${kind} ${value}`)).toEqual([
+      "method OPTIONS",
+      "path /hooks/*",
+      "method POST",
+      "ip 203.0.113.7",
+    ]);
+  });
+
+  it("reads each exemption on its own, so one of a later kind leaves the others and the purpose alone", async () => {
+    await add({ kind: "path", value: "/hooks/*" });
+    const stored = getSetting(context.deps.db, "server_protection") as Record<string, unknown>;
+    const later = (kind: string, position: number) => ({
+      id: `later-${kind}`,
+      project: "shop",
+      service: "web",
+      kind,
+      value: "x",
+      createdAt: new Date(0).toISOString(),
+      position,
+    });
+    putSetting(
+      context.deps.db,
+      "server_protection",
+      { ...stored, laterAllowlist: [later("header", 0), "damaged", later("ip", 1)] },
+      new Date(),
+    );
+
+    const state = readProtection(context.deps.db);
+    expect(state.purpose).toBe("staging");
+    expect(state.allowlist.map(({ kind, value }) => `${kind} ${value}`)).toEqual(["path /hooks/*", "ip x"]);
   });
 
   it("refuses an entry for a service that does not exist", async () => {

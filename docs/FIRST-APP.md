@@ -52,7 +52,9 @@ Until the server is in production, every site on it asks for the server's passwo
 
 Point a DNS `A` record for your domain at the server's IP address. Then, on the app's **Domains** tab, choose **Add domain** and enter the hostname, such as `shop.example.com`, and the port the app listens on inside its container. Keep **HTTPS** on to redirect HTTP and get a certificate for it.
 
-A domain can also route a path only, such as `/api`. Redirects, basic authentication and maintenance mode have tabs of their own: **Redirects**, **Security** and **Maintenance**.
+A domain can also route a path only, such as `/api`. Redirects, basic authentication and maintenance mode have tabs of their own: **Redirects**, **Security** and **Maintenance**. A password under **Security** can spare some requests, such as the forms a front end sends: see [Let some requests skip a service's password](DOMAINS.md#let-some-requests-skip-a-services-password).
+
+Each domain also shows, after →, the address the project's other apps reach this one at, such as `http://demo_web:80/`. It goes straight over the project's own network, without the proxy, so no basic authentication or redirect applies there: see [Reach a service from another one](DOMAINS.md#reach-a-service-from-another-one).
 
 ## 7. Change it, and go back
 

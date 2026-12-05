@@ -8,6 +8,7 @@
   "makePrimary": "Make this the main domain",
   "copyUrl": "Copy the public address",
   "copyInternal": "Copy the internal address",
+  "internalHint": "The address after → is how the project's other services reach this one, straight over the project's network. It skips the proxy: no basic auth, no redirects, no certificate from the panel.",
   "open": "Open this address",
   "edit": "Edit this domain",
   "delete": "Delete this domain",
@@ -67,7 +68,8 @@
     "maxMiddlewares": "At most 20 middlewares.",
     "middlewareHint": "A Traefik middleware applied to this domain.",
     "protocolHint": "The protocol the app speaks behind the proxy.",
-    "hostHint": "The name visitors type, such as shop.example.com."
+    "hostHint": "The name visitors type, such as shop.example.com.",
+    "exceptionDropped": "This domain skips the service's basic auth. Under another name it asks for it again: its exception is removed."
   },
   "errors": {
     "host": "Enter a full hostname, such as app.example.com.",
@@ -90,5 +92,6 @@
     "unverified": "Wildcard HTTPS not verified",
     "unknown": "Certificate state unknown"
   },
-  "pathStripped": "Path removed"
+  "pathStripped": "Path removed",
+  "noBasicAuth": "No basic auth"
 }

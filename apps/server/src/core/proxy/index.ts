@@ -26,6 +26,28 @@ export const STUDIO_SIGNIN_PREFIX = "opsifier-studio-signin-";
 export const STUDIO_GUEST_ROUTER_PREFIX = "opsifier-studio-guest-";
 /** Where Traefik reaches the panel, unless the configuration says otherwise. */
 export const DEFAULT_PANEL_UPSTREAM_URL = DEFAULT_PANEL_UPSTREAM;
+/** A service's own basic auth, under its Security tab: the middleware is this, then the service's name. */
+export const SERVICE_AUTH_PREFIX = "opsifier-auth-";
+/**
+ * A route's twin for the requests the service's exceptions let through without its own basic auth:
+ * one twin per route, whatever the number of exceptions. Named after the route it was made from.
+ */
+export const EXCEPTION_ROUTER_PREFIX = "opsifier-except-";
+
+export const exceptionRouterName = (route: string): string => `${EXCEPTION_ROUTER_PREFIX}${route}`;
+
+/** The route an exception's twin was made from, by its name. Null for any other route. */
+export function exceptionOrigin(name: string): string | null {
+  const origin = name.startsWith(EXCEPTION_ROUTER_PREFIX) ? name.slice(EXCEPTION_ROUTER_PREFIX.length) : "";
+  return origin === "" ? null : origin;
+}
+
+/**
+ * Takes off the headers through which Symfony, Laravel, Rails and others let a POST stand for
+ * another method, on the routes that let a method through without a password: a POST let through
+ * on one path must not be read there as a GET.
+ */
+export const NO_METHOD_OVERRIDE_MIDDLEWARE = "opsifier-no-method-override";
 
 export const PANEL_SERVICE = "opsifier-panel";
 export const REDIRECT_HTTPS_MIDDLEWARE = "opsifier-redirect-https";
@@ -139,6 +161,11 @@ export function renderBaseConfig(input: BaseProxyConfig = {}): string {
   const middlewares = {
     [REDIRECT_HTTPS_MIDDLEWARE]: { redirectScheme: { scheme: "https", permanent: true } },
     "opsifier-compress": { compress: {} },
+    [NO_METHOD_OVERRIDE_MIDDLEWARE]: {
+      headers: {
+        customRequestHeaders: { "X-HTTP-Method-Override": "", "X-HTTP-Method": "", "X-Method-Override": "" },
+      },
+    },
     ...errorPageMiddlewares(),
   };
   const routers = catchAllRouters();

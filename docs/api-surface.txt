@@ -1,6 +1,6 @@
 # The public API, one fact per line. Generated: see apps/server/src/api-surface.test.ts.
 # Operation, then its inputs and each field of its answers (`!` means required).
-# documented-changes: 68
+# documented-changes: 69
 GET /api/v1/actions
   200 items![].actorEmail!: null|string
   200 items![].createdAt!: string
@@ -1856,6 +1856,44 @@ POST /api/v1/projects/{project}/services/{service}/basic-auth
   409
   body password!: string
   body username!: string
+  path project!: string
+  path service!: string
+GET /api/v1/projects/{project}/services/{service}/basic-auth-exceptions
+  200 exceptions![].domain!: null|string
+  200 exceptions![].id!: string
+  200 exceptions![].kind!: enum(domain|ip|method|path)
+  200 exceptions![].path: string
+  200 exceptions![].value!: string
+  400
+  401
+  404
+  path project!: string
+  path service!: string
+POST /api/v1/projects/{project}/services/{service}/basic-auth-exceptions
+  201 domain!: null|string
+  201 id!: string
+  201 kind!: enum(domain|ip|method|path)
+  201 path: string
+  201 value!: string
+  400
+  401
+  404
+  409
+  body kind!: enum(domain)
+  body kind!: enum(ip)
+  body kind!: enum(method)
+  body kind!: enum(path)
+  body path!: string
+  body value!: enum(DELETE|GET|HEAD|OPTIONS|PATCH|POST|PUT)
+  body value!: string
+  path project!: string
+  path service!: string
+DELETE /api/v1/projects/{project}/services/{service}/basic-auth-exceptions/{exception}
+  200 id!: string
+  400
+  401
+  404
+  path exception!: string
   path project!: string
   path service!: string
 DELETE /api/v1/projects/{project}/services/{service}/basic-auth/{entry}
@@ -4726,7 +4764,8 @@ PUT /api/v1/server-purpose
 GET /api/v1/server-purpose/allowlist
   200 entries![].createdAt!: string
   200 entries![].id!: string
-  200 entries![].kind!: enum(ip|path)
+  200 entries![].kind!: enum(ip|method|path)
+  200 entries![].path: string
   200 entries![].project!: string
   200 entries![].service!: string
   200 entries![].value!: string
@@ -4737,7 +4776,8 @@ GET /api/v1/server-purpose/allowlist
 POST /api/v1/server-purpose/allowlist
   201 createdAt!: string
   201 id!: string
-  201 kind!: enum(ip|path)
+  201 kind!: enum(ip|method|path)
+  201 path: string
   201 project!: string
   201 service!: string
   201 value!: string
@@ -4748,9 +4788,12 @@ POST /api/v1/server-purpose/allowlist
   409
   500
   body kind!: enum(ip)
+  body kind!: enum(method)
   body kind!: enum(path)
+  body path!: string
   body project!: string
   body service!: string
+  body value!: enum(DELETE|GET|HEAD|OPTIONS|PATCH|POST|PUT)
   body value!: string
 DELETE /api/v1/server-purpose/allowlist/{id}
   200 id!: string

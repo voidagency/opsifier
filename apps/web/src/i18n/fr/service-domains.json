@@ -8,6 +8,7 @@
   "makePrimary": "En faire le domaine principal",
   "copyUrl": "Copier l'adresse publique",
   "copyInternal": "Copier l'adresse interne",
+  "internalHint": "L'adresse après → est celle par laquelle les autres services du projet joignent celui-ci, directement sur le réseau du projet. Elle ne passe pas par le proxy : ni authentification basique, ni redirections, ni certificat du panneau.",
   "open": "Ouvrir cette adresse",
   "edit": "Modifier ce domaine",
   "delete": "Supprimer ce domaine",
@@ -67,7 +68,8 @@
     "maxMiddlewares": "20 middlewares au maximum.",
     "middlewareHint": "Un middleware Traefik appliqué à ce domaine.",
     "protocolHint": "Le protocole parlé par l'application derrière le proxy.",
-    "hostHint": "Le nom saisi par les visiteurs, par exemple shop.example.com."
+    "hostHint": "Le nom saisi par les visiteurs, par exemple shop.example.com.",
+    "exceptionDropped": "Ce domaine se passe de l'authentification basique du service. Sous un autre nom, il la demandera de nouveau : son exception sera retirée."
   },
   "errors": {
     "host": "Saisissez un nom d'hôte complet, comme app.example.com.",
@@ -90,5 +92,6 @@
     "unverified": "HTTPS wildcard non vérifié",
     "unknown": "État du certificat inconnu"
   },
-  "pathStripped": "Chemin retiré"
+  "pathStripped": "Chemin retiré",
+  "noBasicAuth": "Sans authentification basique"
 }

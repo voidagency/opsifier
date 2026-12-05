@@ -151,6 +151,7 @@ describe("a service with nothing configured", () => {
     expect(compileMiddlewares({ qualifiedName: "shop_web" })).toEqual({
       definitions: {},
       attached: [],
+      auth: null,
       maintenance: null,
     });
   });
