@@ -1,4 +1,6 @@
 {
-  "CFBundleDisplayName": "Opsifier",
-  "NSFaceIDUsageDescription": "Opsifier utilise Face ID pour déverrouiller l'app quand vous activez le verrou."
+  "ios": {
+    "CFBundleDisplayName": "Opsifier",
+    "NSFaceIDUsageDescription": "Opsifier utilise Face ID pour déverrouiller l'app quand vous activez le verrou."
+  }
 }

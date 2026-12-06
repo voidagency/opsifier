@@ -1,4 +1,6 @@
 {
-  "CFBundleDisplayName": "Opsifier",
-  "NSFaceIDUsageDescription": "Opsifier uses Face ID to unlock the app when you turn the lock on."
+  "ios": {
+    "CFBundleDisplayName": "Opsifier",
+    "NSFaceIDUsageDescription": "Opsifier uses Face ID to unlock the app when you turn the lock on."
+  }
 }
