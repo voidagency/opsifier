@@ -31,6 +31,19 @@ export const sessionState = z.discriminatedUnion("status", [
 ]);
 export type SessionState = z.infer<typeof sessionState>;
 
+/**
+ * GET /api/v1/auth/demo: the account of a public demonstration, which anyone may sign in with. Every
+ * other panel answers 404.
+ */
+export const demoAccount = z.object({
+  email: z.string(),
+  /** Public on purpose: the sign-in page shows it. */
+  password: z.string(),
+  /** When the panel next starts again from its sample data, everything done on it forgotten. */
+  resetsAt: z.iso.datetime(),
+});
+export type DemoAccount = z.infer<typeof demoAccount>;
+
 /** The answer that opens a browser's session: first setup, sign-in, an accepted invitation. */
 export const openedSession = signedIn.extend({
   /**

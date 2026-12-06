@@ -12,6 +12,7 @@ import {
   cliLoginSession,
   cliLoginStart,
   cliLoginStarted,
+  demoAccount,
   loginRequest,
   openedSession,
   sessionState,
@@ -30,7 +31,9 @@ import {
   setSessionCookie,
 } from "../../core/auth";
 import type { Feature } from "../../core/context";
+import { notFound } from "../../core/errors";
 import { errorResponse, jsonBody, jsonResponse } from "../../core/openapi";
+import { nextDemoReset } from "../demo/schedule";
 import { adoptClaimAddress } from "../server/host";
 import { createAuthService, prepareSetupToken } from "./service";
 
@@ -42,6 +45,18 @@ const openedResponse = jsonResponse(openedSession, "The new session, and over pl
 const invalid = errorResponse("The request failed validation.");
 const denied = errorResponse("Not signed in.");
 const rateLimited = errorResponse("Too many attempts.");
+
+const demoRoute = createRoute({
+  method: "get",
+  path: `${PREFIX}/demo`,
+  tags,
+  description:
+    "The account of a public demonstration, which anyone may sign in with: its password is public on purpose. Every other panel answers 404.",
+  responses: {
+    200: jsonResponse(demoAccount, "The demonstration's account."),
+    404: errorResponse("This panel is not a demonstration."),
+  },
+});
 
 const sessionRoute = createRoute({
   method: "get",
@@ -275,6 +290,7 @@ export const feature: Feature = {
     `${PREFIX}/logout`,
     `${PREFIX}/cli/start`,
     `${PREFIX}/cli/token`,
+    `${PREFIX}/demo`,
   ],
   boot: async (deps) => {
     await prepareDecoyHash();
@@ -285,6 +301,15 @@ export const feature: Feature = {
     const service = createAuthService(deps);
 
     app.openapi(sessionRoute, (c) => c.json(service.sessionState(c.get("principal")), 200));
+
+    app.openapi(demoRoute, (c) => {
+      const demo = deps.config.demo;
+      if (demo === null) {
+        throw notFound("This panel is not a demonstration.");
+      }
+      const resetsAt = nextDemoReset(deps.now(), demo.resetAt).toISOString();
+      return c.json({ email: demo.email, password: demo.password, resetsAt }, 200);
+    });
 
     app.openapi(setupRoute, async (c) => {
       const input = c.req.valid("json");

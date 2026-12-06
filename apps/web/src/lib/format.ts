@@ -51,6 +51,15 @@ export function formatDateTime(at: string | number, language: string): string {
   }).format(new Date(at));
 }
 
+/** A time of day to the minute and its zone, for something that happens every day. */
+export function formatTimeOfDay(at: string | number, language: string): string {
+  return new Intl.DateTimeFormat(language, {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZoneName: "short",
+  }).format(new Date(at));
+}
+
 /** A time of day and its zone, for when the day goes without saying. */
 export function formatClock(at: string | number, language: string): string {
   return new Intl.DateTimeFormat(language, {

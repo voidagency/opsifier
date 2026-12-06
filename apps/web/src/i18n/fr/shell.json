@@ -120,5 +120,9 @@
   "simulated": {
     "label": "Simulation",
     "detail": "Rien ici n'est réel : aucun conteneur ne tourne et rien n'est déployé."
+  },
+  "demo": {
+    "label": "Démonstration",
+    "detail": "Les services sont simulés : rien ne tourne vraiment. Tout repart de zéro chaque nuit à {{time}}."
   }
 }

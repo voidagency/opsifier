@@ -7,7 +7,7 @@ import { DockerDriverError } from "../../core/docker";
 import { readDockerDisk } from "../server/disk";
 import { rememberOwnedImages } from "../server/docker-admin";
 import { listServiceRecords } from "../services/repo";
-import { HostProbe } from "./probe";
+import { type HostReader, hostProbeFor } from "./probe";
 
 const CACHE_MS = 60_000;
 const DOCKER_CACHE_MS = 30_000;
@@ -57,10 +57,10 @@ export class StorageScanner {
   private dockerUsage: { at: number; value: StorageReport["docker"] } | null = null;
   private dockerDisk: { at: number; value: StorageReport["dockerDisk"] } | null = null;
   private readonly controller = new AbortController();
-  private readonly probe: HostProbe;
+  private readonly probe: HostReader;
 
   constructor(private readonly deps: AppDeps) {
-    this.probe = new HostProbe(deps.config.dataDir);
+    this.probe = hostProbeFor(deps);
   }
 
   stop(): void {

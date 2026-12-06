@@ -9,6 +9,7 @@ import { createErrorHandler, errorBody, notFoundHandler, validationHook } from "
 import { PROXY_PAGES_PREFIX } from "./core/proxy";
 import * as featureModules from "./features";
 import { authorizeRequests, guardPanelHost, strictTransport } from "./features/access/guard";
+import { refuseDemoChanges } from "./features/demo";
 import { OPEN_SITE_PATH, ownPagePolicy } from "./features/server-purpose/gate";
 import { noindexPanelResponses } from "./features/server-purpose/routes";
 import { INSPECTOR_PATH, SNAPSHOT_PATH } from "./features/studio/preview";
@@ -158,6 +159,9 @@ export function createApp(deps: AppDeps, featureList: Feature[] = features): Api
 
   app.use(`${API_PREFIX}/*`, authorizeRequests(deps));
   app.use(`${API_PREFIX}/*`, refuseChangesWhileStorageFails(deps));
+  if (deps.config.demo !== null) {
+    app.use(`${API_PREFIX}/*`, refuseDemoChanges());
+  }
 
   for (const feature of featureList) {
     feature.register(app, deps);

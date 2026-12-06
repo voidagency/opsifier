@@ -21,6 +21,7 @@ import { serviceExists } from "../service-runtime/repo";
 import { engineFor } from "./engine";
 import { createEventsProvider } from "./events";
 import { logStoreFor, logStoreStats } from "./logstore";
+import { hostOriginOf } from "./probe";
 import { readMonitoringSettings, saveMonitoringSettings } from "./settings";
 import { metricsStoreStats, queryHistory, queryTrends, TREND_STEP_SECONDS } from "./store";
 
@@ -139,7 +140,7 @@ export const feature: Feature = {
       const retention = { retention: metrics.retention, unit: metrics.retentionUnit };
       return {
         ...queryHistory(deps.db, scope, range, step, retention, deps.now()),
-        origin: scope === "system" ? "host" : metricOriginOf(deps),
+        origin: scope === "system" ? hostOriginOf(deps) : metricOriginOf(deps),
         scope: scope === "system" ? "host" : "service",
         units: METRIC_UNITS,
       };

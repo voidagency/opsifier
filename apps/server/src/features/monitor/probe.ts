@@ -1,5 +1,7 @@
 import { statfs } from "node:fs/promises";
 import { cpus, freemem, loadavg, totalmem } from "node:os";
+import type { MetricOrigin } from "@opsifier/contract";
+import type { AppDeps } from "../../core/context";
 
 interface CpuTimes {
   idle: number;
@@ -34,8 +36,52 @@ export interface HostReading {
   diskTotal: number | null;
 }
 
+/** What reads the server's own figures, or stands in for them. */
+export interface HostReader {
+  read(): Promise<HostReading>;
+}
+
+/** The real machine's figures, except in a demonstration, which shows a simulated server instead. */
+export function hostProbeFor(deps: Pick<AppDeps, "config" | "now">): HostReader {
+  return deps.config.demo === null ? new HostProbe(deps.config.dataDir) : new SimulatedHostProbe(deps.now);
+}
+
+/** Where the server's own figures come from. */
+export function hostOriginOf(deps: Pick<AppDeps, "config">): MetricOrigin {
+  return deps.config.demo === null ? "host" : "simulated";
+}
+
+const GIB = 1024 ** 3;
+
+/**
+ * A small server's figures for a demonstration, which must not show the machine it really runs on:
+ * four cores, 8 GiB of memory and an 80 GiB disk, busier and quieter over the hour. A function of the
+ * time alone, so every visitor sees the same server.
+ */
+export class SimulatedHostProbe implements HostReader {
+  constructor(private readonly now: () => number) {}
+
+  read(): Promise<HostReading> {
+    const minutes = this.now() / 60_000;
+    const swell = (1 + Math.sin(minutes / 9)) / 2;
+    const ripple = (1 + Math.sin(minutes * 1.7)) / 2;
+    const cpuPercent = 7 + 11 * swell + 5 * ripple;
+    const cores = 4;
+    const load = (cores * cpuPercent) / 100;
+    return Promise.resolve({
+      cpuPercent,
+      cores,
+      load: [load, 0.85 * load + 0.08, 0.7 * load + 0.15],
+      memoryUsed: Math.round((2.8 + 0.6 * swell) * GIB),
+      memoryTotal: 8 * GIB,
+      diskUsed: Math.round((23.6 + 0.3 * swell) * GIB),
+      diskTotal: 80 * GIB,
+    });
+  }
+}
+
 /** Reads the machine the panel runs on. Null for anything the platform can't tell it. */
-export class HostProbe {
+export class HostProbe implements HostReader {
   private lastCpu: CpuTimes | null = null;
 
   constructor(private readonly dataDir: string) {}

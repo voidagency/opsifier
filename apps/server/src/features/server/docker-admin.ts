@@ -92,6 +92,18 @@ export async function checkDockerUpdate(deps: AppDeps): Promise<DockerUpdateChec
     };
   }
 
+  if (deps.config.dockerReleasesUrl === null) {
+    return {
+      current,
+      latest: null,
+      upToDate: null,
+      notes: null,
+      problem: "This panel does not look for new Docker versions.",
+      checkedAt,
+      engine,
+    };
+  }
+
   try {
     const response = await fetch(deps.config.dockerReleasesUrl, {
       headers: { accept: "application/vnd.github+json", "user-agent": "opsifier" },

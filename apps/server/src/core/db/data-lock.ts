@@ -3,7 +3,7 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import { ConfigError } from "../config";
 
-const LOCK_FILE = "panel.lock";
+export const LOCK_FILE = "panel.lock";
 
 /**
  * Keeps a second panel off a data directory for as long as this one is running. The lock is an

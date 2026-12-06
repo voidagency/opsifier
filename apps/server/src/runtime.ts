@@ -22,6 +22,7 @@ import { DEFAULT_PANEL_UPSTREAM_URL, ProxyFiles } from "./core/proxy";
 import { RealtimeHub } from "./core/realtime";
 import { createSecrets, type Secrets } from "./core/secrets";
 import { createTools, FakeTools, type ToolRunner } from "./core/tools";
+import { prepareDemoDirectory, seedDemoAccounts, startDemo } from "./features/demo";
 import { addressCertificatesGuard } from "./features/opsifier-address/certificates";
 import { restoreInterruptedUpdate } from "./features/panel-update/journal";
 import { gateRemembering } from "./features/server-purpose/gate";
@@ -40,6 +41,8 @@ export interface RuntimeOverrides {
   tools?: ToolRunner;
   /** Only for a test standing in for a panel that has died, whose lock the kernel would have let go of. */
   lockDataDirectory?: typeof lockDataDirectory;
+  /** What a demonstration does when its nightly reset comes, instead of stopping the process. Tests only. */
+  onDemoReset?: () => void;
 }
 
 export interface Runtime {
@@ -69,6 +72,10 @@ function assembleRuntime(
 ): Runtime {
   const logger = overrides.logger ?? createLogger(config);
   const now = overrides.now ?? Date.now;
+  if (config.demo !== null) {
+    // Before anything reads the directory: a demonstration starts from nothing every time.
+    prepareDemoDirectory(config.dataDir);
+  }
   restoreInterruptedUpdate(config, logger);
   const database = openDatabase(config.databaseFile);
 
@@ -129,6 +136,8 @@ function assembleRuntime(
     }
   }
 
+  let stopDemo = () => {};
+
   return {
     deps,
     app: createApp(deps),
@@ -144,15 +153,19 @@ function assembleRuntime(
       await deps.docker.ping();
       purgeExpiredSessions(deps.db, now());
       await deps.proxy.writeBase({ panelUpstream: config.panelUpstream });
+      // A demonstration has its accounts before the panel looks for someone to claim it.
+      await seedDemoAccounts(deps);
       for (const feature of features) {
         await feature.boot?.(deps);
       }
       for (const feature of features) {
         await feature.ready?.(deps);
       }
+      stopDemo = await startDemo(deps, overrides.onDemoReset);
     },
 
     async close() {
+      stopDemo();
       for (const feature of features) {
         await feature.shutdown?.(deps);
       }

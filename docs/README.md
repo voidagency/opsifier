@@ -10,6 +10,7 @@ Opsifier is an open-source, self-hosted control panel that deploys apps and data
 - [Domains and HTTPS](DOMAINS.md): default addresses, your own domains, certificates, paths, wildcards and destinations outside the panel.
 - [Back up databases and whole servers](BACKUPS.md): destinations, schedules, retention, downloads, restores, and rebuilding a server from its backup.
 - [Change a project by talking to an agent](STUDIO.md): the optional Studio, its agent server, its previews and its limits.
+- [Run a public demonstration](DEMO.md): a panel anyone can sign in to, with simulated services, that starts again every night.
 
 ## Reference
 

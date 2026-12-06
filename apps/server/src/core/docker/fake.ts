@@ -223,6 +223,11 @@ export class FakeDriver implements DockerDriver {
     this.appendLog(this.requireService(name), stream, line);
   }
 
+  /** Whether a service has a task running: a stopped one has nothing to print. */
+  isRunning(name: string): boolean {
+    return this.services.get(name)?.tasks.some((task) => task.state === "running") ?? false;
+  }
+
   /** Adds a line to one container's logs, as if a Compose child had printed it. */
   writeContainerLog(id: string, line: string, stream: LogLine["stream"] = "stdout"): void {
     this.appendLog(this.containerLogSource(id), stream, line);

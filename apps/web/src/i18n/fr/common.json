@@ -255,7 +255,8 @@
     "studio_model_in_use": "Un profil d'agent du serveur d'agent travaille avec ce modèle ({{detail}}). Mettez un autre modèle par défaut, puis réessayez.",
     "studio_model_refused": "Le serveur d'agent a refusé : {{detail}}",
     "studio_model_invalid": "Le serveur d'agent refuse ces réglages : {{detail}}",
-    "studio_model_agent_profile": "Le modèle est maintenant le modèle actif, mais le serveur d'agent n'a pas voulu le donner à son profil d'agent : {{detail}}"
+    "studio_model_agent_profile": "Le modèle est maintenant le modèle actif, mais le serveur d'agent n'a pas voulu le donner à son profil d'agent : {{detail}}",
+    "demo_read_only": "Ceci est une démonstration : vous pouvez déployer, redémarrer, arrêter et démarrer les services, mais rien d'autre ne peut être modifié."
   },
   "retention": {
     "removed": "Supprimé",

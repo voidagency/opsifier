@@ -2,7 +2,7 @@ import type { SystemMetrics } from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
 import { DockerDriverError, type TaskStats } from "../../core/docker";
 import { metricOriginOf } from "../service-runtime/metrics";
-import { HostProbe, type HostReading } from "./probe";
+import { type HostReader, type HostReading, hostOriginOf, hostProbeFor } from "./probe";
 import { readMonitoringSettings } from "./settings";
 import { StorageScanner } from "./storage";
 import { insertReading, latestServiceReadingAt, pruneMetrics, rollUp } from "./store";
@@ -98,7 +98,7 @@ interface LatestNetwork {
 
 /** Keeps the history current: one reading of the server and of each service, every scrape interval. */
 export class MonitorEngine {
-  private readonly probe: HostProbe;
+  private readonly probe: HostReader;
   readonly storage: StorageScanner;
   private readonly systemRate = new NetworkRate();
   private readonly serviceRates = new Map<string, NetworkRate>();
@@ -113,7 +113,7 @@ export class MonitorEngine {
   private cached: { at: number; reading: HostReading } | null = null;
 
   constructor(private readonly deps: AppDeps) {
-    this.probe = new HostProbe(deps.config.dataDir);
+    this.probe = hostProbeFor(deps);
     this.storage = new StorageScanner(deps);
   }
 
@@ -307,7 +307,7 @@ export class MonitorEngine {
 
     return {
       readAt: new Date(now).toISOString(),
-      origin: "host",
+      origin: hostOriginOf(deps),
       scope: "host",
       cpu: { percent: reading.cpuPercent, cores: reading.cores, load: reading.load },
       memory: {

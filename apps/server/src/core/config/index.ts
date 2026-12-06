@@ -14,6 +14,10 @@ const DOCKER_RELEASES_URL = "https://api.github.com/repos/moby/moby/releases/lat
 const PANEL_RELEASES_URL = "https://github.com/voidagency/opsifier/releases/latest/download/release.json";
 const DEFAULT_UPDATE_VERIFY_SECONDS = 40;
 const NAMES_URL = "https://names.opsifier.dev";
+const DEMO_EMAIL = "demo@opsifier.com";
+/** Public on purpose: the sign-in page of a demonstration shows it. */
+const DEMO_PASSWORD = "opsifier-demo";
+const DEMO_RESET_AT = "03:00";
 
 /** The dev server of `apps/web` proxies to us from this origin. Never allowed in production. */
 const DEVELOPMENT_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"];
@@ -61,6 +65,18 @@ const envSchema = z.object({
   OPSIFIER_NAMES_URL: optional(z.string().optional()),
   /** Where Telegram's API lives. Only ever moved for tests. */
   OPSIFIER_TELEGRAM_API_URL: optional(z.url().optional()),
+  /** A public demonstration: simulated services, sample data, and nothing that can be changed but them. */
+  OPSIFIER_DEMO: optional(z.enum(["1", "true", "on", "0", "false", "off"]).optional()),
+  /** The demonstration's account. The sign-in page shows it with its password. */
+  OPSIFIER_DEMO_EMAIL: optional(z.email().optional()),
+  OPSIFIER_DEMO_PASSWORD: optional(z.string().min(12).max(256).optional()),
+  /** When a demonstration stops itself to start again from nothing, as HH:MM in UTC. */
+  OPSIFIER_DEMO_RESET_AT: optional(
+    z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM, in UTC")
+      .optional(),
+  ),
   OPSIFIER_LOG_LEVEL: optional(
     z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).optional(),
   ),
@@ -68,6 +84,15 @@ const envSchema = z.object({
 
 export type RuntimeEnvironment = "development" | "test" | "production";
 export type DriverKind = "dockerode" | "fake";
+
+/** A public demonstration of the panel, open to anyone with the account it shows. */
+export interface DemoConfig {
+  email: string;
+  /** Public: the sign-in page shows it. */
+  password: string;
+  /** When the panel stops itself each day, in UTC, to start again from its sample data. */
+  resetAt: { hour: number; minute: number };
+}
 
 export interface Config {
   environment: RuntimeEnvironment;
@@ -95,8 +120,8 @@ export interface Config {
   noticesDir: string;
   /** The image host operations run from. Undefined means the panel's own running image. */
   helperImage: string | undefined;
-  /** Where the panel asks what the newest Docker engine is. */
-  dockerReleasesUrl: string;
+  /** Where the panel asks what the newest Docker engine is. Null means it never asks. */
+  dockerReleasesUrl: string | null;
   /** Where the panel learns about new releases of itself. Null means it never asks. */
   releasesUrl: string | null;
   /** How long a new version must keep running before its update counts as a success. */
@@ -112,6 +137,11 @@ export interface Config {
   trustedProxies: BlockList;
   serverIp: string | undefined;
   logLevel: string;
+  /**
+   * Set for a public demonstration: the simulated driver, sample data rebuilt at every start, no
+   * call to anything outside, and no change but the operations on services. Null everywhere else.
+   */
+  demo: DemoConfig | null;
 }
 
 export class ConfigError extends Error {
@@ -173,7 +203,14 @@ function parseNamesUrl(value: string | undefined): string | null {
   }
 }
 
-function chooseDriver(requested: DriverKind | undefined, isProduction: boolean): DriverKind {
+function chooseDriver(requested: DriverKind | undefined, isProduction: boolean, demo: boolean): DriverKind {
+  if (demo) {
+    // Nothing a visitor does may reach a real server: the demonstration never gets Docker.
+    if (requested === "dockerode") {
+      throw new ConfigError("OPSIFIER_DEMO runs on the simulated driver only: remove OPSIFIER_DRIVER.");
+    }
+    return "fake";
+  }
   if (isProduction) {
     if (requested === "fake") {
       throw new ConfigError("OPSIFIER_DRIVER=fake is for development and tests. Production needs Docker.");
@@ -181,6 +218,19 @@ function chooseDriver(requested: DriverKind | undefined, isProduction: boolean):
     return "dockerode";
   }
   return requested ?? "fake";
+}
+
+function parseDemo(values: z.output<typeof envSchema>): DemoConfig | null {
+  const on = values.OPSIFIER_DEMO === "1" || values.OPSIFIER_DEMO === "true" || values.OPSIFIER_DEMO === "on";
+  if (!on) {
+    return null;
+  }
+  const [hour = 0, minute = 0] = (values.OPSIFIER_DEMO_RESET_AT ?? DEMO_RESET_AT).split(":").map(Number);
+  return {
+    email: (values.OPSIFIER_DEMO_EMAIL ?? DEMO_EMAIL).toLowerCase(),
+    password: values.OPSIFIER_DEMO_PASSWORD ?? DEMO_PASSWORD,
+    resetAt: { hour, minute },
+  };
 }
 
 /** Reads the environment once at boot. Every problem is reported together. */
@@ -200,6 +250,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     values.OPSIFIER_DATA_DIR ?? (isProduction ? PRODUCTION_DATA_DIR : DEVELOPMENT_DATA_DIR),
   );
   const configuredOrigins = (values.OPSIFIER_ALLOWED_ORIGINS ?? []).map(parseOrigin);
+  const demo = parseDemo(values);
 
   return {
     environment,
@@ -213,7 +264,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     traefikDynamicDir: join(dataDir, "traefik", "dynamic"),
     host: values.OPSIFIER_HOST ?? (isProduction ? "0.0.0.0" : "127.0.0.1"),
     port: values.OPSIFIER_PORT ?? 3000,
-    driver: chooseDriver(values.OPSIFIER_DRIVER, isProduction),
+    driver: chooseDriver(values.OPSIFIER_DRIVER, isProduction, demo !== null),
     dockerSocket: values.OPSIFIER_DOCKER_SOCKET,
     dockerHost: values.DOCKER_HOST,
     webDir: values.OPSIFIER_WEB_DIR === undefined ? undefined : resolve(values.OPSIFIER_WEB_DIR),
@@ -221,11 +272,14 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     buildersDir: resolve(values.OPSIFIER_BUILDERS_DIR ?? DEFAULT_BUILDERS_DIR),
     noticesDir: resolve(values.OPSIFIER_NOTICES_DIR ?? DEFAULT_NOTICES_DIR),
     helperImage: values.OPSIFIER_HELPER_IMAGE,
-    dockerReleasesUrl: values.OPSIFIER_DOCKER_RELEASES_URL ?? DOCKER_RELEASES_URL,
+    // A demonstration calls nothing outside, whatever else is configured.
+    dockerReleasesUrl: demo !== null ? null : (values.OPSIFIER_DOCKER_RELEASES_URL ?? DOCKER_RELEASES_URL),
     releasesUrl:
-      values.OPSIFIER_RELEASES_URL === "off" ? null : (values.OPSIFIER_RELEASES_URL ?? PANEL_RELEASES_URL),
+      demo !== null || values.OPSIFIER_RELEASES_URL === "off"
+        ? null
+        : (values.OPSIFIER_RELEASES_URL ?? PANEL_RELEASES_URL),
     updateVerifyMs: (values.OPSIFIER_UPDATE_VERIFY_SECONDS ?? DEFAULT_UPDATE_VERIFY_SECONDS) * 1000,
-    namesUrl: parseNamesUrl(values.OPSIFIER_NAMES_URL),
+    namesUrl: demo !== null ? null : parseNamesUrl(values.OPSIFIER_NAMES_URL),
     telegramApiUrl: values.OPSIFIER_TELEGRAM_API_URL ?? "https://api.telegram.org",
     panelUpstream: values.OPSIFIER_PANEL_UPSTREAM,
     allowedOrigins: new Set(
@@ -235,5 +289,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     serverIp: values.OPSIFIER_SERVER_IP,
     logLevel:
       values.OPSIFIER_LOG_LEVEL ?? (environment === "test" ? "silent" : isProduction ? "info" : "debug"),
+    demo,
   };
 }

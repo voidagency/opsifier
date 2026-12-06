@@ -295,11 +295,13 @@ export function createAuthService(deps: AppDeps) {
       const knownAddress = meta.ip !== UNKNOWN_IP && rateLimiter.hasSignedInFrom(email, meta.ip);
       // Counted before the password is checked, so that concurrent guesses cannot race past.
       // Failures from many addresses lock an account, but not out of an address it already
-      // signed in from: otherwise anyone could keep its owner out (#70753).
+      // signed in from: otherwise anyone could keep its owner out (#70753). A demonstration's
+      // password is public, so locking its account would only let anyone keep every visitor out.
+      const lockable = !knownAddress && config.demo === null;
       const attempt = rateLimiter.consume([
         { key: pairKey, rule: authLimits.loginPerAddressAndEmail },
         { key: `login:address:${meta.ip}`, rule: authLimits.loginPerAddress },
-        ...(knownAddress ? [] : [{ key: emailKey, rule: authLimits.loginPerEmail }]),
+        ...(lockable ? [{ key: emailKey, rule: authLimits.loginPerEmail }] : []),
       ]);
 
       const candidate = repo.findUserByEmail(db, email);

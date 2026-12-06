@@ -1,6 +1,6 @@
 # The public API, one fact per line. Generated: see apps/server/src/api-surface.test.ts.
 # Operation, then its inputs and each field of its answers (`!` means required).
-# documented-changes: 69
+# documented-changes: 70
 GET /api/v1/actions
   200 items![].actorEmail!: null|string
   200 items![].createdAt!: string
@@ -140,6 +140,11 @@ POST /api/v1/auth/credentials
   body currentPassword!: string
   body email!: string
   body newPassword!: string
+GET /api/v1/auth/demo
+  200 email!: string
+  200 password!: string
+  200 resetsAt!: string
+  404
 GET /api/v1/auth/identity
   200 allProjects!: enum(maintainer|null|operator|viewer)
   200 credential!.expiresAt!: null|string

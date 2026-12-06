@@ -5,14 +5,15 @@ import {
   type SessionState,
   twoFactorRequiredCode,
 } from "@opsifier/contract";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearch } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../lib/api";
 import { errorMessage, schemaErrors, useForm } from "../../lib/forms";
-import { Button, Checkbox, CodeInput, Field, FormBanner, Input, PasswordInput } from "../../ui";
+import { Button, Checkbox, CodeInput, Field, FormBanner, Input, MonoValue, PasswordInput } from "../../ui";
 import { AuthLayout } from "./AuthLayout";
+import { demoAccountQuery } from "./demo";
 import { applySession, authApi } from "./session";
 
 export function LoginPage() {
@@ -29,6 +30,7 @@ export function LoginPage() {
   const [verifying, setVerifying] = useState(false);
   const codeInput = useRef<HTMLInputElement>(null);
   const recoveryInput = useRef<HTMLInputElement>(null);
+  const { data: demo } = useQuery(demoAccountQuery);
 
   const finish = async (session: SessionState) => {
     applySession(queryClient, session);
@@ -194,6 +196,32 @@ export function LoginPage() {
   return (
     <AuthLayout title={t("login.title")} description={t("login.description")}>
       <form onSubmit={form.handleSubmit} noValidate className="grid gap-4">
+        {/* A public demonstration: its account is for anyone, so the page hands it over. */}
+        {demo && (
+          <FormBanner tone="info" title={t("login.demo.title")}>
+            <p>{t("login.demo.description")}</p>
+            <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+              <dt>{t("login.demo.email")}</dt>
+              <dd className="min-w-0 text-ink">
+                <MonoValue value={demo.email} truncate />
+              </dd>
+              <dt>{t("login.demo.password")}</dt>
+              <dd className="min-w-0 text-ink">
+                <MonoValue value={demo.password} truncate />
+              </dd>
+            </dl>
+            <Button
+              size="sm"
+              className="mt-3"
+              onClick={() => {
+                form.set("email", demo.email);
+                form.set("password", demo.password);
+              }}
+            >
+              {t("login.demo.fill")}
+            </Button>
+          </FormBanner>
+        )}
         {form.banner && <FormBanner>{form.banner}</FormBanner>}
         <Field label={t("fields.email")} error={form.errors.email} hint={t("fields.loginEmailHint")}>
           <Input {...form.field("email")} type="email" autoComplete="username" autoFocus spellCheck={false} />

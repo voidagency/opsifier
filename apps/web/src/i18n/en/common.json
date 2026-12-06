@@ -255,7 +255,8 @@
     "studio_model_in_use": "An agent profile of the agent server works with this model ({{detail}}). Make another model the default, then try again.",
     "studio_model_refused": "The agent server refused: {{detail}}",
     "studio_model_invalid": "The agent server refuses these settings: {{detail}}",
-    "studio_model_agent_profile": "The model is the active one now, but the agent server would not give it to its agent profile: {{detail}}"
+    "studio_model_agent_profile": "The model is the active one now, but the agent server would not give it to its agent profile: {{detail}}",
+    "demo_read_only": "This is a demonstration: you can deploy, restart, stop and start services, and nothing else can be changed."
   },
   "retention": {
     "removed": "Removed",

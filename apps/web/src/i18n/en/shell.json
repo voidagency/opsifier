@@ -120,5 +120,9 @@
   "simulated": {
     "label": "Simulated",
     "detail": "Nothing here is real: no container runs and nothing is deployed."
+  },
+  "demo": {
+    "label": "Demo",
+    "detail": "The services are simulated, so nothing runs for real. Everything starts again from scratch every night at {{time}}."
   }
 }
