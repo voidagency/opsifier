@@ -4,6 +4,7 @@ import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { Fragment } from "react";
 import { Alert, StyleSheet, View } from "react-native";
+import { actionLabel, actionTypeLabel } from "../../../../../src/i18n/action-labels";
 import { useI18n } from "../../../../../src/i18n/I18nProvider";
 import { elapsed, formatDuration, formatRelative } from "../../../../../src/lib/format";
 import { serviceAbilities } from "../../../../../src/lib/permissions";
@@ -25,6 +26,7 @@ import {
 } from "../../../../../src/ui/components";
 import { describeError } from "../../../../../src/ui/describe-error";
 import { routes } from "../../../../../src/ui/navigation";
+import { usePullRefresh } from "../../../../../src/ui/pull-refresh";
 import { space } from "../../../../../src/ui/theme";
 import { actionTone, serviceTone } from "../../../../../src/ui/tones";
 
@@ -86,13 +88,16 @@ export default function ServiceScreen() {
     },
     onError: (error) => Alert.alert(describeError(error, t)),
   });
+  const pull = usePullRefresh(() =>
+    Promise.all([detail.refetch(), deployments.refetch(), domains.refetch()]),
+  );
 
   if (detail.isPending) {
     return <Loading />;
   }
   if (detail.isError) {
     return (
-      <Screen onRefresh={() => detail.refetch()}>
+      <Screen refreshing={pull.refreshing} onRefresh={pull.onRefresh}>
         <ErrorView error={detail.error} onRetry={() => detail.refetch()} />
       </Screen>
     );
@@ -101,6 +106,27 @@ export default function ServiceScreen() {
   const data = detail.data;
   const abilities = serviceAbilities(identity, project);
   const busy = data.activeAction !== null || act.isPending;
+  // As in the web interface: a service never deployed has nothing to restart, stop or start.
+  const deployed = data.status !== "undeployed";
+  const stopped = data.status === "stopped" || data.stopped;
+  const showRestart = abilities.restart && deployed && !stopped;
+  const showStart = abilities.start && deployed && stopped;
+  const showStop = abilities.stop && deployed && !stopped;
+  const actionsFooter =
+    !deployed && (abilities.restart || abilities.stop)
+      ? t("service.deployFirst")
+      : abilities.deploy || showRestart || showStart || showStop
+        ? undefined
+        : t("service.readOnly");
+  // « 0 of 0 running » says nothing, and for a service never deployed the status pill already says so.
+  const facts = [
+    data.replicas.desired > 0 || data.replicas.running > 0
+      ? t("service.replicas", { running: data.replicas.running, desired: data.replicas.desired })
+      : null,
+    data.lastDeployedAt === null
+      ? null
+      : t("projects.deployed", { when: formatRelative(data.lastDeployedAt, language) }),
+  ].filter((part) => part !== null);
 
   const confirm = (kind: Exclude<Lifecycle, "deployNoCache">) => {
     const names = { service };
@@ -122,31 +148,14 @@ export default function ServiceScreen() {
     ]);
   };
 
-  const anyAction =
-    abilities.deploy || abilities.restart || (data.stopped ? abilities.start : abilities.stop);
-
   return (
-    <Screen
-      refreshing={detail.isRefetching}
-      onRefresh={() => {
-        detail.refetch().catch(() => undefined);
-        deployments.refetch().catch(() => undefined);
-        domains.refetch().catch(() => undefined);
-      }}
-    >
+    <Screen refreshing={pull.refreshing} onRefresh={pull.onRefresh}>
       <Stack.Screen options={{ title: service }} />
 
       <Card style={styles.summary}>
         <Muted>{project}</Muted>
         <Pill label={t(`serviceStatus.${data.status}`)} tone={serviceTone(data.status)} />
-        <Muted>
-          {[
-            t("service.replicas", { running: data.replicas.running, desired: data.replicas.desired }),
-            data.lastDeployedAt === null
-              ? t("projects.neverDeployed")
-              : t("projects.deployed", { when: formatRelative(data.lastDeployedAt, language) }),
-          ].join(" · ")}
-        </Muted>
+        {facts.length === 0 ? null : <Muted>{facts.join(" · ")}</Muted>}
         {data.answering === null ? null : (
           <Muted>{data.answering ? t("service.answering") : t("service.notAnswering")}</Muted>
         )}
@@ -160,7 +169,7 @@ export default function ServiceScreen() {
       {data.activeAction === null ? null : (
         <Section>
           <Row
-            title={t("service.inProgress", { title: data.activeAction.type })}
+            title={t("service.inProgress", { title: actionTypeLabel(data.activeAction.type, language) })}
             left={<StatusDot tone="busy" />}
             onPress={() => router.push(routes.action(server.id, (data.activeAction as { id: string }).id))}
           />
@@ -179,7 +188,7 @@ export default function ServiceScreen() {
         </Section>
       )}
 
-      <Section title={t("service.actions")} footer={anyAction ? undefined : t("service.readOnly")}>
+      <Section title={t("service.actions")} footer={actionsFooter}>
         <View style={styles.actions}>
           {abilities.deploy ? (
             <Button
@@ -189,7 +198,7 @@ export default function ServiceScreen() {
               loading={act.isPending}
             />
           ) : null}
-          {abilities.restart && !data.stopped ? (
+          {showRestart ? (
             <Button
               label={t("service.restart")}
               onPress={() => confirm("restart")}
@@ -197,23 +206,22 @@ export default function ServiceScreen() {
               disabled={busy}
             />
           ) : null}
-          {data.stopped
-            ? abilities.start && (
-                <Button
-                  label={t("service.start")}
-                  onPress={() => confirm("start")}
-                  variant="secondary"
-                  disabled={busy}
-                />
-              )
-            : abilities.stop && (
-                <Button
-                  label={t("service.stop")}
-                  onPress={() => confirm("stop")}
-                  variant="danger"
-                  disabled={busy}
-                />
-              )}
+          {showStart ? (
+            <Button
+              label={t("service.start")}
+              onPress={() => confirm("start")}
+              variant="secondary"
+              disabled={busy}
+            />
+          ) : null}
+          {showStop ? (
+            <Button
+              label={t("service.stop")}
+              onPress={() => confirm("stop")}
+              variant="danger"
+              disabled={busy}
+            />
+          ) : null}
         </View>
         <Separator />
         <Row
@@ -251,7 +259,7 @@ export default function ServiceScreen() {
             <Fragment key={entry.id}>
               {index > 0 ? <Separator /> : null}
               <Row
-                title={entry.title}
+                title={actionLabel(entry, language)}
                 subtitle={[
                   t(`actionStatus.${entry.status}`),
                   formatRelative(entry.createdAt, language),

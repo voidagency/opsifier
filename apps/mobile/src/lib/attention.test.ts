@@ -53,12 +53,17 @@ describe("what needs someone's attention", () => {
       ]),
     ];
     expect(needsAttention(projects)).toEqual([]);
-    expect(runningCount(projects)).toEqual({ running: 0, total: 0 });
+    expect(runningCount(projects)).toEqual({ running: 0, total: 0, services: 2 });
   });
 
   it("counts the deployed services that run", () => {
     const projects = [project("shop", [service("web"), service("db", { status: "failing" })])];
-    expect(runningCount(projects)).toEqual({ running: 1, total: 2 });
+    expect(runningCount(projects)).toEqual({ running: 1, total: 2, services: 2 });
+  });
+
+  it("tells an empty panel from one where nothing is meant to run", () => {
+    expect(runningCount([])).toEqual({ running: 0, total: 0, services: 0 });
+    expect(runningCount([project("shop", [])])).toEqual({ running: 0, total: 0, services: 0 });
   });
 
   it("finds projects and services by name", () => {

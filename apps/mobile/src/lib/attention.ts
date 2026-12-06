@@ -45,14 +45,23 @@ export function needsAttention(projects: readonly ProjectSummary[]): AttentionIt
   );
 }
 
-/** How many deployed services run, out of how many are meant to. */
-export function runningCount(projects: readonly ProjectSummary[]): { running: number; total: number } {
-  const deployed = projects
-    .flatMap((project) => project.services)
-    .filter((service) => service.status !== "undeployed" && service.status !== "stopped");
+/**
+ * How many deployed services run, out of how many are meant to, and how many services there are in
+ * all: with none meant to run, « 0 sur 0 en marche » says nothing, and the screen words it instead.
+ */
+export function runningCount(projects: readonly ProjectSummary[]): {
+  running: number;
+  total: number;
+  services: number;
+} {
+  const services = projects.flatMap((project) => project.services);
+  const deployed = services.filter(
+    (service) => service.status !== "undeployed" && service.status !== "stopped",
+  );
   return {
     running: deployed.filter((service) => service.status === "running").length,
     total: deployed.length,
+    services: services.length,
   };
 }
 

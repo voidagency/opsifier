@@ -2,6 +2,7 @@ import type { SystemInfo, SystemMetrics } from "@opsifier/contract";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { Fragment } from "react";
+import { actionLabel } from "../../../src/i18n/action-labels";
 import { useI18n } from "../../../src/i18n/I18nProvider";
 import { type AttentionItem, needsAttention, runningCount } from "../../../src/lib/attention";
 import { formatBytes, formatPercent, formatRelative } from "../../../src/lib/format";
@@ -20,6 +21,7 @@ import {
   StatusDot,
 } from "../../../src/ui/components";
 import { routes, useScreenFocused } from "../../../src/ui/navigation";
+import { usePullRefresh } from "../../../src/ui/pull-refresh";
 import { actionTone, serviceTone } from "../../../src/ui/tones";
 
 /** The server at a glance: what needs looking at, what it has left, and what failed lately. */
@@ -53,15 +55,14 @@ export default function Overview() {
   ]);
   useTopic("actions", refresh);
 
-  const refreshing = projects.isRefetching || failures.isRefetching || metrics.isRefetching;
-  const onRefresh = () => {
-    info.refetch().catch(() => undefined);
-    projects.refetch().catch(() => undefined);
-    failures.refetch().catch(() => undefined);
-    if (mayMonitor) {
-      metrics.refetch().catch(() => undefined);
-    }
-  };
+  const pull = usePullRefresh(() =>
+    Promise.all([
+      info.refetch(),
+      projects.refetch(),
+      failures.refetch(),
+      ...(mayMonitor ? [metrics.refetch()] : []),
+    ]),
+  );
 
   const attention = needsAttention(projects.data?.projects ?? []);
   const counts = runningCount(projects.data?.projects ?? []);
@@ -75,7 +76,7 @@ export default function Overview() {
   };
 
   return (
-    <Screen refreshing={refreshing} onRefresh={onRefresh}>
+    <Screen refreshing={pull.refreshing} onRefresh={pull.onRefresh}>
       {info.data?.simulated === true ? <Banner tone="busy" text={t("overview.simulated")} /> : null}
 
       {projects.isError ? (
@@ -86,9 +87,13 @@ export default function Overview() {
             title={
               projects.isPending
                 ? t("common.loading")
-                : t("overview.running", { running: counts.running, total: counts.total })
+                : counts.total > 0
+                  ? t("overview.running", { running: counts.running, total: counts.total })
+                  : counts.services > 0
+                    ? t("overview.noneRunning")
+                    : t("overview.noServices")
             }
-            left={<StatusDot tone={attention.length === 0 ? "ok" : "bad"} />}
+            left={<StatusDot tone={attention.length > 0 ? "bad" : counts.total > 0 ? "ok" : "off"} />}
             onPress={() => router.navigate({ pathname: "/[server]/projects", params: { server: server.id } })}
           />
         </Section>
@@ -152,7 +157,7 @@ export default function Overview() {
             <Fragment key={action.id}>
               {index > 0 ? <Separator /> : null}
               <Row
-                title={action.title}
+                title={actionLabel(action, language)}
                 subtitle={[
                   action.projectName === null
                     ? null

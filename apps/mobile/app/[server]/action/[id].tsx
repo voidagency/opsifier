@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Alert, ScrollView, type ScrollViewInstance, StyleSheet, Text, View } from "react-native";
+import { actionLabel, phaseLabel } from "../../../src/i18n/action-labels";
 import { useI18n } from "../../../src/i18n/I18nProvider";
 import { elapsed, formatDuration, formatRelative } from "../../../src/lib/format";
 import { appendActionLog, tailLines } from "../../../src/lib/log-buffer";
@@ -22,6 +23,7 @@ import {
 } from "../../../src/ui/components";
 import { describeError } from "../../../src/ui/describe-error";
 import { routes } from "../../../src/ui/navigation";
+import { usePullRefresh } from "../../../src/ui/pull-refresh";
 import { monoFont, radius, space, usePalette } from "../../../src/ui/theme";
 import { actionTone, isActionFinished } from "../../../src/ui/tones";
 
@@ -71,37 +73,42 @@ export default function ActionScreen() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: key }),
     onError: (error) => Alert.alert(describeError(error, t)),
   });
+  const pull = usePullRefresh(() => detail.refetch());
 
   if (detail.isPending) {
     return <Loading />;
   }
   if (detail.isError) {
     return (
-      <Screen onRefresh={() => detail.refetch()}>
+      <Screen refreshing={pull.refreshing} onRefresh={pull.onRefresh}>
         <ErrorView error={detail.error} onRetry={() => detail.refetch()} />
       </Screen>
     );
   }
 
   const action = detail.data;
+  const label = actionLabel(action, language);
   const mayCancel =
     running && canCall(identity, "POST", "/api/v1/actions/{id}/cancel", action.projectName ?? undefined);
   const took = elapsed(action.startedAt, action.finishedAt);
   const shown = tailLines(live?.text ?? action.log, SHOWN_LINES);
 
   const askCancel = () =>
-    Alert.alert(t("action.cancelTitle", { title: action.title }), t("action.cancelBody"), [
+    Alert.alert(t("action.cancelTitle", { title: label }), t("action.cancelBody"), [
       { text: t("common.close"), style: "cancel" },
       { text: t("action.cancel"), style: "destructive", onPress: () => cancel.mutate() },
     ]);
 
   return (
-    <Screen refreshing={detail.isRefetching} onRefresh={() => detail.refetch()}>
-      <Stack.Screen options={{ title: action.title }} />
+    <Screen refreshing={pull.refreshing} onRefresh={pull.onRefresh}>
+      <Stack.Screen options={{ title: label }} />
       <Card style={styles.summary}>
-        <Text style={[styles.title, { color: palette.ink }]}>{action.title}</Text>
+        <Text style={[styles.title, { color: palette.ink }]}>{label}</Text>
         <Pill
-          label={[t(`actionStatus.${action.status}`), running ? action.phase : null]
+          label={[
+            t(`actionStatus.${action.status}`),
+            running && action.phase !== null ? phaseLabel(action.phase, language) : null,
+          ]
             .filter(Boolean)
             .join(" · ")}
           tone={actionTone(action.status)}

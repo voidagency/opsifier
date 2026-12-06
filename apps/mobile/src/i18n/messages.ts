@@ -85,6 +85,8 @@ export const en = {
     dockerAway: "Docker is not answering on this server.",
     services: "Services",
     running: "{{running}} of {{total}} running",
+    noServices: "No service yet",
+    noneRunning: "No service running",
     attention: "Needs attention",
     reason: {
       failing: "Failing",
@@ -104,7 +106,6 @@ export const en = {
     serviceCount: { one: "{{count}} service", other: "{{count}} services" },
     noService: "No service in this project.",
     deployed: "Deployed {{when}}",
-    neverDeployed: "Never deployed",
     busy: "Work in progress",
   },
   service: {
@@ -134,6 +135,7 @@ export const en = {
     startTitle: "Start {{service}}?",
     startBody: "The service starts again with its current version.",
     readOnly: "Your role in this project only lets you look.",
+    deployFirst: "Restart and Stop appear once the service is deployed.",
     domains: "Domains",
     noDomains: "No domain.",
     deployments: "Recent deployments",
@@ -332,6 +334,8 @@ export const fr: Shape<typeof en> = {
     dockerAway: "Docker ne répond pas sur ce serveur.",
     services: "Services",
     running: "{{running}} sur {{total}} en marche",
+    noServices: "Aucun service pour l'instant",
+    noneRunning: "Aucun service en marche",
     attention: "À surveiller",
     reason: {
       failing: "En échec",
@@ -351,7 +355,6 @@ export const fr: Shape<typeof en> = {
     serviceCount: { one: "{{count}} service", other: "{{count}} services" },
     noService: "Aucun service dans ce projet.",
     deployed: "Déployé {{when}}",
-    neverDeployed: "Jamais déployé",
     busy: "Travail en cours",
   },
   service: {
@@ -381,6 +384,7 @@ export const fr: Shape<typeof en> = {
     startTitle: "Démarrer {{service}} ?",
     startBody: "Le service repart avec sa version actuelle.",
     readOnly: "Votre rôle dans ce projet permet seulement de regarder.",
+    deployFirst: "Redémarrer et Arrêter apparaissent une fois le service déployé.",
     domains: "Domaines",
     noDomains: "Aucun domaine.",
     deployments: "Derniers déploiements",

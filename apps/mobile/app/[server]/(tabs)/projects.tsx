@@ -9,6 +9,7 @@ import { formatRelative } from "../../../src/lib/format";
 import { useServer, useThrottledInvalidate, useTopic } from "../../../src/state/ServerContext";
 import { EmptyRow, ErrorView, Loading, Muted, Row, StatusDot } from "../../../src/ui/components";
 import { routes } from "../../../src/ui/navigation";
+import { usePullRefresh } from "../../../src/ui/pull-refresh";
 import { radius, space, usePalette } from "../../../src/ui/theme";
 import { serviceTone } from "../../../src/ui/tones";
 
@@ -23,6 +24,7 @@ export default function Projects() {
   const projects = useQuery({ queryKey: [server.id, "projects"], queryFn: () => api.projects() });
   const refresh = useThrottledInvalidate([[server.id, "projects"]]);
   useTopic("actions", refresh);
+  const pull = usePullRefresh(() => projects.refetch());
 
   const sections = useMemo(
     () =>
@@ -60,11 +62,7 @@ export default function Projects() {
       keyExtractor={(service) => `${service.projectName}/${service.name}`}
       stickySectionHeadersEnabled={false}
       refreshControl={
-        <RefreshControl
-          refreshing={projects.isRefetching}
-          onRefresh={() => void projects.refetch()}
-          tintColor={palette.muted}
-        />
+        <RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={palette.muted} />
       }
       ListHeaderComponent={
         <View style={styles.header}>

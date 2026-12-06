@@ -3,11 +3,13 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { actionLabel } from "../../../src/i18n/action-labels";
 import { useI18n } from "../../../src/i18n/I18nProvider";
 import { formatRelative } from "../../../src/lib/format";
 import { useServer, useThrottledInvalidate, useTopic } from "../../../src/state/ServerContext";
 import { EmptyRow, ErrorView, Row, StatusDot } from "../../../src/ui/components";
 import { routes } from "../../../src/ui/navigation";
+import { usePullRefresh } from "../../../src/ui/pull-refresh";
 import { radius, space, usePalette } from "../../../src/ui/theme";
 import { actionTone } from "../../../src/ui/tones";
 
@@ -35,6 +37,7 @@ export default function Activity() {
   });
   const refresh = useThrottledInvalidate([[server.id, "actions"]]);
   useTopic("actions", refresh);
+  const pull = usePullRefresh(() => actions.refetch());
 
   const items = actions.data?.pages.flatMap((page) => page.items) ?? [];
   const subtitle = (action: ActionEntry) =>
@@ -62,11 +65,7 @@ export default function Activity() {
         }
       }}
       refreshControl={
-        <RefreshControl
-          refreshing={actions.isRefetching && !actions.isFetchingNextPage}
-          onRefresh={() => void actions.refetch()}
-          tintColor={palette.muted}
-        />
+        <RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={palette.muted} />
       }
       ListHeaderComponent={
         <View style={styles.header}>
@@ -113,7 +112,7 @@ export default function Activity() {
           ]}
         >
           <Row
-            title={item.title}
+            title={actionLabel(item, language)}
             subtitle={subtitle(item)}
             left={<StatusDot tone={actionTone(item.status)} />}
             onPress={() => router.push(routes.action(server.id, item.id))}
