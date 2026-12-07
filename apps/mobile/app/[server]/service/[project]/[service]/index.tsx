@@ -8,7 +8,9 @@ import { actionLabel, actionTypeLabel } from "../../../../../src/i18n/action-lab
 import { useI18n } from "../../../../../src/i18n/I18nProvider";
 import { elapsed, formatDuration, formatRelative } from "../../../../../src/lib/format";
 import { serviceAbilities } from "../../../../../src/lib/permissions";
+import { canOpenSites } from "../../../../../src/lib/sites";
 import { useServer, useThrottledInvalidate, useTopic } from "../../../../../src/state/ServerContext";
+import { useSystemInfo } from "../../../../../src/state/system-info";
 import {
   Banner,
   Button,
@@ -59,6 +61,7 @@ export default function ServiceScreen() {
     queryKey: [server.id, "domains", project, service],
     queryFn: () => api.domains(target),
   });
+  const info = useSystemInfo();
 
   const refresh = useThrottledInvalidate([detailKey, deploymentsKey, [server.id, "projects"]]);
   useTopic<ActionEntry>("actions", (entry) => {
@@ -105,6 +108,8 @@ export default function ServiceScreen() {
 
   const data = detail.data;
   const abilities = serviceAbilities(identity, project);
+  // On a simulated panel nothing runs, so the service's addresses lead nowhere.
+  const openSites = canOpenSites(info);
   const busy = data.activeAction !== null || act.isPending;
   // As in the web interface: a service never deployed has nothing to restart, stop or start.
   const deployed = data.status !== "undeployed";
@@ -176,7 +181,7 @@ export default function ServiceScreen() {
         </Section>
       )}
 
-      {data.primaryUrl === null ? null : (
+      {data.primaryUrl === null || !openSites ? null : (
         <Section>
           <Row
             title={t("service.openSite")}
@@ -241,9 +246,13 @@ export default function ServiceScreen() {
               <Row
                 title={`${domain.host}${domain.path === "/" ? "" : domain.path}`}
                 subtitle={domain.primary ? "★" : undefined}
-                onPress={() => {
-                  WebBrowser.openBrowserAsync(url).catch(() => undefined);
-                }}
+                onPress={
+                  openSites
+                    ? () => {
+                        WebBrowser.openBrowserAsync(url).catch(() => undefined);
+                      }
+                    : undefined
+                }
               />
             </Fragment>
           );

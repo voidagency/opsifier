@@ -1,4 +1,4 @@
-import type { SystemInfo, SystemMetrics } from "@opsifier/contract";
+import type { SystemMetrics } from "@opsifier/contract";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { Fragment } from "react";
@@ -8,6 +8,7 @@ import { type AttentionItem, needsAttention, runningCount } from "../../../src/l
 import { formatBytes, formatPercent, formatRelative } from "../../../src/lib/format";
 import { canCall } from "../../../src/lib/permissions";
 import { useServer, useThrottledInvalidate, useTopic } from "../../../src/state/ServerContext";
+import { useSystemInfo } from "../../../src/state/system-info";
 import {
   Banner,
   EmptyRow,
@@ -32,11 +33,7 @@ export default function Overview() {
   const focused = useScreenFocused();
   const mayMonitor = canCall(identity, "GET", "/api/v1/monitor/system");
 
-  const info = useQuery({
-    queryKey: [server.id, "system-info"],
-    queryFn: () => client.request<SystemInfo>("GET", "/api/v1/system/info"),
-    staleTime: 5 * 60_000,
-  });
+  const info = useSystemInfo();
   const metrics = useQuery({
     queryKey: [server.id, "metrics"],
     queryFn: () => client.request<SystemMetrics>("GET", "/api/v1/monitor/system"),
