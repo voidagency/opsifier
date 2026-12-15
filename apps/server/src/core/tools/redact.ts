@@ -45,6 +45,15 @@ export class Redactor {
   private readonly pieces = new Set<string>();
   /** The longest first, so one secret containing another is removed whole. */
   private ordered: string[] | null = [];
+  private readonly known: ReadonlySet<string>;
+
+  /**
+   * `known` are names that everyone who reads the output sees elsewhere, such as its project's. A
+   * variable that only repeats one hides nothing, and masking it would leave out where things happen.
+   */
+  constructor(known: Iterable<string> = []) {
+    this.known = new Set(known);
+  }
 
   /** A multi-line secret is registered line by line, because that is how output arrives. */
   add(secret: string): this {
@@ -70,17 +79,23 @@ export class Redactor {
     return this;
   }
 
+  /** An address such as `postgres://user:secret@host/db`: hidden whole, but only its password in pieces. */
+  addAddress(address: string): this {
+    this.add(address);
+    const password = URL_PASSWORD.exec(address.trim())?.[1];
+    return password === undefined ? this : this.addSecret(password);
+  }
+
   /** A variable's value, which could be anything. Its name and its shape say how far to go. */
   addVariable(name: string, value: string): this {
-    if (CREDENTIAL_NAME.test(name) || RANDOM_LOOKING.test(value.trim())) {
+    const text = value.trim();
+    if (CREDENTIAL_NAME.test(name)) {
       return this.addSecret(value);
     }
-    if (ORDINARY_VALUE.test(value.trim())) {
+    if (this.known.has(text) || ORDINARY_VALUE.test(text)) {
       return this;
     }
-    this.add(value);
-    const password = URL_PASSWORD.exec(value.trim())?.[1];
-    return password === undefined ? this : this.addSecret(password);
+    return RANDOM_LOOKING.test(text) ? this.addSecret(value) : this.addAddress(value);
   }
 
   /** A token, and the two other spellings it takes on its way into an HTTP request with a user name. */

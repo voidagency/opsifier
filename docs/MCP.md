@@ -65,6 +65,8 @@ Every tool carries the standard annotations (`readOnlyHint`, `destructiveHint`, 
 
 Anything slow returns the Action doing the work at once. Read it with `get_action` to see how it went.
 
+Whatever else a key may do, such as copying a project or updating the packages of a box, goes through the last four tools. What takes a person, such as accounts, the server's settings or pushing from a box, and what takes a file, such as an import, can't be done from here: the [command line](CLI.md) does both.
+
 ## Confirmations
 
 Removing something, taking something offline, restoring, rolling back or revealing a secret can't be taken back, and a model writes every argument of a call. So the server does none of it unless the person who configured it says so, with `OPSIFIER_MCP_ALLOW_DESTRUCTIVE=1` in its environment, next to the key: a model can't change that. Without it, `stop_service`, `destroy_service` and `delete_project` are not listed, and `api_change` refuses such an operation with `destructive_not_allowed`, while it goes on making changes that can be taken back. What an operation is comes from the path the panel routes, however it is spelled.

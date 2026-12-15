@@ -33,7 +33,8 @@ Opsifier is an open-source, self-hosted control panel that deploys apps and data
 - Known vulnerabilities in the image a service runs, with the version that fixes each one, read on the server by Trivy.
 - Compose stacks and ready-made templates.
 - Boxes to develop in: a web server, PHP, Node.js, Python or Ruby, with a browser IDE, package updates, a Git repository, and a database in the same step.
-- A command line that takes a folder to a running app with `opsifier push`, and an MCP server, both held to the same rights as the API.
+- A command line that takes a folder to a running app with `opsifier push` and works with projects, boxes and imports, and an MCP server, both held to the same rights as the API.
+- A skill that teaches the command line to AI agents.
 - Sign-in with two-factor authentication and recovery codes, project roles and API keys.
 - Invitations, one or a hundred at a time. Each person gets a link that works once and expires after seven days, sent by e-mail or shown for you to pass on.
 - Notifications by e-mail, Slack, Discord, Telegram or webhook, for deployments, backups, cleanups, disk usage and new releases.
@@ -116,7 +117,7 @@ The guides below are also published, with search, at [opsifier.com/docs](https:/
 - [Domains and HTTPS](docs/DOMAINS.md): default addresses, your own domains, certificates, paths and wildcards.
 - [Back up databases and whole servers](docs/BACKUPS.md): destinations, schedules, retention, downloads, restores, and rebuilding a server from its backup.
 - [Builders](docs/BUILDERS.md): how source code becomes an image.
-- [Command line](docs/CLI.md) and [MCP server](docs/MCP.md): the panel from a terminal, a script or an AI agent.
+- [Command line](docs/CLI.md) and [MCP server](docs/MCP.md): the panel from a terminal, a script or an AI agent, which has [a skill](skills/opsifier-cli/SKILL.md) of its own.
 - [API](docs/API.md): keys, roles, errors and the OpenAPI document.
 - [Architecture](docs/ARCHITECTURE.md): how the panel is built, decision by decision.
 

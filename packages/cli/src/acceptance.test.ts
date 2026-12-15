@@ -474,4 +474,18 @@ describe("the messages", () => {
       expect(englishMessages, command.name).toHaveProperty(`cmd.${command.name}`);
     }
   });
+
+  it("take the same values in both languages, so that neither says less than the other", () => {
+    const valuesOf = (text: string) => [...new Set(text.match(/\{\w+\}/g))].sort();
+
+    for (const [key, english] of Object.entries(englishMessages)) {
+      expect(valuesOf(frenchMessages[key as keyof typeof frenchMessages]), key).toEqual(valuesOf(english));
+    }
+  });
+
+  it("are plain characters, which any terminal shows and any search finds", () => {
+    for (const [key, text] of [...Object.entries(englishMessages), ...Object.entries(frenchMessages)]) {
+      expect(text, key).not.toMatch(/[\u00a0\u202f\u2009\u200b]/);
+    }
+  });
 });

@@ -26,40 +26,53 @@ import type {
   ServiceLogLine,
   ServiceStatus,
   ServiceSummary,
+  SetProjectExpiryRequest,
 } from "@opsifier/contract";
-import { endKeptSession, loginWithBrowser, usersCommand } from "./accounts";
+import { asPerson, endKeptSession, loginWithBrowser, usersCommand } from "./accounts";
+import { BOX_COMMAND, boxRequest } from "./box";
 import { completionScript, SHELLS, type Shell } from "./completion";
 import { readCredentials, writeCredentials } from "./credentials";
+import { IMPORT_COMMAND } from "./data-import";
+import { DEPS_COMMAND } from "./dependencies";
 import { ENV_NAME, readEnv, setEnv, unsetEnv } from "./env";
+import { EPHEMERAL_COMMANDS, expiryFlag, expiryOptions, expiryText } from "./ephemeral";
 import { bySeverity, formatTime, renderFields, renderTable, sizeText, WAKE_MARK } from "./format";
 import { findLink, removeLink, writeLink } from "./link";
 import type { MessageKey } from "./messages";
 import { OPERATE_COMMANDS } from "./operate";
 import { packFolder } from "./pack";
+import { GIT_COMMAND } from "./repository";
+import { SCAN_COMMAND } from "./scan";
 import {
   argument,
   type Command,
   type CommandContext,
   type CommandResult,
+  checkDeployFlags,
   confirmValue,
+  GLOBAL_FLAGS,
   label,
   namesService,
   noMoreArguments,
   type OptionSpec,
   originOf,
   parseTarget,
+  positiveInteger,
   queued,
+  readTextFile,
   requireYes,
   serviceAt,
   sourceText,
   started,
   targetOf,
+  textFlag,
   usage,
   waitOption,
 } from "./shared";
 import { sleep } from "./wait";
 
 export type { Command, CommandContext, CommandResult, OptionSpec } from "./shared";
+export { GLOBAL_FLAGS };
 
 const stateWord = (context: CommandContext, state: ServiceStatus) =>
   context.t(`state.${state}` as MessageKey);
@@ -125,14 +138,6 @@ function secondsFrom(context: CommandContext, value: string): number {
   }
   const unit = { "": 1, s: 1, m: 60, h: 3600, d: 86_400 }[match[2] as "" | "s" | "m" | "h" | "d"];
   return Number(match[1]) * unit;
-}
-
-function positiveInteger(context: CommandContext, value: string): number {
-  const parsed = Number(value);
-  if (!Number.isInteger(parsed) || parsed < 1) {
-    throw usage(context.t("usage.limit", { value }));
-  }
-  return parsed;
 }
 
 function logLine(context: CommandContext, line: ServiceLogLine): string {
@@ -217,7 +222,7 @@ async function bodyFrom(context: CommandContext, value: string): Promise<unknown
   if (value.startsWith("@")) {
     const file = value.slice(1);
     try {
-      text = file === "-" ? await context.readStdin() : await readFile(file, "utf8");
+      text = file === "-" ? await context.readStdin() : await readFile(resolve(context.cwd, file), "utf8");
     } catch (error) {
       throw usage(context.t("usage.dataFile", { file, reason: (error as Error).message }));
     }
@@ -290,9 +295,6 @@ async function describeOne(context: CommandContext): Promise<CommandResult> {
   return { data: description, text: () => JSON.stringify(description, null, 2) };
 }
 
-/** The options every command takes, which the command line itself reads: see cli.ts. */
-export const GLOBAL_FLAGS = ["json", "text", "help"] as const;
-
 export const COMMANDS: readonly Command[] = [
   {
     name: "link",
@@ -344,12 +346,13 @@ export const COMMANDS: readonly Command[] = [
   {
     name: "users",
     group: "other",
-    args: "[invite <email>… | set <email> | deactivate <email> | activate <email>]",
+    args: "[invite | set | deactivate | activate]",
     verbs: ["invite", "set", "deactivate", "activate"],
     more: [
       "users invite ada@example.com [--admin] [--all-projects viewer|operator|maintainer] [--channel <id>]",
       "users set ada@example.com [--role admin|member] [--all-projects viewer|operator|maintainer|none]",
       "users deactivate ada@example.com",
+      "users activate ada@example.com",
     ],
     options: {
       admin: { type: "boolean", description: "flag.admin" },
@@ -368,6 +371,8 @@ export const COMMANDS: readonly Command[] = [
       "create <project>/<service> --git https://github.com/me/app.git [--ref main] [--path /]",
       "create <project>/<service> --dockerfile ./Dockerfile",
       "create <project>/<service> --database postgres",
+      "create <project>/<service> --box drupal [--with-database mariadb] [--deploy [--wait]]",
+      "create <project> --expires 7d",
     ],
     options: {
       image: { type: "string", description: "flag.image" },
@@ -376,6 +381,10 @@ export const COMMANDS: readonly Command[] = [
       path: { type: "string", description: "flag.gitPath" },
       dockerfile: { type: "string", description: "flag.dockerfile" },
       database: { type: "string", description: "flag.database" },
+      box: { type: "string", description: "flag.box" },
+      "with-database": { type: "string", description: "flag.withDatabase" },
+      "database-name": { type: "string", description: "flag.databaseName" },
+      ...expiryOptions,
       link: { type: "boolean", description: "flag.link" },
       deploy: { type: "boolean", description: "flag.deployCreated" },
       ...waitOption,
@@ -702,6 +711,12 @@ export const COMMANDS: readonly Command[] = [
     },
   },
   ...OPERATE_COMMANDS,
+  BOX_COMMAND,
+  GIT_COMMAND,
+  DEPS_COMMAND,
+  SCAN_COMMAND,
+  IMPORT_COMMAND,
+  ...EPHEMERAL_COMMANDS,
   {
     name: "destroy",
     group: "everyday",
@@ -812,16 +827,18 @@ export const COMMANDS: readonly Command[] = [
     options: {
       query: { type: "string", short: "q", multiple: true, description: "flag.query" },
       data: { type: "string", short: "d", description: "flag.data" },
+      person: { type: "boolean", description: "flag.person" },
       yes: { type: "boolean", short: "y", description: "flag.yes" },
     },
-    run(context) {
+    async run(context) {
+      const caller = context.flags.person === true ? { ...context, ...(await asPerson(context)) } : context;
       if (context.positionals[0] === "list") {
-        return listOperations(context);
+        return listOperations(caller);
       }
       if (context.positionals[0] === "describe") {
-        return describeOne(context);
+        return describeOne(caller);
       }
-      return callApi(context);
+      return callApi(caller);
     },
   },
 ];
@@ -1175,39 +1192,58 @@ async function logout(context: CommandContext): Promise<CommandResult> {
 
 const DATABASE_ENGINES = ["postgres", "mysql", "mariadb", "mongo", "redis"] as const;
 
-/** Creates the project when it is not there yet. True when it had to. */
-async function ensureProject(context: CommandContext, name: string): Promise<boolean> {
+/** Creates the project when it is not there yet, and gives it back when it had to. */
+async function ensureProject(
+  context: CommandContext,
+  name: string,
+  expiry: SetProjectExpiryRequest | undefined,
+): Promise<ProjectSummary | undefined> {
   try {
     await context.api.project(name);
-    return false;
   } catch (error) {
     if (error instanceof ClientError && error.status === 404) {
-      await context.api.createProject(name);
-      return true;
+      return context.api.createProject(name, expiry);
     }
     throw error;
   }
+  // Giving a date to a project that others may count on is never a side effect.
+  if (expiry !== undefined) {
+    throw usage(context.t("usage.expiresExisting", { project: name }));
+  }
+  return undefined;
 }
+
+/** What says what a new service is. One of them at most. */
+const SOURCE_FLAGS = ["image", "git", "dockerfile", "database", "box"] as const;
+
+const projectLines = (context: CommandContext, project: ProjectSummary): string[] => [
+  context.t("create.project", { project: project.name }),
+  ...(project.expiry === null ? [] : [expiryText(context, project)]),
+];
 
 async function create(context: CommandContext): Promise<CommandResult> {
   const { t, flags } = context;
   const value = argument(context, 0, "<project>[/<service>]");
   noMoreArguments(context, 1);
-  const image = flags.image as string | undefined;
-  const git = flags.git as string | undefined;
-  const dockerfilePath = flags.dockerfile as string | undefined;
-  const engine = flags.database as string | undefined;
-  const sources = [image, git, dockerfilePath, engine].filter((source) => source !== undefined);
+  const sources = SOURCE_FLAGS.filter((flag) => flags[flag] !== undefined);
+  const [image, git, dockerfilePath, engine, box] = SOURCE_FLAGS.map((flag) => textFlag(context, flag));
 
+  // Everything that can be wrong with the command line is said before anything is created.
+  if (flags["with-database"] !== undefined && box === undefined) {
+    throw usage(t("usage.withDatabaseAlone"));
+  }
+  if (flags["database-name"] !== undefined && flags["with-database"] === undefined) {
+    throw usage(t("usage.databaseNameAlone"));
+  }
+  const expiry = expiryFlag(context);
   if (!value.includes("/")) {
     if (sources.length > 0 || flags.link === true || flags.deploy === true) {
       throw usage(t("usage.projectOnly", { project: value }));
     }
-    const project = await context.api.createProject(value);
-    return { data: project, text: () => t("create.project", { project: value }) };
+    const project = await context.api.createProject(value, expiry);
+    return { data: project, text: () => projectLines(context, project).join("\n") };
   }
 
-  // Everything that can be wrong with the command line is said before anything is created.
   const target = parseTarget(context, value);
   if (sources.length > 1) {
     throw usage(t("usage.oneSource"));
@@ -1221,18 +1257,8 @@ async function create(context: CommandContext): Promise<CommandResult> {
   if (flags.deploy === true && sources.length === 0) {
     throw usage(t("usage.deployWithoutSource"));
   }
-  if (flags.wait === true && flags.deploy !== true) {
-    throw usage(t("usage.waitWithoutDeploy"));
-  }
-  let dockerfile: string | undefined;
-  if (dockerfilePath !== undefined) {
-    try {
-      dockerfile = await readFile(resolve(context.cwd, dockerfilePath), "utf8");
-    } catch (error) {
-      throw usage(t("usage.dataFile", { file: dockerfilePath, reason: (error as Error).message }));
-    }
-  }
-
+  checkDeployFlags(context);
+  const newBox = box === undefined ? undefined : boxRequest(context, target.service, box);
   const source: SaveSourceRequest | undefined =
     image !== undefined
       ? { type: "image", image }
@@ -1240,26 +1266,28 @@ async function create(context: CommandContext): Promise<CommandResult> {
         ? {
             type: "git",
             url: git,
-            ref: (flags.ref as string | undefined) ?? "main",
-            path: (flags.path as string | undefined) ?? "/",
+            ref: textFlag(context, "ref") ?? "main",
+            path: textFlag(context, "path") ?? "/",
           }
-        : dockerfile !== undefined
-          ? { type: "dockerfile", dockerfile }
+        : dockerfilePath !== undefined
+          ? { type: "dockerfile", dockerfile: await readTextFile(context, dockerfilePath) }
           : undefined;
 
-  const projectCreated = await ensureProject(context, target.project);
+  const projectCreated = await ensureProject(context, target.project, expiry);
   let service: ServiceDetail;
   try {
     service =
-      engine !== undefined
-        ? await context.api.createDatabase(target, engine as CreateDatabaseRequest["engine"])
-        : source !== undefined
-          ? await context.api.defineService(target, source)
-          : await context.api.createService(target);
+      newBox !== undefined
+        ? await context.api.box.create(target.project, newBox)
+        : engine !== undefined
+          ? await context.api.createDatabase(target, engine as CreateDatabaseRequest["engine"])
+          : source !== undefined
+            ? await context.api.defineService(target, source)
+            : await context.api.createService(target);
   } catch (error) {
     // The panel leaves nothing behind when it refuses a service, and neither does this command: the
     // project it made for it goes too.
-    if (projectCreated) {
+    if (projectCreated !== undefined) {
       await context.api.deleteProject(target.project, target.project).catch(() => undefined);
     }
     throw error;
@@ -1268,12 +1296,22 @@ async function create(context: CommandContext): Promise<CommandResult> {
     await writeLink(context.cwd, { service: label(target), panel: context.client.panelOrigin });
   }
 
+  const database = newBox?.database ?? null;
   const done = [
-    ...(projectCreated ? [t("create.project", { project: target.project })] : []),
-    t(engine === undefined ? "create.service" : "create.database", {
-      target: label(target),
-      engine: engine ?? "",
-    }),
+    ...(projectCreated === undefined ? [] : projectLines(context, projectCreated)),
+    newBox !== undefined
+      ? t("create.box", { target: label(target) })
+      : engine !== undefined
+        ? t("create.database", { target: label(target), engine })
+        : t("create.service", { target: label(target) }),
+    ...(database === null
+      ? []
+      : [
+          t("create.boxDatabase", {
+            database: label({ project: target.project, service: database.name }),
+            engine: database.engine,
+          }),
+        ]),
     ...(flags.link === true ? [t("create.linked", { target: label(target) })] : []),
   ];
   if (flags.deploy === true) {
@@ -1289,10 +1327,11 @@ async function create(context: CommandContext): Promise<CommandResult> {
     );
   }
   const next =
-    sources.length === 0
-      ? t("create.nextPush", { target: label(target) })
-      : t("create.nextDeploy", { target: label(target) });
-  return { data: service, text: () => [...done, context.styles.dim(next)].join("\n") };
+    newBox !== undefined ? "create.nextBox" : sources.length === 0 ? "create.nextPush" : "create.nextDeploy";
+  return {
+    data: service,
+    text: () => [...done, context.styles.dim(t(next, { target: label(target) }))].join("\n"),
+  };
 }
 
 /** The panel's own limit on an uploaded archive. */

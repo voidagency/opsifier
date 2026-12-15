@@ -5,6 +5,8 @@ import type {
   ActionPage,
   BackupsDocument,
   CallerIdentity,
+  CapacityGateSettings,
+  CapacityGateState,
   CliLoginCollect,
   CliLoginKind,
   CliLoginSession,
@@ -16,14 +18,19 @@ import type {
   CreateProjectRequest,
   CreateServiceRequest,
   DatabaseCredentials,
+  DatabaseNameList,
   DatabaseSecretName,
   DeploymentPage,
   DeployRequest,
   DestroyRequest,
   DomainEntry,
   DomainList,
+  DuplicateProjectRequest,
   EnvDocument,
   EnvSummary,
+  ImportFilesRequest,
+  ImportOptions,
+  ImportSqlRequest,
   ListActionsQuery,
   ListDeploymentsQuery,
   LogSearchQuery,
@@ -47,11 +54,18 @@ import type {
   ServiceEnvironment,
   ServiceMetrics,
   ServiceSource,
+  ServiceVulnerabilities,
+  SetProjectExpiryRequest,
   SourceSettings,
   StartScriptRunRequest,
+  StorageProviderOptions,
+  SystemInfo,
   UpdateUserRequest,
+  UploadFilesQuery,
+  UploadSqlQuery,
   UserList,
 } from "@opsifier/contract";
+import { BOX_ROUTES, boxApi } from "./box-api";
 import type { PanelClient } from "./http";
 
 export interface RouteRef {
@@ -72,6 +86,11 @@ export const ROUTES = {
   createDatabase: { method: "POST", path: "/api/v1/projects/{project}/databases" },
   defineService: { method: "POST", path: "/api/v1/projects/{project}/services/definition" },
   deleteProject: { method: "DELETE", path: "/api/v1/projects/{project}" },
+  duplicateProject: { method: "POST", path: "/api/v1/projects/{project}/duplicate" },
+  setExpiry: { method: "PUT", path: "/api/v1/projects/{project}/expiry" },
+  clearExpiry: { method: "DELETE", path: "/api/v1/projects/{project}/expiry" },
+  capacityGate: { method: "GET", path: "/api/v1/server/capacity-gate" },
+  saveCapacityGate: { method: "PUT", path: "/api/v1/server/capacity-gate" },
   service: { method: "GET", path: SERVICE },
   destroyService: { method: "DELETE", path: SERVICE },
   deploy: { method: "POST", path: `${SERVICE}/deploy` },
@@ -98,6 +117,16 @@ export const ROUTES = {
   scriptRun: { method: "GET", path: `${SERVICE}/script-runs/{id}` },
   backups: { method: "GET", path: `${SERVICE}/backups` },
   runBackup: { method: "POST", path: `${SERVICE}/backups/configs/{config}/run` },
+  databaseNames: { method: "GET", path: `${SERVICE}/backups/databases` },
+  storagePlaces: { method: "GET", path: `${SERVICE}/backups/destinations` },
+  importOptions: { method: "GET", path: `${SERVICE}/import` },
+  uploadSql: { method: "POST", path: `${SERVICE}/import/sql/upload` },
+  importSql: { method: "POST", path: `${SERVICE}/import/sql` },
+  uploadFiles: { method: "POST", path: `${SERVICE}/import/files/upload` },
+  importFiles: { method: "POST", path: `${SERVICE}/import/files` },
+  vulnerabilities: { method: "GET", path: `${SERVICE}/vulnerabilities` },
+  scanImage: { method: "POST", path: `${SERVICE}/vulnerabilities` },
+  ...BOX_ROUTES,
   metrics: { method: "GET", path: `${SERVICE}/metrics` },
   releases: { method: "GET", path: `${SERVICE}/releases` },
   rollback: { method: "POST", path: `${SERVICE}/releases/{number}/rollback` },
@@ -111,6 +140,7 @@ export const ROUTES = {
   action: { method: "GET", path: "/api/v1/actions/{id}" },
   cancelAction: { method: "POST", path: "/api/v1/actions/{id}/cancel" },
   openapi: { method: "GET", path: "/api/v1/openapi.json" },
+  systemInfo: { method: "GET", path: "/api/v1/system/info" },
   logout: { method: "POST", path: "/api/v1/auth/logout" },
   cliLoginStart: { method: "POST", path: "/api/v1/auth/cli/start" },
   cliLoginToken: { method: "POST", path: "/api/v1/auth/cli/token" },
@@ -131,6 +161,9 @@ export function fillPath(path: string, params: Record<string, string>): string {
 
 export type ServiceRef = { project: string; service: string };
 
+/** As long as the panel's own proxy lets one request last, which a large file on a slow line can take. */
+const UPLOAD_TIMEOUT_MS = 60 * 60_000;
+
 /** The calls people and agents make most, typed from the contract the server itself is built on. */
 export function panelApi(client: PanelClient) {
   const call = <T>(
@@ -140,12 +173,20 @@ export function panelApi(client: PanelClient) {
   ) => client.request<T>(route.method, fillPath(route.path, params), options);
 
   const lifecycle = (route: RouteRef, target: ServiceRef) => call<ActionEntry>(route, target);
+  const service = (target: ServiceRef) => call<ServiceDetail>(ROUTES.service, target);
 
   return {
     identity: () => call<CallerIdentity>(ROUTES.identity),
+    /** The panel's own version, for whoever may call it at all. */
+    systemInfo: () => call<SystemInfo>(ROUTES.systemInfo, {}, { timeoutMs: 10_000 }),
     projects: () => call<ProjectList>(ROUTES.projects),
-    createProject: (name: string) =>
-      call<ProjectSummary>(ROUTES.createProject, {}, { body: { name } satisfies CreateProjectRequest }),
+    /** With `expiry`, an ephemeral project: the panel removes it and its services on that date. */
+    createProject: (name: string, expiry?: CreateProjectRequest["expiry"]) =>
+      call<ProjectSummary>(
+        ROUTES.createProject,
+        {},
+        { body: (expiry === undefined ? { name } : { name, expiry }) satisfies CreateProjectRequest },
+      ),
     project: (project: string) => call<ProjectSummary>(ROUTES.project, { project }),
     createService: (target: ServiceRef) =>
       call<ServiceDetail>(
@@ -186,7 +227,18 @@ export function panelApi(client: PanelClient) {
     deleteProject: (project: string, confirm: string) =>
       call<ActionEntry>(ROUTES.deleteProject, { project }, { body: { confirm } satisfies DestroyRequest }),
 
-    service: (target: ServiceRef) => call<ServiceDetail>(ROUTES.service, target),
+    /** A new project with this one's services, and its data unless told otherwise. */
+    duplicateProject: (project: string, request: DuplicateProjectRequest) =>
+      call<ActionEntry>(ROUTES.duplicateProject, { project }, { body: request }),
+    setExpiry: (project: string, expiry: SetProjectExpiryRequest) =>
+      call<ProjectSummary>(ROUTES.setExpiry, { project }, { body: expiry }),
+    clearExpiry: (project: string) => call<ProjectSummary>(ROUTES.clearExpiry, { project }),
+    /** The limits past which ephemeral projects are held back: a person's session only. */
+    capacityGate: () => call<CapacityGateState>(ROUTES.capacityGate),
+    saveCapacityGate: (settings: CapacityGateSettings) =>
+      call<CapacityGateState>(ROUTES.saveCapacityGate, {}, { body: settings }),
+
+    service,
     destroyService: (target: ServiceRef, confirm: string) =>
       call<ActionEntry>(ROUTES.destroyService, target, { body: { confirm } satisfies DestroyRequest }),
     deploy: (target: ServiceRef, request: DeployRequest) =>
@@ -236,6 +288,44 @@ export function panelApi(client: PanelClient) {
     backups: (target: ServiceRef) => call<BackupsDocument>(ROUTES.backups, target),
     runBackup: (target: ServiceRef, config: string) =>
       call<ActionEntry>(ROUTES.runBackup, { ...target, config }, { body: {} }),
+    /** The databases the running server holds. */
+    databaseNames: (target: ServiceRef) => call<DatabaseNameList>(ROUTES.databaseNames, target),
+    /** The connected storage providers, by name. */
+    storagePlaces: (target: ServiceRef) => call<StorageProviderOptions>(ROUTES.storagePlaces, target),
+
+    importOptions: (target: ServiceRef) => call<ImportOptions>(ROUTES.importOptions, target),
+    /** The file goes as it is: SQL text, plain or compressed with gzip. */
+    uploadSql: (target: ServiceRef, file: Uint8Array | Blob, query: UploadSqlQuery, signal?: AbortSignal) =>
+      call<ActionEntry>(ROUTES.uploadSql, target, {
+        query,
+        raw: { body: file, contentType: "application/octet-stream" },
+        timeoutMs: UPLOAD_TIMEOUT_MS,
+        signal,
+      }),
+    /** The same with a file already at a storage provider: administrators only. */
+    importSql: (target: ServiceRef, request: ImportSqlRequest) =>
+      call<ActionEntry>(ROUTES.importSql, target, { body: request }),
+    uploadFiles: (
+      target: ServiceRef,
+      archive: Uint8Array | Blob,
+      query: UploadFilesQuery,
+      signal?: AbortSignal,
+    ) =>
+      call<ActionEntry>(ROUTES.uploadFiles, target, {
+        query,
+        raw: { body: archive, contentType: "application/octet-stream" },
+        timeoutMs: UPLOAD_TIMEOUT_MS,
+        signal,
+      }),
+    importFiles: (target: ServiceRef, request: ImportFilesRequest) =>
+      call<ActionEntry>(ROUTES.importFiles, target, { body: request }),
+
+    vulnerabilities: (target: ServiceRef) => call<ServiceVulnerabilities>(ROUTES.vulnerabilities, target),
+    scanImage: (target: ServiceRef) => call<ActionEntry>(ROUTES.scanImage, target),
+
+    /** Everything about a box: what it contains, its packages, its repository and its editor. */
+    box: boxApi(call, service),
+
     metrics: (target: ServiceRef) => call<ServiceMetrics>(ROUTES.metrics, target),
     releases: (target: ServiceRef) => call<ReleaseList>(ROUTES.releases, target),
     rollback: (target: ServiceRef, number: number, confirm: string) =>

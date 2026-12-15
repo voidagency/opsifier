@@ -105,7 +105,10 @@ describe("why commits were not sent", () => {
   });
 });
 
-describe.skipIf(!canServeSsh)("a repository behind a real SSH server", () => {
+/** Each runs dozens of Git processes, which take their time when the machine is busy. */
+const REAL_SERVER = { timeout: 30_000 };
+
+describe.skipIf(!canServeSsh)("a repository behind a real SSH server", REAL_SERVER, () => {
   let here: LocalSetting;
   let server: SshServer;
   const writer = generateSshKeyPair("writer");
@@ -182,7 +185,7 @@ describe.skipIf(!canServeSsh)("a repository behind a real SSH server", () => {
   });
 });
 
-describe.skipIf(!canServeHttps)("a repository behind a real HTTPS server", () => {
+describe.skipIf(!canServeHttps)("a repository behind a real HTTPS server", REAL_SERVER, () => {
   let here: LocalSetting;
   let server: HttpsServer;
 

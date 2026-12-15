@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 import {
+  BARE_NOT_FOUND,
   ClientError,
   type Connection,
   connectionFromEnv,
@@ -10,6 +11,7 @@ import {
   PanelClient,
   panelApi,
 } from "@opsifier/client";
+import { versionJump } from "@opsifier/contract";
 import pkg from "../package.json" with { type: "json" };
 import { sessionConnection, sessionIsLive } from "./accounts";
 import {
@@ -50,8 +52,11 @@ const GLOBAL_OPTIONS: Record<(typeof GLOBAL_FLAGS)[number], OptionSpec> = {
   help: { type: "boolean", short: "h", description: "flag.help" },
 };
 
-const usageLine = (command: Command, t: Translate) =>
-  `  ${`${command.name} ${command.args}`.trim().padEnd(46)} ${t(`cmd.${command.name}` as Parameters<Translate>[0])}`;
+/** One command in the list of them all: what it acts on, its options left to its own help. */
+const usageLine = (command: Command, t: Translate) => {
+  const words = `${command.name} ${command.args}`.replace(/ \[--.*$/, "").trim();
+  return `  ${words.padEnd(46)} ${t(`cmd.${command.name}` as Parameters<Translate>[0])}`;
+};
 
 function generalHelp(t: Translate): string {
   const group = (name: Command["group"]) =>
@@ -92,11 +97,15 @@ function commandHelp(command: Command, t: Translate): string {
     "",
     `${t("help.options")}:`,
   ];
-  for (const [name, option] of Object.entries({ ...command.options, ...GLOBAL_OPTIONS })) {
-    const flag = `${option.short === undefined ? "    " : `-${option.short}, `}--${name}${option.type === "string" ? " <value>" : ""}`;
-    lines.push(`  ${flag.padEnd(24)} ${t(option.description)}`);
-  }
-  return lines.join("\n");
+  const options = Object.entries({ ...command.options, ...GLOBAL_OPTIONS }).map(([name, option]) => ({
+    flag: `${option.short === undefined ? "    " : `-${option.short}, `}--${name}${option.type === "string" ? " <value>" : ""}`,
+    description: t(option.description),
+  }));
+  const width = Math.max(...options.map(({ flag }) => flag.length));
+  return [
+    ...lines,
+    ...options.map(({ flag, description }) => `  ${flag.padEnd(width)}  ${description}`),
+  ].join("\n");
 }
 
 /** Fails loudly on a mistyped flag: an agent or a script needs to find out at once, not silently. */
@@ -135,7 +144,13 @@ export function exitCodeFor(error: ClientError): number {
   if (error.code === "usage" || error.code === "confirmation_required" || error.code === "invalid_path") {
     return 2;
   }
-  if (error.code === "not_configured" || error.status === 401) {
+  // Nobody is signed in with login --web for something only a person can do. When the panel is the one
+  // to say so, it has read a key and refused it, which is the 403 below.
+  if (
+    error.code === "not_configured" ||
+    error.status === 401 ||
+    (error.code === "session_required" && error.status === undefined)
+  ) {
     return 3;
   }
   if (error.status === 403) {
@@ -156,8 +171,10 @@ export function exitCodeFor(error: ClientError): number {
   return 1;
 }
 
+/** `ownHint` is the command line's, where it knows better than the shared client. */
 function report(
   error: ClientError,
+  ownHint: string | undefined,
   mode: "json" | "text",
   runtime: CliRuntime,
   locale: Locale,
@@ -165,30 +182,52 @@ function report(
 ): void {
   if (mode === "json") {
     const document = errorDocument(error, locale);
-    const hint = cliHint(error, t);
-    if (hint !== undefined) {
-      document.error.hint = hint;
+    if (ownHint !== undefined) {
+      document.error.hint = ownHint;
     }
     runtime.stderr(`${JSON.stringify(document)}\n`);
     return;
   }
-  const lines = [`${t("error.prefix")}: ${error.message}`];
+  const lines = [`${t("error.prefix")} ${error.message}`];
   for (const [field, message] of Object.entries(error.fields ?? {})) {
     lines.push(`  ${field}: ${message}`);
   }
-  const hint = cliHint(error, t) ?? hintFor(error, locale);
+  const hint = ownHint ?? hintFor(error, locale);
   if (hint !== undefined) {
-    lines.push(`${t("error.hint")}: ${hint}`);
+    lines.push(`${t("error.hint")} ${hint}`);
   }
   runtime.stderr(`${lines.join("\n")}\n`);
 }
 
-/** Where the command line knows better than the shared client: it can also log in. */
-const CLI_HINTS: Partial<Record<string, MessageKey>> = { not_configured: "hint.notConfigured" };
+/** The command line can also log in, and make what a command was looking for. */
+const CLI_HINTS: Partial<Record<string, MessageKey>> = {
+  not_configured: "hint.notConfigured",
+  session_required: "hint.sessionRequired",
+  not_a_box: "hint.notABox",
+};
 
-function cliHint(error: ClientError, t: Translate): string | undefined {
+/**
+ * A panel older than this command line answers what it does not have yet as it answers what is out of
+ * reach. Its version is asked for before the second is given as the only reason.
+ */
+async function cliHint(
+  error: ClientError,
+  client: PanelClient | undefined,
+  t: Translate,
+): Promise<string | undefined> {
   const key = CLI_HINTS[error.code];
-  return key === undefined ? undefined : t(key);
+  if (key !== undefined) {
+    return t(key);
+  }
+  if (client === undefined || error.code !== "not_found" || error.message !== BARE_NOT_FOUND) {
+    return undefined;
+  }
+  const panel = await panelApi(client)
+    .systemInfo()
+    .catch(() => undefined);
+  return panel === undefined || versionJump(panel.version, pkg.version) === null
+    ? undefined
+    : t("hint.olderPanel", { panel: panel.version, cli: pkg.version });
 }
 
 const originOf = (address: string): string | undefined => {
@@ -276,6 +315,7 @@ export async function runCli(argv: readonly string[], runtime: CliRuntime): Prom
       : runtime.isTTY
         ? "text"
         : "json";
+  let client: PanelClient | undefined;
 
   try {
     const [name, ...rest] = argv;
@@ -302,7 +342,6 @@ export async function runCli(argv: readonly string[], runtime: CliRuntime): Prom
 
     const cwd = runtime.cwd ?? process.cwd();
     const file = runtime.credentialsFile ?? credentialsFile(runtime.env);
-    let client: PanelClient | undefined;
     if (command.offline !== true) {
       const connection = await connectionFor(runtime, file, cwd, t);
       if (isExposedOnTheWire(connection.url) && mode === "text") {
@@ -345,7 +384,7 @@ export async function runCli(argv: readonly string[], runtime: CliRuntime): Prom
       error instanceof ClientError
         ? error
         : new ClientError("internal_error", error instanceof Error ? error.message : String(error));
-    report(known, mode, runtime, locale, t);
+    report(known, await cliHint(known, client, t), mode, runtime, locale, t);
     return exitCodeFor(known);
   }
 }

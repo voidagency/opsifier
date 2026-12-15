@@ -16,6 +16,9 @@ export class ClientError extends Error {
   }
 }
 
+/** All the panel says of an operation it does not have, and of anything this caller cannot reach. */
+export const BARE_NOT_FOUND = "Not found.";
+
 export type Locale = "en" | "fr";
 
 const HINTS: Record<string, Record<Locale, string>> = {
@@ -60,8 +63,8 @@ const HINTS: Record<string, Record<Locale, string>> = {
     fr: "Cela n'existe pas, ou cette clé n'y a pas accès : ce qui est hors de portée répond comme si cela n'existait pas.",
   },
   confirmation_mismatch: {
-    en: "Give the exact name of what you are removing.",
-    fr: "Indiquez le nom exact de ce que vous supprimez.",
+    en: "Give the exact name asked for.",
+    fr: "Indiquez le nom exact demandé.",
   },
   validation_failed: {
     en: "The panel refused the values given: see the fields named above.",

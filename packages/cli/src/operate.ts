@@ -1,5 +1,3 @@
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
 import { ClientError, type ServiceRef } from "@opsifier/client";
 import type {
   BackupConfigEntry,
@@ -16,12 +14,16 @@ import {
   type CommandResult,
   label,
   noMoreArguments,
+  oneArgument,
   queued,
   requireYes,
+  scriptText,
   serviceAt,
   started,
   usage,
+  verbOf,
   waitOption,
+  yesOption,
 } from "./shared";
 import { durationText, pollUntil, showNewOutput } from "./wait";
 
@@ -29,23 +31,6 @@ import { durationText, pollUntil, showNewOutput } from "./wait";
  * The commands that run a service once it is deployed: its domains, maintenance page, database
  * credentials, scripts, backups and readings.
  */
-
-const yesOption = { yes: { type: "boolean", short: "y", description: "flag.yes" } } as const;
-
-/** `verb` when the first positional is one of `verbs`, and where the rest of the arguments start. */
-function verbOf<V extends string>(context: CommandContext, verbs: readonly V[]): { verb?: V; from: number } {
-  const first = context.positionals[0];
-  return verbs.includes(first as V) ? { verb: first as V, from: 1 } : { from: 0 };
-}
-
-function oneArgument(context: CommandContext, index: number, name: string): string {
-  const value = context.positionals[index];
-  if (value === undefined) {
-    throw usage(context.t("usage.missingArgument", { name }));
-  }
-  noMoreArguments(context, index + 1);
-  return value;
-}
 
 // ---- domains ----
 
@@ -273,23 +258,6 @@ function scriptsTable(context: CommandContext, scripts: readonly ScriptEntry[]):
         : `${script.lastRun.status} ${formatTime(script.lastRun.finishedAt ?? script.lastRun.createdAt)}`,
     ]),
   );
-}
-
-async function scriptText(context: CommandContext): Promise<string> {
-  const { t, flags } = context;
-  const command = flags.command as string | undefined;
-  const file = flags.file as string | undefined;
-  if ((command === undefined) === (file === undefined)) {
-    throw usage(t("usage.scriptBody"));
-  }
-  if (command !== undefined) {
-    return command;
-  }
-  try {
-    return await readFile(resolve(context.cwd, file as string), "utf8");
-  } catch (error) {
-    throw usage(t("usage.dataFile", { file: file as string, reason: (error as Error).message }));
-  }
 }
 
 async function scripts(context: CommandContext): Promise<CommandResult> {

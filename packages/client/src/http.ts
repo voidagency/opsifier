@@ -8,8 +8,11 @@ export type QueryValue = string | number | boolean | undefined;
 export interface RequestOptions {
   query?: Record<string, QueryValue>;
   body?: unknown;
-  /** Bytes sent as they are, in place of a JSON body: an archive of source code, for one. */
-  raw?: { body: Uint8Array; contentType: string };
+  /**
+   * Bytes sent as they are, in place of a JSON body: an archive of source code, for one. A `Blob` made
+   * from a file is read from the disk as it goes, so its size costs no memory.
+   */
+  raw?: { body: Uint8Array | Blob; contentType: string };
   timeoutMs?: number;
   signal?: AbortSignal;
 }

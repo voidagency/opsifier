@@ -314,6 +314,25 @@ describe("Redactor", () => {
       const redactor = new Redactor().addVariable("DATABASE_URL", "postgres://u:s3cretpw@db:5432/app");
       expect(redactor.apply("auth failed for s3cretpw")).toBe(`auth failed for ${REDACTED}`);
     });
+
+    it("shows a name everyone knows, unless it was chosen as a password too", () => {
+      const named = (variable: string) =>
+        new Redactor(["client-site-2026"]).addVariable(variable, "client-site-2026");
+
+      expect(named("DB_NAME").apply("Deploy client-site-2026/web")).toBe("Deploy client-site-2026/web");
+      expect(named("DB_PASSWORD").apply("Deploy client-site-2026/web")).toBe(`Deploy ${REDACTED}/web`);
+    });
+  });
+
+  it("hides an address that holds a password, and the password alone, but not the rest of it", () => {
+    const address = "postgres://app:correct-horse-battery@client-site-db:5432/client-site";
+    const redactor = new Redactor().addAddress(address);
+
+    expect(redactor.apply(`open ${address}`)).toBe(`open ${REDACTED}`);
+    expect(redactor.apply("with correct-horse")).toBe(`with ${REDACTED}`);
+    expect(redactor.apply("client-site-db:5432 refused client-site")).toBe(
+      "client-site-db:5432 refused client-site",
+    );
   });
 
   it("leaves ordinary output alone", () => {

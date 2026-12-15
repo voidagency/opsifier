@@ -1,5 +1,6 @@
 import { ClientError } from "@opsifier/client";
 import type { ActionDetail, ActionEntry } from "@opsifier/contract";
+import type { Translate } from "./messages";
 import type { CommandContext, CommandResult } from "./shared";
 
 export const sleep = (ms: number, signal: AbortSignal) =>
@@ -76,6 +77,9 @@ const passing = (error: unknown) =>
   ((error.status === undefined && (error.code === "unreachable" || error.code === "timeout")) ||
     (error.status !== undefined && error.status >= 500));
 
+/** The first pause between two questions. It doubles up to a second: plenty of work is over before that. */
+const FIRST_POLL_MS = 200;
+
 /**
  * Asks every second until `finished` says so, handing each answer to `seen`. A panel out of reach or
  * failing on its side is asked again for five minutes, then the command ends with exit code 7; any
@@ -90,6 +94,7 @@ export async function pollUntil<T>(
 ): Promise<T> {
   const { t } = context;
   let failingSince: number | undefined;
+  let pause = FIRST_POLL_MS;
   for (;;) {
     if (context.signal.aborted) {
       throw new ClientError("cancelled", t("wait.detached", { action }));
@@ -115,9 +120,14 @@ export async function pollUntil<T>(
         throw new ClientError("unreachable", t("wait.gaveUp", { action }));
       }
     }
-    await sleep(WAIT_POLL_MS, context.signal);
+    await sleep(pause, context.signal);
+    pause = Math.min(pause * 2, WAIT_POLL_MS);
   }
 }
+
+/** What is done and to what: most of the panel's titles say both, the others are short of the second. */
+export const workText = (t: Translate, title: string, target: string): string =>
+  title.split(/[\s,:]+/).includes(target) ? title : t("work.on", { title, target });
 
 /**
  * Follows an action until it ends, its output printed as it comes when a person is watching. A failure
@@ -130,9 +140,8 @@ export async function waitForAction(
 ): Promise<CommandResult> {
   const { t } = context;
   if (context.mode === "text") {
-    context.print(
-      context.styles.dim(t("wait.following", { title: started.title, target, action: started.id })),
-    );
+    const work = workText(t, started.title, target);
+    context.print(context.styles.dim(t("wait.following", { work, action: started.id })));
   }
   let shown = "";
   const detail: ActionDetail = await pollUntil(
@@ -150,12 +159,10 @@ export async function waitForAction(
     context.write("\n");
   }
   const finished = detail;
+  const work = workText(t, finished.title, target);
   const duration = durationText(finished.startedAt, finished.finishedAt);
   if (finished.status === "succeeded") {
-    return {
-      data: finished,
-      text: () => t("wait.succeeded", { title: finished.title, target, duration }),
-    };
+    return { data: finished, text: () => t("wait.succeeded", { work, duration }) };
   }
   // Whoever runs this from a script still gets the action, with its error, on standard output.
   if (context.mode === "json") {
@@ -164,10 +171,10 @@ export async function waitForAction(
   throw new ClientError(
     "action_failed",
     t("wait.failed", {
-      title: finished.title,
-      target,
+      work,
       status: finished.status,
-      reason: finished.error ?? "-",
+      // A sentence of the panel's own, in the middle of this one.
+      reason: (finished.error ?? "-").replace(/\.\s*$/, ""),
       action: finished.id,
     }),
   );

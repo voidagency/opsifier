@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createStyles } from "./format";
+import { translator } from "./messages";
 import type { CommandContext } from "./shared";
-import { showNewOutput } from "./wait";
+import { showNewOutput, workText } from "./wait";
 
 function printer() {
   let written = "";
@@ -44,5 +45,15 @@ describe("following output", () => {
     showNewOutput(context, shown, "y\nz\n");
 
     expect(written()).toBe("a\nb\n[…]\ny\nz\n");
+  });
+});
+
+describe("naming the work", () => {
+  const t = translator("en");
+
+  it("says the service once, whether the panel's title has it or not", () => {
+    expect(workText(t, "Restart shop/web", "shop/web")).toBe("Restart shop/web");
+    expect(workText(t, "Rollback", "shop/web")).toBe("Rollback on shop/web");
+    expect(workText(t, "Copy shop/web-old", "shop/web")).toBe("Copy shop/web-old on shop/web");
   });
 });

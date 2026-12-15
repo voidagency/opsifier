@@ -67,15 +67,18 @@ export async function loginWithBrowser(context: CommandContext, panel: string): 
   throw new ClientError("forbidden", t("login.web.expired"));
 }
 
-/** Accounts are a person's business: the session from `login --web`, never an API key. */
-async function personApi(context: CommandContext): Promise<PanelApi> {
+/**
+ * Some things are a person's business, and the panel refuses them to any API key. They go through the
+ * session kept by `login --web` for the same panel, even when the command has a key as well.
+ */
+export async function asPerson(context: CommandContext): Promise<Pick<CommandContext, "client" | "api">> {
   const panel = context.client.panelOrigin;
   const { credentials } = await readCredentials(context.credentialsFile);
   const session = credentials.panels[panel]?.session;
   if (session === undefined || !sessionIsLive(session)) {
-    throw new ClientError("not_configured", context.t("users.sessionNeeded", { panel }));
+    throw new ClientError("session_required", context.t("person.needed", { panel }));
   }
-  return context.connect(sessionConnection(panel, session.token)).api;
+  return context.connect(sessionConnection(panel, session.token));
 }
 
 const ALL_PROJECTS = [...projectRoles, "none"] as const;
@@ -127,7 +130,7 @@ function describe(context: CommandContext, user: PanelUser): string[] {
 export async function usersCommand(context: CommandContext): Promise<CommandResult> {
   const { t } = context;
   const [verb, ...rest] = context.positionals;
-  const api = await personApi(context);
+  const { api } = await asPerson(context);
 
   if (verb === undefined) {
     const { users } = await api.users();

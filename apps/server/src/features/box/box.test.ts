@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  type ActionDetail,
   type ActionEntry,
   BOX_BASE_IMAGE,
   BOX_MATRIX_REVISION,
@@ -21,7 +22,7 @@ import {
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { services } from "../../core/db/schema";
-import type { FakeTools } from "../../core/tools";
+import { type FakeTools, REDACTED } from "../../core/tools";
 import {
   apiErrorOf,
   call,
@@ -34,6 +35,7 @@ import { unsealSecrets } from "../databases/service";
 import type { StoredDatabase } from "../databases/spec";
 import { storedScript } from "../service-tabs/scripts/stored";
 import { openEnv } from "../services/env-store";
+import { serviceRedactor } from "../services/masking";
 import { findService, listServiceRecords, type ServiceRecord, saveServiceSpec } from "../services/repo";
 import { boxModuleFixtures } from "./box.fixtures";
 import { renderBoxDockerfile } from "./dockerfile";
@@ -387,6 +389,40 @@ describe("a box", () => {
           `DATABASE_URL=${url.replace("SECRET", password)}`,
         ]),
       );
+    });
+
+    it("hides the database's password from what is read, and not the names everyone knows", async () => {
+      await api("/projects", "POST", { name: "my-website" });
+      const made = await api<ServiceDetail>("/projects/my-website/box", "POST", {
+        name: "dev",
+        preset: "php-site",
+        database: { engine: "mariadb", name: "data" },
+      });
+      expect(made.status).toBe(201);
+      await waitForAction(
+        (await api<ServiceDetail>("/projects/my-website/services/data")).body.activeAction?.id ?? "",
+      );
+      const copy = await api<ActionDetail>("/projects/my-website/duplicate", "POST", {
+        name: "my-website-try",
+        deploy: false,
+      });
+      expect((await waitForAction(copy.body.id)).status).toBe("succeeded");
+      const stored = findService(context.deps.db, "my-website", "data")?.spec.database as StoredDatabase;
+      const { password } = unsealSecrets(context.deps, stored);
+
+      for (const projectName of ["my-website", "my-website-try"]) {
+        const shown = (text: string) =>
+          serviceRedactor(context.deps, { projectName, serviceName: "dev" }).apply(text);
+        const line = `Deploy ${projectName}/dev, which looks for my-website-data:3306`;
+        expect(shown(line)).toBe(line);
+        for (const secret of [
+          password,
+          password.slice(3, 12),
+          `mysql://mariadb:${password}@${projectName}-data:3306/my-website`,
+        ]) {
+          expect(shown(`connecting with ${secret}`)).toBe(`connecting with ${REDACTED}`);
+        }
+      }
     });
 
     it("says both were made on the Activity page", async () => {

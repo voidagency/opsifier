@@ -1,6 +1,8 @@
 import type { Locale } from "@opsifier/client";
+import { workspaceEn, workspaceFr } from "./messages-workspace";
 
 const en = {
+  ...workspaceEn,
   "help.title":
     "opsifier: the command line for an Opsifier panel. Every command is a call to the panel's API.",
   "help.usage": "Usage: opsifier <command> [arguments] [options]",
@@ -115,8 +117,8 @@ const en = {
   "action.cancelled": "Action {action}: {status}.",
   "next.check": "See how it is going: opsifier action {action}",
 
-  "error.prefix": "Error",
-  "error.hint": "Hint",
+  "error.prefix": "Error:",
+  "error.hint": "Hint:",
   "warn.plainHttp": "Warning: OPSIFIER_URL uses plain HTTP, so the API key can be read on the way to {host}.",
   "warn.pollFailed": "Could not read new lines ({reason}). Trying again.",
 
@@ -196,10 +198,10 @@ const en = {
 
   "open.none": "{target} has no address yet: give it a domain first.",
 
-  "wait.following": "{title} on {target}, action {action}:",
-  "wait.succeeded": "{title} on {target}: succeeded in {duration}.",
-  "wait.failed":
-    "{title} on {target} did not succeed ({status}): {reason}. Details: opsifier action {action}",
+  "work.on": "{title} on {target}",
+  "wait.following": "{work}, action {action}:",
+  "wait.succeeded": "{work}: succeeded in {duration}.",
+  "wait.failed": "{work} did not succeed ({status}): {reason}. Details: opsifier action {action}",
   "wait.detached": "Stopped waiting. It goes on at the panel: opsifier action {action}",
 
   "usage.targetFrom": 'The service in {source} is "{value}", which is not project/service.',
@@ -264,11 +266,11 @@ const en = {
   "usage.loginKey": "No API key was given.",
   "usage.projectOnly":
     "{project} is a project: a source, --link and --deploy go with a service, as {project}/<service>.",
-  "usage.oneSource": "Give one source: --image, --git, --dockerfile or --database.",
+  "usage.oneSource": "Give one source: --image, --git, --dockerfile, --database or --box.",
   "usage.refWithoutGit": "--ref and --path go with --git.",
   "usage.engine": 'Not a database engine: "{value}". Use one of {engines}.',
   "usage.deployWithoutSource":
-    "--deploy needs a source: --image, --git, --dockerfile or --database. Without one, send code with opsifier push.",
+    "--deploy needs a source: --image, --git, --dockerfile, --database or --box. Without one, send code with opsifier push.",
   "usage.notAFolder": "{folder} is not a folder.",
 
   "create.project": "Created project {project}.",
@@ -415,7 +417,8 @@ const en = {
     "The list of scripts changed while {name} was being removed. Check it with opsifier scripts.",
   "cmd.users":
     "List the panel's accounts, invite people, change a role, or deactivate an account. Needs login --web",
-  "flag.web": "Sign in as a person, approved in a browser: what account commands need",
+  "flag.web":
+    "Sign in as a person, approved in a browser, for what no key opens: accounts, a box's editor, pushing from a box",
   "flag.admin": "Invite as administrators",
   "flag.role": "admin or member",
   "flag.allProjects":
@@ -428,8 +431,6 @@ const en = {
   "login.web.expired": "Nobody approved the sign-in in time. Run opsifier login --web again.",
   "auth.sessionEnded":
     "The session kept for {panel} has ended. Sign in again with opsifier login --web {panel}.",
-  "users.sessionNeeded":
-    "Accounts need a person signed in, never an API key: run opsifier login --web {panel}.",
   "users.unknown": "No account is {email}.",
   "users.email": "Account",
   "users.role": "Role",
@@ -462,6 +463,7 @@ const en = {
 export type MessageKey = keyof typeof en;
 
 const fr: Record<MessageKey, string> = {
+  ...workspaceFr,
   "help.title":
     "opsifier : la ligne de commande d'un panneau Opsifier. Chaque commande est un appel à l'API du panneau.",
   "help.usage": "Utilisation : opsifier <commande> [arguments] [options]",
@@ -576,8 +578,8 @@ const fr: Record<MessageKey, string> = {
   "action.cancelled": "Action {action} : {status}.",
   "next.check": "Pour suivre : opsifier action {action}",
 
-  "error.prefix": "Erreur",
-  "error.hint": "Conseil",
+  "error.prefix": "Erreur :",
+  "error.hint": "Conseil :",
   "warn.plainHttp":
     "Attention : OPSIFIER_URL est en HTTP simple, la clé API peut donc être lue en route vers {host}.",
   "warn.pollFailed": "Impossible de lire les nouvelles lignes ({reason}). Nouvel essai.",
@@ -661,10 +663,10 @@ const fr: Record<MessageKey, string> = {
 
   "open.none": "{target} n'a pas encore d'adresse : donnez-lui d'abord un domaine.",
 
-  "wait.following": "{title} sur {target}, action {action} :",
-  "wait.succeeded": "{title} sur {target} : réussi en {duration}.",
-  "wait.failed":
-    "{title} sur {target} n'a pas abouti ({status}) : {reason}. Détails : opsifier action {action}",
+  "work.on": "{title} sur {target}",
+  "wait.following": "{work}, action {action} :",
+  "wait.succeeded": "{work} : réussi en {duration}.",
+  "wait.failed": "{work} n'a pas abouti ({status}) : {reason}. Détails : opsifier action {action}",
   "wait.detached": "Attente interrompue. L'action continue sur le panneau : opsifier action {action}",
 
   "usage.targetFrom":
@@ -734,11 +736,11 @@ const fr: Record<MessageKey, string> = {
   "usage.loginKey": "Aucune clé API n'a été donnée.",
   "usage.projectOnly":
     "{project} est un projet : une source, --link et --deploy vont avec un service, sous la forme {project}/<service>.",
-  "usage.oneSource": "Indiquez une seule source : --image, --git, --dockerfile ou --database.",
+  "usage.oneSource": "Indiquez une seule source : --image, --git, --dockerfile, --database ou --box.",
   "usage.refWithoutGit": "--ref et --path vont avec --git.",
   "usage.engine": "Moteur de base de données inconnu : « {value} ». Utilisez {engines}.",
   "usage.deployWithoutSource":
-    "--deploy demande une source : --image, --git, --dockerfile ou --database. Sans source, envoyez le code avec opsifier push.",
+    "--deploy demande une source : --image, --git, --dockerfile, --database ou --box. Sans source, envoyez le code avec opsifier push.",
   "usage.notAFolder": "{folder} n'est pas un dossier.",
 
   "create.project": "Projet {project} créé.",
@@ -889,7 +891,8 @@ const fr: Record<MessageKey, string> = {
     "La liste des scripts a changé pendant le retrait de {name}. Vérifiez-la avec opsifier scripts.",
   "cmd.users":
     "Lister les comptes du panneau, inviter, changer un rôle ou désactiver un compte. Demande login --web",
-  "flag.web": "Se connecter en tant que personne, approuvé dans un navigateur : ce que demandent les comptes",
+  "flag.web":
+    "Se connecter en tant que personne, approuvé dans un navigateur, pour ce qu'aucune clé n'ouvre : les comptes, l'IDE d'une box, le push depuis une box",
   "flag.admin": "Inviter comme administrateurs",
   "flag.role": "admin ou member",
   "flag.allProjects":
@@ -902,8 +905,6 @@ const fr: Record<MessageKey, string> = {
   "login.web.expired": "Personne n'a approuvé la connexion à temps. Relancez opsifier login --web.",
   "auth.sessionEnded":
     "La session gardée pour {panel} a pris fin. Reconnectez-vous avec opsifier login --web {panel}.",
-  "users.sessionNeeded":
-    "Les comptes demandent une personne connectée, jamais une clé API : lancez opsifier login --web {panel}.",
   "users.unknown": "Aucun compte {email}.",
   "users.email": "Compte",
   "users.role": "Rôle",

@@ -199,7 +199,7 @@ describe("waiting for an action", () => {
     const result = await run(["restart", "shop/web", "--wait"], { isTTY: true });
 
     expect(result.code).toBe(0);
-    expect(result.stdout).toContain("on shop/web, action ");
+    expect(result.stdout).toContain("Restart shop/web, action ");
     expect(result.stdout).toMatch(/succeeded in \d+s/);
   }, 20_000);
 

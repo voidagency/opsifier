@@ -9,8 +9,9 @@ import { findProject, type ProjectRow } from "../projects/repo";
 import { SSH_KEY_CONTEXT, WEBHOOK_SECRET_CONTEXT } from "../service-tabs/source/stored";
 import { resolveReferences } from "../templates/references";
 import { resolveEnvPairs } from "./compile/env";
+import { networkNames } from "./compile/names";
 import { BUILD_SECRET_CONTEXT, openEnv, openRetired } from "./env-store";
-import { findService, type ServiceRecord } from "./repo";
+import { findService, listServiceRecords, type ServiceRecord } from "./repo";
 import type { ServiceTarget } from "./service";
 import { BASIC_AUTH_PASSWORD_CONTEXT, REGISTRY_PASSWORD_CONTEXT } from "./spec";
 
@@ -19,6 +20,9 @@ type MaskingDeps = Pick<AppDeps, "db" | "secrets" | "logger">;
 /** What the panel itself gives a container, and a log may print all it likes. */
 const PANEL_SET = new Set(["PORT", "GIT_SHA"]);
 
+/** `$(db.main.url)`, as {@link resolveReferences} names it. */
+const DATABASE_URL_REFERENCE = /^db\..+\.url$/;
+
 /** A value that can't be read can't be hidden, and that must not cost the output it was to be hidden from. */
 function attempt(deps: Pick<AppDeps, "logger">, read: () => void): void {
   try {
@@ -26,6 +30,21 @@ function attempt(deps: Pick<AppDeps, "logger">, read: () => void): void {
   } catch (error) {
     deps.logger.warn({ err: error }, "Could not read a value to hide from output");
   }
+}
+
+/** The project, its services and where they are reached, under the names a copy still answers to too. */
+function namesIn(deps: MaskingDeps, project: string): Set<string> {
+  const names = new Set([project]);
+  attempt(deps, () => {
+    for (const { name, spec } of listServiceRecords(deps.db, project)) {
+      for (const at of [{ project, service: name }, ...spec.copyOf]) {
+        for (const known of [at.project, at.service, ...networkNames(at.project, at.service)]) {
+          names.add(known);
+        }
+      }
+    }
+  });
+  return names;
 }
 
 function addRetired(deps: MaskingDeps, redact: Redactor, sealed: string | null): void {
@@ -81,8 +100,13 @@ function addEnvironment(
   const { spec } = record;
   attempt(deps, () => {
     const references = resolveReferences(deps, target, spec);
-    for (const value of Object.values(references)) {
-      redact.addSecret(value);
+    for (const [name, value] of Object.entries(references)) {
+      // A database's address also holds the names of the project and of the service.
+      if (DATABASE_URL_REFERENCE.test(name)) {
+        redact.addAddress(value);
+      } else {
+        redact.addSecret(value);
+      }
     }
     for (const { key, value } of resolveEnvPairs({
       project: target.projectName,
@@ -189,7 +213,7 @@ export function serviceRedactor(
   target: ServiceTarget,
   applied: readonly string[] = [],
 ): Redactor {
-  const redact = new Redactor();
+  const redact = new Redactor(namesIn(deps, target.projectName));
   const project = findProject(deps.db, target.projectName);
   if (project !== undefined) {
     addProject(deps, redact, project);
@@ -225,7 +249,7 @@ export function actionRedactor(
     return new Redactor();
   }
   if (scope.serviceName === null) {
-    const redact = new Redactor();
+    const redact = new Redactor(namesIn(deps, scope.projectName));
     const project = findProject(deps.db, scope.projectName);
     if (project !== undefined) {
       addProject(deps, redact, project);

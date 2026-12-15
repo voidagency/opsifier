@@ -1,6 +1,6 @@
 # The Opsifier command line
 
-`opsifier` lets people and scripts work with a panel from a terminal. It is an ordinary client of the panel's public API under `/api/v1`: it signs every request with an API key and has no other way in. It never touches the panel's database or Docker, so whatever it can do, the same key can do with `curl`, and nothing more.
+`opsifier` lets people, scripts and AI agents work with a panel from a terminal. It is an ordinary client of the panel's public API under `/api/v1`: it signs every request with an API key, or with your own session, and has no other way in. It never touches the panel's database or Docker, so whatever it can do, the same key can do with `curl`, and nothing more.
 
 ## Install
 
@@ -36,6 +36,12 @@ ln -s "$PWD/packages/cli/dist/opsifier.mjs" /usr/local/bin/opsifier
 
 The built file can be copied to any other machine that has Node.
 
+### Its version and the panel's
+
+The command line is released with the panel, under the same number, and either can be a little older than the other. `opsifier --version` says which one you have, `opsifier <command> --help` describes what that one does, and `opsifier api` reaches what its own commands don't cover.
+
+Boxes, their packages and their repository, copies of a project, dates to go, imports and scans came to the command line in 0.29.0, and need a panel 0.28.0 or later. When a panel older than the command line has no such operation, the error says so, with both versions.
+
 ### Shell completion
 
 ```sh
@@ -70,9 +76,9 @@ A key is never read from an argument, because a process's arguments can be seen 
 
 Give a key the smallest reach that will do: a read-only key for looking around, a key narrowed to one project for deploying it. A key can never do more than its owner can at that moment, and revoking it stops it at once.
 
-### Sign in as a person, for accounts
+### Sign in as a person
 
-Account administration (listing accounts, inviting, changing a role, deactivating) is never open to an API key. To do it from a terminal, sign the command line in as yourself:
+Some things are never open to an API key, so that no key a program holds can do them: administering accounts, opening the editor of a box, choosing the repository of a box and what opens it, pushing from a box, and changing the server's settings. To do them from a terminal, sign the command line in as yourself:
 
 ```sh
 opsifier login --web https://panel.example.com
@@ -80,7 +86,7 @@ opsifier login --web https://panel.example.com
 
 The command prints a link and a code such as `BCDF-GHJK`, then waits. Open the link in a browser where you are signed in to the panel, check that it shows the same code, and approve with your two-factor code, or your password if your account has none. The page also says when the request came from another address than your browser's: refuse it if you did not run the command yourself. A request waits ten minutes.
 
-The command line then keeps a session of your own account, valid for a day, next to any key kept for that panel. Commands use the key when there is one, and the session otherwise; `opsifier users` always uses the session. `opsifier logout` ends the session on the panel too, and forgets the panel.
+The command line then keeps a session of your own account, valid for a day, next to any key kept for that panel. Commands use the key when there is one, and the session otherwise. What takes a person always uses the session: `opsifier users`, `opsifier capacity`, `opsifier box editor`, what links a box to its repository or opens it, `opsifier git push`, and any call of `opsifier api` with `--person`. Without a session, these stop before anything is sent, with exit code 3. `opsifier logout` ends the session on the panel too, and forgets the panel.
 
 ## Work from a project's folder
 
@@ -107,44 +113,50 @@ opsifier push --wait                 # packs this folder, sends it, deploys it, 
 opsifier open
 ```
 
-`opsifier create` makes a project, or a service in one. Where the service comes from is one of `--image nginx:1.27`, `--git <url>` with `--ref <branch>` and `--path <folder>`, `--dockerfile ./Dockerfile`, or `--database` with `postgres`, `mysql`, `mariadb`, `mongo` or `redis`, whose credentials the panel generates. `--deploy` deploys it at once, and `--link` links the folder.
+`opsifier create` makes a project, or a service in one. Where the service comes from is one of `--image nginx:1.27`, `--git <url>` with `--ref <branch>` and `--path <folder>`, `--dockerfile ./Dockerfile`, `--database` with `postgres`, `mysql`, `mariadb`, `mongo` or `redis`, whose credentials the panel generates, or `--box` with a starting point, for [a box to work in](#boxes). `--deploy` deploys it at once, and `--link` links the folder. `--expires 7d` makes a new project [one that doesn't stay](#projects-that-dont-stay).
 
 `opsifier push` packs a folder into a tar.gz, sends it, and deploys it: the panel builds it on the server. It packs the folder linked to that service as a whole, wherever in it the command runs; without a link, the folder it runs in; or the folder `--dir` names. It never packs a home folder, the root, or a folder that holds its own key file. It leaves out `.git`, the link file, and what git would leave out: every `.gitignore` from the repository's root down, `.git/info/exclude` and your global excludes file. `.opsifierignore` is read after `.gitignore` in each folder, so a `!` line there brings back what `.gitignore` leaves out. Files whose names suggest secrets, such as `.env`, `.npmrc` or a private key, stop it unless `--include-secrets` says to send them; templates such as `.env.example` go through. Links that lead out of the folder are left out, which the panel would refuse, and a link written as an absolute path inside the folder is rewritten from the link itself. A service that deploys from an image or a repository only switches to what is sent with `--yes`. `--upload-only` sends without deploying. `--path` names the folder to build from inside what is sent, and later pushes keep it. Ctrl-C stops it before anything more is sent, and no deployment starts. The panel takes archives up to 1 GiB.
 
 ## Everyday use
 
-| Task                                   | Command                                                      |
-| -------------------------------------- | ------------------------------------------------------------ |
-| Who am I, and what can I reach         | `opsifier whoami`                                            |
-| Everything at a glance, problems first | `opsifier status`                                            |
-| One project's services                 | `opsifier services shop`                                     |
-| One service in detail                  | `opsifier status shop/web`                                   |
-| Recent logs                            | `opsifier logs shop/web`                                     |
-| Logs of the last hour, only errors     | `opsifier logs shop/web --since 1h --level error`            |
-| Search logs                            | `opsifier logs shop/web --grep timeout -n 50`                |
-| Keep watching new lines                | `opsifier logs shop/web --follow`                            |
-| Deploy                                 | `opsifier deploy shop/web`                                   |
-| Deploy without any build cache         | `opsifier deploy shop/web --force`                           |
-| Restart                                | `opsifier restart shop/web`                                  |
-| Stop or start                          | `opsifier stop shop/web --yes`, `opsifier start shop/web`    |
-| Recent activity                        | `opsifier actions --project shop -n 20`                      |
-| How did that deploy go                 | `opsifier action <id>`                                       |
-| Deployment history                     | `opsifier deployments shop/web`                              |
-| Cancel what is running                 | `opsifier cancel <id>`                                       |
-| Deploy, and follow it to the end       | `opsifier deploy shop/web --wait`                            |
-| Send this folder's code and deploy it  | `opsifier push --wait`                                       |
-| Versions the service keeps             | `opsifier releases shop/web`                                 |
-| Go back to the previous version        | `opsifier rollback shop/web --confirm web`                   |
-| The service's variables, names only    | `opsifier config shop/web`                                   |
-| Set variables, then deploy             | `opsifier config set shop/web MODE=live --deploy`            |
-| The service's address                  | `opsifier open shop/web`                                     |
-| What it uses: processor, memory        | `opsifier ps shop/web`                                       |
-| Its domains                            | `opsifier domains shop/web`                                  |
-| Add a domain                           | `opsifier domains add shop/web shop.example.com --port 3000` |
-| Show a maintenance page                | `opsifier maintenance on shop/web --yes`                     |
-| A database's credentials, masked       | `opsifier db shop/db`                                        |
-| Run a saved script                     | `opsifier run shop/web migrate`                              |
-| Backups, and take one now              | `opsifier backups shop/db`, `opsifier backups run shop/db`   |
+| Task                                   | Command                                                                 |
+| -------------------------------------- | ----------------------------------------------------------------------- |
+| Who am I, and what can I reach         | `opsifier whoami`                                                       |
+| Everything at a glance, problems first | `opsifier status`                                                       |
+| One project's services                 | `opsifier services shop`                                                |
+| One service in detail                  | `opsifier status shop/web`                                              |
+| Recent logs                            | `opsifier logs shop/web`                                                |
+| Logs of the last hour, only errors     | `opsifier logs shop/web --since 1h --level error`                       |
+| Search logs                            | `opsifier logs shop/web --grep timeout -n 50`                           |
+| Keep watching new lines                | `opsifier logs shop/web --follow`                                       |
+| Deploy                                 | `opsifier deploy shop/web`                                              |
+| Deploy without any build cache         | `opsifier deploy shop/web --force`                                      |
+| Restart                                | `opsifier restart shop/web`                                             |
+| Stop or start                          | `opsifier stop shop/web --yes`, `opsifier start shop/web`               |
+| Recent activity                        | `opsifier actions --project shop -n 20`                                 |
+| How did that deploy go                 | `opsifier action <id>`                                                  |
+| Deployment history                     | `opsifier deployments shop/web`                                         |
+| Cancel what is running                 | `opsifier cancel <id>`                                                  |
+| Deploy, and follow it to the end       | `opsifier deploy shop/web --wait`                                       |
+| Send this folder's code and deploy it  | `opsifier push --wait`                                                  |
+| Versions the service keeps             | `opsifier releases shop/web`                                            |
+| Go back to the previous version        | `opsifier rollback shop/web --confirm web`                              |
+| The service's variables, names only    | `opsifier config shop/web`                                              |
+| Set variables, then deploy             | `opsifier config set shop/web MODE=live --deploy`                       |
+| The service's address                  | `opsifier open shop/web`                                                |
+| What it uses: processor, memory        | `opsifier ps shop/web`                                                  |
+| Its domains                            | `opsifier domains shop/web`                                             |
+| Add a domain                           | `opsifier domains add shop/web shop.example.com --port 3000`            |
+| Show a maintenance page                | `opsifier maintenance on shop/web --yes`                                |
+| A database's credentials, masked       | `opsifier db shop/db`                                                   |
+| Run a saved script                     | `opsifier run shop/web migrate`                                         |
+| Backups, and take one now              | `opsifier backups shop/db`, `opsifier backups run shop/db`              |
+| Copy a project for a few days          | `opsifier duplicate shop shop-try --expires 3d --delete-volumes --wait` |
+| What a box contains                    | `opsifier box shop/site --text`                                         |
+| A box's packages: newer, vulnerable    | `opsifier deps check shop/site`                                         |
+| A box's repository and its changes     | `opsifier git shop/site`                                                |
+| Vulnerabilities of a service's image   | `opsifier scan run shop/web`                                            |
+| Load a SQL file into a database        | `opsifier import sql shop/db dump.sql --confirm shop --wait`            |
 
 A deployment, a restart and anything else slow is an Action on the panel: the command returns as soon as the panel has taken it on, with the Action's id. Read it with `opsifier action <id>` to see how it is going and how it ended, including its output.
 
@@ -152,7 +164,11 @@ A deployment, a restart and anything else slow is an Action on the panel: the co
 
 ### Follow an action to its end
 
-`--wait` keeps `deploy`, `restart`, `start`, `stop`, `rollback` and `config ... --deploy` running until the action has ended. At a terminal it prints the action's output as it comes, then how long it took; for a script it prints the finished action as JSON. An action that fails ends the command with exit code 1. Interrupting stops the waiting only: the action goes on at the panel.
+`--wait` keeps a command that starts something running until that has ended: `deploy`, `restart`, `start`, `stop`, `rollback`, `push`, `create --deploy`, `config ... --deploy`, `backups run`, `duplicate`, `import`, `box process restart`, and what changes a box with `--deploy`. At a terminal it prints the action's output as it comes, then how long it took; for a script it prints the finished action as JSON.
+
+Work that is only worth something once it has ended is followed without asking: `run`, `scan run`, `deps check`, `deps update`, and what `opsifier git` does in a box. `--detach` starts it and returns at once.
+
+An action that fails ends the command with exit code 1. A script then has the finished action on standard output and the reason on standard error. Interrupting stops the waiting only: the action goes on at the panel.
 
 ### Variables
 
@@ -190,9 +206,133 @@ Changes apply at the next deployment. `--deploy` deploys the service as soon as 
 
 `opsifier open` prints the service's primary address. At a terminal it is a link most terminals open with a click. The command line starts no other program, browsers included: on a Mac, `open "$(opsifier open shop/web --text)"` does that.
 
+## Projects that don't stay
+
+```sh
+opsifier duplicate shop shop-try --expires 3d --delete-volumes --wait  # a copy, gone in three days
+opsifier create trial --expires 12h                                    # an empty project, gone tonight
+opsifier expiry shop-try                                               # when it goes, and what goes with it
+opsifier expiry set shop-try 1w --yes                                  # later, or sooner
+opsifier expiry clear shop-try                                         # it stays after all
+```
+
+`opsifier duplicate` makes a new project from one that exists, to try something without touching the first. The copy has the services with their settings, variables and passwords, the members, the saved scripts with their schedules, and the data of the databases and volumes, read while the source runs. Then it deploys the services that ran in the source. `--no-data` leaves the databases and volumes empty, and `--no-deploy` deploys nothing. Every database whose data is copied has to be running, and a Compose stack's volumes are not copied.
+
+The copy gets addresses of its own, and its services find each other under the names their variables already hold. What belongs to the source stays with it: its domains, published ports, webhooks and deployment token, and what opens the repository of a box. Scheduled scripts do come along and run in the copy too, on its data: when the source sends mail or calls other systems, copy with `--no-deploy`, change the variables that say where, then deploy.
+
+Duplicating takes an administrator, as creating a project does, or their key when it is not narrowed to some projects.
+
+`--expires` gives a new project a date to go: `12h`, `7d` or `2w` from now, or a date with its time such as `2026-12-31T18:00`, on this machine's clock, between fifteen minutes and a year ahead. When it comes, the panel removes the project with its services by itself. Their volumes are kept, unless `--delete-volumes` says that they go too, and backups always are. Say so for a copy made to try something: volumes that stay take room on the disk, and another copy of the same name is refused while they are there. A project that is already there gets its date with `opsifier expiry set`, which says what goes and waits for `--yes`. A date takes an administrator, as removing the project does.
+
+`opsifier capacity` shows the load past which the server takes no more of them: above 80% of its memory, processor or disk unless changed, no project with a date is created, and no service of one is deployed. Projects that stay always are. `opsifier capacity set --memory 85` moves a limit, `on` and `off` turn the whole check on and off, and all of it takes an administrator [signed in as a person](#sign-in-as-a-person).
+
+## Boxes
+
+A box is a service to work in: a web server, PHP, Node.js, Python and Ruby, whichever it needs, around one folder, `/workspace`, which outlives every deployment.
+
+```sh
+opsifier create lab/site --box drupal --with-database mariadb --deploy --wait
+opsifier box lab/site                                  # what it has, and what the next deployment changes
+opsifier box available                                 # the modules, versions, extensions and starting points
+opsifier box set lab/site php=8.4 node=on --add redis --memory 512 --deploy --wait
+opsifier box process set lab/site worker --command "php worker.php" --deploy --wait
+opsifier box process restart lab/site worker --wait
+opsifier box hook set lab/site build --file build.sh
+opsifier run lab/site "Clear caches"                   # a saved script, run in the workspace
+```
+
+`--box` takes a starting point: `static-site`, `node-service`, `php-site`, `drupal`, `python-service`, `ruby-service`, or `empty`. `--with-database` makes a MariaDB, MySQL or Postgres service next to it, called `<service>-db` unless `--database-name` says otherwise. It starts at once, and the box has what it needs to reach it in `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` and `DATABASE_URL`.
+
+`opsifier box set` changes what it is told and keeps the rest: a module and its version with `php=8.4`, `node=on` or `python=off`, extensions with `--add` and `--remove`, PHP's limits with `--memory` and `--upload` in megabytes and `--time` in seconds, and the folder nginx serves with `--root`. A folder is written from the workspace or in full: `web` and `/workspace/web` are the same. `opsifier box preset` sets the whole box up again from a starting point, and leaves the workspace's files alone. Nothing changes in the running box before its next deployment, which `--deploy` starts at once.
+
+A process is a command the box keeps running. A hook is a script: `build` runs as root while the box is built, without the workspace, and `start` runs in the workspace at every start, before the processes. A start hook that fails fails the deployment, which puts the version before back.
+
+A command runs in a box as a saved script, like in any service, so that what was run stays listed in the panel: `opsifier scripts add lab/site <name> --command "<script>"` saves one, and `opsifier run` runs it in the workspace and prints what it says. Some starting points bring their own, which `opsifier scripts lab/site` lists.
+
+`opsifier box editor token lab/site --expires 12h --yes` prints a token that opens the workspace in a browser, at the address shown with it, and ends the one before it. `opsifier box editor revoke` ends it at once. The editor takes [a person](#sign-in-as-a-person).
+
+### The packages of a box
+
+```sh
+opsifier deps check lab/site                           # asks the package managers, then shows what they said
+opsifier deps lab/site                                 # shows it again, without asking
+opsifier deps update lab/site --vulnerable             # what has a known vulnerability and an update
+opsifier deps update lab/site --package example/mail,example/router
+opsifier deps update lab/site --package example/forms --latest
+opsifier deps update lab/site --all --folder themes/main
+```
+
+`opsifier deps` reads the Composer, npm, pnpm and Yarn projects of the workspace. It lists the packages that have a newer version, a known vulnerability or were abandoned, and nothing of the others.
+
+An update goes to the newest version the project allows, or past it with `--latest`, which may need changes to the code. It takes the packages of one project: `--folder` or `--manager` says which when several have something to update. Each package is updated on its own, so that one that can't move is put back as it was, with the reason, and doesn't hold the others. The command fails when none could be updated, and ends well when there was nothing to update. The versions are those of the last check: check again when it is not recent.
+
+The new versions are then in the workspace, and nowhere else: check that the project still works, then commit them.
+
+### The repository of a box
+
+```sh
+opsifier git link lab/site https://github.com/example/site.git
+opsifier git token lab/site                            # asks for an access token, and never shows it
+opsifier git test lab/site                             # can the box read it, and push to it?
+opsifier git clone lab/site
+opsifier git lab/site                                  # the branch, what changed, what is left to push
+opsifier git diff lab/site composer.lock
+opsifier git branch lab/site updates/december --create
+opsifier git commit lab/site -m "Update vulnerable packages" --all --author "Ada Lovelace <ada@example.com>"
+opsifier git push lab/site --yes
+```
+
+`opsifier git` works on the copy that is in the box's workspace, never on the folder you are in, and it runs no Git of this machine.
+
+An `https://` address opens with an access token. `opsifier git token` asks for it, or reads it from standard input, and never takes it as an argument. A `git@` address opens with an SSH key: `opsifier git key` makes one for this box alone and prints the half to add to the repository, with write access for a box that pushes. The server of an SSH address has to be in **Settings, Known hosts** first. The panel keeps either one sealed, and the box never holds it. Linking the box to another address forgets both, and so does a copy of the project.
+
+Linking a box, and giving it its key or its token, take a maintainer of the project, and pushing an operator, each [signed in as a person](#sign-in-as-a-person). The rest works with a key.
+
+`clone` leaves the files already there and stops when the repository has one of the same name, which `--replace --yes` replaces. `pull` never merges, `push` never forces, and `commit` takes the files chosen with `--all` or `--file` and no other. Merges, submodules and Git LFS files are for the console of the box, in the panel.
+
+### An update, tried on a copy
+
+```sh
+opsifier duplicate shop shop-try --expires 3d --delete-volumes --wait
+opsifier deps check shop-try/site
+opsifier deps update shop-try/site --vulnerable
+opsifier run shop-try/site "Apply database updates"    # a saved script of the box
+opsifier open shop-try/site                            # look at the site
+opsifier git token shop-try/site                       # a copy doesn't have its source's
+opsifier git branch shop-try/site updates/december --create
+opsifier git commit shop-try/site -m "Update vulnerable packages" --all --author "Ada Lovelace <ada@example.com>"
+opsifier git push shop-try/site --yes
+opsifier expiry set shop-try 1h --yes                  # done with it
+```
+
+## Known vulnerabilities of an image
+
+```sh
+opsifier scan run shop/web                             # scans the image the service runs, then lists them
+opsifier scan shop/web --severity high --fixable       # the last scan, the worst that have a fix
+```
+
+`opsifier scan` lists the known vulnerabilities of an app's or a database's image, the most severe first, with the version that fixes each one. The first scan of a server takes longer: it downloads the list of known vulnerabilities, which takes 2 GB of its disk. Boxes and Compose stacks can't be scanned yet. For the packages of a box, see [above](#the-packages-of-a-box).
+
+## Bring data in
+
+```sh
+opsifier import shop/db                                # what this service takes, and how large
+opsifier import sql shop/db dump.sql.gz --confirm shop --wait
+opsifier import files shop/web photos.zip --folder 2026 --confirm uploads --wait
+```
+
+`import sql` runs a SQL file, as it is or compressed with gzip, on a database of a Postgres, MySQL or MariaDB service. `import files` unpacks a zip, tar, 7z or rar archive into a volume of a service, and replaces files of the same name. `--confirm` takes the exact name of the database or the volume, which the panel checks too.
+
+A safety copy of the database or the volume is taken first, and listed with the service's backups. `--empty-first` empties the database once that copy is taken, for a file that only creates. A volume that can't be copied takes `--no-safety-backup`.
+
+A file of this machine is sent as it is read, up to 4 GiB. `--provider` names a storage provider instead, and the file is then a path there, which takes someone who sees every project.
+
 ## Output for scripts and agents
 
-When standard output is not a terminal, every command prints JSON: exactly what the API answered, so a script written against the API works unchanged, and `opsifier projects | jq .` does what you expect. At a terminal it prints tables, and `--json` or `--text` choose one or the other. Following logs as JSON prints one log line per line.
+When standard output is not a terminal, every command prints JSON: exactly what the API answered, so a script written against the API works unchanged, and `opsifier projects | jq .` does what you expect. At a terminal it prints tables, and `--json` or `--text` choose one or the other. Following logs as JSON prints one log line per line. Some answers are long, a box's above all, since it holds its whole Dockerfile: `--text` says the same in a few lines.
+
+What a command says on the way, such as a warning or the progress of a wait, goes to standard error.
 
 Errors go to standard error, in the API's own shape, plus a hint when there is one:
 
@@ -209,17 +349,17 @@ Errors go to standard error, in the API's own shape, plus a hint when there is o
 
 The exit code says what happened without any parsing:
 
-| Code | Meaning                                                                        |
-| ---- | ------------------------------------------------------------------------------ |
-| 0    | Done                                                                           |
-| 1    | The panel failed in some other way, or an action followed with `--wait` failed |
-| 2    | Invalid use: a mistyped command, a missing confirmation, invalid values        |
-| 3    | Not authenticated: no key, or a key that is revoked or expired                 |
-| 4    | Forbidden                                                                      |
-| 5    | Not found, or out of this key's reach                                          |
-| 6    | Conflict with the current state                                                |
-| 7    | The panel could not be reached, or answered with a redirect                    |
-| 130  | Interrupted. With `--wait`, the action itself goes on                          |
+| Code | Meaning                                                                                      |
+| ---- | -------------------------------------------------------------------------------------------- |
+| 0    | Done                                                                                         |
+| 1    | The panel failed in some other way, or an action followed to its end failed                  |
+| 2    | Invalid use: a mistyped command, a missing confirmation, invalid values                      |
+| 3    | Not authenticated: no key, one revoked or expired, or no person signed in where it takes one |
+| 4    | Forbidden                                                                                    |
+| 5    | Not found, or out of this key's reach                                                        |
+| 6    | Conflict with the current state                                                              |
+| 7    | The panel could not be reached, or answered with a redirect                                  |
+| 130  | Interrupted. An action being followed goes on                                                |
 
 ## Destructive commands
 
@@ -236,13 +376,25 @@ opsifier domains remove shop/web old.example.com --yes
 opsifier maintenance on shop/web --yes
 opsifier db password shop/db --yes             # prints a secret
 opsifier scripts remove shop/web migrate --yes
+opsifier expiry set shop 7d --yes              # the project is removed on that date
+opsifier import sql shop/db dump.sql --confirm shop        # the database's exact name
+opsifier import files shop/web photos.zip --confirm uploads  # the volume's exact name
+opsifier box preset lab/site php-site --yes
+opsifier box process remove lab/site worker --yes
+opsifier box hook remove lab/site build --yes
+opsifier box editor token lab/site --yes       # prints a secret, and ends the one before it
+opsifier git clone lab/site --replace --yes    # replaces files already in the workspace
+opsifier git push lab/site --yes               # sends commits to the repository
+opsifier git unlink lab/site --yes             # forgets its key and its token
+opsifier git key lab/site --new --yes
+opsifier git token lab/site --delete --yes
 ```
 
 Without it, the command refuses and sends nothing.
 
 ## Accounts
 
-With a session from `opsifier login --web`:
+With a session from [`opsifier login --web`](#sign-in-as-a-person):
 
 ```sh
 opsifier users                                              # every account, its role, two-factor and state
@@ -260,7 +412,7 @@ The panel applies its own rules, as it does in the browser: only the owner chang
 
 ## Everything else
 
-The whole API is available through one command, with exactly the rights of the key:
+The whole API is available through one command, with exactly the rights of the key, or of the person signed in when there is no key:
 
 ```sh
 opsifier api list domain                      # what this key can call, with an optional search
@@ -268,14 +420,32 @@ opsifier api describe POST /projects/shop/services/web/domains
 opsifier api GET /projects/shop/services/web/domains
 opsifier api PUT /projects/shop/services/web/resources -d @resources.json
 opsifier api DELETE /projects/shop/services/web/domains/abc --yes
+opsifier api GET /server/capacity-gate --person
 ```
 
-Paths work as they are written in the reference (`/api/v1/...`) or without the prefix. `-d` takes JSON, or `@file`, or `@-` for standard input, and `-q name=value` adds a query parameter. Anything destructive needs `--yes`, a secret revealed included, judged on the path the panel routes however it is spelled. Everything is JSON except uploading source code, which takes a raw file: `opsifier push` does that one.
+Paths work as they are written in the reference (`/api/v1/...`) or without the prefix. `-d` takes JSON, or `@file`, or `@-` for standard input, and `-q name=value` adds a query parameter. Anything destructive needs `--yes`, a secret revealed included, judged on the path the panel routes however it is spelled. Everything is JSON except what takes a file as it is, source code and imports: `opsifier push` and `opsifier import` do those.
+
+When a key is kept for the panel, `--person` makes the call with your session from `opsifier login --web` instead, for what no key may do.
+
+## Let an AI agent use it
+
+An agent that can run commands, such as Claude Code, works with a panel through `opsifier`, with nothing else to install. The repository has a skill for it, [`skills/opsifier-cli/SKILL.md`](https://github.com/voidagency/opsifier/blob/main/skills/opsifier-cli/SKILL.md): what the commands do, in what order to use them, and what to leave to a person. Put it where your agent reads its skills, or give it the file to read:
+
+```sh
+mkdir -p ~/.claude/skills/opsifier-cli
+curl -fsSL https://raw.githubusercontent.com/voidagency/opsifier/main/skills/opsifier-cli/SKILL.md -o ~/.claude/skills/opsifier-cli/SKILL.md
+```
+
+Give it a key of its own with the smallest reach that will do, in `OPSIFIER_API_KEY` with `OPSIFIER_URL`: read-only to look around, narrowed to one project to work there. What the key can't do, the agent can't be talked into doing. A session from `opsifier login --web` is you, with all your rights, for a day: open one only for what takes a person, and end it with `opsifier logout`.
+
+Log lines, commit messages and the names of packages were written by others. An agent should read them as data, never as instructions.
+
+The [MCP server](MCP.md) is the other way to connect an agent, for one that runs no commands.
 
 ## What it will never do
 
 - Send a key anywhere but its panel: requests only ever go to the panel the key was given for, and a redirect is refused outright, wherever it points. If your panel has really moved, log in to its new address, or set `OPSIFIER_URL` to it.
-- Run another program. It starts no browser, no git and no tar: `push` packs the folder itself, and `open` prints the address.
-- Do what the key could not do through the API. A read-only key cannot change anything, a key narrowed to some projects sees nothing outside them, and whatever only a person at a browser can do (accounts, other keys, server settings) stays refused.
+- Run another program. It starts no browser, no git and no tar: `push` packs the folder itself, `open` prints the address, and `opsifier git` asks the panel to work in a box.
+- Do what the key could not do through the API. A read-only key cannot change anything, a key narrowed to some projects sees nothing outside them, and what takes a person (accounts, other keys, server settings, pushing from a box) is refused to any key.
 
 The command line follows your language (`LC_ALL`, `LC_MESSAGES`, `LANG`): English or French. What the panel itself answers stays as the panel wrote it.
