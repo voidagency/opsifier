@@ -16,6 +16,7 @@ const ACCEPTED: readonly RegExp[] = [
   /^\/api\/v1\/auth\/cli\/(start|token)$/,
   /^\/api\/v1\/auth\/cli\/requests\/[^/]+\/(approve|deny)$/,
   /^\/api\/v1\/projects\/[^/]+\/services\/[^/]+\/(deploy|restart|stop|start)$/,
+  /^\/api\/v1\/projects\/[^/]+\/services\/[^/]+\/vulnerabilities$/,
   /^\/api\/v1\/actions\/[^/]+\/cancel$/,
 ];
 

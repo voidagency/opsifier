@@ -163,6 +163,7 @@ describe("the changes a demonstration accepts", () => {
     ["POST", "/api/v1/projects/blog/services/ghost/restart"],
     ["POST", "/api/v1/projects/blog/services/ghost/stop"],
     ["POST", "/api/v1/projects/blog/services/ghost/start"],
+    ["POST", "/api/v1/projects/blog/services/ghost/vulnerabilities"],
     ["POST", "/api/v1/actions/a1/cancel"],
   ])("accepts %s %s", (method, path) => {
     expect(isDemoChangeAccepted(method, path)).toBe(true);
@@ -179,6 +180,7 @@ describe("the changes a demonstration accepts", () => {
     ["PUT", "/api/v1/projects/blog/services/ghost/deploy"],
     ["POST", "/api/v1/projects/blog/services/ghost/rename"],
     ["POST", "/api/v1/projects/blog/services/ghost/deploy/extra"],
+    ["POST", "/api/v1/projects/blog/services/ghost/vulnerabilities/extra"],
     ["PUT", "/api/v1/settings/two-factor"],
     ["POST", "/api/v1/server/panel/restart"],
   ])("refuses %s %s", (method, path) => {

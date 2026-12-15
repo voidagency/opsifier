@@ -19,13 +19,16 @@ const NOT_IN_MATRIX = "not in the matrix";
 const pinFor = (id: BoxModuleId, version: string): string =>
   boxModule(id).versions.find((candidate) => candidate.version === version)?.pin ?? NOT_IN_MATRIX;
 
+/** Limits nobody set leave no trace here, so a box built before there were any is not called changed. */
 function configurationFingerprint(box: StoredBox): string {
+  const phpSettings = box.modules.php?.settings ?? null;
   return createHash("sha256")
     .update(
       JSON.stringify({
         processes: box.processes,
         hooks: box.hooks,
         documentRoot: box.modules.nginx?.documentRoot ?? null,
+        ...(phpSettings === null ? {} : { phpSettings }),
       }),
     )
     .digest("hex");

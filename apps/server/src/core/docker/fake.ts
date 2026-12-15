@@ -147,6 +147,8 @@ type Operation = Exclude<keyof DockerDriver, "kind">;
 /** What a simulated command prints, and what it exits with. */
 export interface FakeExecReply {
   output: string;
+  /** What it says on its other output. */
+  errors?: string;
   exitCode: number;
 }
 
@@ -156,12 +158,44 @@ export interface FakeExecReply {
  */
 export type FakeExecResponder = (input: string) => FakeExecReply | Promise<FakeExecReply>;
 
+/** With both outputs in it, each part says which of them it is, as everything Docker sends does. */
+function printed({ output, errors }: FakeExecReply): string | Buffer {
+  if (errors === undefined) {
+    return output;
+  }
+  const parts = [output, errors].map((text) => Buffer.from(text));
+  return Buffer.concat(
+    parts.flatMap((part, index) => {
+      const header = Buffer.alloc(8);
+      header.writeUInt8(index + 1, 0);
+      header.writeUInt32BE(part.length, 4);
+      return [header, part];
+    }),
+  );
+}
+
 /**
  * An in-memory Docker: services get tasks that move through Swarm's states, produce logs and
  * can be exec'd into. `OPSIFIER_DRIVER=fake` uses it in development and tests.
  */
 /** What every database script prints as its last act, so that scripts run against the fake succeed. */
 const FAKE_SCRIPT_OK = "opsifier-ok";
+/** Enough of a script's end to hold its last line, when the script is a database's whole content. */
+const SCRIPT_END_BYTES = 256;
+
+/**
+ * What a script fed to a client on its input comes back with: the databases the container was made
+ * with when it asks for them, then the word its last line has the client print.
+ */
+function fakeClientAnswer(input: readonly number[], env: readonly string[]): string {
+  const end = Buffer.from(input.slice(-SCRIPT_END_BYTES)).toString("utf8");
+  const said = /(?:\\echo |SELECT '|print\(["'])([\w-]+)[^\n]*\s*$/.exec(end)?.[1] ?? FAKE_SCRIPT_OK;
+  const asksForDatabases = /FROM pg_database WHERE|FROM information_schema\.schemata/.test(end);
+  const databases = asksForDatabases
+    ? env.flatMap((line) => /^(?:POSTGRES_DB|MYSQL_DATABASE|MARIADB_DATABASE)=(.+)$/.exec(line)?.[1] ?? [])
+    : [];
+  return [...databases, said].join("\n");
+}
 
 export class FakeDriver implements DockerDriver {
   readonly kind = "fake";
@@ -551,6 +585,7 @@ export class FakeDriver implements DockerDriver {
     });
     // A saved script runs under watch: no terminal to type into, and it ends on its own.
     const isScript = options.tty === false && options.marker !== undefined;
+    const env = this.services.get(options.service)?.spec.TaskTemplate.ContainerSpec.Env ?? [];
     const state: ExecState = { running: true, exitCode: null };
     const finish = (code: number | null) => {
       if (state.running) {
@@ -564,7 +599,9 @@ export class FakeDriver implements DockerDriver {
     const stream = new Duplex({
       read() {},
       write(chunk: Buffer, _encoding, callback) {
-        input.push(...chunk);
+        for (const byte of chunk) {
+          input.push(byte);
+        }
         const text = chunk.toString("utf8");
         if (isScript) {
           callback();
@@ -603,7 +640,7 @@ export class FakeDriver implements DockerDriver {
         // its last line asks for.
         if (!isScript) {
           if (options.tty === false) {
-            this.push(`${FAKE_SCRIPT_OK}\n`);
+            this.push(`${fakeClientAnswer(input, env)}\n`);
           }
           finish(0);
         }
@@ -679,14 +716,14 @@ export class FakeDriver implements DockerDriver {
       },
       final(callback) {
         if (typeof reply !== "function") {
-          this.push(reply.output);
+          this.push(printed(reply));
           this.push(null);
           callback();
           return;
         }
         // A responder answers what it was given, so it only ends once its input has.
         void Promise.resolve(reply(Buffer.concat(input).toString("utf8"))).then((answer) => {
-          this.push(answer.output);
+          this.push(printed(answer));
           this.push(null);
           callback();
           finish(answer.exitCode);

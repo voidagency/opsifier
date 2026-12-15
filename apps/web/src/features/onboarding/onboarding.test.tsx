@@ -142,6 +142,7 @@ describe("the Get started guide", () => {
     const shop: ProjectSummary = {
       name: "shop",
       createdAt: "2026-01-01T00:00:00.000Z",
+      expiry: null,
       services: [service({ projectName: "shop", name: "web", status: "running" })],
     };
     quietTours();
@@ -212,8 +213,8 @@ describe("the sample app", () => {
       "GET /server-purpose": purpose(null),
       "GET /projects": () => ({ projects }),
       "POST /projects": (body: unknown) => {
-        projects = [{ name: "apps", createdAt: "2026-01-01T00:00:00.000Z", services: [] }];
-        return { ...(body as object), createdAt: "2026-01-01T00:00:00.000Z", services: [] };
+        projects = [{ name: "apps", createdAt: "2026-01-01T00:00:00.000Z", expiry: null, services: [] }];
+        return { ...(body as object), createdAt: "2026-01-01T00:00:00.000Z", expiry: null, services: [] };
       },
       "GET /projects/apps/templates": () => ({ installs }),
       "POST /projects/apps/templates": () => {
@@ -492,7 +493,7 @@ describe("the helpers", () => {
   });
 
   it("keeps the guide while only the sample runs", () => {
-    const apps = { name: "apps", createdAt: "2026-01-01T00:00:00.000Z", services: [service()] };
+    const apps = { name: "apps", createdAt: "2026-01-01T00:00:00.000Z", expiry: null, services: [service()] };
     expect(onlySample([])).toBe(true);
     expect(onlySample([apps])).toBe(true);
     expect(onlySample([{ ...apps, services: [service(), service({ name: "web" })] }])).toBe(false);

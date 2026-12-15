@@ -6,6 +6,8 @@
     "processes": "Processes",
     "hooks": "Hooks",
     "ide": "IDE",
+    "dependencies": "Dependencies",
+    "repository": "Git",
     "deployments": "Deployments",
     "environment": "Environment",
     "domains": "Domains",
@@ -23,7 +25,14 @@
     "created": "{{name}} is ready to set up",
     "preset": "Start from",
     "presetHint": "Sets up modules, processes and hooks. Your files are never replaced.",
-    "noPreset": "Nothing, I'll choose"
+    "noPreset": "Nothing, I'll choose",
+    "withDatabase": "With a database",
+    "withDatabaseHint": "A database server next to the box, in this project, started straight away. The box gets its address and its credentials as variables, such as DB_HOST, DB_PASSWORD and DATABASE_URL.",
+    "engine": "Database server",
+    "engineHint": "In this panel's default version. Its credentials are generated.",
+    "databaseName": "Name of the database service",
+    "databaseNameHint": "How it appears in the project.",
+    "databaseStarting": "{{name}} is starting"
   },
   "presets": {
     "static-site": {
@@ -37,6 +46,10 @@
     "php-site": {
       "name": "PHP site",
       "hint": "PHP behind a web server, with Composer and OPcache."
+    },
+    "drupal": {
+      "name": "Drupal",
+      "hint": "PHP 8.3 with Drupal's extensions, Composer, a web server on web/, and Drush scripts."
     },
     "python-service": {
       "name": "Python service",

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { digitsToNumber } from "../common";
 
 /**
  * The module matrix of a box: every runtime it can contain, and exactly what each version installs.
@@ -7,7 +8,7 @@ import { z } from "zod";
  */
 
 /** Written into every build's record, so a rebuild can say which edition of this matrix it came from. */
-export const BOX_MATRIX_REVISION = "2026.11";
+export const BOX_MATRIX_REVISION = "2026.12";
 
 /** One small distribution under every box, so that the layers beneath all of them are shared. */
 export const BOX_BASE_IMAGE = "alpine:3.24.4";
@@ -49,9 +50,9 @@ export const boxMatrix: readonly BoxModuleDefinition[] = [
   {
     id: "php",
     versions: [
-      { version: "8.3", pin: "php83 8.3.36" },
-      { version: "8.4", pin: "php84 8.4.27" },
-      { version: "8.5", pin: "php85 8.5.12" },
+      { version: "8.3", pin: "php83 8.3.37" },
+      { version: "8.4", pin: "php84 8.4.28" },
+      { version: "8.5", pin: "php85 8.5.13" },
     ],
     defaultVersion: "8.4",
     extensions: [
@@ -67,7 +68,14 @@ export const boxMatrix: readonly BoxModuleDefinition[] = [
       { id: "pdo_pgsql" },
       { id: "pdo_sqlite" },
       { id: "redis" },
+      { id: "memcached" },
+      { id: "apcu" },
       { id: "imagick" },
+      { id: "simplexml" },
+      { id: "xmlreader" },
+      { id: "xmlwriter" },
+      { id: "sodium" },
+      { id: "uploadprogress" },
       { id: "composer" },
     ],
   },
@@ -153,6 +161,43 @@ const moduleChoice = z.object({
 });
 export type BoxModuleChoice = z.infer<typeof moduleChoice>;
 
+/** The limits a person can set, and what PHP uses when nobody sets any. */
+export const PHP_SETTING_BOUNDS = {
+  memoryMb: { min: 64, max: 8192, phpDefault: 128 },
+  uploadMb: { min: 1, max: 4096, phpDefault: 2 },
+  requestSeconds: { min: 5, max: 3600, phpDefault: 30 },
+} as const;
+
+const bounded = (name: keyof typeof PHP_SETTING_BOUNDS) => {
+  const { min, max } = PHP_SETTING_BOUNDS[name];
+  return z.preprocess(
+    digitsToNumber,
+    z
+      .number("Must be a whole number")
+      .int("Must be a whole number")
+      .min(min, `Must be at least ${min}`)
+      .max(max, `Must be at most ${max}`),
+  );
+};
+
+/**
+ * What PHP may use per request. One upload size sets PHP's two limits and the web server's, so a
+ * file that PHP would accept is never turned away before it gets there.
+ */
+export const phpSettings = z.object({
+  /** `memory_limit`, in MiB. */
+  memoryMb: bounded("memoryMb"),
+  /** `upload_max_filesize`, and with room for the rest of a form, `post_max_size`, in MiB. */
+  uploadMb: bounded("uploadMb"),
+  /** `max_execution_time` of a web request, in seconds. Commands run from a shell have no limit. */
+  requestSeconds: bounded("requestSeconds"),
+});
+export type PhpSettings = z.infer<typeof phpSettings>;
+
+/** PHP's line: a runtime like the others, and its limits. Null limits leave PHP's own defaults. */
+const phpChoice = moduleChoice.extend({ settings: phpSettings.nullable().default(null) });
+export type PhpModuleChoice = z.infer<typeof phpChoice>;
+
 const webServerChoice = z.object({
   /** Relative to the workspace. */
   documentRoot: workspaceFolder.default("public"),
@@ -161,7 +206,7 @@ const webServerChoice = z.object({
 /** What a box is set to contain. `null` means the module is off. */
 export const boxModulesConfig = z.object({
   node: moduleChoice.nullable().default(null),
-  php: moduleChoice.nullable().default(null),
+  php: phpChoice.nullable().default(null),
   python: moduleChoice.nullable().default(null),
   ruby: moduleChoice.nullable().default(null),
   nginx: webServerChoice.nullable().default(null),

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -10,7 +11,10 @@ import {
   boxModuleIds,
   boxModuleIssues,
   boxModulesConfig,
+  boxPreset,
   boxPresets,
+  MAX_SCRIPTS,
+  type ScriptList,
   type ServiceDetail,
   saveBoxProcessesRequest,
 } from "@opsifier/contract";
@@ -26,9 +30,14 @@ import {
   TEST_ORIGIN,
   type TestContext,
 } from "../../testing/harness";
-import { findService } from "../services/repo";
+import { unsealSecrets } from "../databases/service";
+import type { StoredDatabase } from "../databases/spec";
+import { storedScript } from "../service-tabs/scripts/stored";
+import { openEnv } from "../services/env-store";
+import { findService, listServiceRecords, type ServiceRecord, saveServiceSpec } from "../services/repo";
 import { boxModuleFixtures } from "./box.fixtures";
 import { renderBoxDockerfile } from "./dockerfile";
+import { boxManifestOf } from "./manifest";
 import { boxWorkspaceDir } from "./service";
 import { type StoredBox, storedBox } from "./spec";
 
@@ -115,6 +124,12 @@ describe("the generated image", () => {
     expect(dockerfile).not.toMatch(/latest/);
   });
 
+  it("has Git take the workspace for the box's own, which belongs to root on the server", () => {
+    expect(renderBoxDockerfile(noTools())).toMatch(
+      /COPY --chmod=0644 <<'(\w+)' \/etc\/gitconfig\n\[safe\]\n\tdirectory = \*\n\1\n/,
+    );
+  });
+
   it("leaves everything before the last layers alone when a process changes", () => {
     const before = box({ modules: boxModulesConfig.parse({ node: { version: "24" } }) });
     const after = {
@@ -147,6 +162,91 @@ describe("the generated image", () => {
     );
     expect(dockerfile.indexOf("scanelf")).toBeGreaterThan(-1);
     expect(dockerfile.indexOf("npm install --global")).toBeGreaterThan(dockerfile.indexOf("scanelf"));
+  });
+
+  const phpBox = (php: Record<string, unknown>) =>
+    renderBoxDockerfile(box({ modules: boxModulesConfig.parse({ php, nginx: { documentRoot: "web" } }) }));
+
+  it("installs every PHP extension the matrix offers, and checks that each one loads", () => {
+    const php = boxMatrix.find(({ id }) => id === "php");
+    for (const { version, pin } of php?.versions ?? []) {
+      const [prefix = ""] = pin.split(" ");
+      const extensions = (php?.extensions ?? [])
+        .filter(({ id, onlyOn }) => id !== "composer" && (onlyOn?.includes(version) ?? true))
+        .map(({ id }) => id);
+      const packagesOf = (dockerfile: string) =>
+        (/apk add --no-cache (php\d+ [^\\]+)/.exec(dockerfile)?.[1] ?? "").trim().split(" ");
+
+      const dockerfile = phpBox({ version, extensions });
+
+      const added = packagesOf(dockerfile).length - packagesOf(phpBox({ version })).length;
+      expect(added).toBe(extensions.length);
+      expect(packagesOf(dockerfile).every((name) => name.startsWith(prefix))).toBe(true);
+      const checked = /foreach \(\[([^\]]+)\]/.exec(dockerfile)?.[1]?.split(", ") ?? [];
+      expect(checked).toHaveLength(extensions.length);
+    }
+  });
+
+  it("sets the limits a person chose in PHP and in the web server alike", () => {
+    const settings = { memoryMb: 512, uploadMb: 100, requestSeconds: 300 };
+    const dockerfile = phpBox({ version: "8.4", settings });
+
+    expect(dockerfile).toContain("/etc/php84/conf.d/90-opsifier.ini\nmemory_limit = 512M\n");
+    expect(dockerfile).toContain("upload_max_filesize = 100M\n");
+    // A form is more than its files, and the web server outlasts PHP so that its error can show.
+    expect(dockerfile).toContain("post_max_size = 108M\n");
+    expect(dockerfile).toContain("client_max_body_size 108m;");
+    expect(dockerfile).toContain("max_execution_time = 300\n");
+    expect(dockerfile).toContain("fastcgi_read_timeout 310s;");
+  });
+
+  it("leaves PHP and the web server their own limits when nobody set any", () => {
+    const dockerfile = phpBox({ version: "8.4" });
+    expect(dockerfile).not.toMatch(/90-opsifier|client_max_body_size|fastcgi_read_timeout/);
+  });
+
+  it("keeps hidden files private before PHP sees them, and hands PHP what follows a script's name", () => {
+    const dockerfile = phpBox({ version: "8.4" });
+    const hidden = dockerfile.indexOf("location ~ /\\.(?!well-known/) {\n      return 404;");
+    const scripts = dockerfile.indexOf("location ~ [^/]\\.php(/|$) {");
+    expect(hidden).toBeGreaterThan(-1);
+    // The first expression that matches wins, so `/.git/hook.php` never runs.
+    expect(scripts).toBeGreaterThan(hidden);
+    expect(dockerfile).toContain("fastcgi_param PATH_INFO $path_info;");
+    expect(dockerfile.indexOf("set $path_info")).toBeLessThan(dockerfile.indexOf("try_files $fastcgi"));
+
+    const withoutPhp = renderBoxDockerfile(box({ modules: boxModulesConfig.parse({ nginx: {} }) }));
+    expect(withoutPhp).toContain("location ~ /\\.(?!well-known/)");
+    expect(withoutPhp).not.toContain("fastcgi_pass");
+  });
+
+  it("names every file the web server's settings include in full, since these live outside /etc/nginx", () => {
+    const included = [...phpBox({ version: "8.4" }).matchAll(/^\s+include (\S+);$/gm)].map(
+      ([, path]) => path,
+    );
+    expect(included).toEqual(["/etc/nginx/mime.types", "/etc/nginx/fastcgi.conf"]);
+  });
+
+  it("finds the commands Composer installs in a project, after the system's own", () => {
+    expect(phpBox({ version: "8.4", extensions: ["composer"] })).toContain(
+      "ENV HOME=/home/box PATH=$PATH:/workspace/vendor/bin\n",
+    );
+    expect(phpBox({ version: "8.4" })).toContain("ENV HOME=/home/box\n");
+  });
+
+  it("calls a box changed once its PHP limits are, and never one that has none", () => {
+    const withPhp = (settings: unknown) =>
+      box({ modules: boxModulesConfig.parse({ php: { version: "8.4", settings } }) });
+    const before = boxManifestOf(withPhp(null)).configuration;
+    const { processes, hooks } = withPhp(null);
+    // What every box built before there were limits has on record.
+    const onRecord = JSON.stringify({ processes, hooks, documentRoot: null });
+    expect(before).toBe(createHash("sha256").update(onRecord).digest("hex"));
+
+    const limits = { memoryMb: 256, uploadMb: 64, requestSeconds: 120 };
+    const after = boxManifestOf(withPhp(limits)).configuration;
+    expect(after).not.toBe(before);
+    expect(boxManifestOf(withPhp({ ...limits, uploadMb: 65 })).configuration).not.toBe(after);
   });
 
   it("runs as the box's own user, not as root", () => {
@@ -191,6 +291,7 @@ describe("a box", () => {
   const tools = () => context.deps.tools as FakeTools;
   const workspace = () => boxWorkspaceDir(context.deps, { projectName: "shop", serviceName: "dev" });
   const swarmSpec = async () => (await context.docker.inspectService("shop_dev"))?.spec;
+  const env = () => openEnv(context.deps, findService(context.deps.db, "shop", "dev")?.spec.sealedEnv ?? "");
 
   beforeEach(async () => {
     context = await createTestContext();
@@ -234,6 +335,96 @@ describe("a box", () => {
       await create();
       expect((await create()).status).toBe(409);
     });
+
+    it("gives a preset's scripts and variables, its address following the box's domain", async () => {
+      const created = await create("drupal");
+      const scripts = (await api<ScriptList>(`${BOX}/scripts`)).body.scripts;
+      expect(scripts.map(({ name }) => name)).toEqual(
+        boxPreset("drupal").starterScripts.map(({ name }) => name),
+      );
+      // Offered, and never started by the panel.
+      expect(scripts.every(({ schedule, runAfterDeploy }) => schedule === null && !runAfterDeploy)).toBe(
+        true,
+      );
+      expect(env()).toBe("DRUSH_OPTIONS_URI=https://$(PRIMARY_DOMAIN)\n");
+
+      expect((await deploy()).status).toBe("succeeded");
+      const address = created.body.primaryUrl?.replace(/\/$/, "");
+      expect((await swarmSpec())?.TaskTemplate.ContainerSpec.Env).toContain(`DRUSH_OPTIONS_URI=${address}`);
+    });
+  });
+
+  describe("creating one with a database", () => {
+    const createBoth = (database: { engine: string; name: string }, name = "dev") =>
+      api<ServiceDetail>("/projects/shop/box", "POST", { name, preset: "php-site", database });
+    const names = () => listServiceRecords(context.deps.db, "shop").map(({ name }) => name);
+
+    it.each([
+      ["mariadb", 3306, "mysql://mariadb:SECRET@shop-data:3306/shop"],
+      ["mysql", 3306, "mysql://mysql:SECRET@shop-data:3306/shop"],
+      ["postgres", 5432, "postgres://postgres:SECRET@shop-data:5432/shop?sslmode=disable"],
+    ])("starts a %s server and tells the box how to reach it", async (engine, port, url) => {
+      const created = await createBoth({ engine, name: "data" });
+      expect(created.status).toBe(201);
+      // The box waits to be deployed, as any other does. Its database has nothing left to set up.
+      expect(created.body).toMatchObject({ name: "dev", type: "box", activeAction: null });
+      const database = await api<ServiceDetail>("/projects/shop/services/data");
+      expect(database.body.type).toBe(engine);
+      expect((await waitForAction(database.body.activeAction?.id ?? "")).status).toBe("succeeded");
+
+      const stored = findService(context.deps.db, "shop", "data")?.spec.database as StoredDatabase;
+      const { password } = unsealSecrets(context.deps, stored);
+      expect(env()).not.toContain(password);
+
+      expect((await deploy()).status).toBe("succeeded");
+      expect((await swarmSpec())?.TaskTemplate.ContainerSpec.Env).toEqual(
+        expect.arrayContaining([
+          "DB_HOST=shop-data",
+          `DB_PORT=${port}`,
+          "DB_NAME=shop",
+          `DB_USER=${stored.user}`,
+          `DB_PASSWORD=${password}`,
+          `DATABASE_URL=${url.replace("SECRET", password)}`,
+        ]),
+      );
+    });
+
+    it("says both were made on the Activity page", async () => {
+      await createBoth({ engine: "postgres", name: "data" });
+      const { body } = await api<{ items: ActionEntry[] }>("/actions");
+      const made = body.items.filter(({ type }) => type === "service.create").map(({ title }) => title);
+      expect(made.sort()).toEqual(["Create shop/data", "Create shop/dev"]);
+    });
+
+    it.each([
+      ["the box's own name", "dev", "address_taken"],
+      ["the address of the box", "shop-dev", "address_taken"],
+      ["the name of another service", "web", "service_exists"],
+      ["the address of another service", "shop-web", "address_taken"],
+    ])("refuses %s for the database, on its own field, and makes nothing", async (_what, name, code) => {
+      await api("/projects/shop/services", "POST", { name: "web" });
+
+      const refused = await createBoth({ engine: "mariadb", name });
+
+      expect(refused.status).toBe(409);
+      expect(apiErrorOf(refused)).toMatchObject({ code, fields: { "database.name": expect.any(String) } });
+      expect(Object.keys(apiErrorOf(refused).fields ?? {})).toEqual(["database.name"]);
+      expect(names()).toEqual(["web"]);
+    });
+
+    it("says it is the box whose name is taken when it is", async () => {
+      await api("/projects/shop/services", "POST", { name: "dev" });
+      const refused = await createBoth({ engine: "mariadb", name: "data" });
+      expect(refused.status).toBe(409);
+      expect(apiErrorOf(refused).fields).toHaveProperty("name");
+      expect(names()).toEqual(["dev"]);
+    });
+
+    it("refuses an engine no framework reaches by these variables", async () => {
+      const refused = await createBoth({ engine: "redis", name: "data" });
+      expect(refused.status).toBe(400);
+      expect(apiErrorOf(refused).fields).toHaveProperty("database.engine");
+    });
   });
 
   describe("presets", () => {
@@ -261,6 +452,60 @@ describe("a box", () => {
       expect((await api(`${BOX}/box/preset`, "POST", { preset: "node-service" })).status).toBe(200);
 
       expect(readFileSync(outside, "utf8")).toBe("untouched");
+    });
+
+    it("adds scripts and variables only where nothing has their name", async () => {
+      await api(`${BOX}/scripts`, "POST", { name: "clear CACHES", script: "echo mine\n" });
+      await api(`${BOX}/environment`, "PUT", { env: "# mine\nAPP_ENV=dev" });
+      const apply = () => api(`${BOX}/box/preset`, "POST", { preset: "drupal" });
+
+      expect((await apply()).status).toBe(200);
+
+      const { scripts } = (await api<ScriptList>(`${BOX}/scripts`)).body;
+      const starters = boxPreset("drupal").starterScripts;
+      expect(scripts).toHaveLength(starters.length);
+      expect(scripts[0]).toMatchObject({ name: "clear CACHES", script: "echo mine\n" });
+      // Nobody turned placeholders on here, so the address is written out.
+      const url = (await api<ServiceDetail>(BOX)).body.primaryUrl?.replace(/\/$/, "");
+      const after = `# mine\nAPP_ENV=dev\nDRUSH_OPTIONS_URI=${url}\n`;
+      expect(env()).toBe(after);
+      expect(findService(context.deps.db, "shop", "dev")?.spec.envInterpolation).toBe(false);
+
+      // Nothing is left to add.
+      await apply();
+      expect((await api<ScriptList>(`${BOX}/scripts`)).body.scripts).toHaveLength(starters.length);
+      expect(env()).toBe(after);
+      const { body } = await api<{ items: ActionEntry[] }>("/actions?serviceName=dev");
+      expect(body.items.filter(({ type }) => type === "box.preset").map(({ title }) => title)).toEqual([
+        "Apply the drupal preset to shop/dev",
+        `Apply the drupal preset to shop/dev, adding ${starters.length - 1} scripts and 1 variable`,
+      ]);
+    });
+
+    it("leaves out a variable the project has, and one that needs a domain the box does not have", async () => {
+      await api("/projects/shop/env", "PUT", { env: "DRUSH_OPTIONS_URI=https://example.test" });
+      await api(`${BOX}/box/preset`, "POST", { preset: "drupal" });
+      expect(env()).toBe("");
+
+      await api("/projects/shop/env", "PUT", { env: "" });
+      const { domains } = (await api<{ domains: Array<{ id: string }> }>(`${BOX}/domains`)).body;
+      await api(`${BOX}/domains/${domains[0]?.id}`, "DELETE");
+      await api(`${BOX}/box/preset`, "POST", { preset: "drupal" });
+      expect(env()).toBe("");
+    });
+
+    it("stops at as many scripts as a service can hold", async () => {
+      const record = findService(context.deps.db, "shop", "dev") as ServiceRecord;
+      const scripts = Array.from({ length: MAX_SCRIPTS - 1 }, (_, index) =>
+        storedScript.parse({ name: `mine ${index}` }),
+      );
+      saveServiceSpec(context.deps.db, "shop", "dev", { ...record.spec, scripts }, new Date());
+
+      await api(`${BOX}/box/preset`, "POST", { preset: "drupal" });
+
+      const after = (await api<ScriptList>(`${BOX}/scripts`)).body.scripts;
+      expect(after).toHaveLength(MAX_SCRIPTS);
+      expect(after.at(-1)?.name).toBe(boxPreset("drupal").starterScripts[0]?.name);
     });
 
     it("replaces the modules, processes and hooks, and says it did on the Activity page", async () => {

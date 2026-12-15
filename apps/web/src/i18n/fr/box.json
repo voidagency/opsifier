@@ -6,6 +6,8 @@
     "processes": "Processus",
     "hooks": "Hooks",
     "ide": "IDE",
+    "dependencies": "Dépendances",
+    "repository": "Git",
     "deployments": "Déploiements",
     "environment": "Environnement",
     "domains": "Domaines",
@@ -23,7 +25,14 @@
     "created": "{{name}} est prête à être configurée",
     "preset": "Point de départ",
     "presetHint": "Configure les modules, les processus et les hooks. Vos fichiers ne sont jamais remplacés.",
-    "noPreset": "Aucun, je choisis"
+    "noPreset": "Aucun, je choisis",
+    "withDatabase": "Avec une base de données",
+    "withDatabaseHint": "Un serveur de base de données à côté de la box, dans ce projet, démarré tout de suite. La box reçoit son adresse et ses identifiants dans des variables, comme DB_HOST, DB_PASSWORD et DATABASE_URL.",
+    "engine": "Serveur de base de données",
+    "engineHint": "Dans la version par défaut de ce panneau. Ses identifiants sont générés.",
+    "databaseName": "Nom du service de base de données",
+    "databaseNameHint": "Le nom sous lequel il apparaît dans le projet.",
+    "databaseStarting": "{{name}} démarre"
   },
   "presets": {
     "static-site": {
@@ -37,6 +46,10 @@
     "php-site": {
       "name": "Site PHP",
       "hint": "PHP derrière un serveur web, avec Composer et OPcache."
+    },
+    "drupal": {
+      "name": "Drupal",
+      "hint": "PHP 8.3 avec les extensions de Drupal, Composer, un serveur web sur web/ et des scripts Drush."
     },
     "python-service": {
       "name": "Service Python",

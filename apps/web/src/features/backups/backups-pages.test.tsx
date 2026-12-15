@@ -5,14 +5,16 @@ import type {
   BackupEntry,
   BackupsDocument,
   DatabaseDetail,
+  ImportOptions,
   RestoreEntry,
   ServiceDetail,
   StorageProviderEntry,
   StorageProviderList,
 } from "@opsifier/contract";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { installFakeServer, renderApp, resetApp, withStatus } from "../../testing/appHarness";
+import { installFakeXhr } from "../../testing/fake-xhr";
 
 afterEach(resetApp);
 
@@ -98,6 +100,37 @@ const backup = (overrides: Partial<BackupEntry> = {}): BackupEntry => ({
   ...overrides,
 });
 
+const restore = (overrides: Partial<RestoreEntry> = {}): RestoreEntry => ({
+  id: "r1",
+  kind: "database",
+  scope: "database",
+  backupId: "b1",
+  imported: false,
+  sourcePath: "shop/db/2026-05-30T02:00:00.000Z.sql.gz",
+  storageProviderName: "Local Disk",
+  databaseName: "app",
+  volumeName: null,
+  status: "succeeded",
+  phase: "done",
+  safetyBackupId: null,
+  earlierCopy: null,
+  actorEmail: "admin@example.com",
+  actionId: "a2",
+  error: null,
+  unresolved: false,
+  createdAt: "2026-05-30T03:00:00.000Z",
+  finishedAt: "2026-05-30T03:01:00.000Z",
+  ...overrides,
+});
+
+const importOptions = (overrides: Partial<ImportOptions> = {}): ImportOptions => ({
+  sql: true,
+  volumes: [],
+  fromStorage: true,
+  maxUploadBytes: 4 * 1024 ** 3,
+  ...overrides,
+});
+
 const doc = (overrides: Partial<BackupsDocument> = {}): BackupsDocument => ({
   timezone: "UTC",
   configs: [config()],
@@ -117,6 +150,7 @@ function server(document: BackupsDocument, extra: Record<string, unknown> = {}) 
       options: [{ id: "local-disk", name: "Local Disk", kind: "local", offHost: false }],
     },
     [`GET ${BACKUPS}/databases`]: { databases: ["app", "other"] },
+    [`GET ${SERVICE}/import`]: importOptions(),
     "GET /projects": { projects: [] },
     ...extra,
   });
@@ -316,30 +350,37 @@ describe("the Backups tab of a database", () => {
   });
 
   it("puts a restore that needs attention at the top, with both ways out", async () => {
-    const restore: RestoreEntry = {
-      id: "r1",
-      kind: "database",
-      scope: "database",
-      backupId: "b1",
-      sourcePath: "shop/db/2026-05-30T02:00:00.000Z.sql.gz",
-      storageProviderName: "Local Disk",
-      databaseName: "app",
-      volumeName: null,
+    const interrupted = restore({
       status: "failed",
       phase: "importing",
-      safetyBackupId: null,
-      earlierCopy: null,
-      actorEmail: "admin@example.com",
-      actionId: "a2",
       error: "The panel restarted during this restore.",
       unresolved: true,
-      createdAt: "2026-05-30T03:00:00.000Z",
-      finishedAt: "2026-05-30T03:01:00.000Z",
-    };
-    server(doc({ restores: [restore] }));
+    });
+    server(doc({ restores: [interrupted] }));
     renderApp("/projects/shop/postgres/db/backups");
     expect(await screen.findByRole("heading", { name: "A restore needs attention" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Mark as checked" })).toBeTruthy();
+  });
+
+  it("says how a restore ended, once its dialog is long gone", async () => {
+    server(doc(), { [`POST ${BACKUPS}/b1/restore`]: withStatus(202, action("r1")) });
+    const app = renderApp("/projects/shop/postgres/db/backups");
+    const restoreIt = async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Restore this backup" }));
+      const dialog = await screen.findByRole("dialog");
+      fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "app" } });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Restore" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    };
+
+    await restoreIt();
+    app.emit("actions", { ...action("r1"), status: "succeeded" });
+    expect(await screen.findByText("Restore finished")).toBeTruthy();
+
+    await restoreIt();
+    app.emit("actions", { ...action("r1"), status: "failed", error: "The disk is full." });
+    expect(await screen.findByText("The restore failed")).toBeTruthy();
+    expect(screen.getByText("The disk is full.")).toBeTruthy();
   });
 
   it("shows the error state with a retry when the document can't load", async () => {
@@ -369,6 +410,277 @@ function action(id: string) {
     error: null,
   };
 }
+
+describe("a file made elsewhere", () => {
+  const IMPORT = `${SERVICE}/import`;
+  const imported = (id: string) => ({ ...action(id), type: "backup.import-database", title: "Import" });
+  const type = (dialog: HTMLElement, label: string | RegExp, value: string) =>
+    fireEvent.change(within(dialog).getByRole("textbox", { name: label }), { target: { value } });
+  const choose = (dialog: HTMLElement, file: File) =>
+    fireEvent.change(within(dialog).getByLabelText("File"), { target: { files: [file] } });
+  const submit = (dialog: HTMLElement) =>
+    fireEvent.click(within(dialog).getByRole("button", { name: "Import" }));
+
+  describe("for a database", () => {
+    const open = async (extra: Record<string, unknown> = {}) => {
+      const api = server(doc(), extra);
+      const app = renderApp("/projects/shop/postgres/db/backups");
+      fireEvent.click(await screen.findByRole("button", { name: "Import a SQL file" }));
+      return { api, app, dialog: await screen.findByRole("dialog") };
+    };
+
+    it("is sent from this device, with how far it has got, and followed to its end", async () => {
+      const xhr = installFakeXhr();
+      const { app, dialog } = await open();
+      expect((within(dialog).getByLabelText("Database") as HTMLInputElement).value).toBe("app");
+      choose(dialog, new File(["SELECT 1;"], "my dump.sql"));
+      expect(within(dialog).getByText("my dump.sql")).toBeTruthy();
+      fireEvent.change(within(dialog).getByLabelText("Database"), { target: { value: "other" } });
+      fireEvent.click(within(dialog).getByRole("checkbox", { name: "Empty this database first" }));
+      type(dialog, /^To confirm, type/, "other");
+      submit(dialog);
+
+      const sending = await xhr.sending();
+      expect(sending.sent).toBeInstanceOf(File);
+      expect(`${sending.method} ${sending.url}`).toBe(
+        `POST /api/v1${IMPORT}/sql/upload?fileName=my+dump.sql&databaseName=other&emptyFirst=true&confirm=other`,
+      );
+      sending.progress(0.5);
+      expect(within(dialog).getByText("Uploading, 50%")).toBeTruthy();
+      expect(within(dialog).getByRole("progressbar").getAttribute("aria-valuenow")).toBe("50");
+      // What was asked has left: it can't be changed, and only stopping the upload closes the dialog.
+      expect(within(dialog).getByLabelText("Database").matches(":disabled")).toBe(true);
+      fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+      expect(screen.getByRole("dialog")).toBe(dialog);
+
+      sending.answer(202, imported("i1"));
+      expect(await screen.findByText("Import started")).toBeTruthy();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      app.emit("actions", { ...imported("i1"), status: "succeeded" });
+      expect(await screen.findByText("Import finished")).toBeTruthy();
+    });
+
+    it("can be stopped on its way, which gives the form back as it was", async () => {
+      const xhr = installFakeXhr();
+      const { dialog } = await open();
+      choose(dialog, new File(["SELECT 1;"], "dump.sql"));
+      type(dialog, /^To confirm, type/, "app");
+      submit(dialog);
+      await xhr.sending();
+      fireEvent.click(within(dialog).getByRole("button", { name: "Stop the upload" }));
+
+      expect(await within(dialog).findByRole("button", { name: "Cancel" })).toBeTruthy();
+      expect(within(dialog).queryByRole("alert")).toBeNull();
+      expect(within(dialog).queryByRole("progressbar")).toBeNull();
+      expect(within(dialog).getByText("dump.sql")).toBeTruthy();
+      expect(within(dialog).getByLabelText("Database").matches(":disabled")).toBe(false);
+    });
+
+    it("stops being sent when the page is left", async () => {
+      const xhr = installFakeXhr();
+      const { app, dialog } = await open();
+      choose(dialog, new File(["SELECT 1;"], "dump.sql"));
+      type(dialog, /^To confirm, type/, "app");
+      submit(dialog);
+      const sending = await xhr.sending();
+      const abort = vi.spyOn(sending, "abort");
+      app.unmount();
+      expect(abort).toHaveBeenCalledOnce();
+    });
+
+    it("says why the server refused it, and what to do about it", async () => {
+      const xhr = installFakeXhr();
+      const { dialog } = await open();
+      choose(dialog, new File(["PGDMP"], "app.dump"));
+      type(dialog, /^To confirm, type/, "app");
+      submit(dialog);
+      (await xhr.sending()).answer(400, {
+        error: { code: "sql_file_custom_dump", message: "This file was made by pg_dump." },
+      });
+      expect((await within(dialog).findByRole("alert")).textContent).toContain(
+        "Make it again with --format=plain",
+      );
+      expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeTruthy();
+    });
+
+    it("asks for a file, within the size the server takes, and for the name of the database", async () => {
+      const { api, dialog } = await open({
+        [`GET ${IMPORT}`]: importOptions({ maxUploadBytes: 1024 }),
+      });
+      expect(within(dialog).getByText("SQL, as it is or compressed with gzip, up to 1.0 KB")).toBeTruthy();
+      submit(dialog);
+      expect(await within(dialog).findByText("Choose a file")).toBeTruthy();
+      expect(within(dialog).getByText("Type the name to confirm")).toBeTruthy();
+
+      choose(dialog, new File(["x".repeat(1025)], "dump.sql"));
+      expect(within(dialog).getByText("This file is larger than the limit of 1.0 KB")).toBeTruthy();
+      expect(api.calls.filter((call) => call.method === "POST")).toHaveLength(0);
+    });
+
+    it("can be one that is already at a storage provider", async () => {
+      const { api, dialog } = await open({ [`POST ${IMPORT}/sql`]: withStatus(202, imported("i1")) });
+      fireEvent.click(within(dialog).getByRole("button", { name: "At a storage provider" }));
+      submit(dialog);
+      expect(await within(dialog).findByText("Pick a destination")).toBeTruthy();
+      expect(within(dialog).getByText("Enter the path of a file")).toBeTruthy();
+      expect(within(dialog).queryByText("Choose a file")).toBeNull();
+
+      fireEvent.click(within(dialog).getByRole("combobox", { name: "Storage provider" }));
+      fireEvent.click(await screen.findByRole("option", { name: "Local Disk" }));
+      type(dialog, "File", "exports/app.sql.gz");
+      type(dialog, /^To confirm, type/, "app");
+      submit(dialog);
+
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(api.calls.find((call) => call.path === `${IMPORT}/sql`)?.body).toEqual({
+        storageProviderId: "local-disk",
+        path: "exports/app.sql.gz",
+        databaseName: "app",
+        emptyFirst: false,
+        confirm: "app",
+      });
+    });
+
+    it("comes from this device only, for someone who can't see every project's files", async () => {
+      const { api, dialog } = await open({ [`GET ${IMPORT}`]: importOptions({ fromStorage: false }) });
+      expect(within(dialog).queryByRole("button", { name: "At a storage provider" })).toBeNull();
+      expect(within(dialog).getByLabelText("File")).toBeTruthy();
+      expect(api.calls.some((call) => call.path.endsWith("/destinations"))).toBe(false);
+    });
+
+    it("is not offered by an engine that reads no SQL", async () => {
+      const api = server(doc(), { [`GET ${IMPORT}`]: importOptions({ sql: false }) });
+      renderApp("/projects/shop/postgres/db/backups");
+      await screen.findByRole("heading", { name: "History" });
+      await waitFor(() => expect(api.calls.some((call) => call.path === IMPORT)).toBe(true));
+      expect(screen.queryByRole("button", { name: "Import a SQL file" })).toBeNull();
+    });
+
+    it("has its own line in the history, and its own words when it needs attention", async () => {
+      server(
+        doc({
+          backups: [],
+          restores: [
+            restore({
+              id: "sent",
+              imported: true,
+              backupId: null,
+              sourcePath: "dump.sql",
+              storageProviderName: "",
+              status: "failed",
+              error: "The panel restarted during this import.",
+              unresolved: true,
+            }),
+            restore({ id: "stored", imported: true, backupId: null, sourcePath: "exports/app.sql" }),
+          ],
+        }),
+      );
+      renderApp("/projects/shop/postgres/db/backups");
+      expect(await screen.findByRole("heading", { name: "An import needs attention" })).toBeTruthy();
+      const rowOf = (file: string) => screen.getByText(file).closest("tr") as HTMLElement;
+      expect(within(rowOf("dump.sql")).getByText("SQL import")).toBeTruthy();
+      expect(within(rowOf("dump.sql")).getByText("Sent from a browser")).toBeTruthy();
+      expect(within(rowOf("app.sql")).getByText("Local Disk")).toBeTruthy();
+    });
+  });
+
+  describe("for a volume", () => {
+    const WEB = "/projects/shop/services/web";
+    const volumes = [
+      { name: "data", path: "/data" },
+      { name: "files", path: "/app/files/" },
+    ];
+    const visit = (options: Partial<ImportOptions> = {}, extra: Record<string, unknown> = {}) => {
+      const api = installFakeServer({
+        [`GET ${WEB}`]: detail({ name: "web", type: "app" }),
+        [`GET ${WEB}/storage`]: { mounts: [], stale: false },
+        [`GET ${WEB}/backups`]: doc({ configs: [], backups: [], defaultDatabase: null, volumes: ["data"] }),
+        [`GET ${WEB}/backups/destinations`]: { options: [] },
+        [`GET ${WEB}/import`]: importOptions({ sql: false, volumes, ...options }),
+        "GET /projects": { projects: [] },
+        ...extra,
+      });
+      renderApp("/projects/shop/app/web/storage");
+      return api;
+    };
+    const open = async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Import files" }));
+      return screen.findByRole("dialog");
+    };
+
+    it("is an archive, unpacked in the folder of the volume it is meant for", async () => {
+      const xhr = installFakeXhr();
+      visit();
+      const dialog = await open();
+      expect(within(dialog).getByText("In the container, the files go to /data")).toBeTruthy();
+      fireEvent.click(within(dialog).getByRole("combobox", { name: "Volume" }));
+      fireEvent.click(await screen.findByRole("option", { name: "files" }));
+      type(dialog, /^Folder in the volume/, "/2026/photos/");
+      expect(
+        within(dialog).getByText("In the container, the files go to /app/files/2026/photos"),
+      ).toBeTruthy();
+
+      choose(dialog, new File(["x"], "photos.heic"));
+      expect(within(dialog).getByText("Use a zip, tar, 7z or rar archive")).toBeTruthy();
+      choose(dialog, new File(["x"], "photos.zip"));
+      expect(within(dialog).queryByText("Use a zip, tar, 7z or rar archive")).toBeNull();
+
+      fireEvent.click(within(dialog).getByRole("checkbox", { name: /^Leave out the archive's top folder/ }));
+      type(dialog, /^To confirm, type/, "files");
+      submit(dialog);
+      const { url } = await xhr.sending();
+      expect(url).toBe(
+        `/api/v1${WEB}/import/files/upload?fileName=photos.zip&volumeName=files&folder=%2F2026%2Fphotos%2F&stripTopFolder=true&safetyBackup=true&confirm=files`,
+      );
+    });
+
+    it("says which file stands in the way of a safety copy, and how to go on", async () => {
+      const xhr = installFakeXhr();
+      visit();
+      const dialog = await open();
+      choose(dialog, new File(["x"], "files.zip"));
+      type(dialog, /^To confirm, type/, "data");
+      submit(dialog);
+      const refused = await xhr.sending();
+      refused.answer(409, {
+        error: {
+          code: "safety_backup_impossible",
+          message: "A safety backup of this volume can't be taken.",
+          params: { path: "vendor/bin/drush" },
+        },
+      });
+      expect((await within(dialog).findByRole("alert")).textContent).toContain("vendor/bin/drush is a link");
+
+      fireEvent.click(within(dialog).getByRole("checkbox", { name: /^Take a safety copy/ }));
+      submit(dialog);
+      await waitFor(async () => expect(await xhr.sending()).not.toBe(refused));
+      expect((await xhr.sending()).url).toContain("safetyBackup=false");
+    });
+
+    it("names what is wrong with the path of an archive already stored, or with a folder", async () => {
+      const api = visit();
+      const dialog = await open();
+      fireEvent.click(within(dialog).getByRole("button", { name: "At a storage provider" }));
+      type(dialog, "File", "exports/photos.heic");
+      type(dialog, /^Folder in the volume/, "../other");
+      submit(dialog);
+      expect(await within(dialog).findByText("Use a zip, tar, 7z or rar archive")).toBeTruthy();
+      expect(within(dialog).getByText("Use the path of a folder, with no . or .. in it")).toBeTruthy();
+      expect(api.calls.filter((call) => call.method === "POST")).toHaveLength(0);
+    });
+
+    it("has to wait for a deployment with a volume", async () => {
+      visit({ volumes: [] });
+      const button = await screen.findByRole("button", { name: "Import files" });
+      fireEvent.focus(button);
+      expect(
+        (await screen.findAllByText("This service is not deployed with a named volume yet.")).length,
+      ).toBeGreaterThan(0);
+      fireEvent.click(button);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+  });
+});
 
 describe("Settings, Storage providers", () => {
   const entry = (overrides: Partial<StorageProviderEntry> = {}): StorageProviderEntry => ({

@@ -20,6 +20,8 @@ import {
   useDocumentTitle,
 } from "../../ui";
 import { useCurrentUser } from "../auth/session";
+import { DuplicateSection } from "../project-duplicate/DuplicateSection";
+import { ExpirySettings } from "../project-expiry/ExpirySettings";
 import { VariablesEditor } from "../services/tabs/environment/VariablesEditor";
 import { projectEnvQuery, projectQuery, projectSchemaQuery, projectsApi, projectsKey } from "./api";
 import { ProjectAccess } from "./ProjectAccess";
@@ -122,6 +124,22 @@ function SchemaSection({ project }: { project: string }) {
   );
 }
 
+function ExpirySection({ project, administrator }: { project: string; administrator: boolean }) {
+  const { t } = useTranslation(["project-expiry", "common"]);
+  const { data, isPending, isError, error, refetch } = useQuery(projectQuery(project));
+  return (
+    <Section pictogram="schedule" title={t("settings.title")} description={t("settings.description")}>
+      {isPending ? (
+        <Skeleton className="h-16" />
+      ) : isError ? (
+        <ErrorState message={errorMessage(error, t)} onRetry={() => refetch()} />
+      ) : (
+        <ExpirySettings project={data} administrator={administrator} />
+      )}
+    </Section>
+  );
+}
+
 function DangerSection({ project }: { project: string }) {
   const { t } = useTranslation(["projects", "common"]);
   const queryClient = useQueryClient();
@@ -173,7 +191,7 @@ function DangerSection({ project }: { project: string }) {
 }
 
 export function ProjectSettingsPage() {
-  const { t } = useTranslation("projects");
+  const { t } = useTranslation(["projects", "project-duplicate"]);
   const { project } = route.useParams();
   // Who reaches a project is account administration, which only administrators can see or change.
   const administrator = useCurrentUser()?.role === "admin";
@@ -187,6 +205,7 @@ export function ProjectSettingsPage() {
         description={t("settings.pageDescription")}
       />
       <EnvironmentSection project={project} />
+      <ExpirySection project={project} administrator={administrator} />
       <SchemaSection project={project} />
       {administrator && (
         <Section
@@ -195,6 +214,15 @@ export function ProjectSettingsPage() {
           description={t("settings.access.description")}
         >
           <ProjectAccess project={project} />
+        </Section>
+      )}
+      {administrator && (
+        <Section
+          pictogram="duplicate"
+          title={t("project-duplicate:section.title")}
+          description={t("project-duplicate:section.description")}
+        >
+          <DuplicateSection project={project} />
         </Section>
       )}
       <DangerSection project={project} />

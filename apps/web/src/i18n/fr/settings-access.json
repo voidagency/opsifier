@@ -42,7 +42,7 @@
       "maintainer": "Mainteneur"
     },
     "access": "Projets",
-    "accessHint": "Les lecteurs voient les états et l'inventaire. Les opérateurs peuvent aussi configurer et déployer. Les mainteneurs peuvent en plus ouvrir une console dans les services du projet.",
+    "accessHint": "Les lecteurs voient les états et l'inventaire. Les opérateurs peuvent aussi configurer et déployer. Les mainteneurs peuvent en plus ouvrir une console dans les services du projet et lier une box à son dépôt Git.",
     "noProjects": "Aucun projet pour l'instant.",
     "projectRole": "Rôle dans {{project}}",
     "everyProject": "Tous les projets",

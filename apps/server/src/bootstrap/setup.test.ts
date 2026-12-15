@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { REQUEST_TIMEOUT_MS } from "../core/config";
 import { FakeDriver, type NetworkInfo, type SwarmServiceSpec } from "../core/docker";
 import { FakeTools } from "../core/tools";
 import { readJournal, writeJournal } from "../features/panel-update/journal";
@@ -668,6 +669,16 @@ describe("the service specs", () => {
     expect(env).toContain("TRAEFIK_ENTRYPOINTS_WEB_ADDRESS=:80");
     expect(env).toContain("TRAEFIK_ENTRYPOINTS_WEBSECURE_ADDRESS=:443");
     expect(env).toContain("TRAEFIK_PROVIDERS_FILE_DIRECTORY=/var/lib/opsifier/traefik/dynamic");
+  });
+
+  it("gives a large file as long to reach the panel as the panel itself does", () => {
+    const { env } = proxyContainerSpec(inputs);
+
+    for (const entryPoint of ["WEB", "WEBSECURE"]) {
+      expect(env).toContain(
+        `TRAEFIK_ENTRYPOINTS_${entryPoint}_TRANSPORT_RESPONDINGTIMEOUTS_READTIMEOUT=${REQUEST_TIMEOUT_MS / 1000}s`,
+      );
+    }
   });
 });
 

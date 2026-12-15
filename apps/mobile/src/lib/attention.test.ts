@@ -21,6 +21,7 @@ function service(name: string, overrides: Partial<ServiceSummary> = {}): Service
 const project = (name: string, services: ServiceSummary[]): ProjectSummary => ({
   name,
   createdAt: "2026-11-01T10:00:00.000Z",
+  expiry: null,
   services: services.map((entry) => ({ ...entry, projectName: name })),
 });
 

@@ -15,11 +15,18 @@ export const boxPresetIds = [
   "static-site",
   "node-service",
   "php-site",
+  "drupal",
   "python-service",
   "ruby-service",
 ] as const;
 export const boxPresetId = z.enum(boxPresetIds);
 export type BoxPresetId = z.infer<typeof boxPresetId>;
+
+/** A script a preset offers, ready to run from the Scripts tab. */
+export interface BoxStarterScript {
+  name: string;
+  script: string;
+}
 
 export interface BoxPreset {
   id: BoxPresetId;
@@ -28,9 +35,21 @@ export interface BoxPreset {
   hooks: BoxHooks;
   /** Written only where no file of that name exists, so applying a preset never replaces any code. */
   starterFiles: Readonly<Record<string, string>>;
+  /** Added only where no script of that name exists, and never scheduled: nothing runs until asked. */
+  starterScripts: readonly BoxStarterScript[];
+  /**
+   * Added to the box's variables only where none of that name exists. {@link PRESET_PRIMARY_URL} stands
+   * for the address of the box's primary domain, and a variable that needs one is left out without it.
+   */
+  starterEnv: Readonly<Record<string, string>>;
 }
 
+/** In a preset's starter variables: the address of the box's primary domain, as in `https://example.com`. */
+export const PRESET_PRIMARY_URL = "{{primaryUrl}}";
+
 const noHooks: BoxHooks = { build: "", start: "" };
+
+const COMPOSER_INSTALL = "if [ -f composer.json ]; then composer install --no-interaction; fi\n";
 
 const supervised = (name: string, command: string): BoxProcess => ({
   name,
@@ -48,6 +67,8 @@ export const boxPresets: readonly BoxPreset[] = [
     modules: boxModulesConfig.parse({ nginx: { documentRoot: "public" } }),
     processes: [],
     hooks: noHooks,
+    starterScripts: [],
+    starterEnv: {},
     starterFiles: {
       "public/index.html": `<!doctype html>
 <meta charset="utf-8">
@@ -65,6 +86,8 @@ export const boxPresets: readonly BoxPreset[] = [
       build: "",
       start: "if [ -f package-lock.json ]; then npm ci; elif [ -f package.json ]; then npm install; fi\n",
     },
+    starterScripts: [],
+    starterEnv: {},
     starterFiles: {
       "server.js": `// ${SERVICE_NOTE}
 const http = require("node:http");
@@ -84,12 +107,55 @@ http
       nginx: { documentRoot: "public" },
     }),
     processes: [],
-    hooks: { build: "", start: "if [ -f composer.json ]; then composer install --no-interaction; fi\n" },
+    hooks: { build: "", start: COMPOSER_INSTALL },
+    starterScripts: [],
+    starterEnv: {},
     starterFiles: {
       "public/index.php": `<?php
 echo "It works\\n";
 `,
     },
+  },
+  {
+    id: "drupal",
+    // 8.3 runs every Drupal release still supported, from 10.2 to 11. Drush comes with the site itself,
+    // as Composer installs it into vendor/bin, which a box with Composer has on its PATH.
+    modules: boxModulesConfig.parse({
+      php: {
+        version: "8.3",
+        extensions: [
+          "opcache",
+          "apcu",
+          "gd",
+          "intl",
+          "zip",
+          "pdo_mysql",
+          "pdo_pgsql",
+          "pdo_sqlite",
+          "simplexml",
+          "xmlwriter",
+          "uploadprogress",
+          "composer",
+        ],
+        settings: { memoryMb: 256, uploadMb: 64, requestSeconds: 120 },
+      },
+      nginx: { documentRoot: "web" },
+    }),
+    processes: [],
+    hooks: { build: "", start: COMPOSER_INSTALL },
+    // The workspace stays empty, ready for a project to be cloned or copied into it.
+    starterFiles: {},
+    starterScripts: [
+      { name: "Clear caches", script: "drush cache:rebuild\n" },
+      { name: "Apply database updates", script: "drush updatedb --yes\n" },
+      { name: "Import configuration", script: "drush config:import --yes\n" },
+      { name: "Export configuration", script: "drush config:export --yes\n" },
+      { name: "One-time login link", script: "drush user:login\n" },
+      { name: "Run cron", script: "drush cron\n" },
+      { name: "Site status", script: "drush core:status\n" },
+    ],
+    // Drush reads its site address from here, so that login links point at the box's own domain.
+    starterEnv: { DRUSH_OPTIONS_URI: PRESET_PRIMARY_URL },
   },
   {
     id: "python-service",
@@ -101,6 +167,8 @@ echo "It works\\n";
 if [ -f requirements.txt ]; then .venv/bin/pip install --requirement requirements.txt; fi
 `,
     },
+    starterScripts: [],
+    starterEnv: {},
     starterFiles: {
       "app.py": `# ${SERVICE_NOTE}
 import http.server
@@ -123,6 +191,8 @@ http.server.ThreadingHTTPServer(("", int(os.environ.get("PORT", "80"))), Handler
     modules: boxModulesConfig.parse({ ruby: { version: "3.4" } }),
     processes: [supervised("web", "ruby app.rb")],
     hooks: { build: "", start: "if [ -f Gemfile ]; then bundle install; fi\n" },
+    starterScripts: [],
+    starterEnv: {},
     starterFiles: {
       "app.rb": `# ${SERVICE_NOTE}
 require "socket"
@@ -148,10 +218,30 @@ export function boxPreset(id: BoxPresetId): BoxPreset {
   return preset;
 }
 
+/** The engines a box can be made with: SQL servers, which every web framework can reach by URL. */
+export const boxDatabaseEngines = ["mariadb", "mysql", "postgres"] as const;
+export const boxDatabaseEngine = z.enum(boxDatabaseEngines);
+export type BoxDatabaseEngine = z.infer<typeof boxDatabaseEngine>;
+
+/** The variables a box made with a database is given, every one of them in any framework's terms. */
+export const BOX_DATABASE_VARIABLES = [
+  "DB_HOST",
+  "DB_PORT",
+  "DB_NAME",
+  "DB_USER",
+  "DB_PASSWORD",
+  "DATABASE_URL",
+] as const;
+
 /** POST /api/v1/projects/{project}/box */
 export const createBoxRequest = z.object({
   name: resourceName,
   preset: boxPresetId.nullable().default(null),
+  /**
+   * A database server made in the same step, in the same project. Its address and credentials reach
+   * the box as {@link BOX_DATABASE_VARIABLES}, the password as a reference resolved at each deploy.
+   */
+  database: z.object({ engine: boxDatabaseEngine, name: resourceName }).nullable().default(null),
 });
 export type CreateBoxRequest = z.input<typeof createBoxRequest>;
 

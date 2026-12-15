@@ -1,4 +1,5 @@
 import type {
+  ActionEntry,
   DockerCleanupKind,
   DockerUpdateCheck,
   ProxyDashboard,
@@ -6,6 +7,7 @@ import type {
   TrustedProxiesSettings,
 } from "@opsifier/contract";
 import {
+  actionsTopic,
   dockerCleanupKinds,
   panelUpdateStatus,
   serverConfirmWords,
@@ -18,6 +20,7 @@ import { useTranslation } from "react-i18next";
 import { api } from "../../../lib/api";
 import { formatBytes } from "../../../lib/format";
 import { errorMessage, useForm } from "../../../lib/forms";
+import { useTopic } from "../../../lib/realtime";
 import {
   Button,
   Checkbox,
@@ -45,6 +48,7 @@ import {
   type VisualState,
 } from "../../../ui";
 import { useCurrentUser } from "../../auth/session";
+import { CapacityGateCard } from "../../project-expiry/CapacityGateCard";
 import { FullscreenPanel } from "../../service-runtime/FullscreenPanel";
 import { LogLines } from "../../service-runtime/LogView";
 import { LogStore } from "../../service-runtime/logStore";
@@ -823,6 +827,11 @@ function ServerStrip() {
   const queryClient = useQueryClient();
   const { data, isPending, isError, error, refetch } = useQuery(serverOverviewQuery);
   const hostRightReason = useCurrentUser()?.hostAdmin ? undefined : t("menu.needsHostAdmin");
+  useTopic<ActionEntry>(actionsTopic, (action) => {
+    if (action.type === "proxy.restart" && action.finishedAt !== null) {
+      void queryClient.invalidateQueries({ queryKey: serverOverviewQuery.queryKey });
+    }
+  });
   type Open =
     | "panel-logs"
     | "proxy-logs"
@@ -999,6 +1008,14 @@ function ServerStrip() {
           ? t("uptimeUnknown")
           : t("uptime", { days: uptime.days, hours: uptime.hours, minutes: uptime.minutes })}
       </p>
+      {data.proxy.restartNeeded && (
+        <FormBanner tone="warning">
+          <p className="max-w-[70ch]">{t("proxy.restartNeeded")}</p>
+          <Button size="sm" className="mt-2" onClick={() => setConfirm("restart-proxy")}>
+            {t("proxy.restart")}
+          </Button>
+        </FormBanner>
+      )}
       {engine.warnings.length > 0 && (
         <FormBanner tone="error">
           {engine.available ? (
@@ -1244,6 +1261,7 @@ export function GeneralPage() {
       <PanelDomainCard />
       <ServiceDomainCard />
       <LetsEncryptCard />
+      <CapacityGateCard />
     </div>
   );
 }

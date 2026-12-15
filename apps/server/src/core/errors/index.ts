@@ -1,3 +1,4 @@
+import type { HttpBindings } from "@hono/node-server";
 import type { ApiError } from "@opsifier/contract";
 import type { Context, ErrorHandler, NotFoundHandler } from "hono";
 import { HTTPException } from "hono/http-exception";
@@ -33,12 +34,26 @@ export const unauthorized = (code: string, message: string, fields?: Fields) =>
 export const forbidden = (code: string, message: string, fields?: Fields) =>
   new AppError(403, code, message, fields);
 export const notFound = (message = "Not found.") => new AppError(404, "not_found", message);
-export const conflict = (code: string, message: string, fields?: Fields) =>
-  new AppError(409, code, message, fields);
-export const tooManyRequests = (retryAfterSeconds: number) =>
-  new AppError(429, "rate_limited", "Too many attempts. Try again later.", undefined, {
-    "Retry-After": String(retryAfterSeconds),
-  });
+export const conflict = (code: string, message: string, fields?: Fields, params?: Params) =>
+  new AppError(409, code, message, fields, undefined, params);
+
+/** « 45 s », « 12 min »: rounded up, so that the wait is over by then. */
+function describeWait(seconds: number): string {
+  return seconds < 60 ? `${seconds} s` : `${Math.ceil(seconds / 60)} min`;
+}
+
+export const tooManyRequests = (retryAfterSeconds: number) => {
+  const wait = describeWait(retryAfterSeconds);
+  return new AppError(
+    429,
+    "rate_limited",
+    `Too many attempts. Try again in ${wait}.`,
+    undefined,
+    { "Retry-After": String(retryAfterSeconds) },
+    { wait },
+  );
+};
+
 export const serviceUnavailable = (code: string, message: string) => new AppError(503, code, message);
 
 export function errorBody(code: string, message: string, fields?: Fields, params?: Params): ApiError {
@@ -111,6 +126,11 @@ const httpExceptionCodes: Partial<Record<number, string>> = {
   429: "rate_limited",
 };
 
+/** Whoever sent this request left before all of it was here, as when an upload is stopped. */
+function senderLeft(error: Error, env: Partial<HttpBindings> | undefined): boolean {
+  return (error as NodeJS.ErrnoException).code === "ECONNRESET" && env?.incoming?.complete === false;
+}
+
 export function createErrorHandler(logger: Logger): ErrorHandler {
   return (error, c) => {
     if (error instanceof AppError) {
@@ -125,6 +145,10 @@ export function createErrorHandler(logger: Logger): ErrorHandler {
     if (error instanceof HTTPException) {
       const code = httpExceptionCodes[error.status] ?? "http_error";
       return c.json(errorBody(code, error.message || "The request could not be processed."), error.status);
+    }
+    if (senderLeft(error, c.env)) {
+      // Nobody is there to read this. It says in the log that nothing went wrong here.
+      return c.json(errorBody("request_interrupted", "The request stopped before its end."), 400);
     }
     logger.error({ err: error, method: c.req.method, path: c.req.path }, "Unhandled error");
     return c.json(errorBody("internal_error", "Something went wrong on the server."), 500);

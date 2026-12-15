@@ -1,0 +1,1 @@
+ALTER TABLE `backup_restores` ADD `imported` integer DEFAULT false NOT NULL;

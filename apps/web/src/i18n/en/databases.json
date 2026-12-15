@@ -13,6 +13,7 @@
     "expose": "Expose",
     "backups": "Backups",
     "resources": "Resources",
+    "vulnerabilities": "Vulnerabilities",
     "advanced": "Advanced"
   },
   "toolbar": {

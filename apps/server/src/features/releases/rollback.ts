@@ -73,7 +73,7 @@ async function runRollback(
   const pinned = withImage(snapshot.swarm, row.imageId);
   // A version says nothing about the network: it joins the project's networks of today, whichever
   // layout it was deployed on, as any deployment now would.
-  const networks = appNetworks(target.projectName, target.serviceName);
+  const networks = appNetworks(target.projectName, target.serviceName, record.spec.copyOf);
   const swarmSpec = {
     ...pinned,
     TaskTemplate: {

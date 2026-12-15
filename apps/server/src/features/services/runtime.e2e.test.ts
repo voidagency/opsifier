@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { projectLeftovers } from "../../testing/e2e-inventory";
+import { e2ePanel } from "../../testing/e2e-panel";
 
 /**
  * What a service runs with, on a real daemon in a Docker-in-Docker sandbox, through the panel's API.
@@ -20,28 +21,7 @@ const DATA_DIR = process.env.OPSIFIER_E2E_DATA_DIR ?? "";
 const POLL_MS = 500;
 const SETTLE_TIMEOUT_MS = 180_000;
 
-let cookie = "";
-
-async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
-  const response = await fetch(`${BASE}${path}`, {
-    method,
-    headers: {
-      cookie,
-      origin: new URL(BASE).origin,
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const setCookie = response.headers.get("set-cookie");
-  if (setCookie !== null) {
-    cookie = setCookie.split(";", 1)[0] ?? "";
-  }
-  const text = await response.text();
-  if (!response.ok) {
-    throw new Error(`${method} ${path}: ${response.status} ${text}`);
-  }
-  return (text === "" ? undefined : JSON.parse(text)) as T;
-}
+const { api, signIn } = e2ePanel(BASE);
 
 async function waitForAction(id: string): Promise<{ status: string; error: string | null; log?: string }> {
   for (;;) {
@@ -107,10 +87,7 @@ function taskContainer(name: string): string {
 
 describe.skipIf(!enabled)("what a service runs with, on real Docker", () => {
   beforeAll(async () => {
-    await api("/auth/login", "POST", {
-      email: process.env.OPSIFIER_E2E_EMAIL,
-      password: process.env.OPSIFIER_E2E_PASSWORD,
-    });
+    await signIn();
     await api("/projects", "POST", { name: project });
   });
 

@@ -9,6 +9,7 @@ export * from "./Dialog";
 export * from "./DropdownMenu";
 export * from "./EmptyState";
 export * from "./Field";
+export * from "./FileDrop";
 export * from "./FormBanner";
 export * from "./Input";
 export * from "./Kbd";

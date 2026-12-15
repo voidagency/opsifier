@@ -97,7 +97,7 @@ export function compileDatabaseService(input: CompileDatabaseInput): CompiledSer
       },
       Resources: compileResources(spec.resources),
       Placement: { Constraints: [DATA_NODE_CONSTRAINT] },
-      Networks: compileDatabaseNetworks(project.name, service.name),
+      Networks: compileDatabaseNetworks(project.name, service.name, spec.copyOf),
       ...deploy.task,
       RestartPolicy: { Condition: "any", Delay: RESTART_DELAY_NANOS, MaxAttempts: 0 },
     },

@@ -24,6 +24,7 @@ const service = (overrides: Partial<ServiceSummary> = {}): ServiceSummary => ({
 const project = (name: string, createdAt: string, services: ServiceSummary[] = []): ProjectSummary => ({
   name,
   createdAt,
+  expiry: null,
   services,
 });
 

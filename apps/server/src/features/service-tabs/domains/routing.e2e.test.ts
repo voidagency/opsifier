@@ -5,6 +5,7 @@ import { request as httpsRequest } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { e2ePanel, PanelRefusal } from "../../../testing/e2e-panel";
 
 /**
  * Sends real traffic through a real Traefik, because a routing file can look right and still be
@@ -38,38 +39,7 @@ interface DomainReply {
   id: string;
 }
 
-let cookie = "";
-
-async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
-  const response = await fetch(`${BASE}${path}`, {
-    method,
-    headers: {
-      cookie,
-      origin: new URL(BASE).origin,
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const setCookie = response.headers.get("set-cookie");
-  if (setCookie !== null) {
-    cookie = setCookie.split(";", 1)[0] ?? "";
-  }
-  const text = await response.text();
-  if (!response.ok) {
-    throw new ApiFailure(response.status, text, `${method} ${path}: ${response.status} ${text}`);
-  }
-  return (text === "" ? undefined : JSON.parse(text)) as T;
-}
-
-class ApiFailure extends Error {
-  constructor(
-    readonly status: number,
-    readonly body: string,
-    message: string,
-  ) {
-    super(message);
-  }
-}
+const { api, signIn } = e2ePanel(BASE);
 
 /** What the proxy answers for this host and path, with certificate checks aside. */
 function send(scheme: "http" | "https", host: string, path: string): Promise<Reply> {
@@ -267,10 +237,7 @@ describe.skipIf(!enabled)("routing on real Traefik", () => {
   let certificates: TestCertificates;
 
   beforeAll(async () => {
-    await api("/auth/login", "POST", {
-      email: process.env.OPSIFIER_E2E_EMAIL,
-      password: process.env.OPSIFIER_E2E_PASSWORD,
-    });
+    await signIn();
     // On anything but production every route is behind a password, which is not what this tests.
     const purpose = await api<{ protection: boolean; confirmation: string }>("/server-purpose");
     if (purpose.protection) {
@@ -397,9 +364,9 @@ describe.skipIf(!enabled)("routing on real Traefik", () => {
         (error: unknown) => error,
       );
 
-      expect(failure).toBeInstanceOf(ApiFailure);
-      expect((failure as ApiFailure).status).toBe(409);
-      expect((failure as ApiFailure).body).not.toContain(OWNER);
+      expect(failure).toBeInstanceOf(PanelRefusal);
+      expect((failure as PanelRefusal).status).toBe(409);
+      expect((failure as PanelRefusal).body).not.toContain(OWNER);
       expect((await get(host, "/admin")).body).toContain("name=one ");
 
       await removeDomain(OWNER, "one", held.id);
@@ -469,9 +436,9 @@ describe.skipIf(!enabled)("routing on real Traefik", () => {
         replacement: "$1/first",
       }).catch((error: unknown) => error);
 
-      expect(failure).toBeInstanceOf(ApiFailure);
-      expect((failure as ApiFailure).status).toBe(400);
-      expect((failure as ApiFailure).body).toContain("redirect_loop");
+      expect(failure).toBeInstanceOf(PanelRefusal);
+      expect((failure as PanelRefusal).status).toBe(400);
+      expect((failure as PanelRefusal).body).toContain("redirect_loop");
 
       await removeDomain(OWNER, "one", route.id);
     },

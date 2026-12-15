@@ -26,6 +26,7 @@ import {
 import { copyBeforeMajorChange } from "../databases/major-version";
 import { databaseAvailability, isDatabaseRecord } from "../databases/service";
 import { deleteRepositoryHook } from "../github/hooks";
+import { assertCapacityAllows } from "../project-expiry/capacity";
 import { assertProjectBoundaries } from "../projects/isolation";
 import {
   ensureProjectNetwork,
@@ -880,6 +881,7 @@ export function enqueueDeploy(
   options: DeployOptions = {},
 ): ActionRow {
   const record = requireService(deps, target);
+  assertCapacityAllows(deps, target.projectName);
   const { spec } = record;
   if (spec.compose !== null) {
     return enqueueComposeDeploy(deps, target, actorEmail, options);

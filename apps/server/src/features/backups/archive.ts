@@ -33,7 +33,19 @@ const ALLOWED_PAX_KEYS = new Set(["path", "size", "uid", "gid", "mtime"]);
 const READ_CHUNK_BYTES = 256 * 1024;
 
 export class ArchiveRefused extends Error {
-  override readonly name = "ArchiveRefused";
+  override readonly name: string = "ArchiveRefused";
+}
+
+/** Something in a folder that no backup can hold, for as long as it is there. */
+class EntryRefused extends ArchiveRefused {
+  override readonly name = "EntryRefused";
+
+  constructor(
+    readonly path: string,
+    reason: string,
+  ) {
+    super(`${path} ${reason}`);
+  }
 }
 
 interface TarEntry {
@@ -188,11 +200,12 @@ function sortOut(child: string, stats: Stats, progress: ArchiveProgress): "direc
     return null;
   }
   if (stats.isFIFO() || stats.isBlockDevice() || stats.isCharacterDevice()) {
-    throw new ArchiveRefused(`${child} is a device or a named pipe, which can't be part of a backup.`);
+    throw new EntryRefused(child, "is a device or a named pipe, which can't be part of a backup.");
   }
   if (stats.isSymbolicLink()) {
-    throw new ArchiveRefused(
-      `${child} is a symbolic link, which can't be part of a backup. Replace it with what it points to.`,
+    throw new EntryRefused(
+      child,
+      "is a symbolic link, which can't be part of a backup. Replace it with what it points to.",
     );
   }
   return stats.isDirectory() ? "directory" : "file";
@@ -319,6 +332,26 @@ async function* walk(
   } finally {
     await folder.close();
   }
+}
+
+/**
+ * The first thing under `root` that would make a backup of it fail, and the backup's own words for
+ * it. Null when there is none, and when the folder can't be read to its end: the backup will say why.
+ */
+export async function findRefusedEntry(
+  root: string,
+  signal?: AbortSignal,
+): Promise<{ path: string; message: string } | null> {
+  try {
+    for await (const _entry of walk(root, {}, signal)) {
+      // Going through them all is the whole check.
+    }
+  } catch (error) {
+    if (error instanceof EntryRefused) {
+      return { path: error.path, message: error.message };
+    }
+  }
+  return null;
 }
 
 /** Reads one file, tolerating a live application shrinking it underneath the backup. */

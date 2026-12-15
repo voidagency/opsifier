@@ -148,7 +148,15 @@ export interface DefaultDomainOptions {
   https?: boolean;
   /** On a Compose stack: the child this reaches, or empty until one is chosen. */
   composeService?: string | null;
+  /** How the proxy treats its requests, for a domain that takes after another. */
+  route?: DomainTreatment;
 }
+
+/** What the proxy does with a domain's requests, whichever host they came to. */
+export type DomainTreatment = Pick<
+  DomainRow,
+  "destinationProtocol" | "destinationPath" | "upstreamServerName" | "upstreamCa" | "middlewares"
+>;
 
 /** Gives a new service its first domain and returns the host. It stays with the service through renames. */
 export function assignDefaultDomain(
@@ -177,6 +185,7 @@ export function assignDefaultDomain(
     https: options.https ?? true,
     isPrimary: true,
     composeService: options.composeService ?? null,
+    ...options.route,
     createdAt: now,
     updatedAt: now,
   });

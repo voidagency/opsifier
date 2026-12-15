@@ -31,6 +31,37 @@ describe("RateLimiter", () => {
     expect(() => limiter.consume([{ key: "b", rule }])).not.toThrow();
   });
 
+  it("says how long is left, rounded up, and a refused attempt adds nothing to it", () => {
+    let now = 0;
+    const limiter = new RateLimiter(() => now);
+    const keys = [{ key: "pair", rule: { limit: 1, windowMs: 15 * 60_000 } }];
+    limiter.consume(keys);
+    const refusal = () => {
+      try {
+        limiter.consume(keys);
+      } catch (error) {
+        return error;
+      }
+      throw new Error("The attempt was let through.");
+    };
+    const saying = (wait: string, seconds: string) => ({
+      status: 429,
+      message: `Too many attempts. Try again in ${wait}.`,
+      params: { wait },
+      headers: { "Retry-After": seconds },
+    });
+
+    expect(refusal()).toMatchObject(saying("15 min", "900"));
+    now = 3.5 * 60_000;
+    expect(refusal()).toMatchObject(saying("12 min", "690"));
+    now = 14 * 60_000;
+    expect(refusal()).toMatchObject(saying("1 min", "60"));
+    now = 14.25 * 60_000;
+    expect(refusal()).toMatchObject(saying("45 s", "45"));
+    now = 15 * 60_000;
+    expect(() => limiter.consume(keys)).not.toThrow();
+  });
+
   it("can still forgive a key by the name it was given", () => {
     const limiter = new RateLimiter();
     const keys = [{ key: "pair", rule }];

@@ -18,6 +18,8 @@ import type {
 } from "@opsifier/contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
+import { PROXY_CONTAINER } from "../../bootstrap/proxy-container";
+import { PROXY_IMAGE, proxyContainerSpec } from "../../bootstrap/specs";
 import { actions } from "../../core/db/schema";
 import { PANEL_ROUTER_PRIORITY } from "../../core/proxy";
 import type { FakeTools } from "../../core/tools";
@@ -624,9 +626,58 @@ describe("the proxy", () => {
     expect(env).toContain("TRAEFIK_ENTRYPOINTS_WEB_FORWARDEDHEADERS_TRUSTEDIPS=203.0.113.0/24,::1/128");
     expect(env).toContain("TRAEFIK_CERTIFICATESRESOLVERS_LETSENCRYPT_ACME_EMAIL=ops@example.com");
     expect(env).toContain("TRAEFIK_PROVIDERS_FILE_DIRECTORY=/etc/traefik/dynamic");
+    expect(env).toContain("TRAEFIK_ENTRYPOINTS_WEBSECURE_TRANSPORT_RESPONDINGTIMEOUTS_READTIMEOUT=3600s");
     expect(env).toContain("CF_DNS_API_TOKEN=abc123");
     expect(service?.spec.TaskTemplate.ContainerSpec.Args).toBeUndefined();
     expect(service?.spec.TaskTemplate.ForceUpdate).toBe(1);
+  });
+
+  describe("with other settings than it would start with now", () => {
+    const overview = async () => (await api<ServerOverview>("GET", "/api/v1/server/overview")).body.proxy;
+
+    /** The proxy as `setup` makes it, or as an earlier version of the panel did. */
+    async function startProxy(changeEnv: (env: string[]) => string[] = (env) => env) {
+      const spec = proxyContainerSpec({
+        dataDir: context.dataDir,
+        image: PROXY_IMAGE,
+        networkId: "opsifier",
+      });
+      await context.docker.createPlainContainer({ ...spec, env: changeEnv(spec.env) });
+      await context.docker.startContainer(PROXY_CONTAINER);
+    }
+
+    async function restartProxy() {
+      const accepted = await api<ActionEntry>("POST", "/api/v1/server/proxy/restart", { confirm: "proxy" });
+      expect((await waitForAction(accepted.body.id)).status).toBe("succeeded");
+    }
+
+    it("has nothing to apply on a new server, whose certificate contact can wait", async () => {
+      await startProxy();
+      expect(await overview()).toEqual({ state: "running", restartNeeded: false });
+
+      await api("PUT", "/api/v1/server/letsencrypt-email", { email: "ops@example.com" });
+      expect((await overview()).restartNeeded).toBe(false);
+    });
+
+    it("says an update left it with an earlier version's settings, until it restarts", async () => {
+      await startProxy((env) => env.filter((entry) => !entry.includes("READTIMEOUT")));
+      expect(await overview()).toEqual({ state: "running", restartNeeded: true });
+
+      await restartProxy();
+      expect(await overview()).toEqual({ state: "running", restartNeeded: false });
+    });
+
+    it("says the owner's variables are saved but not applied, added or taken away", async () => {
+      await startProxy();
+      const env = "CF_DNS_API_TOKEN=abc123\nTRAEFIK_LOG_LEVEL=DEBUG\n";
+      expect((await api("PUT", "/api/v1/server/proxy/environment", { env })).status).toBe(200);
+      expect((await overview()).restartNeeded).toBe(true);
+      await restartProxy();
+      expect((await overview()).restartNeeded).toBe(false);
+
+      await api("PUT", "/api/v1/server/proxy/environment", { env: "CF_DNS_API_TOKEN=abc123\n" });
+      expect((await overview()).restartNeeded).toBe(true);
+    });
   });
 
   it("rejects an entry that isn't an address or a range", async () => {

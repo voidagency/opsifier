@@ -1,4 +1,4 @@
-import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
   existsSync,
@@ -11,8 +11,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
-import { type AddressInfo, createServer as createTcpServer } from "node:net";
-import { tmpdir, userInfo } from "node:os";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AppDeps } from "../../../../core/context";
@@ -28,6 +28,7 @@ import {
 import { SSH_KEY_CONTEXT } from "../stored";
 import { checkoutRemote, type GitRemote, probeRemote, withGitSession } from "./git";
 import { generateSshKeyPair } from "./ssh-key";
+import { canServeSsh, type SshServer, serveSsh } from "./ssh-testing";
 
 let root: string;
 let secrets: Secrets;
@@ -682,95 +683,41 @@ describe("a repository that redirects", () => {
   });
 });
 
-const SSHD = ["/usr/sbin/sshd", "/usr/bin/sshd"].find((path) => existsSync(path));
-const hasSshKeygen = spawnSync("ssh-keygen", ["-?"]).error === undefined;
-
-describe.skipIf(SSHD === undefined || !hasSshKeygen)("git over a real SSH server", () => {
-  let sshd: ChildProcess;
-  let port: number;
+describe.skipIf(!canServeSsh)("git over a real SSH server", () => {
+  let server: SshServer;
   let url: string;
-  let hostLine: string;
-  let otherHostLine: string;
-  let authorized: string;
-
-  const freePort = () =>
-    new Promise<number>((resolve) => {
-      const probe = createTcpServer();
-      probe.listen(0, "127.0.0.1", () => {
-        const { port: free } = probe.address() as AddressInfo;
-        probe.close(() => resolve(free));
-      });
-    });
 
   const remoteWith = (privateKey: string, knownHosts: string) =>
     remoteFor(url, { sealedKey: secrets.seal(privateKey, SSH_KEY_CONTEXT), knownHosts });
 
   beforeEach(async () => {
-    const dir = join(root, "ssh");
-    mkdirSync(dir);
-    execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", join(dir, "host")]);
-    execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", join(dir, "other-host")]);
-    port = await freePort();
-    authorized = join(dir, "authorized_keys");
-    writeFileSync(authorized, "");
-    const hostKey = (name: string) => {
-      const [keyType, key] = readFileSync(join(dir, `${name}.pub`), "utf8")
-        .trim()
-        .split(/\s+/);
-      return `[127.0.0.1]:${port} ${keyType} ${key}\n`;
-    };
-    hostLine = hostKey("host");
-    otherHostLine = hostKey("other-host");
-
-    const origin = createRepository();
-    url = `ssh://${userInfo().username}@127.0.0.1:${port}${origin.path}`;
-
-    writeFileSync(
-      join(dir, "sshd_config"),
-      [
-        `Port ${port}`,
-        "ListenAddress 127.0.0.1",
-        `HostKey ${join(dir, "host")}`,
-        `AuthorizedKeysFile ${authorized}`,
-        "PasswordAuthentication no",
-        "KbdInteractiveAuthentication no",
-        "StrictModes no",
-        "UsePAM no",
-        "PidFile none",
-        "",
-      ].join("\n"),
-    );
-    sshd = spawn(SSHD as string, ["-f", join(dir, "sshd_config"), "-D", "-e"], {
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("sshd did not start")), 10_000);
-      sshd.stderr?.on("data", (chunk: Buffer) => {
-        if (chunk.toString().includes("listening")) {
-          clearTimeout(timer);
-          resolve();
-        }
-      });
-      sshd.once("exit", () => reject(new Error("sshd exited")));
-    });
+    server = await serveSsh(join(root, "ssh"));
+    url = server.urlOf(createRepository().path);
   });
 
   afterEach(() => {
-    sshd.kill("SIGKILL");
+    server.stop();
   });
 
   it("reaches the repository with the key the Git host knows, and checks out what it holds", async () => {
     const key = generateSshKeyPair("opsifier-test");
-    writeFileSync(authorized, `${key.publicKey}\n`);
+    server.accept(key.publicKey);
 
-    expect(await probeRemote(deps, remoteWith(key.privateKey, hostLine), "main")).toEqual({ ok: true });
-    const { sha } = await checkoutRemote(deps, remoteWith(key.privateKey, hostLine), "main", paths("ssh"));
+    expect(await probeRemote(deps, remoteWith(key.privateKey, server.hostLine), "main")).toEqual({
+      ok: true,
+    });
+    const { sha } = await checkoutRemote(
+      deps,
+      remoteWith(key.privateKey, server.hostLine),
+      "main",
+      paths("ssh"),
+    );
     expect(sha).toBe(gitIn(join(root, "origin"), "rev-parse", "HEAD"));
   });
 
   it("refuses a server the registry has never heard of", async () => {
     const key = generateSshKeyPair("opsifier-test");
-    writeFileSync(authorized, `${key.publicKey}\n`);
+    server.accept(key.publicKey);
 
     const result = await probeRemote(deps, remoteWith(key.privateKey, ""), "main");
 
@@ -780,9 +727,9 @@ describe.skipIf(SSHD === undefined || !hasSshKeygen)("git over a real SSH server
 
   it("refuses a server whose key is not the one the registry holds, however close it looks", async () => {
     const key = generateSshKeyPair("opsifier-test");
-    writeFileSync(authorized, `${key.publicKey}\n`);
+    server.accept(key.publicKey);
 
-    const result = await probeRemote(deps, remoteWith(key.privateKey, otherHostLine), "main");
+    const result = await probeRemote(deps, remoteWith(key.privateKey, server.otherHostLine), "main");
 
     expect(result).toMatchObject({ ok: false, reason: "access" });
     expect(result.ok ? "" : result.detail).toMatch(/verification failed|Host key/i);
@@ -790,12 +737,14 @@ describe.skipIf(SSHD === undefined || !hasSshKeygen)("git over a real SSH server
 
   it("fails once the Git host stops accepting the key, so a revocation really is one", async () => {
     const key = generateSshKeyPair("opsifier-test");
-    writeFileSync(authorized, `${key.publicKey}\n`);
-    expect(await probeRemote(deps, remoteWith(key.privateKey, hostLine), "main")).toEqual({ ok: true });
+    server.accept(key.publicKey);
+    expect(await probeRemote(deps, remoteWith(key.privateKey, server.hostLine), "main")).toEqual({
+      ok: true,
+    });
 
-    writeFileSync(authorized, "");
+    server.accept();
 
-    const result = await probeRemote(deps, remoteWith(key.privateKey, hostLine), "main");
+    const result = await probeRemote(deps, remoteWith(key.privateKey, server.hostLine), "main");
     expect(result).toMatchObject({ ok: false, reason: "access" });
     expect(result.ok ? "" : result.detail).toMatch(/Permission denied/);
   });
@@ -803,19 +752,25 @@ describe.skipIf(SSHD === undefined || !hasSshKeygen)("git over a real SSH server
   it("makes the old key fail after a rotation, while the new one works", async () => {
     const old = generateSshKeyPair("opsifier-old");
     const fresh = generateSshKeyPair("opsifier-new");
-    writeFileSync(authorized, `${fresh.publicKey}\n`);
+    server.accept(fresh.publicKey);
 
-    expect(await probeRemote(deps, remoteWith(fresh.privateKey, hostLine), "main")).toEqual({ ok: true });
-    expect(await probeRemote(deps, remoteWith(old.privateKey, hostLine), "main")).toMatchObject({
+    expect(await probeRemote(deps, remoteWith(fresh.privateKey, server.hostLine), "main")).toEqual({
+      ok: true,
+    });
+    expect(await probeRemote(deps, remoteWith(old.privateKey, server.hostLine), "main")).toMatchObject({
       ok: false,
     });
   });
 
   it("offers no key at all when none is bound to this repository", async () => {
     const key = generateSshKeyPair("opsifier-test");
-    writeFileSync(authorized, `${key.publicKey}\n`);
+    server.accept(key.publicKey);
 
-    const result = await probeRemote(deps, remoteFor(url, { sealedKey: null, knownHosts: hostLine }), "main");
+    const result = await probeRemote(
+      deps,
+      remoteFor(url, { sealedKey: null, knownHosts: server.hostLine }),
+      "main",
+    );
 
     expect(result).toMatchObject({ ok: false });
     expect(result.ok ? "" : result.detail).toMatch(/Permission denied/);

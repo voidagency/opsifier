@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Duplex } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DockerodeDriver } from "./dockerode";
 import { DockerDriverError } from "./driver";
@@ -204,6 +205,94 @@ describe("taskAccess", () => {
     respond = (_request, response) => json(response, 404, { message: "task not found" });
 
     await expect(driver.taskAccess("gone")).resolves.toBeNull();
+  });
+});
+
+describe("execAttach", () => {
+  it("ends a command as the user it runs as, who may be the only one able to", async () => {
+    const created: Array<{ Cmd: string[]; User?: string }> = [];
+    // What starting a command answers with, before the connection carries its input and output.
+    server.on("upgrade", (_request, socket) => {
+      socket.on("error", () => {});
+      // Closed with its client, or the server would wait for it.
+      socket.on("end", () => socket.destroy());
+      socket.resume();
+      socket.write("HTTP/1.1 101 UPGRADED\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n");
+    });
+    respond = (request, response) => {
+      if (request.url?.endsWith("/exec") !== true) {
+        json(response, 200, {});
+        return;
+      }
+      let body = "";
+      request.on("data", (chunk) => {
+        body += chunk;
+      });
+      request.on("end", () => {
+        created.push(JSON.parse(body));
+        json(response, 201, { Id: `exec${created.length}` });
+      });
+    };
+
+    const session = await driver.execAttach({
+      service: "shop_web",
+      containerId: "c1",
+      command: ["tar", "-x"],
+      tty: false,
+      user: "33:33",
+    });
+    await session.terminate?.();
+
+    expect(created.map(({ Cmd, User }) => [Cmd[0], User])).toEqual([
+      ["tar", "33:33"],
+      ["/bin/sh", "33:33"],
+    ]);
+  });
+
+  it("doesn't wait for input to be taken by a program that has ended", async () => {
+    const connections: Duplex[] = [];
+    // As Docker does: the output ends, and the input is neither read nor refused.
+    server.on("upgrade", (_request, socket) => {
+      connections.push(socket);
+      socket.on("error", () => {});
+      socket.pause();
+      socket.write("HTTP/1.1 101 UPGRADED\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n");
+      setTimeout(() => socket.end("that is enough"), 20);
+    });
+    // Its output ends a moment before Docker counts it as ended.
+    let asked = 0;
+    respond = (request, response) => {
+      if (request.url?.endsWith("/exec") === true) {
+        json(response, 201, { Id: "exec1" });
+        return;
+      }
+      asked += 1;
+      json(response, 200, asked === 1 ? { Running: true } : { Running: false, ExitCode: 3 });
+    };
+
+    try {
+      const { stream, exited } = await driver.execAttach({
+        service: "shop_web",
+        containerId: "c1",
+        command: ["head", "-c", "1"],
+        tty: false,
+      });
+      stream.on("error", () => {});
+      let output = "";
+      stream.on("data", (chunk: Buffer) => {
+        output += chunk.toString();
+      });
+      stream.write(Buffer.alloc(32 << 20));
+
+      await expect(exited()).resolves.toBe(3);
+      expect(output).toBe("that is enough");
+      expect(stream.writableFinished).toBe(false);
+      expect(asked).toBe(3);
+    } finally {
+      for (const connection of connections) {
+        connection.destroy();
+      }
+    }
   });
 });
 

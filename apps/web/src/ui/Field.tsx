@@ -45,7 +45,7 @@ export function Field({ label, hint, error, optional = false, className, childre
   const message = error || hint;
 
   return (
-    <div className={cn("grid gap-1.5", className)}>
+    <div className={cn("grid scroll-my-4 gap-1.5", className)} data-invalid={error ? true : undefined}>
       <div className="flex items-baseline justify-between gap-3">
         <label htmlFor={controlId} className="text-sm font-medium">
           {label}

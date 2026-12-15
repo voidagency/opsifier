@@ -1,13 +1,22 @@
 // @vitest-environment jsdom
 import "../testing/browser-stubs";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { TFunction } from "i18next";
 import { useState } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import "../i18n";
+import { ApiError } from "../lib/api";
+import { useForm } from "../lib/forms";
 import { Dialog } from "./Dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./DropdownMenu";
+import { Field } from "./Field";
+import { FormBanner } from "./FormBanner";
+import { Input } from "./Input";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 function FromButton() {
   const [open, setOpen] = useState(false);
@@ -38,6 +47,31 @@ function FromMenu() {
         <input aria-label="field" />
       </Dialog>
     </>
+  );
+}
+
+/** A form whose button is far below its first field. */
+function WithForm({ onSubmit }: { onSubmit: () => Promise<void> }) {
+  const form = useForm({
+    t: ((key: string) => key) as unknown as TFunction,
+    initialValues: { name: "", confirm: "" },
+    validate: ({ name, confirm }) => ({
+      name: name === "" ? "Give it a name" : undefined,
+      confirm: confirm === "" ? "Type it again" : undefined,
+    }),
+    onSubmit,
+  });
+  return (
+    <Dialog open onOpenChange={() => {}} title="Edit" onSubmit={form.handleSubmit}>
+      {form.banner && <FormBanner>{form.banner}</FormBanner>}
+      <Field label="Name" hint="Any" error={form.errors.name}>
+        <Input {...form.field("name")} />
+      </Field>
+      <Field label="Confirm" hint="The same" error={form.errors.confirm}>
+        <Input {...form.field("confirm")} />
+      </Field>
+      <button type="submit">Save</button>
+    </Dialog>
   );
 }
 
@@ -83,5 +117,35 @@ describe("every dialog", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
     await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+
+  it("brings what stopped its form into view, which may be far above the button", async () => {
+    const shown: string[] = [];
+    vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: HTMLElement) {
+      shown.push(this.textContent);
+    });
+    const onSubmit = vi
+      .fn<() => Promise<void>>()
+      .mockRejectedValueOnce(new Error("The server said no"))
+      .mockRejectedValueOnce(
+        new ApiError(400, "validation_failed", "Not valid", { confirm: "Already used" }),
+      );
+    render(<WithForm onSubmit={onSubmit} />);
+    const save = screen.getByRole("button", { name: "Save" });
+
+    fireEvent.click(save);
+    await waitFor(() => expect(shown).toEqual(["NameGive it a name"]));
+
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "app" } });
+    fireEvent.change(screen.getByLabelText("Confirm"), { target: { value: "app" } });
+    fireEvent.click(save);
+    await waitFor(() => expect(shown).toHaveLength(2));
+    expect(shown[1]).toBe(screen.getByRole("alert").textContent);
+
+    // The banner is there too, but it's the field that says what to correct.
+    fireEvent.click(save);
+    await waitFor(() => expect(shown).toHaveLength(3));
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(shown[2]).toBe("ConfirmAlready used");
   });
 });

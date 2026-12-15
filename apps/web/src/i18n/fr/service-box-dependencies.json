@@ -1,0 +1,147 @@
+{
+  "title": "Dépendances",
+  "description": "Les paquets des projets de l'espace de travail de cette box : ceux qui ont une version plus récente et ceux qui ont une faille connue. C'est le gestionnaire de paquets de chaque projet qui répond, dans la box : Composer, npm, pnpm ou Yarn 1.",
+  "check": "Vérifier",
+  "checkAgain": "Vérifier à nouveau",
+  "checked": "Vérification terminée",
+  "checkFailed": "La vérification n'a pas abouti",
+  "checkedAt": "Vérifié {{when}}",
+  "updateDone": "Mise à jour terminée",
+  "updateFailed": "La mise à jour n'a pas abouti",
+  "busy": "Une vérification ou une mise à jour est déjà en cours.",
+  "viewer": "Seuls un administrateur et les opérateurs ou mainteneurs de ce projet peuvent faire cela.",
+  "log": "Voir la sortie",
+  "root": "Racine de l'espace de travail",
+  "running": {
+    "check": "Vérification des paquets en cours",
+    "update": "Mise à jour des paquets en cours"
+  },
+  "unavailable": {
+    "not_deployed": {
+      "title": "Rien à vérifier pour l'instant",
+      "description": "Les gestionnaires de paquets tournent dans la box : il lui faut un premier déploiement.",
+      "reason": "Les gestionnaires de paquets tournent dans la box : déployez-la d'abord."
+    },
+    "not_running": {
+      "title": "Cette box est arrêtée",
+      "description": "Les gestionnaires de paquets tournent dans la box. Démarrez-la pour vérifier ses paquets.",
+      "reason": "Les gestionnaires de paquets tournent dans la box : démarrez-la d'abord."
+    }
+  },
+  "empty": {
+    "title": "Aucune vérification pour l'instant",
+    "description": "Une vérification liste les paquets qui ont une version plus récente et ceux qui ont une faille connue. Elle ne change rien dans l'espace de travail."
+  },
+  "noProject": {
+    "title": "Aucun projet dans cet espace de travail",
+    "description": "Un projet est un dossier qui contient un manifeste et son fichier de verrouillage : composer.json avec composer.lock, ou package.json avec package-lock.json, pnpm-lock.yaml ou yarn.lock."
+  },
+  "notices": {
+    "simulated": "Ces paquets sont inventés : ce panneau tourne sur son pilote simulé, qui ne lance aucun gestionnaire de paquets.",
+    "outdated": "Cette liste date d'avant la dernière mise à jour. Vérifiez à nouveau pour voir où en sont les paquets.",
+    "projectsOmitted_one": "Seuls {{kept}} projets sont vérifiés à la fois. {{count}} autre a été trouvé sans être vérifié.",
+    "projectsOmitted_other": "Seuls {{kept}} projets sont vérifiés à la fois. {{count}} autres ont été trouvés sans être vérifiés."
+  },
+  "counts": {
+    "direct_one": "{{count}} paquet demandé",
+    "direct_other": "{{count}} paquets demandés",
+    "newer_one": "dont {{count}} avec une version plus récente",
+    "newer_other": "dont {{count}} avec une version plus récente",
+    "advisories_one": "{{count}} faille connue",
+    "advisories_other": "{{count}} failles connues"
+  },
+  "problems": {
+    "tool_missing": {
+      "title": "Cette box n'a pas {{manager}}",
+      "body": "Sans lui, les paquets de ce projet ne peuvent pas être vérifiés.",
+      "link": "L'ajouter dans Modules"
+    },
+    "unsupported": {
+      "title": "Ce projet ne peut pas être lu",
+      "body": "{{detail}} n'est pas une version que cet onglet sait lire."
+    },
+    "not_installed": {
+      "title": "Les paquets ne sont pas installés",
+      "body": "{{manager}} n'a pu les comparer qu'en partie. Installez-les depuis la console, puis vérifiez à nouveau."
+    },
+    "failed": {
+      "title": "La vérification est incomplète",
+      "body": "Réponse de {{manager}} :"
+    },
+    "advisories": {
+      "title": "Les failles connues n'ont pas pu être demandées",
+      "body": "Cette liste ne dit que les versions plus récentes. La réponse était :"
+    }
+  },
+  "omitted_one": "{{count}} autre entrée a été trouvée et n'est pas listée.",
+  "omitted_other": "{{count}} autres entrées ont été trouvées et ne sont pas listées.",
+  "clean": {
+    "title": "Tout est à jour",
+    "description": "Aucune version plus récente et aucune faille connue. De nouvelles sont publiées chaque jour : vérifiez à nouveau de temps en temps.",
+    "newerOnly": "Aucune version plus récente n'a été trouvée."
+  },
+  "directClean": "Tout ce que ce projet demande est à jour.",
+  "noMatch": "Aucun paquet ne correspond.",
+  "search": "Rechercher un paquet",
+  "showIndirect_one": "Afficher aussi le paquet amené par un autre",
+  "showIndirect_other": "Afficher aussi les {{count}} paquets amenés par d'autres",
+  "columns": {
+    "package": "Paquet",
+    "current": "Installée",
+    "compatible": "Autorisée",
+    "latest": "Dernière"
+  },
+  "legend": "La version autorisée est la plus récente que le projet accepte tel quel. La dernière va au-delà : {{manifest}} doit l'autoriser, ou un autre paquet doit bouger d'abord.",
+  "allows": "Autorise",
+  "indirect": "Amené par un autre paquet",
+  "badges": {
+    "development": "Dev",
+    "deprecated": "Obsolète"
+  },
+  "replacement": "Remplacé par {{name}}.",
+  "jumps": {
+    "major": "majeure",
+    "minor": "mineure",
+    "patch": "correctif"
+  },
+  "choose": "Passer {{name}} en {{version}}",
+  "opensElsewhere": "(s'ouvre dans un nouvel onglet)",
+  "advisories": {
+    "of": "Failles connues de {{name}}",
+    "more_one": "et {{count}} autre",
+    "more_other": "et {{count}} autres",
+    "less": "N'afficher que la plus grave"
+  },
+  "showMore_one": "En afficher {{count}} de plus",
+  "showMore_other": "En afficher {{count}} de plus",
+  "updateNone": "Mettre à jour",
+  "update_one": "Mettre à jour {{count}} paquet",
+  "update_other": "Mettre à jour {{count}} paquets",
+  "nothingChosen": "Cochez d'abord les versions à installer.",
+  "tooMany_one": "{{count}} paquet au plus à la fois.",
+  "tooMany_other": "{{count}} paquets au plus à la fois.",
+  "select": {
+    "allowed": "Cocher toutes les versions autorisées",
+    "vulnerable": "Cocher celles qui ont une faille",
+    "none": "Tout décocher"
+  },
+  "widening_one": "{{count}} version va au-delà de ce que le projet autorise : {{manifest}} sera modifié, et le code devra peut-être suivre.",
+  "widening_other": "{{count}} versions vont au-delà de ce que le projet autorise : {{manifest}} sera modifié, et le code devra peut-être suivre.",
+  "lastUpdate": {
+    "title": "Dernière mise à jour",
+    "updated_one": "{{count}} paquet mis à jour sur {{total}}",
+    "updated_other": "{{count}} paquets mis à jour sur {{total}}",
+    "stayed": "{{version}}, {{wanted}} demandée",
+    "all_one": "Afficher le paquet",
+    "all_other": "Afficher les {{count}} paquets",
+    "fewer": "En afficher moins",
+    "next": "Vérifiez que le projet fonctionne toujours. Ses nouvelles versions sont dans {{lock}}, uniquement dans l'espace de travail.",
+    "commit": "Faire un commit dans l'onglet Git"
+  },
+  "outcomes": {
+    "updated": "Mis à jour",
+    "unchanged": "Inchangé",
+    "failed": "Refusé",
+    "skipped": "Non tenté"
+  }
+}

@@ -83,10 +83,10 @@ export class Redactor {
     return password === undefined ? this : this.addSecret(password);
   }
 
-  /** A token, and the two other spellings it takes on its way into an HTTP request. */
-  addToken(token: string): this {
+  /** A token, and the two other spellings it takes on its way into an HTTP request with a user name. */
+  addToken(token: string, username = "x-access-token"): this {
     this.addSecret(token);
-    this.add(Buffer.from(`x-access-token:${token}`, "utf8").toString("base64"));
+    this.add(Buffer.from(`${username}:${token}`, "utf8").toString("base64"));
     return this;
   }
 

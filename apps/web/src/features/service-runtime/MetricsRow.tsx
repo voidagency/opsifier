@@ -150,7 +150,7 @@ function Flow({ label, rate, trend, total, roomy }: FlowProps) {
             valueText={speed}
             width={88}
             height={20}
-            className="hidden xl:inline-flex"
+            className="max-xl:hidden"
           />
         )}
         <span className="ml-auto font-mono text-xs whitespace-nowrap text-muted tabular-nums">{total}</span>

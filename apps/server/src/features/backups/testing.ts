@@ -16,7 +16,14 @@ export interface FakeEngineOptions {
   importStderr?: string;
   /** Leaves the completion marker out of the import's output, as a cut-short import would. */
   noMarker?: boolean;
+  /** What the database holds, one line each, exactly as the engine's own client prints it. */
+  objects?: string[];
+  /** What Postgres says of the import's transaction. Left out, it follows how the import ended. */
+  transactionStatus?: "committed" | "aborted" | "in progress" | null;
 }
+
+/** The number a simulated Postgres gives to the transaction of an import. */
+export const FAKE_TRANSACTION = "4242";
 
 export interface FakeEngine {
   options: FakeEngineOptions;
@@ -36,7 +43,7 @@ export interface FakeEngine {
   beforeImport?: (options: ExecOptions, index: number) => void;
 }
 
-function framed(streamType: 1 | 2, payload: Buffer): Buffer {
+export function framed(streamType: 1 | 2, payload: Buffer): Buffer {
   const header = Buffer.alloc(8);
   header[0] = streamType;
   header.writeUInt32BE(payload.length, 4);
@@ -61,6 +68,7 @@ const isRestore = (command: string[]): boolean =>
  */
 export function fakeEngine(context: TestContext, options: FakeEngineOptions = {}): FakeEngine {
   const waiting: Array<() => void> = [];
+  let lastImport: "committed" | "aborted" = "committed";
   const engine: FakeEngine = {
     options: {
       version: "18.1",
@@ -126,12 +134,21 @@ export function fakeEngine(context: TestContext, options: FakeEngineOptions = {}
             engine.beforeImport?.(execOptions, engine.imports.length);
             engine.imports.push({ options: execOptions, stdin: input });
             const importExit = engine.options.importExit ?? 0;
-            const output = engine.options.noMarker || importExit !== 0 ? "" : "opsifier-restore-complete\n";
-            respond(session, Buffer.from(output), importExit, engine.options.importStderr ?? "");
+            const started = text.includes("opsifier-transaction:")
+              ? `opsifier-transaction:${FAKE_TRANSACTION}\n`
+              : "";
+            const finished = engine.options.noMarker || importExit !== 0 ? "" : "opsifier-restore-complete\n";
+            lastImport = finished === "" ? "aborted" : "committed";
+            respond(
+              session,
+              Buffer.from(`${started}${finished}`),
+              importExit,
+              engine.options.importStderr ?? "",
+            );
             return;
           }
           engine.scripts.push(text);
-          respond(session, Buffer.from(queryAnswer(engine.options, text)), 0);
+          respond(session, Buffer.from(queryAnswer(engine.options, text, lastImport)), 0);
         };
         if (engine.holdDumps && isDump(command)) {
           waiting.push(work);
@@ -158,8 +175,12 @@ export function fakeEngine(context: TestContext, options: FakeEngineOptions = {}
   return engine;
 }
 
-function queryAnswer(options: FakeEngineOptions, query: string): string {
+function queryAnswer(options: FakeEngineOptions, query: string, lastImport: "committed" | "aborted"): string {
   const marker = "opsifier-ok\n";
+  if (query.includes("txid_status")) {
+    const status = options.transactionStatus === undefined ? lastImport : options.transactionStatus;
+    return `${status ?? ""}\n${marker}`;
+  }
   if (query.includes("server_version") || query.includes("VERSION()")) {
     return `${options.version}\n${marker}`;
   }
@@ -175,7 +196,8 @@ function queryAnswer(options: FakeEngineOptions, query: string): string {
     return `${options.sizeBytes}\n${marker}`;
   }
   if (query.includes("table_type") || query.includes("getCollectionNames")) {
-    return `BASE TABLE\torders\n${marker}`;
+    const held = options.objects ?? [query.includes("table_type") ? "BASE TABLE:orders" : "orders"];
+    return `${held.join("\n")}\n${marker}`;
   }
   return marker;
 }

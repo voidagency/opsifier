@@ -1,0 +1,147 @@
+{
+  "title": "Dependencies",
+  "description": "The packages of the projects in this box's workspace: which ones have a newer version, and which ones have a known vulnerability. Each project's own package manager is asked, in the box: Composer, npm, pnpm or Yarn 1.",
+  "check": "Check",
+  "checkAgain": "Check again",
+  "checked": "Check finished",
+  "checkFailed": "The check did not finish",
+  "checkedAt": "Checked {{when}}",
+  "updateDone": "Update finished",
+  "updateFailed": "The update did not work",
+  "busy": "A check or an update is already under way.",
+  "viewer": "Only an administrator and this project's operators or maintainers can do this.",
+  "log": "Show the output",
+  "root": "The workspace's root",
+  "running": {
+    "check": "Checking the packages",
+    "update": "Updating the packages"
+  },
+  "unavailable": {
+    "not_deployed": {
+      "title": "Nothing to check yet",
+      "description": "The package managers run in the box, so it needs a first deployment.",
+      "reason": "The package managers run in the box: deploy it first."
+    },
+    "not_running": {
+      "title": "This box is stopped",
+      "description": "The package managers run in the box. Start it to check its packages.",
+      "reason": "The package managers run in the box: start it first."
+    }
+  },
+  "empty": {
+    "title": "No check yet",
+    "description": "A check lists the packages that have a newer version and those with a known vulnerability. It changes nothing in the workspace."
+  },
+  "noProject": {
+    "title": "No project in this workspace",
+    "description": "A project is a folder with a manifest and its lock file: composer.json with composer.lock, or package.json with package-lock.json, pnpm-lock.yaml or yarn.lock."
+  },
+  "notices": {
+    "simulated": "These packages are made up: this panel runs on its simulated driver, which runs no package manager.",
+    "outdated": "This list is from before the last update. Check again to see where things stand.",
+    "projectsOmitted_one": "Only {{kept}} projects are checked at once. {{count}} more was found and not checked.",
+    "projectsOmitted_other": "Only {{kept}} projects are checked at once. {{count}} more were found and not checked."
+  },
+  "counts": {
+    "direct_one": "{{count}} package asked for",
+    "direct_other": "{{count}} packages asked for",
+    "newer_one": "{{count}} of them with a newer version",
+    "newer_other": "{{count}} of them with a newer version",
+    "advisories_one": "{{count}} known vulnerability",
+    "advisories_other": "{{count}} known vulnerabilities"
+  },
+  "problems": {
+    "tool_missing": {
+      "title": "This box doesn't have {{manager}}",
+      "body": "The packages of this project can't be checked without it.",
+      "link": "Add it in Modules"
+    },
+    "unsupported": {
+      "title": "This project can't be read",
+      "body": "{{detail}} isn't a version this tab can read."
+    },
+    "not_installed": {
+      "title": "The packages aren't installed",
+      "body": "{{manager}} could only compare them in part. Install them from the console, then check again."
+    },
+    "failed": {
+      "title": "The check is incomplete",
+      "body": "{{manager}} answered:"
+    },
+    "advisories": {
+      "title": "The known vulnerabilities could not be asked for",
+      "body": "This list only says which versions are newer. The answer was:"
+    }
+  },
+  "omitted_one": "{{count}} more entry was found and is not listed.",
+  "omitted_other": "{{count}} more entries were found and are not listed.",
+  "clean": {
+    "title": "Everything is up to date",
+    "description": "No newer version, and no known vulnerability. New ones are published every day, so check again from time to time.",
+    "newerOnly": "No newer version was found."
+  },
+  "directClean": "Everything this project asks for is up to date.",
+  "noMatch": "No package matches.",
+  "search": "Search a package",
+  "showIndirect_one": "Also show the {{count}} package brought in by others",
+  "showIndirect_other": "Also show the {{count}} packages brought in by others",
+  "columns": {
+    "package": "Package",
+    "current": "Installed",
+    "compatible": "Allowed",
+    "latest": "Newest"
+  },
+  "legend": "Allowed is the newest version the project accepts as it is. Newest is further than that: {{manifest}} has to allow it, or another package has to move first.",
+  "allows": "Allows",
+  "indirect": "Brought in by another package",
+  "badges": {
+    "development": "Dev",
+    "deprecated": "Deprecated"
+  },
+  "replacement": "Replaced by {{name}}.",
+  "jumps": {
+    "major": "major",
+    "minor": "minor",
+    "patch": "patch"
+  },
+  "choose": "Update {{name}} to {{version}}",
+  "opensElsewhere": "(opens in a new tab)",
+  "advisories": {
+    "of": "Known vulnerabilities of {{name}}",
+    "more_one": "and {{count}} more",
+    "more_other": "and {{count}} more",
+    "less": "Show only the worst"
+  },
+  "showMore_one": "Show {{count}} more",
+  "showMore_other": "Show {{count}} more",
+  "updateNone": "Update",
+  "update_one": "Update {{count}} package",
+  "update_other": "Update {{count}} packages",
+  "nothingChosen": "Tick the versions to move to first.",
+  "tooMany_one": "At most {{count}} package at once.",
+  "tooMany_other": "At most {{count}} packages at once.",
+  "select": {
+    "allowed": "Tick every allowed version",
+    "vulnerable": "Tick the vulnerable ones",
+    "none": "Clear"
+  },
+  "widening_one": "{{count}} version goes past what the project allows: {{manifest}} will be changed, and the code may have to follow.",
+  "widening_other": "{{count}} versions go past what the project allows: {{manifest}} will be changed, and the code may have to follow.",
+  "lastUpdate": {
+    "title": "Last update",
+    "updated_one": "{{count}} package updated out of {{total}}",
+    "updated_other": "{{count}} packages updated out of {{total}}",
+    "stayed": "{{version}}, asked for {{wanted}}",
+    "all_one": "Show the {{count}} package",
+    "all_other": "Show all {{count}} packages",
+    "fewer": "Show fewer",
+    "next": "Check that the project still works. Its new versions are in {{lock}}, in the workspace only.",
+    "commit": "Commit them in the Git tab"
+  },
+  "outcomes": {
+    "updated": "Updated",
+    "unchanged": "Unchanged",
+    "failed": "Refused",
+    "skipped": "Not tried"
+  }
+}

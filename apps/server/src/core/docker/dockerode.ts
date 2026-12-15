@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { isIP } from "node:net";
 import type { Duplex, Readable } from "node:stream";
+import { setTimeout as sleep } from "node:timers/promises";
 import Dockerode from "dockerode";
 import {
   assertContainerRef,
@@ -58,6 +59,7 @@ const DEFAULT_SOCKET = "/var/run/docker.sock";
 const DEFAULT_TCP_PORT = 2375;
 const DEFAULT_TAIL = 100;
 const UPDATE_ATTEMPTS = 3;
+const ENDED_POLL_MS = 100;
 
 /** Set on every exec, and inherited by what it starts, so that the whole session can be found again. */
 const EXEC_MARKER = "OPSIFIER_EXEC_ID";
@@ -741,6 +743,11 @@ export class DockerodeDriver implements DockerDriver {
           : { ConsoleSize: [options.consoleSize.rows, options.consoleSize.columns] }),
       })) as Duplex;
       const closed = new Promise<void>((resolve) => stream.once("close", () => resolve()));
+      stream.once("end", () => {
+        if (stream.writableLength > 0) {
+          void closeOnceEnded(stream, exec);
+        }
+      });
 
       return {
         id: exec.id,
@@ -756,7 +763,7 @@ export class DockerodeDriver implements DockerDriver {
         terminate: async () => {
           stream.destroy();
           // Best effort: the container may have gone away, which ended the session anyway.
-          await this.runTerminateScript(container, marker);
+          await this.runTerminateScript(container, marker, options.user);
         },
       };
     });
@@ -790,9 +797,15 @@ export class DockerodeDriver implements DockerDriver {
     });
   }
 
-  private async runTerminateScript(container: Dockerode.Container, marker: string): Promise<void> {
+  /** `user` is the one the process was given: no other but root can find it, or end it. */
+  private async runTerminateScript(
+    container: Dockerode.Container,
+    marker: string,
+    user?: string,
+  ): Promise<void> {
     const killer = await container.exec({
       Cmd: ["/bin/sh", "-c", TERMINATE_SCRIPT, "opsifier-terminate", marker],
+      User: user,
       AttachStdout: false,
       AttachStderr: false,
     });
@@ -1459,6 +1472,21 @@ function toEngineEvent(line: string): EngineEvent | null {
     scope: raw.scope ?? null,
     at: typeof nanos === "number" ? Math.floor(nanos / 1e6) : (raw.time ?? 0) * 1000,
   };
+}
+
+/**
+ * When a program ends before it has read all of its input, Docker closes only its own half of the
+ * connection. The rest of the input then waits in the other half, which takes a minute to fail.
+ */
+async function closeOnceEnded(stream: Duplex, exec: Dockerode.Exec): Promise<void> {
+  while (!stream.destroyed) {
+    const state = await exec.inspect().catch(() => null);
+    if (state?.Running !== true) {
+      stream.destroy();
+      return;
+    }
+    await sleep(ENDED_POLL_MS);
+  }
 }
 
 function isReadable(value: unknown): value is Readable {

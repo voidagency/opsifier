@@ -5,9 +5,10 @@ import { type Mention, stackMentions } from "../compose/inspect";
 import { currentContent, inspectStackFile } from "../compose/service";
 import { isDatabaseRecord } from "../databases/service";
 import { qualifiedName, SHARED_NETWORK } from "../services/compile";
+import { formerNames, networkNames } from "../services/compile/names";
 import { openEnv } from "../services/env-store";
 import { listServiceRecords, type ServiceRecord } from "../services/repo";
-import { networkNames, type ServiceTarget } from "../services/service";
+import type { ServiceTarget } from "../services/service";
 import { isOnSharedNetwork, SUPPORTED_WAY } from "./network";
 import { findProject } from "./repo";
 
@@ -43,6 +44,7 @@ function namesInProject(deps: Pick<AppDeps, "db">, project: string): Set<string>
     listServiceRecords(deps.db, project).flatMap((record) => [
       ...networkNames(project, record.name),
       record.name,
+      ...formerNames(record.spec.copyOf),
     ]),
   );
 }

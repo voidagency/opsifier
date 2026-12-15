@@ -76,6 +76,28 @@ RUN set -eu; \
   chmod 0755 /usr/local/bin/restic; \
   /usr/local/bin/restic version
 
+# ---- Trivy, which reads a service's image for known vulnerabilities: one static binary, checked
+# against the sum GitHub publishes for the release's archive.
+FROM debian:bookworm-slim AS trivy
+ARG TARGETARCH
+ARG TRIVY_VERSION=0.77.0
+ARG TRIVY_SHA256_AMD64=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+ARG TRIVY_SHA256_ARM64=fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595
+RUN set -eu; \
+  apt-get update; \
+  apt-get install -y --no-install-recommends ca-certificates curl; \
+  case "$TARGETARCH" in \
+    amd64) sum="$TRIVY_SHA256_AMD64"; arch=64bit ;; \
+    arm64) sum="$TRIVY_SHA256_ARM64"; arch=ARM64 ;; \
+    *) echo "No Trivy for $TARGETARCH" >&2; exit 1 ;; \
+  esac; \
+  file="trivy_${TRIVY_VERSION}_Linux-${arch}.tar.gz"; \
+  curl -fsSLo "/tmp/$file" "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/$file"; \
+  echo "$sum  /tmp/$file" | sha256sum -c -; \
+  tar -xzf "/tmp/$file" -C /usr/local/bin trivy; \
+  chmod 0755 /usr/local/bin/trivy; \
+  /usr/local/bin/trivy --version
+
 # ---- Nixpacks and Railpack, one binary per version the panel offers, and the pack CLI.
 FROM ${NODE_IMAGE} AS builders
 ARG TARGETARCH
@@ -102,6 +124,7 @@ COPY --from=docker /usr/libexec/docker/cli-plugins/ /usr/local/libexec/docker/cl
 COPY --from=builders /opt/opsifier/builders /opt/opsifier/builders
 COPY --from=builders /opt/opsifier/bin/pack /usr/local/bin/pack
 COPY --from=restic /usr/local/bin/restic /usr/local/bin/restic
+COPY --from=trivy /usr/local/bin/trivy /usr/local/bin/trivy
 COPY --from=native /native/node_modules /app/node_modules
 COPY --from=build /src/apps/server/dist /app/dist
 COPY --from=build /src/apps/server/drizzle /app/drizzle

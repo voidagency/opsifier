@@ -1,8 +1,10 @@
 import type { ComponentType } from "react";
+import { BoxDependenciesTab } from "../services/tabs/box-dependencies/BoxDependenciesTab";
 import { BoxHooksTab } from "../services/tabs/box-hooks/BoxHooksTab";
 import { BoxIdeTab } from "../services/tabs/box-ide/BoxIdeTab";
 import { BoxModulesTab } from "../services/tabs/box-modules/BoxModulesTab";
 import { BoxProcessesTab } from "../services/tabs/box-processes/BoxProcessesTab";
+import { BoxRepositoryTab } from "../services/tabs/box-repository/BoxRepositoryTab";
 import { DeploymentsTab } from "../services/tabs/deployments/DeploymentsTab";
 import { DomainsTab } from "../services/tabs/domains/DomainsTab";
 import { EnvironmentTab } from "../services/tabs/environment/EnvironmentTab";
@@ -18,8 +20,8 @@ const BASE = "/projects/$project/box/$service" as const;
 
 /**
  * The tabs of a box, in display order. `key` is the tab's label in the `box` namespace and its URL
- * segment. What a box has of its own are its modules, processes, hooks and IDE: the rest is the same
- * tab an App has, because those only need the service to exist.
+ * segment. What a box has of its own is everything about its workspace and what runs in it: the rest is
+ * the same tab an App has, because those only need the service to exist.
  */
 export const boxTabs = [
   { key: "overview", path: "/", to: `${BASE}/`, component: BoxOverviewTab },
@@ -27,6 +29,13 @@ export const boxTabs = [
   { key: "processes", path: "processes", to: `${BASE}/processes`, component: BoxProcessesTab },
   { key: "hooks", path: "hooks", to: `${BASE}/hooks`, component: BoxHooksTab },
   { key: "ide", path: "ide", to: `${BASE}/ide`, component: BoxIdeTab },
+  {
+    key: "dependencies",
+    path: "dependencies",
+    to: `${BASE}/dependencies`,
+    component: BoxDependenciesTab,
+  },
+  { key: "repository", path: "repository", to: `${BASE}/repository`, component: BoxRepositoryTab },
   { key: "deployments", path: "deployments", to: `${BASE}/deployments`, component: DeploymentsTab },
   { key: "environment", path: "environment", to: `${BASE}/environment`, component: EnvironmentTab },
   { key: "domains", path: "domains", to: `${BASE}/domains`, component: DomainsTab },

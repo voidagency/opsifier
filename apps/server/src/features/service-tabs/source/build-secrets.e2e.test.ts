@@ -3,6 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { e2ePanel } from "../../../testing/e2e-panel";
 
 /**
  * Builds a real image and looks at what it kept. Only a real build can show that a secret stays out of
@@ -18,7 +19,7 @@ const BASE = `${process.env.OPSIFIER_E2E_URL ?? "http://127.0.0.1:3409"}/api/v1`
 
 const SUFFIX = Date.now().toString(36);
 const PROJECT = `e2e-secrets-${SUFFIX}`;
-const SERVICE = `${BASE}/projects/${PROJECT}/services/app`;
+const SERVICE = `/projects/${PROJECT}/services/app`;
 const IMAGE = `opsifier/${PROJECT}/app:latest`;
 
 const BUILD_SECRET = `build-secret-${SUFFIX}-kept-out-of-the-image`;
@@ -37,28 +38,7 @@ RUN --mount=type=secret,id=env-file,dst=/tmp/.env sh -c 'grep -c NPM_TOKEN= /tmp
 CMD ["sleep", "3600"]
 `;
 
-let cookie = "";
-
-async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
-  const response = await fetch(path, {
-    method,
-    headers: {
-      cookie,
-      origin: new URL(BASE).origin,
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const setCookie = response.headers.get("set-cookie");
-  if (setCookie !== null) {
-    cookie = setCookie.split(";", 1)[0] ?? "";
-  }
-  const text = await response.text();
-  if (!response.ok) {
-    throw new Error(`${method} ${path}: ${response.status} ${text}`);
-  }
-  return (text === "" ? undefined : JSON.parse(text)) as T;
-}
+const { api, signIn } = e2ePanel(BASE);
 
 const docker = (...args: string[]): string =>
   execFileSync("docker", args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
@@ -89,9 +69,7 @@ function everyByteOf(image: string): string {
 async function deployAndWait(): Promise<{ status: string; log: string; error: string | null }> {
   const action = await api<{ id: string }>(`${SERVICE}/deploy`, "POST", {});
   for (let attempt = 0; attempt < 600; attempt += 1) {
-    const state = await api<{ status: string; log: string; error: string | null }>(
-      `${BASE}/actions/${action.id}`,
-    );
+    const state = await api<{ status: string; log: string; error: string | null }>(`/actions/${action.id}`);
     if (state.status !== "queued" && state.status !== "running") {
       return state;
     }
@@ -104,12 +82,9 @@ describe.skipIf(!enabled)("a real build", { timeout: SLOW }, () => {
   let log = "";
 
   beforeAll(async () => {
-    await api(`${BASE}/auth/login`, "POST", {
-      email: process.env.OPSIFIER_E2E_EMAIL,
-      password: process.env.OPSIFIER_E2E_PASSWORD,
-    });
-    await api(`${BASE}/projects`, "POST", { name: PROJECT });
-    await api(`${BASE}/projects/${PROJECT}/services`, "POST", { name: "app" });
+    await signIn();
+    await api("/projects", "POST", { name: PROJECT });
+    await api(`/projects/${PROJECT}/services`, "POST", { name: "app" });
     await api(`${SERVICE}/source`, "PUT", { type: "dockerfile", dockerfile: DOCKERFILE });
     await api(`${SERVICE}/environment`, "PUT", { env: `RUNTIME_SECRET=${RUNTIME_SECRET}\n` });
     await api(`${SERVICE}/environment/build`, "PUT", { env: `VISIBLE=${BUILD_VARIABLE}\n` });

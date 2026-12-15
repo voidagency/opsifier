@@ -17,6 +17,11 @@ describe("formatBytes", () => {
     expect(formatBytes(64 * 1024 * 1024)).toBe("64 MB");
   });
 
+  it("has no part of a byte, which a rate can come out at", () => {
+    expect(formatBytes(14.8989003192615)).toBe("15 B");
+    expect(formatBytes(0.4)).toBe("0 B");
+  });
+
   it.each([Number.NaN, Number.POSITIVE_INFINITY, -1, null, undefined])(
     "reads %j as missing, never as a size",
     (value) => {

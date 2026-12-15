@@ -116,6 +116,8 @@
   },
   "proxy": {
     "restarting": "Enregistré, Traefik redémarre",
+    "restartNeeded": "Traefik tourne encore avec d'anciens réglages. Les nouveaux s'appliqueront à son redémarrage, et tous les sites seront injoignables pendant ces quelques secondes.",
+    "restart": "Redémarrer Traefik",
     "saved": "Enregistré et appliqué",
     "savedEnv": "Enregistré. Appliqué au prochain redémarrage.",
     "trustedTitle": "Proxys de confiance",

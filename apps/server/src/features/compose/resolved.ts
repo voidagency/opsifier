@@ -3,8 +3,9 @@ import { isAbsolute, join, posix } from "node:path";
 import type { ComposeIssue, ComposeIssueCode } from "@opsifier/contract";
 import { composeChildAddress, projectProxyNetworkName } from "../services/compile";
 import { bindMountRisk } from "../services/compile/mounts";
+import type { CopiedFrom } from "../services/compile/names";
 import { contextImage, isForeignImage, isStackImageName } from "./images";
-import { isReservedName, isStackContainerName } from "./network-names";
+import { childAddresses, isReservedName, isStackContainerName } from "./network-names";
 import { fromStackFolder, ownFolderIssues } from "./own-folder";
 import { describeSsh, sshPaths } from "./ssh";
 
@@ -18,6 +19,8 @@ export interface ResolvedScope {
   project: string;
   /** The stack's Compose project. */
   stack: string;
+  /** The stacks it was copied from, whose children's addresses its own answer to on the project's network. */
+  copyOf?: readonly CopiedFrom[];
   /** The panel's data directory, which a mount must not expose. */
   dataDir: string;
   /** The folder Compose read the stack from. A path inside it is the stack's own. */
@@ -162,6 +165,11 @@ class Collector {
 
   get project(): string {
     return this.scope.project;
+  }
+
+  /** What the panel has a child answer to among its project. */
+  addressesOf(child: string): string[] {
+    return childAddresses(this.scope.stack, child, this.scope.copyOf);
   }
 
   add(code: ComposeIssueCode, service: string | null, detail: string | null = null): void {
@@ -410,7 +418,7 @@ function inspectService(
 }
 
 /**
- * Every name a child answers to on its networks, besides the address the panel gives it: its own,
+ * Every name a child answers to on its networks, besides the addresses the panel gives it: its own,
  * its container's, and its aliases, from whichever file they came. On the proxy's network a child
  * takes no alias but the panel's.
  */
@@ -436,13 +444,15 @@ function inspectNames(
   }
   const declared = isRecord(config.networks) ? config.networks : {};
   const own = composeChildAddress(stack, name);
+  const amongProject = found.addressesOf(name);
   for (const [key, attachment] of Object.entries(service.networks)) {
     const network = declared[key];
     const proxy =
       (isRecord(network) && typeof network.name === "string" ? network.name : key) ===
       projectProxyNetworkName(found.project);
     for (const alias of isRecord(attachment) ? asList(attachment.aliases).map(String) : []) {
-      if (alias !== own && (proxy || isReservedName(alias))) {
+      const given = proxy ? alias === own : amongProject.includes(alias);
+      if (!given && (proxy || isReservedName(alias))) {
         found.add("foreign_name", name, `aliases: ${alias}`);
       }
     }

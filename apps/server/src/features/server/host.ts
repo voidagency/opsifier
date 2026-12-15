@@ -30,7 +30,7 @@ import { needsTwoFactorSetup } from "../two-factor-policy/service";
 import { directorySize, helperImage, PANEL_SERVICE } from "./disk";
 import { readDockerEngine } from "./docker-admin";
 import { isReservedForPanel } from "./panel-host";
-import { proxyStatus } from "./proxy";
+import { proxyRestartNeeded, proxyStatus } from "./proxy";
 import { getDailyCleanup, writePanelRoutes } from "./settings";
 
 const MAX_LISTING_ENTRIES = 500;
@@ -72,9 +72,10 @@ export async function getServerOverview(deps: AppDeps): Promise<ServerOverview> 
   } catch {
     uptimeSeconds = null;
   }
-  const [docker, proxy, managed] = await Promise.all([
+  const [docker, state, restartNeeded, managed] = await Promise.all([
     readDockerEngine(deps),
     proxyStatus(deps),
+    proxyRestartNeeded(deps),
     isPanelManaged(deps),
   ]);
   return {
@@ -83,7 +84,7 @@ export async function getServerOverview(deps: AppDeps): Promise<ServerOverview> 
     dailyCleanup: getDailyCleanup(deps),
     releasesKept: releasesKept(deps),
     panel: { version: deps.config.version, managed },
-    proxy: { state: proxy },
+    proxy: { state, restartNeeded },
     docker,
   };
 }

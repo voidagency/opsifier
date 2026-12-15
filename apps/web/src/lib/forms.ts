@@ -94,6 +94,18 @@ export interface UseFormOptions<V extends Record<string, unknown>> {
   t: TFunction;
 }
 
+/**
+ * A long form is submitted from its far end, where what has to be corrected may be out of sight:
+ * brings its first field with a problem into view, or its banner when no field is to blame.
+ */
+export function showFirstProblem(form: Element | null | undefined): void {
+  // By the next frame they are on the page.
+  requestAnimationFrame(() => {
+    const problem = form?.querySelector("[data-invalid]") ?? form?.querySelector("[role=alert]");
+    problem?.scrollIntoView({ block: "nearest" });
+  });
+}
+
 /** Holds a form's values and its submit lifecycle: validation, pending state and API errors. */
 export function useForm<V extends Record<string, unknown>>({
   initialValues,
@@ -135,13 +147,15 @@ export function useForm<V extends Record<string, unknown>>({
 
   const handleSubmit = async (event?: FormEvent) => {
     event?.preventDefault();
+    const form = event?.currentTarget;
     if (pendingRef.current) {
       return;
     }
     const problems = validate?.(values) ?? {};
     setErrors(problems);
-    if (Object.keys(problems).length > 0) {
+    if (Object.values(problems).some((problem) => problem !== undefined)) {
       setBanner(null);
+      showFirstProblem(form);
       return;
     }
     pendingRef.current = true;
@@ -153,6 +167,7 @@ export function useForm<V extends Record<string, unknown>>({
       const failure = applyApiError(error, Object.keys(values) as Name[], t);
       setErrors(failure.fields);
       setBanner(failure.banner);
+      showFirstProblem(form);
     } finally {
       pendingRef.current = false;
       setPending(false);

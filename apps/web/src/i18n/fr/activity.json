@@ -23,6 +23,8 @@
       "volume": "Sauvegarde de volume",
       "restore-database": "Restauration de base",
       "restore-volume": "Restauration de volume",
+      "import-database": "Import SQL",
+      "import-files": "Import de fichiers",
       "delete": "Sauvegarde supprimée",
       "config": "Réglages de sauvegarde modifiés",
       "server": "Sauvegarde du serveur",
@@ -45,7 +47,9 @@
       "create": "Projet créé",
       "env": "Variables partagées modifiées",
       "destroy": "Projet supprimé",
-      "env-reveal": "Variables partagées affichées"
+      "env-reveal": "Variables partagées affichées",
+      "duplicate": "Duplication d'un projet",
+      "expiry": "Date d'expiration modifiée"
     },
     "template": {
       "install": "Modèle installé",
@@ -76,7 +80,8 @@
       "deploy-settings": "Réglages de déploiement modifiés",
       "ports": "Ports publiés modifiés",
       "trigger": "Déclencheur de déploiement modifié",
-      "env-reveal": "Variables affichées"
+      "env-reveal": "Variables affichées",
+      "scan": "Analyse de l'image"
     },
     "database": {
       "create": "Base de données créée",
@@ -91,7 +96,8 @@
     },
     "server": {
       "purpose": "Rôle du serveur modifié",
-      "known-host": "Hôtes connus modifiés"
+      "known-host": "Hôtes connus modifiés",
+      "capacity-gate": "Limites de capacité modifiées"
     },
     "volume": {
       "delete": "Volume conservé supprimé"
@@ -100,7 +106,15 @@
       "preset": "Préréglage de box appliqué",
       "process-restart": "Processus de box relancé",
       "ide-access": "Accès à l'IDE de box modifié",
-      "ide-open": "IDE de box ouvert"
+      "ide-open": "IDE de box ouvert",
+      "dependencies-check": "Vérification des paquets",
+      "dependencies-update": "Mise à jour des paquets",
+      "repository": "Dépôt de box modifié",
+      "repository-clone": "Dépôt cloné dans une box",
+      "repository-pull": "Commits récupérés dans une box",
+      "repository-switch": "Branche de box changée",
+      "repository-commit": "Commit fait dans une box",
+      "repository-push": "Commits poussés depuis une box"
     },
     "studio": {
       "settings": "Réglages du Studio modifiés",
@@ -145,7 +159,15 @@
     "starting": "Démarrage du service",
     "retention": "Oubli des anciennes sauvegardes",
     "databases": "Remise en place des bases",
-    "applications": "Redéploiement des applications"
+    "applications": "Redéploiement des applications",
+    "scan-database": "Récupération de la base des vulnérabilités",
+    "scan-export": "Lecture de l'image",
+    "scan": "Recherche des vulnérabilités",
+    "copy-volumes": "Copie des volumes",
+    "copy-databases": "Copie des bases",
+    "deploy-copy": "Déploiement de la copie",
+    "packages-update": "Mise à jour des paquets",
+    "packages-check": "Vérification des paquets"
   },
   "resume": "Déployer à nouveau",
   "resumed": "Déploiement lancé"

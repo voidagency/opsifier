@@ -40,7 +40,24 @@ export interface UnpackOptions {
   maxDepth?: number;
 }
 
-const env = () => inheritedEnv();
+/** Without a locale that knows accents, bsdtar cannot give a name with one to a file from a zip or a 7z. */
+export const archiveEnv = (): Record<string, string> => ({ ...inheritedEnv(), LC_ALL: "C.UTF-8" });
+
+/**
+ * For an archive protected by a password. Without an answer, `bsdtar` asks for one again and again
+ * for as long as it runs, since nobody is there to type it. A wrong one makes it stop at once.
+ */
+export const NO_PASSPHRASE = ["--passphrase", "opsifier-has-no-passphrase"] as const;
+
+/** What to say of an archive the tool could not read to its end, from the last lines it printed. */
+export function unreadableArchive(tail: readonly string[]): UnsafeArchiveError {
+  if (tail.some((line) => /passphrase|encrypt/i.test(line))) {
+    return new UnsafeArchiveError("This archive is protected by a password. Make it again without one.");
+  }
+  // The last line only says that something went wrong earlier.
+  const reason = tail.findLast((line) => !line.includes("Error exit delayed"))?.replace(/^bsdtar: /, "");
+  return new UnsafeArchiveError(`The archive could not be unpacked: ${reason ?? "unknown error"}`);
+}
 
 /**
  * Lists an archive and refuses it if any entry could escape. `bsdtar` reads every format on the list,
@@ -58,7 +75,7 @@ export async function inspectArchive(
     result = await deps.tools.run({
       command: "bsdtar",
       args: ["-tf", file],
-      env: env(),
+      env: archiveEnv(),
       signal: options.signal,
       timeoutMs: LIST_TIMEOUT_MS,
       onLine: (line) => {
@@ -227,6 +244,7 @@ export async function unpackArchive(
       // No `-P`: bsdtar then refuses `..` and anything reached through a symlink it just created.
       // Ownership and special bits from a stranger's archive are not applied.
       args: [
+        ...NO_PASSPHRASE,
         "-xf",
         file,
         "-C",
@@ -237,14 +255,12 @@ export async function unpackArchive(
         "--no-fflags",
         "--no-xattrs",
       ],
-      env: env(),
+      env: archiveEnv(),
       signal,
       timeoutMs: EXTRACT_TIMEOUT_MS,
     });
     if (result.exitCode !== 0) {
-      throw new UnsafeArchiveError(
-        `The archive could not be unpacked: ${result.tail.slice(-1)[0] ?? "unknown error"}`,
-      );
+      throw unreadableArchive(result.tail);
     }
   } catch (error) {
     if (exceeded) {

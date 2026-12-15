@@ -1,6 +1,37 @@
 /** The Swarm service name, which is also the hostname other tasks reach it on. */
 export const qualifiedName = (project: string, service: string): string => `${project}_${service}`;
 
+/** What a service answers to on its project's network, spelled so that any client can use them. */
+export const networkNames = (project: string, service: string): string[] => [
+  qualifiedName(project, service),
+  `${project}-${service}`,
+];
+
+/** Where a service was when a copy of it was made. */
+export interface CopiedFrom {
+  project: string;
+  service: string;
+}
+
+/**
+ * What a copy answers to for having been one: the names of the services it was copied from. The
+ * variables and files that came with it were written with those names, and on the copy's network,
+ * which none of those services is on, they can only mean the copy.
+ */
+export const formerNames = (copyOf: readonly CopiedFrom[]): string[] =>
+  copyOf.flatMap(({ project, service }) => networkNames(project, service));
+
+/** The names to ask Docker for among a project. The qualified one is Swarm's own, and needs no asking. */
+export function projectAliases(
+  project: string,
+  service: string,
+  copyOf: readonly CopiedFrom[] = [],
+): string[] {
+  const names = new Set([`${project}-${service}`, service, ...formerNames(copyOf)]);
+  names.delete(qualifiedName(project, service));
+  return [...names];
+}
+
 /**
  * The name the proxy and the rest of a project reach one child of a Compose stack on. Service names
  * can't hold two underscores in a row, so this can never be the address of a service.
@@ -45,8 +76,8 @@ export const routedNetworks = (project: string, aliases: string[]) => [
 ];
 
 /** Where an App lives on the network: what any deployment of it joins, whatever came before. */
-export const appNetworks = (project: string, service: string) =>
-  routedNetworks(project, [`${project}-${service}`, service]);
+export const appNetworks = (project: string, service: string, copyOf: readonly CopiedFrom[] = []) =>
+  routedNetworks(project, projectAliases(project, service, copyOf));
 
 /** The project a network of ours belongs to, going by its name. Null when it isn't one of those. */
 export function projectOfNetwork(name: string): string | null {

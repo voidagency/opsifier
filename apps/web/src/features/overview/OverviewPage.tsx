@@ -20,6 +20,7 @@ import {
 } from "../../ui";
 import { SystemGauges } from "../monitor/SystemGauges";
 import { GetStarted, useGuideVisible } from "../onboarding/GetStarted";
+import { ExpiryBadge } from "../project-expiry/ExpiryBadge";
 import { projectsQuery } from "../projects/api";
 import { CreateProjectDialog } from "../projects/CreateProjectDialog";
 import { resourcesKey, type ServiceResources, useAllServiceResources } from "../service-runtime/resources";
@@ -122,6 +123,7 @@ function ProjectBlock({
             {project.name}
           </Link>
         </h2>
+        <ExpiryBadge expiry={project.expiry} />
         <div className="order-last flex w-full flex-wrap items-center gap-1.5 pl-7 sm:order-none sm:w-auto sm:pl-1">
           {project.services.length === 0 ? (
             <span className="text-xs text-muted">{t("noServices")}</span>

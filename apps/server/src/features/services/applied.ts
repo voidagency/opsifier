@@ -169,20 +169,30 @@ export function hasPendingChanges(
   return pendingChangesOf(deps, target, record).changes.length > 0;
 }
 
+export interface DeployedVolume {
+  name: string;
+  /** Where the container sees it. */
+  path: string;
+}
+
+interface AppliedMount {
+  Type?: string;
+  Source?: string;
+  Target?: string;
+}
+
 /**
- * The names of the volumes the deployed version mounts, or null when nobody recorded what was
- * deployed. Saved mounts that were never deployed do not exist yet, and mounts removed from the
- * settings are still there until the next deployment.
+ * The volumes the deployed version mounts, or null when nobody recorded what was deployed. Saved
+ * mounts that were never deployed do not exist yet, and mounts removed from the settings are still
+ * there until the next deployment.
  */
 export function deployedVolumes(
   deps: Pick<AppDeps, "secrets" | "logger">,
   target: ServiceTarget,
   record: ServiceRecord,
-): string[] | null {
+): DeployedVolume[] | null {
   const applied = readApplied(deps, target, record) as
-    | {
-        swarm?: { TaskTemplate?: { ContainerSpec?: { Mounts?: Array<{ Type?: string; Source?: string }> } } };
-      }
+    | { swarm?: { TaskTemplate?: { ContainerSpec?: { Mounts?: AppliedMount[] } } } }
     | undefined;
   if (applied === undefined) {
     return null;
@@ -190,7 +200,7 @@ export function deployedVolumes(
   const prefix = `${qualifiedName(target.projectName, target.serviceName)}_`;
   return (applied.swarm?.TaskTemplate?.ContainerSpec?.Mounts ?? []).flatMap((mount) =>
     mount.Type === "volume" && mount.Source?.startsWith(prefix) === true
-      ? [mount.Source.slice(prefix.length)]
+      ? [{ name: mount.Source.slice(prefix.length), path: mount.Target ?? "" }]
       : [],
   );
 }

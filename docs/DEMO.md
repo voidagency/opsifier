@@ -8,7 +8,7 @@ A demonstration is an Opsifier panel that anyone can sign in to, with an account
 - Three sample projects, deployed from the catalogue: `blog` (Ghost and its MySQL database), `monitoring` (Uptime Kuma) and `apps` (IT Tools, and Umami with its Postgres database). Ghost, Uptime Kuma and IT Tools write plausible traffic to their logs, so following logs live shows something.
 - A notice on every screen that the panel is a demonstration, and when it starts again.
 
-Visitors can deploy, restart, stop and start services, and cancel what is running. They can sign in from a browser, the command line (`opsifier login --web`) or the Opsifier app. Every other change is refused with a message that says why: the panel stays the same for everyone until it starts again. In particular, no one can change the account's password or email, turn on two-factor sign-in, sign out other sessions or create API keys, so no visitor can lock the others out.
+Visitors can deploy, restart, stop and start services, scan their images for vulnerabilities, whose findings are made up, and cancel what is running. They can sign in from a browser, the command line (`opsifier login --web`) or the Opsifier app. Every other change is refused with a message that says why: the panel stays the same for everyone until it starts again. In particular, no one can change the account's password or email, turn on two-factor sign-in, sign out other sessions or create API keys, so no visitor can lock the others out.
 
 ## What it guarantees
 

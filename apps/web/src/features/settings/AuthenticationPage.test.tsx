@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import "../../testing/browser-stubs";
 import type { SessionState } from "@opsifier/contract";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";

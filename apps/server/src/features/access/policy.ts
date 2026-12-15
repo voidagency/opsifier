@@ -70,13 +70,25 @@ function isViewerReadable(rest: readonly string[]): boolean {
   if (section === "domains") {
     return leaf === undefined || leaf === "exposed-ports";
   }
-  return false;
+  if (section === "vulnerabilities") {
+    return true;
+  }
+  // What its package managers last said, which is the same kind of reading. Asking them again is not.
+  return section === "box" && leaf === "dependencies";
 }
 
 function projectRequirement(method: string, project: string, rest: readonly string[]): Requirement {
   const safe = isSafeMethod(method);
   if (rest.length === 0 && method === "DELETE") {
     return { kind: "project", project, level: "admin", session: false };
+  }
+  if (rest[0] === "duplicate") {
+    // A new project, with everything this one holds: what creating a project takes.
+    return ADMIN;
+  }
+  if (rest[0] === "expiry") {
+    // A date on which the project is removed, its volumes perhaps with it: as much as deleting it now.
+    return { kind: "project", project, level: safe ? "viewer" : "admin", session: false };
   }
   if (rest[0] === "members") {
     // Who reaches a project is account administration: an administrator at a browser, never a key.
@@ -97,12 +109,29 @@ function projectRequirement(method: string, project: string, rest: readonly stri
     // So is the token that opens a box's IDE, which is written to files on the server.
     return { kind: "project", project, level: "operator", session: true };
   }
+  if (rest[2] === "box" && rest[3] === "repository") {
+    return boxRepositoryRequirement(method, project, rest[4]);
+  }
   return {
     kind: "project",
     project,
     level: safe && isViewerReadable(rest) ? "viewer" : "operator",
     session: false,
   };
+}
+
+/**
+ * A box's copy of its repository is worked on by whoever works on its files. What the box is linked to,
+ * and the credential that goes with it, can write to somewhere that isn't this server for as long as it
+ * is kept: a maintainer of the project decides that, at a browser. Sending commits there is done by
+ * somebody signed in as well, so that no key held by a program publishes code.
+ */
+function boxRepositoryRequirement(method: string, project: string, part: string | undefined): Requirement {
+  const isSetting = part === undefined || part === "ssh-key" || part === "token";
+  if (isSetting && !isSafeMethod(method)) {
+    return { kind: "project", project, level: "maintainer", session: true };
+  }
+  return { kind: "project", project, level: "operator", session: part === "push" };
 }
 
 /**

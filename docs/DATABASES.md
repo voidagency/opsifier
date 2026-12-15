@@ -38,6 +38,10 @@ DATABASE_URL=postgresql://postgres:<password>@<internal host>:5432/demo
 
 Services of the same project reach the database over the project's private network. Services in other projects, and everything outside the server, cannot, unless you expose it.
 
+## Bring in existing data
+
+For Postgres, MySQL and MariaDB, **Import a SQL file**, on the **Backups** tab, runs a dump made elsewhere in one of the server's databases. A safety copy is taken first, and the data is put back as it was if the file fails. See [Import a SQL file made elsewhere](BACKUPS.md#import-a-sql-file-made-elsewhere) for how to make the file.
+
 ## Change the password
 
 On the **Credentials** tab, **Change password** sets a new one, or generates it. The database applies it first, then the panel saves it: if the database refuses, nothing changes. MySQL and MariaDB can change the root password at the same time.

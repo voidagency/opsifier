@@ -43,10 +43,12 @@ import {
 /** A dump that runs longer than this has something wrong with it. */
 export const DUMP_TIMEOUT_MS = 6 * 60 * 60 * 1000;
 const QUERY_TIMEOUT_MS = 60_000;
+/** Room for a line about every table of a large database. The end of an answer proves it is whole. */
+const MAX_QUERY_CHARS = 16 * 1024 * 1024;
 const PROGRESS_INTERVAL_MS = 10_000;
 
 /** Beyond the estimate below, room for the file system's own overhead. */
-const SPACE_MARGIN_BYTES = 128 * 1024 * 1024;
+export const SPACE_MARGIN_BYTES = 128 * 1024 * 1024;
 /** Dumps compress well, so half the size of the data is enough to start. A full disk is caught anyway. */
 const SPACE_RATIO = 0.5;
 
@@ -111,8 +113,13 @@ export async function queryEngine(
   what: string,
   secrets: readonly string[],
   signal?: AbortSignal,
+  timeoutMs: number = QUERY_TIMEOUT_MS,
 ): Promise<string[]> {
-  const outcome = await runInDatabase(deps, service, plan, { signal, timeoutMs: QUERY_TIMEOUT_MS });
+  const outcome = await runInDatabase(deps, service, plan, {
+    signal,
+    timeoutMs,
+    maxOutputChars: MAX_QUERY_CHARS,
+  });
   // mongosh reading a script from stdin still prints its prompt, so every line may start with one.
   const prompt = plan.command[0] === "mongosh" ? /^[\w-]+>\s*/ : null;
   const lines = redactSecrets(outcome.output, secrets)
@@ -229,13 +236,22 @@ async function dumpToFile(
   };
 }
 
-function progressLogger(ctx: Pick<ActionContext, "log">, label: string): (bytes: number) => void {
-  let last = 0;
+/** Says how far a long transfer is, from time to time. Nothing at all about a short one. */
+export function progressLogger(
+  ctx: Pick<ActionContext, "log">,
+  label: string,
+  totalBytes?: number,
+): (bytes: number) => void {
+  let last = Date.now();
   return (bytes) => {
     const now = Date.now();
     if (now - last >= PROGRESS_INTERVAL_MS) {
       last = now;
-      ctx.log(`${label}: ${humanSize(bytes)}`);
+      ctx.log(
+        totalBytes === undefined
+          ? `${label}: ${humanSize(bytes)}`
+          : `${label}: ${humanSize(Math.min(bytes, totalBytes))} of ${humanSize(totalBytes)}`,
+      );
     }
   };
 }
@@ -593,7 +609,7 @@ export interface VolumeBackupInput {
 }
 
 /** How many bytes a directory holds. A rough figure, good for a disk check. */
-async function directoryBytes(root: string, signal: AbortSignal): Promise<number> {
+export async function directoryBytes(root: string, signal: AbortSignal): Promise<number> {
   let total = 0;
   const pending = [root];
   while (pending.length > 0) {

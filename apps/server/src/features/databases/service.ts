@@ -12,6 +12,7 @@ import {
 } from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
 import { badRequest, conflict, notFound } from "../../core/errors";
+import { assertCapacityAllows } from "../project-expiry/capacity";
 import { type CompiledService, qualifiedName } from "../services/compile";
 import { compileDatabaseService, type DatabaseSecrets } from "../services/compile/database";
 import { openEnvironment } from "../services/env-store";
@@ -28,7 +29,7 @@ import {
   type ServiceTarget,
   serviceDir,
 } from "../services/service";
-import { type AppServiceSpec, appServiceSpec } from "../services/spec";
+import { appServiceSpec } from "../services/spec";
 import { type OpsTarget, opsFor } from "./engine-ops";
 import { redactSecrets, runInDatabase } from "./exec";
 import { DATABASE_PASSWORD_CONTEXT, DATABASE_ROOT_PASSWORD_CONTEXT, type StoredDatabase } from "./spec";
@@ -163,7 +164,7 @@ const volumeBaseName = (project: string, service: string): string =>
  * A volume already holding data would give a new database someone else's files and password, so
  * the name has to be free both here and on the Docker daemon.
  */
-async function pickVolumeName(deps: AppDeps, project: string, service: string): Promise<string> {
+export async function pickVolumeName(deps: AppDeps, project: string, service: string): Promise<string> {
   const taken = new Set(
     listServiceRecords(deps.db).flatMap((record) =>
       record.spec.database === null ? [] : [record.spec.database.volume],
@@ -186,7 +187,7 @@ export async function prepareDatabaseSpec(
   deps: AppDeps,
   projectName: string,
   request: CreateDatabaseRequest,
-): Promise<AppServiceSpec> {
+): Promise<DatabaseRecord["spec"]> {
   assertFieldsFit(request);
   const info = databaseEngineInfo[request.engine];
   const image = request.image ?? info.defaultImage;
@@ -209,7 +210,7 @@ export async function prepareDatabaseSpec(
     rotation: null,
   };
 
-  return appServiceSpec.parse({
+  const spec = appServiceSpec.parse({
     source: {
       type: "image",
       image,
@@ -218,8 +219,25 @@ export async function prepareDatabaseSpec(
     },
     deploy: { replicas: 1, zeroDowntime: false, tiniInit: true },
     scripts: [{ name: databaseClientName[request.engine], script: engineClientScript[request.engine] }],
-    database,
   });
+  return { ...spec, database };
+}
+
+/** What follows a new database's row: its folder, its place in the activity log, and its deployment. */
+export async function startDatabase(
+  deps: AppDeps,
+  target: ServiceTarget,
+  actorEmail: string | undefined,
+): Promise<void> {
+  await mkdir(serviceDir(deps, target.projectName, target.serviceName), { recursive: true, mode: 0o700 });
+  deps.actions.record({
+    type: "service.create",
+    title: `Create ${target.projectName}/${target.serviceName}`,
+    ...target,
+    actorEmail,
+  });
+  // A database has nothing further to configure, so it deploys straight away.
+  enqueueDeploy(deps, target, actorEmail);
 }
 
 export async function createDatabase(
@@ -238,6 +256,8 @@ export async function createDatabase(
     });
   }
   assertAddressFree(deps, target);
+  // Asked before the row exists: what would refuse its deployment would leave it there, undeployed.
+  assertCapacityAllows(deps, projectName);
   await assertNameFreeInDocker(deps, target);
 
   const spec = await prepareDatabaseSpec(deps, projectName, request);
@@ -245,16 +265,7 @@ export async function createDatabase(
   deps.db.transaction((tx) => {
     insertService(tx, projectName, request.name, request.engine, spec, now);
   });
-  await mkdir(serviceDir(deps, projectName, request.name), { recursive: true, mode: 0o700 });
-
-  deps.actions.record({
-    type: "service.create",
-    title: `Create ${projectName}/${request.name}`,
-    ...target,
-    actorEmail,
-  });
-  // A database has nothing further to configure, so it deploys straight away.
-  enqueueDeploy(deps, target, actorEmail);
+  await startDatabase(deps, target, actorEmail);
   return getServiceDetail(deps, target);
 }
 

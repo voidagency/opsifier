@@ -1,8 +1,12 @@
 import {
+  type ActionEntry,
   actionEntry,
   backupConfigEntry,
   backupsDocument,
   databaseNameList,
+  type ImportFilesRequest,
+  type ImportSqlRequest,
+  importOptions,
   type ResolveRestoreRequest,
   type RestoreBackupRequest,
   type RestoreFromPathRequest,
@@ -12,7 +16,7 @@ import {
   storageProviderOptions,
 } from "@opsifier/contract";
 import { queryOptions } from "@tanstack/react-query";
-import { api, apiUrl } from "../../lib/api";
+import { api, apiUrl, type UploadOptions } from "../../lib/api";
 import { withBinding } from "../../lib/session-binding";
 import { serviceKey } from "../services/api";
 
@@ -71,4 +75,46 @@ export const backupsApi = {
     api.post(`${base(project, service)}/restores/${id}/resolve`, { body, schema: restoreEntry }),
   discardEarlierCopy: (project: string, service: string, id: string, body: ResolveRestoreRequest) =>
     api.post(`${base(project, service)}/restores/${id}/discard-earlier-copy`, { body, schema: restoreEntry }),
+};
+
+const importBase = (project: string, service: string) => `/projects/${project}/services/${service}/import`;
+
+/** What can be brought into this service from a file made elsewhere. */
+export const importOptionsQuery = (project: string, service: string) =>
+  queryOptions({
+    queryKey: [...serviceKey(project, service), "import"] as const,
+    queryFn: ({ signal }) => api.get(importBase(project, service), { schema: importOptions, signal }),
+    staleTime: 0,
+  });
+
+export type SendingOptions = Required<Pick<UploadOptions<unknown>, "signal" | "onProgress">>;
+
+/** A file on this device, which is sent, or one already at a storage provider, which is named. */
+export type ImportSource = ({ file: File } & SendingOptions) | { storageProviderId: string; path: string };
+
+type ImportChoices<T> = Omit<T, "storageProviderId" | "path">;
+
+/** What is asked is the same either way. It goes in the address when the body is the file. */
+function startImport(
+  path: string,
+  source: ImportSource,
+  choices: ImportChoices<ImportSqlRequest> | ImportChoices<ImportFilesRequest>,
+): Promise<ActionEntry> {
+  if (!("file" in source)) {
+    return api.post(path, { body: { ...source, ...choices }, schema: actionEntry });
+  }
+  const { file, ...sending } = source;
+  const query = { fileName: file.name, ...choices };
+  return api.upload("POST", `${path}/upload`, file, { query, schema: actionEntry, ...sending });
+}
+
+export const importApi = {
+  sql: (project: string, service: string, source: ImportSource, choices: ImportChoices<ImportSqlRequest>) =>
+    startImport(`${importBase(project, service)}/sql`, source, choices),
+  files: (
+    project: string,
+    service: string,
+    source: ImportSource,
+    choices: ImportChoices<ImportFilesRequest>,
+  ) => startImport(`${importBase(project, service)}/files`, source, choices),
 };

@@ -1049,11 +1049,22 @@ describe("what a server can hold", () => {
       ["/projects/shop/services", { name: "one-more" }],
       ["/projects/shop/compose", { name: "one-more" }],
       ["/projects/shop/databases", { name: "one-more", engine: "redis" }],
+      ["/projects/shop/box", { name: "one-more" }],
     ] as const) {
       const refused = await api(path, "POST", body);
       expect(refused.status, path).toBe(409);
       expect(apiErrorOf(refused).code, path).toBe("too_many_services");
     }
+  });
+
+  it("counts a box and the database made with it as two", async () => {
+    insertMany("shop", MAX_SERVICES_PER_PROJECT - 1);
+    const database = { engine: "mariadb", name: "data" };
+
+    const refused = await api("/projects/shop/box", "POST", { name: "dev", database });
+
+    expect(apiErrorOf(refused).code).toBe("too_many_services");
+    expect((await api("/projects/shop/box", "POST", { name: "dev" })).status).toBe(201);
   });
 
   it("stops a move into a full project, but not a rename within one", async () => {

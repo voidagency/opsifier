@@ -133,7 +133,7 @@ export function compileService(input: CompileInput): CompiledService {
       },
       Resources: compileResources(spec.resources),
       Placement: mounts.constraints.length > 0 ? { Constraints: mounts.constraints } : {},
-      Networks: appNetworks(project.name, service.name),
+      Networks: appNetworks(project.name, service.name, spec.copyOf),
       ...deploy.task,
     },
     Mode: deploy.Mode,

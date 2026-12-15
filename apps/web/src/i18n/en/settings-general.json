@@ -116,6 +116,8 @@
   },
   "proxy": {
     "restarting": "Saved, Traefik is restarting",
+    "restartNeeded": "Traefik still runs with earlier settings. The current ones apply once it restarts, and every site is unreachable for those few seconds.",
+    "restart": "Restart Traefik",
     "saved": "Saved and applied",
     "savedEnv": "Saved. It applies at the next restart.",
     "trustedTitle": "Trusted proxies",

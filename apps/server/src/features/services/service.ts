@@ -23,7 +23,7 @@ import { toPublicSource } from "../service-tabs/source/public";
 import { hasPendingChanges } from "./applied";
 import { compileService, qualifiedName } from "./compile";
 import { volumeName } from "./compile/mounts";
-import { builtImageName, heldImageName } from "./compile/names";
+import { builtImageName, formerNames, heldImageName, networkNames } from "./compile/names";
 import { assertNameFreeInDocker, isOwnedSwarmService, isOwnedVolume, removeOwnedService } from "./ownership";
 import {
   countServices,
@@ -32,6 +32,7 @@ import {
   listServiceIdentities,
   listServiceRecords,
   moveServiceRow,
+  type ServiceIdentity,
   type ServiceKey,
   type ServiceRecord,
 } from "./repo";
@@ -87,16 +88,18 @@ export function assertRoomForServices(deps: Pick<AppDeps, "db">, project: string
   }
 }
 
-/** What a service answers to on its project's network, spelled so that any client can use them. */
-export const networkNames = (project: string, service: string): string[] => [
-  qualifiedName(project, service),
-  `${project}-${service}`,
+/** Everything a service answers to on its project's network, for having been copied included. */
+const namesOf = ({ projectName, name, copyOf }: ServiceIdentity): string[] => [
+  ...networkNames(projectName, name),
+  name,
+  ...formerNames(copyOf),
 ];
 
 /**
  * Every service is `<project>_<name>` and `<project>-<name>` on its project's network, and just
- * `<name>` there too. Those names mean nothing outside that network. Whoever holds an address keeps
- * it, so a name that would take one over is refused, in terms that say nothing about whose it is.
+ * `<name>` there too. A copy also goes by the first two of what it was copied from. Those names mean
+ * nothing outside that network. Whoever holds an address keeps it, so a name that would take one over
+ * is refused, in terms that say nothing about whose it is.
  */
 export function assertAddressFree(
   deps: Pick<AppDeps, "db">,
@@ -112,8 +115,7 @@ export function assertAddressFree(
         return false;
       }
       return (
-        other.projectName === target.projectName &&
-        inProject.some((name) => [...networkNames(other.projectName, other.name), other.name].includes(name))
+        other.projectName === target.projectName && inProject.some((name) => namesOf(other).includes(name))
       );
     });
   if (taken) {

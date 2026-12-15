@@ -1,0 +1,202 @@
+import { EXPIRY_WARNING_HOURS, type ProjectSummary, type SetProjectExpiryRequest } from "@opsifier/contract";
+import type { AppDeps } from "../../core/context";
+import { AppError, conflict } from "../../core/errors";
+import { emitEvent } from "../notifications/service";
+import type { ProjectRow } from "../projects/repo";
+import { enqueueProjectDestroy, getProjectSummary } from "../projects/service";
+import { listRetainedVolumes } from "../retained-volumes/repo";
+import { enqueueRetainedVolumeDeletion } from "../retained-volumes/service";
+import { enqueueDestroy } from "../services/lifecycle";
+import { listServiceRecords } from "../services/repo";
+import { requireProject } from "../services/service";
+import {
+  activeProjectActions,
+  listProjectsWithExpiry,
+  markStarted,
+  markWarned,
+  saveBlocked,
+  saveExpiry,
+} from "./repo";
+import { parseExpiry } from "./view";
+
+const WARNING_MS = EXPIRY_WARNING_HOURS * 60 * 60_000;
+
+/** Refusals that only mean "not yet": the work in the way ends by itself. */
+const WAITING_CODES = new Set([
+  "service_busy",
+  "deployment_in_progress",
+  "project_busy",
+  "panel_updating",
+  "panel_busy",
+]);
+
+export async function setProjectExpiry(
+  deps: AppDeps,
+  name: string,
+  request: SetProjectExpiryRequest,
+  actorEmail: string | undefined,
+): Promise<ProjectSummary> {
+  requireProject(deps, name);
+  const expiry = parseExpiry(request, deps.now());
+  saveExpiry(deps.db, name, expiry, new Date(deps.now()));
+  deps.actions.record({
+    type: "project.expiry",
+    title: `Remove ${name} on ${expiry.expiresAt.toISOString()}${expiry.deleteVolumes ? " with its volumes" : ""}`,
+    projectName: name,
+    actorEmail,
+  });
+  return getProjectSummary(deps, name);
+}
+
+/** Makes the project stay. Whatever a removal already took is not brought back. */
+export async function clearProjectExpiry(
+  deps: AppDeps,
+  name: string,
+  actorEmail: string | undefined,
+): Promise<ProjectSummary> {
+  const project = requireProject(deps, name);
+  if (project.expiresAt === null) {
+    throw conflict("project_not_ephemeral", "This project has no expiry date.");
+  }
+  saveExpiry(deps.db, name, null, new Date(deps.now()));
+  deps.actions.record({
+    type: "project.expiry",
+    title: `Keep ${name}: it no longer expires`,
+    projectName: name,
+    actorEmail,
+  });
+  return getProjectSummary(deps, name);
+}
+
+const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const waitsOnly = (error: unknown) => error instanceof AppError && WAITING_CODES.has(error.code);
+
+function announce(deps: AppDeps, project: ProjectRow, kind: "warning" | "started" | "blocked", body: string) {
+  const at = project.expiresAt?.toISOString() ?? "";
+  const titles = {
+    warning: `Project ${project.name} expires soon`,
+    started: `Project ${project.name} has expired`,
+    blocked: `Project ${project.name} could not be removed yet`,
+  };
+  emitEvent(deps, {
+    // One message per project, date and kind, however many passes find it.
+    id: `project-expiry:${project.name}:${at}:${kind}`,
+    name: "projectExpiry",
+    title: titles[kind],
+    body,
+  });
+}
+
+/**
+ * One step of a removal. Each step hands the work to the Actions that already do it, so it queues
+ * behind whatever runs, is logged and refused where those Actions would be. The next pass picks up
+ * where this one stopped, after a restart too.
+ */
+async function removeStep(deps: AppDeps, project: ProjectRow, expiresAt: Date): Promise<void> {
+  const name = project.name;
+  if (markStarted(deps.db, name, expiresAt, new Date(deps.now()))) {
+    announce(
+      deps,
+      project,
+      "started",
+      `Its date has come: the panel is removing its services, then the project${
+        project.expiryDeletesVolumes ? ", and the volumes they kept" : ""
+      }. Backups stay at their destination.`,
+    );
+  }
+
+  const problems: string[] = [];
+  const queued = activeProjectActions(deps.db, name, ["service.destroy", "volume.delete", "project.destroy"]);
+  const destroying = new Set(queued.filter((a) => a.type === "service.destroy").map((a) => a.serviceName));
+
+  const services = listServiceRecords(deps.db, name);
+  for (const record of services) {
+    if (destroying.has(record.name)) {
+      continue;
+    }
+    try {
+      enqueueDestroy(deps, { projectName: name, serviceName: record.name }, record.name, undefined);
+    } catch (error) {
+      if (!waitsOnly(error)) {
+        problems.push(`${record.name}: ${describe(error)}`);
+      }
+    }
+  }
+
+  if (services.length === 0 && project.expiryDeletesVolumes) {
+    const deleting = new Set(queued.filter((a) => a.type === "volume.delete").map((a) => a.serviceName));
+    // Only what this project kept: a project made later under the same name is not the one they were about.
+    const volumes = listRetainedVolumes(deps.db).filter(
+      (volume) => volume.projectName === name && volume.retainedAt.getTime() >= project.createdAt.getTime(),
+    );
+    for (const volume of volumes) {
+      if (deleting.has(volume.serviceName)) {
+        continue;
+      }
+      try {
+        enqueueRetainedVolumeDeletion(deps, volume.name, volume.name, undefined);
+      } catch (error) {
+        if (!waitsOnly(error)) {
+          problems.push(`${volume.name}: ${describe(error)}`);
+        }
+      }
+    }
+    if (volumes.length > 0) {
+      return finishStep(deps, project, expiresAt, problems);
+    }
+  }
+
+  if (services.length === 0 && !queued.some((a) => a.type !== "service.destroy")) {
+    try {
+      enqueueProjectDestroy(deps, name, name, undefined);
+    } catch (error) {
+      if (!waitsOnly(error)) {
+        problems.push(describe(error));
+      }
+    }
+  }
+  finishStep(deps, project, expiresAt, problems);
+}
+
+function finishStep(deps: AppDeps, project: ProjectRow, expiresAt: Date, problems: string[]): void {
+  const reason = problems.length === 0 ? null : problems.join(" ");
+  if (reason !== null && project.expiryBlocked === null) {
+    announce(deps, project, "blocked", `${reason} The panel tries again every minute.`);
+  }
+  if (reason !== project.expiryBlocked) {
+    saveBlocked(deps.db, project.name, expiresAt, reason);
+  }
+}
+
+/** One pass over every ephemeral project: warn the ones whose date is near, remove the ones past it. */
+export async function sweepExpiries(deps: AppDeps): Promise<void> {
+  const now = deps.now();
+  for (const project of listProjectsWithExpiry(deps.db)) {
+    const expiresAt = project.expiresAt;
+    if (expiresAt === null) {
+      continue;
+    }
+    try {
+      if (now < expiresAt.getTime()) {
+        if (
+          project.expiryWarnedAt === null &&
+          now >= expiresAt.getTime() - WARNING_MS &&
+          markWarned(deps.db, project.name, expiresAt, new Date(now))
+        ) {
+          announce(
+            deps,
+            project,
+            "warning",
+            `It will be removed on ${expiresAt.toISOString()} with its services${
+              project.expiryDeletesVolumes ? " and their volumes" : ""
+            }. Set a later date in its settings to keep it longer.`,
+          );
+        }
+        continue;
+      }
+      await removeStep(deps, project, expiresAt);
+    } catch (error) {
+      deps.logger.warn({ err: error, project: project.name }, "Could not go on with an expired project");
+    }
+  }
+}

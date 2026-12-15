@@ -1,4 +1,5 @@
 import {
+  type ActionEntry,
   type BackupEntry,
   type DatabaseBackupScope,
   databaseBackupScopes,
@@ -8,8 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { schemaErrors, useForm } from "../../lib/forms";
-import { Button, ConfirmDialog, Dialog, Field, FormBanner, Input, MonoValue, Select, toast } from "../../ui";
-import { useActionFollower } from "../services/ActionFollower";
+import { Button, ConfirmDialog, Dialog, Field, FormBanner, Input, MonoValue, Select } from "../../ui";
 import { backupsApi, databasesQuery, destinationsQuery } from "./api";
 
 export interface RestoreBackupDialogProps {
@@ -17,7 +17,7 @@ export interface RestoreBackupDialogProps {
   service: string;
   backup: BackupEntry;
   onClose: () => void;
-  onStarted: () => Promise<unknown>;
+  onStarted: (action: ActionEntry) => Promise<unknown>;
 }
 
 /** Restoring one recorded backup. The name to type is exactly what is about to be replaced. */
@@ -29,7 +29,6 @@ export function RestoreBackupDialog({
   onStarted,
 }: RestoreBackupDialogProps) {
   const { t } = useTranslation(["backups", "common"]);
-  const follow = useActionFollower();
   // A whole server or its accounts have no database to name: what is typed is the service itself.
   const target =
     backup.scope === "database"
@@ -47,13 +46,7 @@ export function RestoreBackupDialog({
       confirmLabel={t("restore.confirm")}
       confirmText={target}
       onConfirm={async () => {
-        const action = await backupsApi.restore(project, service, backup.id, { confirm: target });
-        follow(action.id, {
-          success: () => toast.success(t("restore.done")),
-          failure: (ended) => toast.error(t("restore.failed"), ended.error ?? undefined),
-        });
-        toast({ title: t("restore.started") });
-        await onStarted();
+        await onStarted(await backupsApi.restore(project, service, backup.id, { confirm: target }));
       }}
     >
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
@@ -82,7 +75,7 @@ export interface RestoreFromPathDialogProps {
   scope: "database" | "volume";
   defaultDatabase: string | null;
   onClose: () => void;
-  onStarted: () => Promise<unknown>;
+  onStarted: (action: ActionEntry) => Promise<unknown>;
 }
 
 interface PathValues extends Record<string, unknown> {
@@ -118,7 +111,6 @@ export function RestoreFromPathDialog({
   onStarted,
 }: RestoreFromPathDialogProps) {
   const { t } = useTranslation(["backups", "common"]);
-  const follow = useActionFollower();
   const listId = useId();
   const { data: destinations } = useQuery(destinationsQuery(project, service));
   const { data: databases } = useQuery({
@@ -158,13 +150,8 @@ export function RestoreFromPathDialog({
     },
     onSubmit: async (values) => {
       const action = await backupsApi.restoreFromPath(project, service, pathBody(values, scope));
-      follow(action.id, {
-        success: () => toast.success(t("restore.done")),
-        failure: (ended) => toast.error(t("restore.failed"), ended.error ?? undefined),
-      });
       setStarted(true);
-      toast({ title: t("restore.started") });
-      await onStarted();
+      await onStarted(action);
       onClose();
     },
   });

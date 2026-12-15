@@ -7,6 +7,24 @@
   "pinHint": "Exactement ce que cette version installe.",
   "documentRoot": "Racine du site",
   "documentRootHint": "Un dossier de l'espace de travail, servi par le serveur web.",
+  "documentRootInvalid": "Indiquez un dossier de l'espace de travail, comme public",
+  "limits": {
+    "label": "Régler les limites de PHP",
+    "hint": "Sans ce réglage, PHP garde les siennes : {{memoryMb}} Mo de mémoire, des fichiers de {{uploadMb}} Mo et {{requestSeconds}} secondes par requête.",
+    "outside": "Indiquez un nombre entier de {{min}} à {{max}}",
+    "memoryMb": {
+      "label": "Mémoire par requête (Mo)",
+      "hint": "De {{min}} à {{max}}."
+    },
+    "uploadMb": {
+      "label": "Plus gros envoi (Mo)",
+      "hint": "De {{min}} à {{max}}. Le serveur web en accepte autant."
+    },
+    "requestSeconds": {
+      "label": "Durée d'une requête (s)",
+      "hint": "De {{min}} à {{max}}. Les commandes n'ont pas de limite."
+    }
+  },
   "extensions": {
     "label": "Extensions",
     "notOn": "Indisponible sur la version {{version}}. Fonctionne avec {{versions}}."

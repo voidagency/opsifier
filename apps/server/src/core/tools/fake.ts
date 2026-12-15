@@ -41,6 +41,8 @@ export class FakeTools implements ToolRunner {
   gitSha = FAKE_GIT_SHA;
   /** Runs first. Returning a result replaces the simulation. */
   handler: FakeToolHandler | undefined;
+  /** Answers for the repositories somebody simulates, before git itself is. */
+  repositories: FakeToolHandler | undefined;
   /** How long a simulated build takes. */
   buildMs = 0;
   /** Versioned builder binaries that are not on this simulated server. */
@@ -86,7 +88,9 @@ export class FakeTools implements ToolRunner {
     if (request.command === "ssh-keyscan") {
       return ok([`${request.args.at(-1)} ${FAKE_HOST_KEY}`]);
     }
-    return request.command === "git" ? this.simulateGit(request) : this.simulateBuild(request, inside);
+    return request.command === "git"
+      ? ((await this.repositories?.(request)) ?? this.simulateGit(request))
+      : this.simulateBuild(request, inside);
   }
 
   /** What the panel asks before running a builder or a plugin is not part of what it runs. */

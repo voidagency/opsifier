@@ -6,6 +6,8 @@ import {
   type BoxModuleChoice,
   type BoxModuleId,
   boxModule,
+  type PhpModuleChoice,
+  type PhpSettings,
 } from "@opsifier/contract";
 import type { StoredBox } from "./spec";
 import {
@@ -53,8 +55,20 @@ const PHP_EXTENSION_PACKAGES: Readonly<Record<string, { package: string; loads: 
   pdo_pgsql: { package: "pdo_pgsql", loads: "pdo_pgsql" },
   pdo_sqlite: { package: "pdo_sqlite", loads: "pdo_sqlite" },
   redis: { package: "pecl-redis", loads: "redis" },
+  memcached: { package: "pecl-memcached", loads: "memcached" },
+  apcu: { package: "pecl-apcu", loads: "apcu" },
   imagick: { package: "pecl-imagick", loads: "imagick" },
+  simplexml: { package: "simplexml", loads: "SimpleXML" },
+  xmlreader: { package: "xmlreader", loads: "xmlreader" },
+  xmlwriter: { package: "xmlwriter", loads: "xmlwriter" },
+  sodium: { package: "sodium", loads: "sodium" },
+  uploadprogress: { package: "pecl-uploadprogress", loads: "uploadprogress" },
 };
+
+/** What a form can hold around its files, in MiB, on top of the size a person chose for those. */
+const FORM_MARGIN_MB = 8;
+/** The web server waits this much longer than PHP, so that PHP's own error is the one that shows. */
+const PHP_WAIT_MARGIN_SECONDS = 10;
 
 const COMPOSER = {
   url: "https://getcomposer.org/download/2.11.1/composer.phar",
@@ -100,8 +114,14 @@ function copyRuntime(pin: string, paths: readonly string[]): string[] {
   return [...paths.map((path) => `COPY --link --from=${pin} ${path} ${path}`), ""];
 }
 
+/** `php83`: what every package and folder of this version starts with. */
+function phpPackageName(version: string): string {
+  const [name = ""] = pinOf("php", version).split(" ");
+  return name;
+}
+
 function phpSteps(choice: BoxModuleChoice): string[] {
-  const [pinName = ""] = pinOf("php", choice.version).split(" ");
+  const pinName = phpPackageName(choice.version);
   const packages = choice.extensions.flatMap((name) => {
     const known = PHP_EXTENSION_PACKAGES[name];
     return known === undefined ? [] : [known.package];
@@ -172,15 +192,38 @@ function smokeTests(box: StoredBox): string[] {
   ];
 }
 
-function nginxConfig(documentRoot: string, withPhp: boolean): string {
-  const root = documentRoot === "." ? BOX_WORKSPACE_PATH : `${BOX_WORKSPACE_PATH}/${documentRoot}`;
-  const php = withPhp
-    ? `
-    location ~ \\.php$ {
-      include fastcgi.conf;
+/** The limits a person set. A command run from a shell is held to the memory, and never to the time. */
+const phpSettingsFile = ({ memoryMb, uploadMb, requestSeconds }: PhpSettings): string =>
+  `memory_limit = ${memoryMb}M
+upload_max_filesize = ${uploadMb}M
+post_max_size = ${uploadMb + FORM_MARGIN_MB}M
+max_execution_time = ${requestSeconds}
+`;
+
+/**
+ * Runs a script that exists, with whatever follows its name in `PATH_INFO`: `/index.php/news` is
+ * `index.php` asked for `/news`. `try_files` forgets how the address was split, so the rest of the
+ * path is set aside before it. The included file is named in full, since nginx looks for any other
+ * next to the configuration it was started with, which a box writes outside `/etc/nginx`.
+ */
+const phpLocation = (settings: PhpSettings | null): string => `
+    location ~ [^/]\\.php(/|$) {
+      fastcgi_split_path_info ^(.+?\\.php)(/.*)$;
+      set $path_info $fastcgi_path_info;
+      try_files $fastcgi_script_name =404;
+      include /etc/nginx/fastcgi.conf;
+      fastcgi_param PATH_INFO $path_info;${
+        settings === null
+          ? ""
+          : `
+      fastcgi_read_timeout ${settings.requestSeconds + PHP_WAIT_MARGIN_SECONDS}s;`
+      }
       fastcgi_pass unix:${PHP_SOCKET};
-    }`
-    : "";
+    }`;
+
+function nginxConfig(documentRoot: string, php: PhpModuleChoice | null): string {
+  const root = documentRoot === "." ? BOX_WORKSPACE_PATH : `${BOX_WORKSPACE_PATH}/${documentRoot}`;
+  const settings = php?.settings ?? null;
   return `worker_processes auto;
 pid ${RUN_DIR}/nginx.pid;
 error_log /dev/stderr warn;
@@ -203,11 +246,21 @@ http {
   server {
     listen __PORT__;
     root ${root};
-    index index.php index.html;
+    index index.php index.html;${
+      settings === null
+        ? ""
+        : `
+    client_max_body_size ${settings.uploadMb + FORM_MARGIN_MB}m;`
+    }
+
+    # Settings, keys and version control files left under the web root stay private.
+    location ~ /\\.(?!well-known/) {
+      return 404;
+    }
 
     location / {
-      try_files $uri $uri/ ${withPhp ? "/index.php?$query_string" : "=404"};
-    }${php}
+      try_files $uri $uri/ ${php === null ? "=404" : "/index.php?$query_string"};
+    }${php === null ? "" : phpLocation(settings)}
   }
 }
 `;
@@ -229,6 +282,13 @@ pm.min_spare_servers = 1
 pm.max_spare_servers = 4
 `;
 
+/**
+ * A workspace that held files before its box first started, as a preset's does, is a folder of root's,
+ * and Git refuses to work in somebody else's. Everything in a box is the box's, so it takes every folder
+ * for its own.
+ */
+const GIT_FILE = "[safe]\n\tdirectory = *\n";
+
 const processScript = (directory: string, command: string): string =>
   `#!/bin/sh\ncd ${shellQuote(directory)} || exit 127\n${command}\n`;
 
@@ -239,9 +299,14 @@ function configSteps(box: StoredBox): string[] {
   const steps: string[] = [
     ...fileStep(`${BOX_INSTALL_DIR}/supervise`, BOX_SUPERVISOR_SCRIPT, "0755"),
     ...fileStep(BOX_CONTROL_PATH, BOX_CONTROL_SCRIPT, "0755"),
+    ...fileStep("/etc/gitconfig", GIT_FILE),
   ];
+  if (php !== null && php.settings !== null) {
+    const folder = `/etc/${phpPackageName(php.version)}/conf.d`;
+    steps.push(...fileStep(`${folder}/90-opsifier.ini`, phpSettingsFile(php.settings)));
+  }
   if (nginx !== null) {
-    steps.push(...fileStep(NGINX_CONFIG, nginxConfig(nginx.documentRoot, php !== null)));
+    steps.push(...fileStep(NGINX_CONFIG, nginxConfig(nginx.documentRoot, php)));
     steps.push(
       ...fileStep(
         `${BOX_INSTALL_DIR}/processes/nginx`,
@@ -286,6 +351,12 @@ export function renderBoxDockerfile(box: StoredBox): string {
   const { php, nginx, node, python, ruby } = box.modules;
   const { uid, gid, user } = BOX_RUN_AS;
   const copiedRuntime = node !== null || python !== null || ruby !== null;
+  const environment = [
+    `HOME=/home/${user}`,
+    // Last, so that nothing a project installs stands in for a command of the system.
+    ...(php?.extensions.includes("composer") === true ? [`PATH=$PATH:${BOX_WORKSPACE_PATH}/vendor/bin`] : []),
+    ...(ruby === null ? [] : [`BUNDLE_PATH=${BOX_WORKSPACE_PATH}/vendor/bundle`]),
+  ];
   const tests = smokeTests(box);
   const dockerfile: string[] = [
     "# Generated by Opsifier from this box's modules, processes and hooks. Change those, not this.",
@@ -325,7 +396,7 @@ export function renderBoxDockerfile(box: StoredBox): string {
 
   dockerfile.push(...configSteps(box));
   dockerfile.push(
-    `ENV HOME=/home/${user}${ruby === null ? "" : ` BUNDLE_PATH=${BOX_WORKSPACE_PATH}/vendor/bundle`}`,
+    `ENV ${environment.join(" ")}`,
     `USER ${uid}:${gid}`,
     `WORKDIR ${BOX_WORKSPACE_PATH}`,
     `HEALTHCHECK --interval=5s --timeout=3s --retries=3 --start-period=${BOX_START_GRACE_SECONDS}s CMD ["${BOX_CONTROL_PATH}", "ready"]`,

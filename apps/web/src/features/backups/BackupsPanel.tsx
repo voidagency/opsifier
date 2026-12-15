@@ -1,7 +1,7 @@
 import type { ActionEntry, BackupConfigEntry, BackupEntry, RestoreEntry } from "@opsifier/contract";
 import { actionsTopic, presetOfCron } from "@opsifier/contract";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, FileText, Pencil, Play, RotateCcw, Trash2 } from "lucide-react";
+import { Download, FileInput, FileText, Pencil, Play, RotateCcw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatBytes, formatDateTime, formatRelativeTime } from "../../lib/format";
@@ -35,8 +35,9 @@ import {
 import { ActionLogDialog } from "../activity/ActionLogDialog";
 import { actionDetailQuery } from "../activity/api";
 import { useActionFollower } from "../services/ActionFollower";
-import { backupDownloadUrl, backupsApi, backupsKey, backupsQuery } from "./api";
+import { backupDownloadUrl, backupsApi, backupsKey, backupsQuery, importOptionsQuery } from "./api";
 import { ConfigDialog } from "./ConfigDialog";
+import { ImportDialog } from "./ImportDialog";
 import { RestoreBackupDialog, RestoreFromPathDialog } from "./RestoreDialogs";
 import { RunDialog } from "./RunDialog";
 import { fileNameOf, type HistoryItem, historyItems, stateOfConfig, stateOfHistoryItem } from "./state";
@@ -52,6 +53,7 @@ type Dialogs =
   | { kind: "edit"; config: BackupConfigEntry }
   | { kind: "run"; config: BackupConfigEntry }
   | { kind: "delete-config"; config: BackupConfigEntry }
+  | { kind: "import" }
   | { kind: "restore-path" }
   | { kind: "restore-backup"; backup: BackupEntry }
   | { kind: "delete-backup"; backup: BackupEntry }
@@ -66,12 +68,27 @@ export function BackupsPanel({ project, service, scope }: BackupsPanelProps) {
   const queryClient = useQueryClient();
   const query = backupsQuery(project, service);
   const { data, isPending, error, refetch } = useQuery({ ...query, refetchInterval: 15_000 });
+  const { data: imports } = useQuery(importOptionsQuery(project, service));
+  const follow = useActionFollower();
   const [dialog, setDialog] = useState<Dialogs | null>(null);
   const [filter, setFilter] = useState<VisualState | null>(null);
   const [logAction, setLogAction] = useState<ActionEntry | null>(null);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: backupsKey(project, service) });
   const close = () => setDialog(null);
+
+  /**
+   * Says that something has started, then how it ended. From here and not from the dialog that
+   * started it, which is gone by then.
+   */
+  const announce = (words: "run" | "restore" | "import") => (started: ActionEntry) => {
+    follow(started.id, {
+      success: () => toast.success(t(`${words}.done`)),
+      failure: (ended) => toast.error(t(`${words}.failed`), ended.error ?? undefined),
+    });
+    toast({ title: t(`${words}.started`) });
+    return refresh();
+  };
 
   // A run finishing anywhere, including from a schedule, refreshes the list without a reload.
   useTopic<ActionEntry>(actionsTopic, (action) => {
@@ -123,6 +140,17 @@ export function BackupsPanel({ project, service, scope }: BackupsPanelProps) {
 
   const headerActions = (
     <div className="flex flex-wrap items-center gap-2">
+      {imports !== undefined && (scope === "volume" || imports.sql) && (
+        <Button
+          icon={<FileInput aria-hidden="true" className="size-4" />}
+          onClick={() => setDialog({ kind: "import" })}
+          disabledReason={
+            scope === "volume" && imports.volumes.length === 0 ? t("actions.noDeployedVolume") : undefined
+          }
+        >
+          {t(`actions.import.${scope}`)}
+        </Button>
+      )}
       <Button
         icon={<RotateCcw aria-hidden="true" className="size-4" />}
         onClick={() => setDialog({ kind: "restore-path" })}
@@ -170,7 +198,9 @@ export function BackupsPanel({ project, service, scope }: BackupsPanelProps) {
         <div className="grid gap-3 border-y py-4" data-unresolved="true">
           <div className="flex items-center gap-2.5">
             <Lamp state="failed" size="md" decorative />
-            <h3 className="text-md font-medium">{t("unresolved.title")}</h3>
+            <h3 className="text-md font-medium">
+              {t(unresolved.imported ? "unresolved.importTitle" : "unresolved.title")}
+            </h3>
           </div>
           <p className="max-w-[72ch] text-sm text-muted">{unresolved.error ?? t("unresolved.description")}</p>
           <div className="flex flex-wrap gap-2">
@@ -297,7 +327,18 @@ export function BackupsPanel({ project, service, scope }: BackupsPanelProps) {
           service={service}
           config={dialog.config}
           onClose={close}
-          onStarted={refresh}
+          onStarted={announce("run")}
+        />
+      )}
+      {dialog?.kind === "import" && imports !== undefined && (
+        <ImportDialog
+          project={project}
+          service={service}
+          scope={scope}
+          options={imports}
+          defaultDatabase={data.defaultDatabase}
+          onClose={close}
+          onStarted={announce("import")}
         />
       )}
       {dialog?.kind === "restore-path" && (
@@ -307,7 +348,7 @@ export function BackupsPanel({ project, service, scope }: BackupsPanelProps) {
           scope={scope}
           defaultDatabase={data.defaultDatabase}
           onClose={close}
-          onStarted={refresh}
+          onStarted={announce("restore")}
         />
       )}
       {dialog?.kind === "restore-backup" && (
@@ -316,7 +357,7 @@ export function BackupsPanel({ project, service, scope }: BackupsPanelProps) {
           service={service}
           backup={dialog.backup}
           onClose={close}
-          onStarted={refresh}
+          onStarted={announce("restore")}
         />
       )}
 
@@ -489,7 +530,9 @@ function HistoryRow({
   const { t } = useTranslation(["backups", "visual"]);
   const state = stateOfHistoryItem(item);
   const isBackup = item.entry === "backup";
-  const label = isBackup ? t(`history.origin.${item.origin}`) : t(`history.restore.${item.kind}`);
+  const label = isBackup
+    ? t(`history.origin.${item.origin}`)
+    : t(`history.${item.imported ? "import" : "restore"}.${item.kind}`);
   const path = isBackup ? item.path : item.sourcePath;
   const detail = isBackup
     ? (item.name ?? (item.origin === "safety" ? t("history.safetyDetail") : undefined))
@@ -533,7 +576,7 @@ function HistoryRow({
           </Tooltip>
         )}
       </TD>
-      <TD mono numeric>
+      <TD mono numeric className="whitespace-nowrap">
         {isBackup && item.sizeBytes !== null ? (
           <Tooltip content={item.sha256 ? `sha256 ${item.sha256}` : formatBytes(item.sizeBytes)}>
             <span>{formatBytes(item.sizeBytes)}</span>
@@ -542,7 +585,7 @@ function HistoryRow({
           <span className="text-muted">—</span>
         )}
       </TD>
-      <TD className="text-sm">{item.storageProviderName}</TD>
+      <TD className="text-sm">{item.storageProviderName || t("history.fromBrowser")}</TD>
       <TD className="text-sm whitespace-nowrap">
         <Tooltip content={formatDateTime(item.at, language)}>
           <span>{formatRelativeTime(item.at, language)}</span>

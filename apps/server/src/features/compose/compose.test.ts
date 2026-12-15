@@ -29,6 +29,7 @@ import { isForeignImage } from "./images";
 import { foreignNetworks, hasHostAccess, inspectComposeFile } from "./inspect";
 import { renderComposeOverride, resolvedOverrideChildren } from "./override";
 import { platformPorts } from "./ports";
+import { inspectResolved } from "./resolved";
 import { runCompose } from "./run";
 import { composeStatus } from "./status";
 
@@ -633,6 +634,38 @@ describe("the generated override", () => {
       "opsifier_proxy_network",
     ]);
     expect(services.host?.networks).toBeUndefined();
+  });
+
+  it("gives a copied stack's children the addresses they had in the source, among the project only", () => {
+    const copyOf = [{ project: "shop", service: "stack" }];
+    const text = renderComposeOverride({
+      project: "stage",
+      service: "stack",
+      qualified: "stage_stack",
+      copyOf,
+      children: [{ name: "web", declaresNetworks: true, networkMode: null }],
+    });
+    const config = parse(text) as Record<string, unknown>;
+    const scope = {
+      project: "stage",
+      stack: "stage_stack",
+      dataDir: "/data",
+      projectDirectory: "/data/projects/stage/stack/code",
+    };
+
+    expect(config.services).toMatchObject({
+      web: {
+        networks: {
+          opsifier_project_network: { aliases: ["stage_stack__web", "shop_stack__web"] },
+          opsifier_proxy_network: { aliases: ["stage_stack__web"] },
+        },
+      },
+    });
+    expect(inspectResolved(config, { ...scope, copyOf }).issues).toEqual([]);
+    // The same name asked for by a stack that is not a copy is another project's.
+    expect(inspectResolved(config, scope).issues).toMatchObject([
+      { code: "foreign_name", service: "web", detail: "aliases: shop_stack__web" },
+    ]);
   });
 
   it("pulls again every image the stack does not build, an included child's among them", () => {

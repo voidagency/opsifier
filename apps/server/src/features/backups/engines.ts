@@ -96,6 +96,17 @@ const postgresClient = (user: string, databaseName: string): string[] => [
 
 const postgresEnv = (password: string): string[] => [`PGPASSWORD=${password}`];
 
+/** Statements of the panel's own in one database, answered with a line per row and nothing around them. */
+export const postgresQuery = (
+  { user, password }: EngineCredentials,
+  databaseName: string,
+  statements: string,
+): ExecPlan => ({
+  command: postgresClient(user, databaseName),
+  env: postgresEnv(password),
+  stdin: `${statements}\n\\echo ${SUCCESS_MARKER}\n`,
+});
+
 /** Names exactly as `pg_dumpall` writes them: bare when it can, quoted otherwise. */
 const POSTGRES_ROLE_NAME = String.raw`("(?:[^"]|"")+"|[^"\s]+)`;
 const POSTGRES_CREATE_ROLE = new RegExp(`^CREATE ROLE ${POSTGRES_ROLE_NAME};$`);
@@ -158,21 +169,15 @@ const postgres: EngineBackupOps = {
       `PGOPTIONS=-c client_min_messages=warning -c lock_timeout=${LOCK_TIMEOUT_SECONDS * 1000}`,
     ],
   }),
-  version: ({ user, password }) => ({
-    command: postgresClient(user, "postgres"),
-    env: postgresEnv(password),
-    stdin: `SHOW server_version;\n\\echo ${SUCCESS_MARKER}\n`,
-  }),
-  listDatabases: ({ user, password }) => ({
-    command: postgresClient(user, "postgres"),
-    env: postgresEnv(password),
-    stdin: `SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate ORDER BY 1;\n\\echo ${SUCCESS_MARKER}\n`,
-  }),
-  sizeBytes: ({ user, password }, databaseName) => ({
-    command: postgresClient(user, databaseName),
-    env: postgresEnv(password),
-    stdin: `SELECT pg_database_size(current_database());\n\\echo ${SUCCESS_MARKER}\n`,
-  }),
+  version: (credentials) => postgresQuery(credentials, "postgres", "SHOW server_version;"),
+  listDatabases: (credentials) =>
+    postgresQuery(
+      credentials,
+      "postgres",
+      "SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate ORDER BY 1;",
+    ),
+  sizeBytes: (credentials, databaseName) =>
+    postgresQuery(credentials, databaseName, "SELECT pg_database_size(current_database());"),
   listObjects: null,
   dropObjects: null,
   instance: {
@@ -185,11 +190,12 @@ const postgres: EngineBackupOps = {
       { command: ["pg_dumpall", "--username", user], env: postgresEnv(password) },
     ],
     restore: postgresServerClient,
-    sizeBytes: ({ user, password }) => ({
-      command: postgresClient(user, "postgres"),
-      env: postgresEnv(password),
-      stdin: `SELECT sum(pg_database_size(datname)) FROM pg_database WHERE datallowconn;\n\\echo ${SUCCESS_MARKER}\n`,
-    }),
+    sizeBytes: (credentials) =>
+      postgresQuery(
+        credentials,
+        "postgres",
+        "SELECT sum(pg_database_size(datname)) FROM pg_database WHERE datallowconn;",
+      ),
     rewriteAccountLine: postgresRoleLine,
     isAccountsEnd: (line) => line.startsWith("\\connect "),
     // An empty server with nothing but its own `postgres` database, so that the dump can create the rest.
@@ -221,6 +227,9 @@ const MYSQL_SYSTEM_ACCOUNTS =
   "user NOT LIKE 'mysql.%' AND user NOT LIKE 'mariadb.%' AND user NOT IN ('root', 'healthcheck', '')";
 
 const MYSQL_SYSTEM_SCHEMAS = "('mysql','information_schema','performance_schema','sys')";
+
+/** What is dropped under its own name. Every other kind the server lists, a sequence included, is a table. */
+const MYSQL_DROPPED_AS = new Set(["VIEW", "PROCEDURE", "FUNCTION", "EVENT", "PACKAGE", "PACKAGE BODY"]);
 
 /**
  * A script of fixed text: the only values in it are read back from the server's own account list, and
@@ -358,18 +367,23 @@ function mysqlFamily(
         databaseName,
         "SELECT IFNULL(SUM(data_length + index_length), 0) FROM information_schema.tables WHERE table_schema = DATABASE();",
       ),
+    // Its kind, then its name. Not with a tab in between: the client writes that as two characters.
     listObjects: ({ rootPassword }, databaseName) =>
       query(
         rootPassword,
         databaseName,
-        "SELECT CONCAT(table_type, '\\t', table_name) FROM information_schema.tables WHERE table_schema = DATABASE();",
+        [
+          "SELECT CONCAT(table_type, ':', table_name) FROM information_schema.tables WHERE table_schema = DATABASE();",
+          "SELECT CONCAT(routine_type, ':', routine_name) FROM information_schema.routines WHERE routine_schema = DATABASE();",
+          "SELECT CONCAT('EVENT:', event_name) FROM information_schema.events WHERE event_schema = DATABASE();",
+        ].join("\n"),
       ),
     dropObjects: ({ rootPassword }, databaseName, names) => {
       const statements = names.map((entry) => {
-        const [type = "", name = ""] = entry.split("\t");
-        return type === "VIEW"
-          ? `DROP VIEW IF EXISTS ${mysqlIdentifier(name)};`
-          : `DROP TABLE IF EXISTS ${mysqlIdentifier(name)};`;
+        const colon = entry.indexOf(":");
+        const kind = entry.slice(0, colon);
+        const dropped = MYSQL_DROPPED_AS.has(kind) ? kind : "TABLE";
+        return `DROP ${dropped} IF EXISTS ${mysqlIdentifier(entry.slice(colon + 1))};`;
       });
       return query(rootPassword, databaseName, `SET FOREIGN_KEY_CHECKS = 0;\n${statements.join("\n")}`);
     },

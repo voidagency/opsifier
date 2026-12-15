@@ -1,3 +1,5 @@
+import { Writable } from "node:stream";
+import { finished } from "node:stream/promises";
 import { describe, expect, it } from "vitest";
 import {
   LineRedactor,
@@ -176,6 +178,42 @@ describe("spawnTool", () => {
     await waitUntil(() => !isAlive(pid));
     expect(Date.now() - started).toBeLessThan(10_000);
   }, 15_000);
+
+  describe("with somewhere else for its output to go", () => {
+    const print = (bytes: number) => ["-e", `process.stdout.write(Buffer.alloc(${bytes}, "x"))`];
+
+    it("hands over every byte, to a reader still busy long after the program has ended", async () => {
+      let received = 0;
+      const slow = new Writable({
+        highWaterMark: 1,
+        write(chunk: Buffer, _encoding, callback) {
+          received += chunk.length;
+          setTimeout(callback, 700);
+        },
+      });
+      const lines: string[] = [];
+      const { exitCode, tail } = await spawnTool({
+        command: NODE,
+        args: print(250_000),
+        env,
+        stdout: slow,
+        onLine: (line) => lines.push(line),
+      });
+      await finished(slow);
+      expect([exitCode, received, tail, lines]).toEqual([0, 250_000, [], []]);
+    });
+
+    it("lets the program end when the reader has had enough", async () => {
+      const closed = new Writable({
+        write(_chunk, _encoding, callback) {
+          callback(new Error("enough"));
+        },
+      });
+      closed.on("error", () => {});
+      const { exitCode } = await spawnTool({ command: NODE, args: print(5_000_000), env, stdout: closed });
+      expect(exitCode).toBe(0);
+    });
+  });
 
   it("is what real tools run", () => {
     expect(realTools.run).toBe(spawnTool);

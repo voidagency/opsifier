@@ -14,6 +14,13 @@
     "files": ["restic-LICENSE.txt"]
   },
   {
+    "name": "Trivy",
+    "version": "0.77.0",
+    "license": "Apache-2.0",
+    "url": "https://trivy.dev",
+    "files": ["trivy-LICENSE.txt", "trivy-NOTICE.txt"]
+  },
+  {
     "name": "Docker CLI",
     "version": null,
     "license": "Apache-2.0",

@@ -1,0 +1,192 @@
+import type {
+  BoxDependencies,
+  DependencyProject,
+  DependencyUpdateResult,
+  updateBoxDependenciesRequest,
+} from "@opsifier/contract";
+import type { z } from "zod";
+import type { ActionContext, ActionRow, ActionRun } from "../../../core/actions";
+import type { AppDeps } from "../../../core/context";
+import { FakeDriver } from "../../../core/docker";
+import { badRequest, conflict } from "../../../core/errors";
+import { holdToRequester, requireHostAccessNow } from "../../access/guard";
+import type { Access } from "../../access/rules";
+import { boxUnavailable, requireRunningBox } from "../../box/availability";
+import { requireBox } from "../../box/service";
+import type { ServiceTarget } from "../../services/service";
+import { checkWorkspace } from "./check";
+import { findProjects, isManaged } from "./projects";
+import { findDependencyRecords, saveDependencyRecords } from "./repo";
+import { projectShell } from "./shell";
+import { type PlannedUpdate, updatePackages } from "./update";
+import { widened } from "./versions";
+
+export const CHECK_ACTION_TYPE = "box.dependencies-check";
+export const UPDATE_ACTION_TYPE = "box.dependencies-update";
+
+export async function readDependencies(deps: AppDeps, target: ServiceTarget): Promise<BoxDependencies> {
+  const record = requireBox(deps, target);
+  return {
+    unavailable: await boxUnavailable(deps, target, record),
+    ...findDependencyRecords(deps.db, target),
+  };
+}
+
+async function runCheck(deps: AppDeps, target: ServiceTarget, ctx: ActionContext): Promise<void> {
+  const found = await checkWorkspace(deps, target, ctx);
+  saveDependencyRecords(deps.db, target, {
+    report: {
+      ...found,
+      actionId: ctx.id,
+      checkedAt: new Date(deps.now()).toISOString(),
+      simulated: deps.docker instanceof FakeDriver,
+    },
+  });
+}
+
+/** Queues a check of every project in the workspace. Asked for twice before it starts, it runs once. */
+export async function enqueueCheck(
+  deps: AppDeps,
+  target: ServiceTarget,
+  access: Access,
+  actorEmail: string | undefined,
+): Promise<ActionRow> {
+  const record = requireBox(deps, target);
+  await requireHostAccessNow(deps, access, target, record);
+  await requireRunningBox(deps, target, record);
+  const assertStillAllowed = holdToRequester(deps, access, target);
+  const run: ActionRun = async (ctx) => {
+    await assertStillAllowed();
+    await runCheck(deps, target, ctx);
+  };
+  return deps.actions.enqueue({
+    type: CHECK_ACTION_TYPE,
+    title: `Check the dependencies of ${target.projectName}/${target.serviceName}`,
+    ...target,
+    actorEmail,
+    run,
+    join: () => run,
+  });
+}
+
+type ParsedRequest = z.output<typeof updateBoxDependenciesRequest>;
+
+/** What was asked for, in the versions the last check reported: those are the ones the person was shown. */
+function planUpdates(project: DependencyProject, { manager, packages }: ParsedRequest): PlannedUpdate[] {
+  return packages.map(({ name, to }, index) => {
+    const found = project.packages.find((candidate) => candidate.name === name);
+    const wanted = to === "latest" ? found?.latest : found?.compatible;
+    const range = to === "latest" ? widened(found?.constraint ?? "", wanted ?? "", manager) : null;
+    if (found === undefined || wanted == null || (to === "latest" && range === null)) {
+      throw badRequest("no_such_update", `The last check found no such update for ${name}. Check again.`, {
+        [`packages.${index}.name`]: "The last check found no such update",
+      });
+    }
+    return { name, current: found.current, wanted, range, development: found.development };
+  });
+}
+
+async function runUpdate(
+  deps: AppDeps,
+  target: ServiceTarget,
+  { folder, manager }: ParsedRequest,
+  plans: readonly PlannedUpdate[],
+  ctx: ActionContext,
+): Promise<void> {
+  ctx.phase("packages-update");
+  const { projects } = await findProjects(deps, target, ctx.signal);
+  const project = projects.find((candidate) => isManaged(candidate, folder, manager));
+  if (project === undefined) {
+    throw new Error("This project is no longer in the workspace. Check again.");
+  }
+  const { results, stopped } = await updatePackages(plans, {
+    manager: project.manager,
+    shellFor: (signal) => projectShell(deps, target, project, { signal, log: ctx.log }),
+    signal: ctx.signal,
+    log: ctx.log,
+  });
+  saveDependencyRecords(deps.db, target, {
+    lastUpdate: {
+      actionId: ctx.id,
+      finishedAt: new Date(deps.now()).toISOString(),
+      folder,
+      manager,
+      results,
+    },
+  });
+  for (const line of summaryOf(results)) {
+    ctx.log(line);
+  }
+  if (stopped !== null) {
+    throw stopped;
+  }
+
+  ctx.phase("packages-check");
+  try {
+    await runCheck(deps, target, ctx);
+  } catch (error) {
+    ctx.signal.throwIfAborted();
+    // What was updated is updated. The report in place is simply older than that, and says when it is from.
+    ctx.log(`The packages could not be checked again: ${(error as Error).message}`);
+  }
+
+  const failed = results.filter(({ outcome }) => outcome === "failed");
+  if (failed.length > 0 && !results.some(({ outcome }) => outcome === "updated")) {
+    throw new Error(
+      failed.length === 1
+        ? `${failed[0]?.name} could not be updated. ${failed[0]?.reason ?? ""}`.trim()
+        : "None of these packages could be updated. Each has its reason in the log.",
+    );
+  }
+}
+
+const WORDS: Readonly<Record<DependencyUpdateResult["outcome"], string>> = {
+  updated: "updated",
+  unchanged: "left as it was",
+  failed: "refused",
+  skipped: "not tried",
+};
+
+function summaryOf(results: readonly DependencyUpdateResult[]): string[] {
+  return [
+    "Result:",
+    ...results.map(({ name, from, to, outcome }) =>
+      outcome === "updated" ? `  ${name} ${from} → ${to}` : `  ${name} ${WORDS[outcome]}, at ${to}`,
+    ),
+  ];
+}
+
+const projectNameOf = (names: readonly string[]): string =>
+  names.length === 1 ? (names[0] ?? "") : `${names.length} packages`;
+
+/** Queues the update of the chosen packages, each on its own, and a new check after them. */
+export async function enqueueUpdate(
+  deps: AppDeps,
+  target: ServiceTarget,
+  request: ParsedRequest,
+  access: Access,
+  actorEmail: string | undefined,
+): Promise<ActionRow> {
+  const record = requireBox(deps, target);
+  await requireHostAccessNow(deps, access, target, record);
+  await requireRunningBox(deps, target, record);
+  const { report } = findDependencyRecords(deps.db, target);
+  const project = report?.projects.find(
+    ({ folder, manager }) => folder === request.folder && manager === request.manager,
+  );
+  if (project === undefined) {
+    throw conflict("dependencies_not_checked", "Check this project's dependencies first.");
+  }
+  const plans = planUpdates(project, request);
+  const assertStillAllowed = holdToRequester(deps, access, target);
+  return deps.actions.enqueue({
+    type: UPDATE_ACTION_TYPE,
+    title: `Update ${projectNameOf(plans.map(({ name }) => name))} in ${target.projectName}/${target.serviceName}`,
+    ...target,
+    actorEmail,
+    run: async (ctx) => {
+      await assertStillAllowed();
+      await runUpdate(deps, target, request, plans, ctx);
+    },
+  });
+}

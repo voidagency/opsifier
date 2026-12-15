@@ -10,6 +10,8 @@ export interface ExecPlan {
   stdin?: string | Uint8Array;
   /** Runs in this container instead of a task of the service, as for the proxy's own. */
   containerId?: string;
+  /** A `uid:gid` to run as, instead of the container's own user. */
+  user?: string;
 }
 
 export interface ExecOutcome {
@@ -47,6 +49,7 @@ export async function runInDatabase(
     env: plan.env,
     tty: false,
     ...(plan.containerId === undefined ? {} : { containerId: plan.containerId }),
+    ...(plan.user === undefined ? {} : { user: plan.user }),
   });
 
   const parser = new DockerLogParser();

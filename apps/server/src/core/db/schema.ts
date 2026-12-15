@@ -1,9 +1,13 @@
 import type {
+  DependencyReport,
+  DependencyUpdate,
   DeploymentRecord,
+  ImageScanSummary,
   ProjectGrant,
   StudioRemarkElement,
   StudioRemarkPoint,
   StudioRemarkViewport,
+  VulnerabilityFinding,
 } from "@opsifier/contract";
 import { sql } from "drizzle-orm";
 import {
@@ -218,6 +222,16 @@ export const projects = sqliteTable("projects", {
   sealedEnv: text("env").notNull().default(""),
   /** Values these variables used to have, sealed, so that output can go on hiding them. */
   sealedRetired: text("sealed_retired"),
+  /** When the project and everything in it is removed. Null on a project that stays. */
+  expiresAt: millis("expires_at"),
+  /** Whether that removal takes the volumes its services kept, too. */
+  expiryDeletesVolumes: integer("expiry_deletes_volumes", { mode: "boolean" }).notNull().default(false),
+  /** When the notification channels were told the date is near. Cleared whenever the date changes. */
+  expiryWarnedAt: millis("expiry_warned_at"),
+  /** When the removal started, so that it is announced once. Cleared whenever the date changes. */
+  expiryStartedAt: millis("expiry_started_at"),
+  /** What last held the removal up, until it goes on. */
+  expiryBlocked: text("expiry_blocked"),
   createdAt: millis("created_at").notNull(),
   updatedAt: millis("updated_at").notNull(),
 });
@@ -659,6 +673,8 @@ export const backupRestores = sqliteTable(
       .notNull()
       .default("database"),
     backupId: text("backup_id"),
+    /** A file from elsewhere rather than a backup. One sent from a browser names no provider. */
+    imported: integer("imported", { mode: "boolean" }).notNull().default(false),
     storageProviderName: text("storage_provider_name").notNull(),
     sourcePath: text("source_path").notNull(),
     databaseName: text("database_name"),
@@ -777,6 +793,68 @@ export const scriptRuns = sqliteTable(
       "script_runs_origin_check",
       sql`${table.origin} IN ('manual', 'api', 'schedule', 'hook', 'console')`,
     ),
+  ],
+);
+
+/** The operating system a scan recognized in an image. */
+export interface ImageScanOs {
+  family: string;
+  name: string;
+  endOfLife: boolean;
+}
+
+/**
+ * What a vulnerability scan found in the image a service ran. Only the newest few are kept for each
+ * service, and they follow it through a rename like its other history.
+ */
+export const imageScans = sqliteTable(
+  "image_scans",
+  {
+    id: text("id").primaryKey(),
+    projectName: text("project_name").notNull(),
+    serviceName: text("service_name").notNull(),
+    actionId: text("action_id"),
+    imageId: text("image_id").notNull(),
+    image: text("image").notNull(),
+    scannerVersion: text("scanner_version").notNull(),
+    databaseUpdatedAt: millis("database_updated_at"),
+    os: text("os", { mode: "json" }).$type<ImageScanOs | null>(),
+    javaSkipped: integer("java_skipped", { mode: "boolean" }).notNull().default(false),
+    simulated: integer("simulated", { mode: "boolean" }).notNull().default(false),
+    summary: text("summary", { mode: "json" }).$type<ImageScanSummary>().notNull(),
+    findings: text("findings", { mode: "json" }).$type<VulnerabilityFinding[]>().notNull(),
+    omitted: integer("omitted").notNull().default(0),
+    scannedAt: millis("scanned_at").notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: "image_scans_service_fk",
+      columns: [table.projectName, table.serviceName],
+      foreignColumns: [services.projectName, services.name],
+    }).onDelete("cascade"),
+    index("image_scans_service_idx").on(table.projectName, table.serviceName, table.scannedAt),
+  ],
+);
+
+/**
+ * What the last check of a box's projects found, and what its last update did to them. One of each, for
+ * only the newest says anything about the files there now. They follow the box through a rename.
+ */
+export const boxDependencyReports = sqliteTable(
+  "box_dependency_reports",
+  {
+    projectName: text("project_name").notNull(),
+    serviceName: text("service_name").notNull(),
+    report: text("report", { mode: "json" }).$type<DependencyReport | null>(),
+    lastUpdate: text("last_update", { mode: "json" }).$type<DependencyUpdate | null>(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectName, table.serviceName] }),
+    foreignKey({
+      name: "box_dependency_reports_service_fk",
+      columns: [table.projectName, table.serviceName],
+      foreignColumns: [services.projectName, services.name],
+    }).onDelete("cascade"),
   ],
 );
 

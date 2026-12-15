@@ -6,7 +6,6 @@ import {
   githubRepositoryList,
   githubStatus,
   type SaveEnvFileRequest,
-  type ServiceSource,
   saveBuildResponse,
   serviceSource,
   sourceSettings,
@@ -14,8 +13,7 @@ import {
   sshKeyTestResult,
 } from "@opsifier/contract";
 import { queryOptions } from "@tanstack/react-query";
-import { ApiError, api, apiUrl, clientErrorCode } from "../../../../lib/api";
-import { bindingHeaders } from "../../../../lib/session-binding";
+import { api } from "../../../../lib/api";
 import { serviceKey } from "../../api";
 
 const base = (project: string, service: string) => `/projects/${project}/services/${service}/source`;
@@ -60,56 +58,6 @@ export const githubStatusQuery = queryOptions({
   staleTime: 0,
 });
 
-/** XHR, not fetch: only XHR reports how far an upload has got. */
-function sendArchive(
-  url: string,
-  file: File,
-  onProgress: (fraction: number) => void,
-): Promise<ServiceSource> {
-  return new Promise((resolve, reject) => {
-    const request = new XMLHttpRequest();
-    request.open("PUT", url);
-    request.setRequestHeader("Content-Type", "application/octet-stream");
-    request.setRequestHeader("Accept", "application/json");
-    for (const [name, value] of Object.entries(bindingHeaders())) {
-      request.setRequestHeader(name, value);
-    }
-    request.upload.onprogress = (event) => {
-      if (event.lengthComputable) {
-        onProgress(event.loaded / event.total);
-      }
-    };
-    request.onerror = () =>
-      reject(new ApiError(0, clientErrorCode.network, "The server could not be reached"));
-    request.onload = () => {
-      let body: unknown;
-      try {
-        body = JSON.parse(request.responseText);
-      } catch {
-        reject(
-          new ApiError(request.status, clientErrorCode.badResponse, "The server sent an unreadable response"),
-        );
-        return;
-      }
-      if (request.status >= 200 && request.status < 300) {
-        resolve(serviceSource.parse(body));
-        return;
-      }
-      const error = (body as { error?: { code?: string; message?: string; fields?: Record<string, string> } })
-        .error;
-      reject(
-        new ApiError(
-          request.status,
-          error?.code ?? clientErrorCode.badResponse,
-          error?.message ?? request.statusText,
-          error?.fields,
-        ),
-      );
-    };
-    request.send(file);
-  });
-}
-
 export const sourceApi = {
   saveBuild: (project: string, service: string, build: BuildConfig | null) =>
     api.put(`${base(project, service)}/build`, {
@@ -132,6 +80,10 @@ export const sourceApi = {
     file: File,
     path: string,
     onProgress: (fraction: number) => void,
-  ): Promise<ServiceSource> =>
-    sendArchive(apiUrl(`${base(project, service)}/upload`, { fileName: file.name, path }), file, onProgress),
+  ) =>
+    api.upload("PUT", `${base(project, service)}/upload`, file, {
+      query: { fileName: file.name, path },
+      schema: serviceSource,
+      onProgress,
+    }),
 };

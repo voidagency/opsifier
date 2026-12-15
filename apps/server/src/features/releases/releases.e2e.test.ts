@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { DeploymentPage, ReleaseList } from "@opsifier/contract";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { projectLeftovers } from "../../testing/e2e-inventory";
+import { e2ePanel } from "../../testing/e2e-panel";
 
 /**
  * Going back to an earlier version, on a real daemon in a Docker-in-Docker sandbox, through the
@@ -23,35 +24,12 @@ const SETTLE_TIMEOUT_MS = 240_000;
 const BUSYBOX = "busybox:1.36";
 const PROXY_STANDIN = "opsifier-traefik";
 
-let cookie = "";
-
-async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
-  const response = await fetch(`${BASE}${path}`, {
-    method,
-    headers: {
-      cookie,
-      origin: new URL(BASE).origin,
-      // A build can outlast a keep-alive: a socket closed by the server would reset the next request.
-      connection: "close",
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const setCookie = response.headers.get("set-cookie");
-  if (setCookie !== null) {
-    cookie = setCookie.split(";", 1)[0] ?? "";
-  }
-  const text = await response.text();
-  if (!response.ok) {
-    throw new Error(`${method} ${path}: ${response.status} ${text}`);
-  }
-  return (text === "" ? undefined : JSON.parse(text)) as T;
-}
+const { api, send, signIn } = e2ePanel(BASE);
 
 async function refusedCode(path: string, body: unknown): Promise<string> {
-  const response = await fetch(`${BASE}${path}`, {
+  const response = await send(path, {
     method: "POST",
-    headers: { cookie, origin: new URL(BASE).origin, "content-type": "application/json" },
+    headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
   expect(response.status).toBe(409);
@@ -148,14 +126,11 @@ function imageEventsSince(since: string): string {
 
 describe.skipIf(!enabled)("going back to an earlier version, on real Docker", () => {
   beforeAll(async () => {
-    await api("/auth/login", "POST", {
-      email: process.env.OPSIFIER_E2E_EMAIL,
-      password: process.env.OPSIFIER_E2E_PASSWORD,
-    });
+    await signIn();
     await api("/projects", "POST", { name: project });
     docker("pull", BUSYBOX);
     // Stands in for Traefik, so that "does it answer" has something to ask from: only `nc` is used.
-    docker("service", "create", "--detach", "--name", PROXY_STANDIN, BUSYBOX, "sleep", "86400");
+    docker("run", "--detach", "--name", PROXY_STANDIN, BUSYBOX, "sleep", "86400");
   }, SETTLE_TIMEOUT_MS);
 
   afterAll(async () => {
@@ -175,7 +150,7 @@ describe.skipIf(!enabled)("going back to an earlier version, on real Docker", ()
       const action = await api<{ id: string }>(`/retained-volumes/${name}`, "DELETE", { confirm: name });
       await waitForAction(action.id);
     }
-    docker("service", "rm", PROXY_STANDIN);
+    docker("rm", "--force", PROXY_STANDIN);
     expect(projectLeftovers(docker, project)).toEqual([]);
   }, SETTLE_TIMEOUT_MS);
 

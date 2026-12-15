@@ -19,6 +19,7 @@
     "redirects": "Redirects",
     "scripts": "Scripts",
     "security": "Security",
+    "vulnerabilities": "Vulnerabilities",
     "resources": "Resources",
     "maintenance": "Maintenance",
     "storage": "Storage",
@@ -165,7 +166,7 @@
     "name": "Name",
     "submit": "Save",
     "done": "Service is now {{name}}",
-    "projectHint": "The project it moves to."
+    "projectHint": "The project it moves to. Its deployment and IDE tokens, and the key or token of a box's Git repository, stay behind."
   },
   "notes": {
     "title": "Notes",
@@ -219,5 +220,9 @@
     "pendingHint": "Saved settings the running version does not have yet. They arrive with the next deploy. Click to see them.",
     "silent": "Not answering",
     "silentHint": "Its tasks are running, but nothing answered on its port at the last deployment. A started container does not prove the app works."
+  },
+  "liveAction": {
+    "queued": "Waiting for this service's other work to finish.",
+    "logFailed": "The output couldn't be opened"
   }
 }

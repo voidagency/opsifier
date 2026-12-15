@@ -1,0 +1,56 @@
+{
+  "badge": {
+    "expires": "Expires {{when}}",
+    "hint": "Removed on {{date}} with its services. Volumes and backups stay.",
+    "hintWithVolumes": "Removed on {{date}} with its services and their volumes. Backups stay.",
+    "removing": "Being removed",
+    "removingHint": "Its date, {{date}}, has passed: its services are being removed.",
+    "blocked": "Removal held up"
+  },
+  "settings": {
+    "title": "Expiry",
+    "description": "An ephemeral project is removed on its date, with its services. Backups always stay at their destination.",
+    "stays": "This project stays until someone deletes it.",
+    "goes": "Removed on {{date}} ({{when}}), with its services. The volumes they kept stay, under Monitor, Storage.",
+    "goesWithVolumes": "Removed on {{date}} ({{when}}), with its services and the volumes they kept.",
+    "removing": "Its date, {{date}}, has passed: the panel is removing its services, then the project.",
+    "blocked": "Held up: {{reason}} The panel tries again every minute.",
+    "adminOnly": "Only an administrator can change this date.",
+    "removeIn": "Remove it",
+    "moveTo": "Move the date to",
+    "inDays_one": "In {{count}} day",
+    "inDays_other": "In {{count}} days",
+    "custom": "On a date…",
+    "date": "Date and time",
+    "pickDate": "Pick a date and a time.",
+    "deleteVolumes": "Delete the volumes of its services too",
+    "deleteVolumesHint": "Their data can't be brought back afterwards, except from a backup.",
+    "makeEphemeral": "Make it ephemeral",
+    "saveDate": "Save the date",
+    "keep": "Keep it",
+    "saved": "Expiry date saved",
+    "cleared": "This project now stays",
+    "whenHint": "Counted from now. A day before, the notification channels say so.",
+    "dateHint": "In your own time zone, from 15 minutes to a year ahead."
+  },
+  "create": {
+    "ephemeral": "Ephemeral project",
+    "ephemeralHint": "For a preview or a test: it is removed on its own, with its services, after the time you choose.",
+    "removeIn": "Remove it"
+  },
+  "gate": {
+    "title": "Capacity for ephemeral projects",
+    "description": "Above these limits, no ephemeral project is created and none of their services is deployed. Permanent projects are never held back.",
+    "enabled": "Hold ephemeral projects back when the server is busy",
+    "enabledHint": "A figure that can't be read holds nothing back.",
+    "memoryPercent": "Memory (%)",
+    "cpuPercent": "CPU (%)",
+    "diskPercent": "Disk (%)",
+    "readings": "Now: memory {{memory}}, CPU {{cpu}}, disk {{disk}}.",
+    "noReadings": "No recent figures: nothing is held back.",
+    "refusing": "Ephemeral projects are held back right now: a figure is over its limit.",
+    "save": "Save",
+    "saved": "Limits saved",
+    "limitHint": "From 10 to 100."
+  }
+}

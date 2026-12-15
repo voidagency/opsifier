@@ -1,12 +1,14 @@
 import { execFileSync } from "node:child_process";
 import type { BoxDetail, BoxProcessesStatus } from "@opsifier/contract";
-import { boxModuleIds } from "@opsifier/contract";
+import { boxModuleIds, boxPresets } from "@opsifier/contract";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { e2ePanel } from "../../testing/e2e-panel";
 import { boxModuleFixtures } from "./box.fixtures";
 
 /**
- * Every declared module, built and run on a real daemon in a Docker-in-Docker sandbox, through the
- * panel's API. Run it against a panel using the sandbox:
+ * Every declared module and preset, built and run on a real daemon in a Docker-in-Docker sandbox,
+ * through the panel's API. Each runtime costs its image: `-t` picks some. Run it against a panel using
+ * the sandbox:
  *
  *   OPSIFIER_E2E=1 OPSIFIER_E2E_URL=http://127.0.0.1:3418 OPSIFIER_E2E_DOCKER_HOST=tcp://127.0.0.1:23818 \
  *   OPSIFIER_E2E_EMAIL=... OPSIFIER_E2E_PASSWORD=... \
@@ -20,28 +22,7 @@ const POLL_MS = 500;
 const SETTLE_TIMEOUT_MS = 120_000;
 const FIXTURE_TIMEOUT_MS = 600_000;
 
-let cookie = "";
-
-async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
-  const response = await fetch(`${BASE}${path}`, {
-    method,
-    headers: {
-      cookie,
-      origin: new URL(BASE).origin,
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const setCookie = response.headers.get("set-cookie");
-  if (setCookie !== null) {
-    cookie = setCookie.split(";", 1)[0] ?? "";
-  }
-  const text = await response.text();
-  if (!response.ok) {
-    throw new Error(`${method} ${path}: ${response.status} ${text}`);
-  }
-  return (text === "" ? undefined : JSON.parse(text)) as T;
-}
+const { api, signIn } = e2ePanel(BASE);
 
 interface Finished {
   status: string;
@@ -131,12 +112,33 @@ function runningContainer(name: string): string {
   );
 }
 
+/** What a box answers on its own port, asked from inside it. */
+function answerOf(container: string, path: string): { status: number; body: string } {
+  const script = 'curl -sS -w "\\n%{http_code}" "http://127.0.0.1:$PORT$0"';
+  const output = docker("exec", container, "sh", "-c", script, path);
+  const end = output.lastIndexOf("\n");
+  return { status: Number(output.slice(end + 1)), body: output.slice(0, end) };
+}
+
+/** Tells how it was asked, with which limits, and whether the box's variables open its database. */
+const PHP_PAGE = `<?php
+$database = new PDO(
+  sprintf("pgsql:host=%s;port=%s;dbname=%s", getenv("DB_HOST"), getenv("DB_PORT"), getenv("DB_NAME")),
+  getenv("DB_USER"),
+  getenv("DB_PASSWORD"),
+);
+echo json_encode([
+  "script" => $_SERVER["SCRIPT_NAME"],
+  "path" => $_SERVER["PATH_INFO"],
+  "query" => $_SERVER["QUERY_STRING"],
+  "limits" => array_map("ini_get", ["memory_limit", "upload_max_filesize", "post_max_size", "max_execution_time"]),
+  "database" => $database->query("SELECT 1 + 1")->fetchColumn(),
+]);
+`;
+
 describe.skipIf(!enabled)("a box, on real Docker", () => {
   beforeAll(async () => {
-    await api("/auth/login", "POST", {
-      email: process.env.OPSIFIER_E2E_EMAIL,
-      password: process.env.OPSIFIER_E2E_PASSWORD,
-    });
+    await signIn();
     await api("/projects", "POST", { name: project });
   });
 
@@ -147,7 +149,7 @@ describe.skipIf(!enabled)("a box, on real Docker", () => {
       await waitForAction(action.id);
     }
     await api(`/projects/${project}`, "DELETE", { confirm: project });
-  });
+  }, FIXTURE_TIMEOUT_MS);
 
   it.each(boxModuleIds.map((id) => [id]))(
     "%s: builds, runs its process, restarts it and keeps its workspace",
@@ -192,6 +194,76 @@ describe.skipIf(!enabled)("a box, on real Docker", () => {
       const rebuilt = await deploy(name, { force: true });
       expect(rebuilt).toMatchObject({ status: "succeeded", error: null });
       expect(await files.read("kept.txt")).toBe(`written before the first build of ${id}`);
+    },
+    FIXTURE_TIMEOUT_MS,
+  );
+
+  it.each(boxPresets.map(({ id, starterFiles }) => [id, starterFiles] as const))(
+    "the %s preset answers on its port, as it comes",
+    async (id, starterFiles) => {
+      const name = `preset-${id}`;
+      await api(`/projects/${project}/box`, "POST", { name, preset: id });
+      if (Object.keys(starterFiles).length === 0) {
+        // This preset waits for a repository, so here is all of it.
+        await (await ide(name)).write("web/index.php", '<?php echo "It works";');
+      }
+      expect(await deploy(name)).toMatchObject({ status: "succeeded", error: null });
+
+      const container = runningContainer(name);
+      const body = await until(async () => {
+        const answer = answerOf(container, "/");
+        return answer.status === 200 ? answer.body : undefined;
+      }, "an answer");
+      expect(body).toContain("It works");
+    },
+    FIXTURE_TIMEOUT_MS,
+  );
+
+  it(
+    "serves a PHP site behind the web server, with the database made along with it",
+    async () => {
+      const name = "php";
+      await api(`/projects/${project}/box`, "POST", {
+        name,
+        preset: "drupal",
+        database: { engine: "postgres", name: "php-db" },
+      });
+      const { services } = await api<{
+        services: Array<{ name: string; activeAction: { id: string } | null }>;
+      }>(`/projects/${project}`);
+      const database = services.find((service) => service.name === "php-db")?.activeAction;
+      expect(await waitForAction(database?.id ?? "none")).toMatchObject({ status: "succeeded" });
+      const files = await ide(name);
+      await files.write("web/index.php", PHP_PAGE);
+      await files.write("web/.env", "SECRET=kept");
+      await files.write("web/.git/hook.php", '<?php echo "never run";');
+      await files.write("web/robots.txt", "User-agent: *");
+      expect(await deploy(name)).toMatchObject({ status: "succeeded", error: null });
+
+      const container = runningContainer(name);
+      const asked = { script: "/index.php", path: "", query: "", database: 2 };
+      const limits = ["256M", "64M", "72M", "120"];
+      await until(async () => (answerOf(container, "/").status === 200 ? true : undefined), "an answer");
+      expect(JSON.parse(answerOf(container, "/").body)).toEqual({ ...asked, limits });
+      expect(JSON.parse(answerOf(container, "/news/42?page=2").body)).toEqual({
+        ...asked,
+        limits,
+        query: "page=2",
+      });
+      expect(JSON.parse(answerOf(container, "/index.php/news/42").body)).toEqual({
+        ...asked,
+        limits,
+        path: "/news/42",
+      });
+      expect(answerOf(container, "/robots.txt")).toEqual({ status: 200, body: "User-agent: *" });
+      for (const hidden of ["/.env", "/.git/hook.php", "/missing.php"]) {
+        expect(answerOf(container, hidden).status, hidden).toBe(404);
+      }
+      const { processes } = await statusOf(name);
+      expect(processes.map(({ name: process, state, restarts }) => [process, state, restarts])).toEqual([
+        ["nginx", "running", 0],
+        ["php-fpm", "running", 0],
+      ]);
     },
     FIXTURE_TIMEOUT_MS,
   );

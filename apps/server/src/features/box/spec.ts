@@ -19,6 +19,31 @@ const storedIdeToken = z.object({
 export type StoredIdeToken = z.infer<typeof storedIdeToken>;
 
 /**
+ * The repository the box works on, and what the panel holds to read it and send to it. Both credentials
+ * stay sealed here and are only ever used by the panel: nothing in the box gets to see them.
+ */
+const storedRepository = z.object({
+  url: z.string(),
+  /** Where in the workspace, where `.` is the workspace itself. */
+  folder: z.string().default("."),
+  sshKey: z
+    .object({ sealedPrivateKey: z.string(), publicKey: z.string(), createdAt: z.string() })
+    .nullable()
+    .default(null),
+  token: z
+    .object({ username: z.string(), sealedToken: z.string(), savedAt: z.string() })
+    .nullable()
+    .default(null),
+});
+export type StoredRepository = z.infer<typeof storedRepository>;
+
+export const REPOSITORY_TOKEN_CONTEXT = "box-repository-token";
+
+/** What a box keeps of its repository where its credentials are not to follow: the address alone. */
+export const withoutRepositoryAccess = (repository: StoredRepository | null): StoredRepository | null =>
+  repository === null ? null : { ...repository, sshKey: null, token: null };
+
+/**
  * The `box` field of a service's spec, set only on a box. The rest of the row is the same as an App's:
  * a generated Dockerfile source, the workspace as a named volume, one stop-first task.
  */
@@ -33,6 +58,7 @@ export const storedBox = z.object({
       token: storedIdeToken.nullable().default(null),
     })
     .prefault({}),
+  repository: storedRepository.nullable().default(null),
   /** What the last successful build contains. Null until one has finished. */
   built: boxManifest.nullable().default(null),
   /** Newest first. */

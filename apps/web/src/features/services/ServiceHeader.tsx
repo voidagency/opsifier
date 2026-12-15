@@ -18,6 +18,7 @@ const tabPictograms: Readonly<Record<string, PictogramName>> = {
   redirects: "redirect",
   scripts: "console",
   security: "access",
+  vulnerabilities: "vulnerability",
   resources: "cpu",
   maintenance: "maintenance",
   storage: "volume",
@@ -29,6 +30,8 @@ const tabPictograms: Readonly<Record<string, PictogramName>> = {
   processes: "activity",
   hooks: "webhook",
   ide: "editor",
+  dependencies: "dependency",
+  repository: "git",
 };
 
 export function TabPictogram({ tab }: { tab: string }) {

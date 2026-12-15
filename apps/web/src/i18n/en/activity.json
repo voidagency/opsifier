@@ -23,6 +23,8 @@
       "volume": "Volume backup",
       "restore-database": "Database restore",
       "restore-volume": "Volume restore",
+      "import-database": "SQL import",
+      "import-files": "File import",
       "delete": "Backup deleted",
       "config": "Backup settings changed",
       "server": "Server backup",
@@ -45,7 +47,9 @@
       "create": "Project created",
       "env": "Shared variables changed",
       "destroy": "Project destroyed",
-      "env-reveal": "Shared variables shown"
+      "env-reveal": "Shared variables shown",
+      "duplicate": "Project duplication",
+      "expiry": "Expiry date changed"
     },
     "template": {
       "install": "Template installed",
@@ -76,7 +80,8 @@
       "deploy-settings": "Deploy settings changed",
       "ports": "Published ports changed",
       "trigger": "Deployment trigger changed",
-      "env-reveal": "Variables shown"
+      "env-reveal": "Variables shown",
+      "scan": "Image scan"
     },
     "database": {
       "create": "Database created",
@@ -91,7 +96,8 @@
     },
     "server": {
       "purpose": "Server role changed",
-      "known-host": "Known hosts changed"
+      "known-host": "Known hosts changed",
+      "capacity-gate": "Capacity limits changed"
     },
     "volume": {
       "delete": "Kept volume deleted"
@@ -100,7 +106,15 @@
       "preset": "Box preset applied",
       "process-restart": "Box process restarted",
       "ide-access": "Box IDE access changed",
-      "ide-open": "Box IDE opened"
+      "ide-open": "Box IDE opened",
+      "dependencies-check": "Packages checked",
+      "dependencies-update": "Packages updated",
+      "repository": "Box repository changed",
+      "repository-clone": "Repository cloned into a box",
+      "repository-pull": "Commits pulled into a box",
+      "repository-switch": "Box branch switched",
+      "repository-commit": "Commit made in a box",
+      "repository-push": "Commits pushed from a box"
     },
     "studio": {
       "settings": "Studio settings changed",
@@ -145,7 +159,15 @@
     "starting": "Starting the service",
     "retention": "Forgetting old backups",
     "databases": "Bringing the databases back",
-    "applications": "Redeploying the applications"
+    "applications": "Redeploying the applications",
+    "scan-database": "Fetching the vulnerability database",
+    "scan-export": "Reading the image",
+    "scan": "Looking for vulnerabilities",
+    "copy-volumes": "Copying the volumes",
+    "copy-databases": "Copying the databases",
+    "deploy-copy": "Deploying the copy",
+    "packages-update": "Updating the packages",
+    "packages-check": "Checking the packages"
   },
   "resume": "Deploy again",
   "resumed": "Deployment started"

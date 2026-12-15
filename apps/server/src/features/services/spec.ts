@@ -55,6 +55,8 @@ export const appServiceSpec = z.object({
   box: storedBox.nullable().default(null),
   /** Sealed values and databases this service's environment refers to. Usually from a template. */
   references: storedReferences.prefault({}),
+  /** The services this one is a copy of, the latest last: it goes on answering to their names as well. */
+  copyOf: z.array(z.object({ project: z.string(), service: z.string() })).default([]),
   /** Set when a template created this service. */
   template: storedTemplateRef.nullable().default(null),
   redirects: redirectsSpec,

@@ -5,6 +5,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { DockerDriver, ExecSession } from "../../core/docker";
 
 const HEADER_BYTES = 8;
+/** Of a longer line only the start is kept: MariaDB's client repeats the statement that failed, whole. */
+const MAX_STDERR_LINE_CHARS = 64 * 1024;
 
 /**
  * Splits Docker's exec stream into stdout, which may be gigabytes of a dump, and stderr, which is
@@ -94,7 +96,7 @@ class ExecDemuxer extends Writable {
 
   private feedStderr(data: Buffer): void {
     const lines = (this.stderrPartial + this.decoder.decode(data, { stream: true })).split(/\r?\n/);
-    this.stderrPartial = lines.pop() ?? "";
+    this.stderrPartial = (lines.pop() ?? "").slice(0, MAX_STDERR_LINE_CHARS);
     for (const line of lines) {
       if (line !== "") {
         this.onStderr(line);
@@ -120,7 +122,8 @@ function isFramed(data: Buffer): boolean {
 export interface BinaryExecOptions {
   docker: Pick<DockerDriver, "execAttach">;
   service: string;
-  plan: { command: string[]; env?: string[] };
+  /** `user` is a `uid:gid`. Without one, the process runs as the container's own user. */
+  plan: { command: string[]; env?: string[]; user?: string };
   /** Sent to the process's stdin. Null closes stdin straight away. */
   stdin?: Readable | null;
   /** Receives stdout. Never ended here: the caller decides when its pipeline is done. */
@@ -150,6 +153,7 @@ export async function runBinaryExec(options: BinaryExecOptions): Promise<BinaryE
     command: plan.command,
     env: plan.env,
     tty: false,
+    ...(plan.user === undefined ? {} : { user: plan.user }),
   });
   session.stream.on("error", () => {});
 

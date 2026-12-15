@@ -6,7 +6,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createGzip, gunzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ArchiveRefused, archiveBlocks, readableBlocks, VolumeExtractor } from "./archive";
+import { ArchiveRefused, archiveBlocks, findRefusedEntry, readableBlocks, VolumeExtractor } from "./archive";
 
 let root: string;
 let source: string;
@@ -244,6 +244,22 @@ describe("volume archives", () => {
     await writeFile(join(source, "top.txt"), "x");
     await symlink(destination, join(source, "the-link"));
     await expect(archive()).rejects.toThrow(/the-link is a symbolic link/);
+  });
+
+  it("tells beforehand what it would refuse, and where", async () => {
+    await mkdir(join(source, "vendor/bin"), { recursive: true });
+    await writeFile(join(source, "vendor/tool.php"), "x");
+    expect(await findRefusedEntry(source)).toBeNull();
+    await symlink("../tool.php", join(source, "vendor/bin/tool"));
+    expect(await findRefusedEntry(source)).toEqual({
+      path: "vendor/bin/tool",
+      message: expect.stringMatching(
+        /^vendor\/bin\/tool is a symbolic link, which can't be part of a backup/,
+      ),
+    });
+    // Unknown is not refused: the backup itself is the one to say.
+    expect(await findRefusedEntry(source, AbortSignal.abort())).toBeNull();
+    expect(await findRefusedEntry(join(root, "missing"))).toBeNull();
   });
 
   it("packs a hard link as a plain copy of its file", async () => {

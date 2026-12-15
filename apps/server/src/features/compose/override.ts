@@ -1,8 +1,9 @@
 import { stringify } from "yaml";
 import { DOCKERFILE_FRONTEND } from "../service-tabs/source/build/builders";
 import { composeChildAddress, projectNetworkName, projectProxyNetworkName } from "../services/compile";
-import { idLabel } from "../services/compile/names";
+import { type CopiedFrom, idLabel } from "../services/compile/names";
 import { pullsItsImage } from "./images";
+import { childAddresses } from "./network-names";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -34,6 +35,8 @@ export interface OverrideInput {
   id?: string | null;
   /** The stack's qualified name, which is also its Compose project. */
   qualified: string;
+  /** The stacks this one is a copy of, whose children's addresses its own children answer to as well. */
+  copyOf?: readonly CopiedFrom[];
   children: readonly OverrideChild[];
 }
 
@@ -54,7 +57,8 @@ const buildArgs = (project: string) => ({
  * except that an image the stack does not build is pulled again rather than taken from the store, and
  * a build pulls the images it starts from, with the frontend and the cache namespace the panel gives.
  */
-export function renderComposeOverride({ project, service, id, qualified, children }: OverrideInput): string {
+export function renderComposeOverride(input: OverrideInput): string {
+  const { project, service, id, qualified, copyOf = [], children } = input;
   const services: Record<string, unknown> = {};
   for (const child of children) {
     services[child.name] = {
@@ -70,7 +74,7 @@ export function renderComposeOverride({ project, service, id, qualified, childre
         ? {
             networks: {
               ...(child.declaresNetworks ? {} : { default: {} }),
-              [PROJECT_NETWORK_KEY]: { aliases: [composeChildAddress(qualified, child.name)] },
+              [PROJECT_NETWORK_KEY]: { aliases: childAddresses(qualified, child.name, copyOf) },
               [PROXY_NETWORK_KEY]: { aliases: [composeChildAddress(qualified, child.name)] },
             },
           }

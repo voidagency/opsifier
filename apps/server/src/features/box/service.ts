@@ -5,9 +5,11 @@ import {
   BOX_RUN_AS,
   BOX_WORKSPACE_PATH,
   BOX_WORKSPACE_VOLUME,
+  type BoxDatabaseEngine,
   type BoxDetail,
   type BoxHooks,
   type BoxModulesConfig,
+  type BoxPreset,
   type BoxPresetId,
   type BoxProcess,
   boxModuleIssues,
@@ -16,11 +18,15 @@ import {
   type ServiceDetail,
 } from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
-import { badRequest, conflict, notFound } from "../../core/errors";
+import { AppError, badRequest, conflict, notFound } from "../../core/errors";
 import { requireHostAccessFor, requireHostAccessNow } from "../access/guard";
 import type { Access } from "../access/rules";
 import { seedWorkspaceFiles } from "../box-ide/confined";
+import { type DatabaseRecord, prepareDatabaseSpec, startDatabase } from "../databases/service";
+import { assertCapacityAllows } from "../project-expiry/capacity";
 import { assignDefaultDomain } from "../service-tabs/domains/service";
+import { networkNames } from "../services/compile/names";
+import { openEnv, sealEnv } from "../services/env-store";
 import { assertNameFreeInDocker } from "../services/ownership";
 import { findService, insertService, type ServiceRecord, saveServiceSpec } from "../services/repo";
 import {
@@ -35,9 +41,11 @@ import {
   writeProxyConfig,
 } from "../services/service";
 import { type AppServiceSpec, appServiceSpec } from "../services/spec";
+import { databaseReference, databaseVariables } from "./database";
 import { renderBoxDockerfile } from "./dockerfile";
 import { boxChanges, boxManifestOf } from "./manifest";
 import { type StoredBox, storedBox } from "./spec";
+import { primaryAddress, withStarters, withVariables } from "./starters";
 
 export type BoxRecord = ServiceRecord & { spec: AppServiceSpec & { box: StoredBox } };
 
@@ -128,22 +136,67 @@ export function getBoxDetail(deps: AppDeps, target: ServiceTarget): BoxDetail {
   };
 }
 
-function initialBox(presetId: BoxPresetId | null): { box: StoredBox; starterFiles: Record<string, string> } {
-  if (presetId === null) {
-    return { box: storedBox.parse({}), starterFiles: {} };
+/** A name no service of the project has, or answers to, and that Docker runs nothing under. */
+async function assertNameUsable(deps: AppDeps, target: ServiceTarget): Promise<void> {
+  assertNameFits(target.projectName, target.serviceName);
+  if (findService(deps.db, target.projectName, target.serviceName) !== undefined) {
+    throw conflict("service_exists", "A service with this name already exists.", {
+      name: "This name is taken in this project",
+    });
   }
-  const preset = boxPreset(presetId);
-  return {
-    box: storedBox.parse({
-      modules: preset.modules,
-      processes: preset.processes,
-      hooks: preset.hooks,
-      preset: preset.id,
-    }),
-    starterFiles: { ...preset.starterFiles },
-  };
+  assertAddressFree(deps, target);
+  await assertNameFreeInDocker(deps, target);
 }
 
+interface PlannedDatabase {
+  target: ServiceTarget;
+  engine: BoxDatabaseEngine;
+  spec: DatabaseRecord["spec"];
+}
+
+const addressesOf = ({ projectName, serviceName }: ServiceTarget): string[] => [
+  ...networkNames(projectName, serviceName),
+  serviceName,
+];
+
+/** The database to make with a box: its name checked against the box's too, its credentials generated. */
+async function planDatabase(
+  deps: AppDeps,
+  box: ServiceTarget,
+  { engine, name }: NonNullable<CreateBoxRequest["database"]>,
+): Promise<PlannedDatabase> {
+  const target = { projectName: box.projectName, serviceName: name };
+  try {
+    if (addressesOf(target).some((address) => addressesOf(box).includes(address))) {
+      throw conflict("address_taken", "The box and its database can't answer to the same name.", {
+        name: "The box already answers to this name",
+      });
+    }
+    await assertNameUsable(deps, target);
+    // It deploys at once, so what would refuse that has to be asked before anything exists.
+    assertCapacityAllows(deps, box.projectName);
+    return { target, engine, spec: await prepareDatabaseSpec(deps, box.projectName, { engine, name }) };
+  } catch (error) {
+    if (!(error instanceof AppError) || error.fields?.name === undefined) {
+      throw error;
+    }
+    // The form has a field for each of the two names, and this is about the second.
+    throw new AppError(error.status, error.code, error.message, { "database.name": error.fields.name });
+  }
+}
+
+/** What a preset sets a box to contain and run. */
+const settingsOf = ({ id, modules, processes, hooks }: BoxPreset) => ({
+  modules,
+  processes,
+  hooks,
+  preset: id,
+});
+
+/**
+ * Creates a box, and the database it was asked with, or neither. Nothing of the box is built or run
+ * until someone deploys it. Its database has nothing left to set up, so it deploys straight away.
+ */
 export async function createBox(
   deps: AppDeps,
   projectName: string,
@@ -151,33 +204,53 @@ export async function createBox(
   actorEmail: string | undefined,
 ): Promise<ServiceDetail> {
   const target = { projectName, serviceName: request.name };
-  requireProject(deps, projectName);
-  assertNameFits(projectName, request.name);
-  assertRoomForServices(deps, projectName);
-  if (findService(deps.db, projectName, request.name) !== undefined) {
-    throw conflict("service_exists", "A service with this name already exists.", {
-      name: "This name is taken in this project",
-    });
-  }
-  assertAddressFree(deps, target);
-  await assertNameFreeInDocker(deps, target);
+  const project = requireProject(deps, projectName);
+  assertRoomForServices(deps, projectName, request.database == null ? 1 : 2);
+  await assertNameUsable(deps, target);
+  const database = request.database == null ? null : await planDatabase(deps, target, request.database);
 
-  const { box, starterFiles } = initialBox(request.preset ?? null);
+  const preset = request.preset == null ? null : boxPreset(request.preset);
+  const box = storedBox.parse(preset === null ? {} : settingsOf(preset));
   const now = new Date(deps.now());
-  const spec = appServiceSpec.parse({
+  const initial = appServiceSpec.parse({
     box,
     source: { type: "dockerfile", dockerfile: renderBoxDockerfile(box) },
     mounts: [{ type: "volume", name: BOX_WORKSPACE_VOLUME, mountPath: BOX_WORKSPACE_PATH }],
     // One task at a time: two running at once would both be writing to the same workspace.
     deploy: { replicas: 1, zeroDowntime: false, tiniInit: true },
+    ...(database === null
+      ? {}
+      : {
+          references: databaseReference(database.target.serviceName),
+          sealedEnv: sealEnv(
+            deps,
+            withVariables(
+              "",
+              databaseVariables(projectName, database.target.serviceName, database.spec.database),
+            ),
+          ),
+        }),
   });
-  deps.db.transaction((tx) => {
-    insertService(tx, projectName, request.name, "box", spec, now);
+  const spec = deps.db.transaction((tx) => {
+    if (database !== null) {
+      insertService(tx, projectName, database.target.serviceName, database.engine, database.spec, now);
+    }
+    insertService(tx, projectName, request.name, "box", initial, now);
     assignDefaultDomain(deps, tx, target, now);
+    if (preset === null) {
+      return initial;
+    }
+    // A preset's variables may hold the box's address, which it only has now.
+    const started = withStarters(deps, initial, preset, {
+      projectEnv: openEnv(deps, project.sealedEnv),
+      address: primaryAddress(tx, target, true),
+    });
+    saveServiceSpec(tx, projectName, request.name, started.spec, now);
+    return started.spec;
   });
 
   await mkdir(serviceDir(deps, projectName, request.name), { recursive: true, mode: 0o700 });
-  await seedWorkspaceFiles(await ensureWorkspace(deps, target), starterFiles);
+  await seedWorkspaceFiles(await ensureWorkspace(deps, target), preset?.starterFiles ?? {});
   await writeProxyConfig(deps, target, spec);
 
   deps.actions.record({
@@ -186,6 +259,9 @@ export async function createBox(
     ...target,
     actorEmail,
   });
+  if (database !== null) {
+    await startDatabase(deps, database.target, actorEmail);
+  }
   return getServiceDetail(deps, target);
 }
 
@@ -234,9 +310,26 @@ export function saveBoxHooks(
   return getBoxDetail(deps, target);
 }
 
+const counted = (count: number, noun: string): string[] =>
+  count === 0 ? [] : [`${count} ${noun}${count === 1 ? "" : "s"}`];
+
+/** `, adding 1 starter file, 7 scripts and 1 variable`, or nothing when nothing was. */
+function additions(files: number, scripts: number, variables: number): string {
+  const parts = [
+    ...counted(files, "starter file"),
+    ...counted(scripts, "script"),
+    ...counted(variables, "variable"),
+  ];
+  const last = parts.pop();
+  if (last === undefined) {
+    return "";
+  }
+  return `, adding ${parts.length === 0 ? last : `${parts.join(", ")} and ${last}`}`;
+}
+
 /**
- * Replaces what a box is set to contain, and nothing it already holds: the workspace is only ever added
- * to, where no file of the same name exists. Like any setting, it reaches the box at the next deploy.
+ * Replaces what a box is set to contain, and nothing it already holds: files, scripts and variables are
+ * only ever added, where nothing has their name. Like any setting, it reaches the box at the next deploy.
  */
 export async function applyBoxPreset(
   deps: AppDeps,
@@ -249,17 +342,23 @@ export async function applyBoxPreset(
   await requireHostAccessNow(deps, access, target, requireBox(deps, target));
   const preset = boxPreset(presetId);
   const directory = await ensureWorkspace(deps, target);
-  const added = await seedWorkspaceFiles(directory, preset.starterFiles);
-  saveBox(deps, target, (box) => ({
-    ...box,
-    modules: preset.modules,
-    processes: preset.processes,
-    hooks: preset.hooks,
-    preset: preset.id,
-  }));
+  const files = await seedWorkspaceFiles(directory, preset.starterFiles);
+
+  const record = requireBox(deps, target);
+  const { spec, scripts, variables } = withStarters(deps, record.spec, preset, {
+    projectEnv: openEnv(deps, requireProject(deps, target.projectName).sealedEnv),
+    address: primaryAddress(deps.db, target, record.spec.envInterpolation),
+  });
+  saveServiceSpec(
+    deps.db,
+    target.projectName,
+    target.serviceName,
+    { ...spec, ...withDockerfile(record, { ...record.spec.box, ...settingsOf(preset) }) },
+    new Date(deps.now()),
+  );
   deps.actions.record({
     type: "box.preset",
-    title: `Apply the ${preset.id} preset to ${target.projectName}/${target.serviceName}${added > 0 ? `, adding ${added} starter file${added === 1 ? "" : "s"}` : ""}`,
+    title: `Apply the ${preset.id} preset to ${target.projectName}/${target.serviceName}${additions(files, scripts, variables)}`,
     ...target,
     actorEmail,
   });

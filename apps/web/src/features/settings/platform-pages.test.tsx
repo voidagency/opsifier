@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import "../../testing/browser-stubs";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { actionsTopic } from "@opsifier/contract";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { installFakeServer, renderApp, resetApp, SIGNED_IN, withStatus } from "../../testing/appHarness";
 
@@ -145,7 +146,7 @@ describe("general settings", () => {
     dailyCleanup: true,
     releasesKept: 5,
     panel: { version: "1.0.0", managed: true },
-    proxy: { state: "running" },
+    proxy: { state: "running", restartNeeded: false },
     docker: {
       available: true,
       version: "29.1.0",
@@ -169,6 +170,24 @@ describe("general settings", () => {
     "GET /server/letsencrypt-email": { email: "admin@example.com" },
   };
 
+  const RESTART = {
+    id: "a1",
+    type: "proxy.restart",
+    title: "Restart the proxy: requested by hand",
+    status: "queued",
+    phase: null,
+    projectName: null,
+    serviceName: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    startedAt: null,
+    finishedAt: null,
+    error: null,
+    hasLog: true,
+    actorEmail: "admin@example.com",
+    origin: "session",
+    originDetail: null,
+  };
+
   it("shows the state strip and the read-only domains", async () => {
     installFakeServer(routes);
     renderApp("/settings/server/general");
@@ -176,6 +195,38 @@ describe("general settings", () => {
     expect(await screen.findByDisplayValue("panel.203.0.113.10.sslip.io")).toBeTruthy();
     expect((screen.getByDisplayValue("panel.203.0.113.10.sslip.io") as HTMLInputElement).readOnly).toBe(true);
     expect(await screen.findByDisplayValue("admin@example.com")).toBeTruthy();
+  });
+
+  it("offers to restart a Traefik that runs with earlier settings, until it has", async () => {
+    let restartNeeded = true;
+    const server = installFakeServer({
+      ...routes,
+      "GET /server/overview": () => ({ ...OVERVIEW, proxy: { state: "running", restartNeeded } }),
+      "POST /server/proxy/restart": RESTART,
+    });
+    const app = renderApp("/settings/server/general");
+    const notice = await screen.findByText(/Traefik still runs with earlier settings/);
+
+    fireEvent.click(screen.getByRole("button", { name: "Restart Traefik" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.change(dialog.getByRole("textbox"), { target: { value: "proxy" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Restart" }));
+    await waitFor(() =>
+      expect(server.calls.find((call) => call.path === "/server/proxy/restart")?.body).toEqual({
+        confirm: "proxy",
+      }),
+    );
+
+    restartNeeded = false;
+    app.emit(actionsTopic, { ...RESTART, status: "succeeded", finishedAt: "2026-01-01T00:00:05.000Z" });
+    await waitFor(() => expect(notice.isConnected).toBe(false));
+  });
+
+  it("says nothing of Traefik's settings when it runs with the current ones", async () => {
+    installFakeServer(routes);
+    renderApp("/settings/server/general");
+    await screen.findByText(/Uptime: 1 days/);
+    expect(screen.queryByText(/earlier settings/)).toBeNull();
   });
 
   it("says what the daily cleanup does beside its switch", async () => {

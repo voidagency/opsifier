@@ -5,18 +5,19 @@ import {
   type BoxModuleChoice,
   type BoxModuleDefinition,
   type BoxModuleId,
-  type BoxModulesConfig,
   type BoxPresetId,
   boxMatrix,
   boxModuleIds,
   boxModuleIssues,
+  boxModulesConfig,
   boxPresets,
+  PHP_SETTING_BOUNDS,
 } from "@opsifier/contract";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatRelativeTime } from "../../../../lib/format";
-import { errorMessage } from "../../../../lib/forms";
+import { errorMessage, showFirstProblem } from "../../../../lib/forms";
 import {
   Button,
   ConfirmDialog,
@@ -49,6 +50,30 @@ import { boxApi, boxQuery } from "../../../box/api";
 import { serviceKey, useServiceParams } from "../../api";
 
 type ModuleState = "built" | "waiting" | "off";
+
+type PhpLimit = keyof typeof PHP_SETTING_BOUNDS;
+const phpLimits = Object.keys(PHP_SETTING_BOUNDS) as PhpLimit[];
+
+/** What is on screen. PHP's limits are the text typed for them, which may not be a number yet. */
+type PhpDraft = BoxModuleChoice & { settings: Record<PhpLimit, string> | null };
+type ModulesDraft = Omit<BoxDetail["modules"], "php"> & { php: PhpDraft | null };
+
+const limitsAsText = (limits: Record<PhpLimit, number>): Record<PhpLimit, string> => ({
+  memoryMb: String(limits.memoryMb),
+  uploadMb: String(limits.uploadMb),
+  requestSeconds: String(limits.requestSeconds),
+});
+
+const phpOwnLimits = limitsAsText({
+  memoryMb: PHP_SETTING_BOUNDS.memoryMb.phpDefault,
+  uploadMb: PHP_SETTING_BOUNDS.uploadMb.phpDefault,
+  requestSeconds: PHP_SETTING_BOUNDS.requestSeconds.phpDefault,
+});
+
+const draftOf = ({ php, ...others }: BoxDetail["modules"]): ModulesDraft => ({
+  ...others,
+  php: php === null ? null : { ...php, settings: php.settings === null ? null : limitsAsText(php.settings) },
+});
 
 const visualOf = (state: ModuleState): VisualState =>
   state === "built" ? "running" : state === "waiting" ? "degraded" : "stopped";
@@ -120,28 +145,76 @@ function Extensions({
   );
 }
 
+/** What PHP may use per request: its own limits, or three numbers that start from them. */
+function PhpLimits({
+  limits,
+  errors,
+  onChange,
+}: {
+  limits: PhpDraft["settings"];
+  errors: Record<string, string>;
+  onChange: (next: PhpDraft["settings"]) => void;
+}) {
+  const { t } = useTranslation("service-box-modules");
+  return (
+    <div className="grid gap-3">
+      <Switch
+        label={t("limits.label")}
+        hint={t("limits.hint", phpOwnLimits)}
+        checked={limits !== null}
+        onCheckedChange={(on) => onChange(on ? phpOwnLimits : null)}
+      />
+      {limits !== null && (
+        <div className="grid items-start gap-4 sm:grid-cols-3">
+          {phpLimits.map((name) => {
+            const { min, max } = PHP_SETTING_BOUNDS[name];
+            return (
+              <Field
+                key={name}
+                label={t(`limits.${name}.label`)}
+                hint={t(`limits.${name}.hint`, { min, max })}
+                error={errors[`php.settings.${name}`]}
+              >
+                <Input
+                  mono
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={limits[name]}
+                  onChange={(event) => onChange({ ...limits, [name]: event.currentTarget.value.trim() })}
+                />
+              </Field>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ModuleRow({
   definition,
   draft,
   detail,
-  error,
+  errors,
   onToggle,
   onChoose,
   onDocumentRoot,
 }: {
   definition: BoxModuleDefinition;
-  draft: BoxModulesConfig;
+  draft: ModulesDraft;
   detail: BoxDetail;
-  error: string | undefined;
+  errors: Record<string, string>;
   onToggle: (enabled: boolean) => void;
-  onChoose: (next: BoxModuleChoice) => void;
+  onChoose: (next: BoxModuleChoice | PhpDraft) => void;
   onDocumentRoot: (value: string) => void;
 }) {
   const { t } = useTranslation("service-box-modules");
   const { id } = definition;
   const enabled = draft[id] !== null;
   const state = moduleState(id, detail, enabled);
-  const choice = id === "nginx" ? null : (draft[id] as BoxModuleChoice | null);
+  const choice = id === "nginx" ? null : draft[id];
+  const php = id === "php" ? draft.php : null;
+  const error = errors[`${id}.version`] ?? errors[`${id}.extensions`];
   const pin = definition.versions.find(
     (candidate) => candidate.version === (choice?.version ?? definition.defaultVersion),
   )?.pin;
@@ -172,6 +245,7 @@ function ModuleRow({
                   aria-label={t("versionOf", { name: t(`modules.${id}.name`) })}
                   onValueChange={(version) =>
                     onChoose({
+                      ...choice,
                       version,
                       extensions: choice.extensions.filter((name) => {
                         const extension = definition.extensions.find((candidate) => candidate.id === name);
@@ -192,7 +266,12 @@ function ModuleRow({
             </div>
           )}
           {id === "nginx" && draft.nginx !== null && (
-            <Field label={t("documentRoot")} hint={t("documentRootHint")} className="max-w-sm">
+            <Field
+              label={t("documentRoot")}
+              hint={t("documentRootHint")}
+              error={errors["nginx.documentRoot"]}
+              className="max-w-sm"
+            >
               <Input
                 mono
                 value={draft.nginx.documentRoot}
@@ -208,6 +287,13 @@ function ModuleRow({
               <Extensions definition={definition} choice={choice} onChange={onChoose} />
             </div>
           )}
+          {php !== null && (
+            <PhpLimits
+              limits={php.settings}
+              errors={errors}
+              onChange={(settings) => onChoose({ ...php, settings })}
+            />
+          )}
           {error !== undefined && <FormBanner>{error}</FormBanner>}
         </div>
       )}
@@ -218,17 +304,18 @@ function ModuleRow({
 function ModulesForm({ detail, project, service }: { detail: BoxDetail; project: string; service: string }) {
   const { t } = useTranslation(["service-box-modules", "common"]);
   const queryClient = useQueryClient();
-  const [draft, setDraft] = useState<BoxModulesConfig>(detail.modules);
+  const [draft, setDraft] = useState(() => draftOf(detail.modules));
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [banner, setBanner] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const rows = useRef<HTMLUListElement>(null);
   const counts = countStates(
     boxMatrix.map((definition) =>
       visualOf(moduleState(definition.id, detail, detail.modules[definition.id] !== null)),
     ),
   );
 
-  const changeModule = (id: BoxModuleId, value: BoxModuleChoice | BoxModulesConfig["nginx"]) => {
+  const changeModule = (id: BoxModuleId, value: ModulesDraft[BoxModuleId]) => {
     setDraft((current) => ({ ...current, [id]: value }));
     setFieldErrors({});
   };
@@ -239,20 +326,37 @@ function ModulesForm({ detail, project, service }: { detail: BoxDetail; project:
     } else if (definition.id === "nginx") {
       changeModule("nginx", { documentRoot: "public" });
     } else {
-      changeModule(definition.id, { version: definition.defaultVersion, extensions: [] });
+      const choice = { version: definition.defaultVersion, extensions: [] };
+      changeModule(definition.id, definition.id === "php" ? { ...choice, settings: null } : choice);
     }
   };
 
+  /** The contract's own wording is English, so what can be mistyped here has its words here. */
+  const wordsFor = (field: string, message: string): string => {
+    const limit = phpLimits.find((name) => field === `php.settings.${name}`);
+    if (limit !== undefined) {
+      const { min, max } = PHP_SETTING_BOUNDS[limit];
+      return t("limits.outside", { min, max });
+    }
+    return field === "nginx.documentRoot" ? t("documentRootInvalid") : message;
+  };
+
   const save = async () => {
-    const issues = boxModuleIssues(draft);
-    if (issues.length > 0) {
-      setFieldErrors(Object.fromEntries(issues.map(({ field, message }) => [field, message])));
+    const checked = boxModulesConfig.safeParse(draft);
+    const problems = checked.success
+      ? boxModuleIssues(checked.data)
+      : checked.error.issues.map(({ path, message }) => ({ field: path.join("."), message }));
+    if (!checked.success || problems.length > 0) {
+      setFieldErrors(
+        Object.fromEntries(problems.map(({ field, message }) => [field, wordsFor(field, message)])),
+      );
+      showFirstProblem(rows.current);
       return;
     }
     setSaving(true);
     setBanner(null);
     try {
-      await boxApi.saveModules(project, service, draft);
+      await boxApi.saveModules(project, service, checked.data);
       await queryClient.invalidateQueries({ queryKey: serviceKey(project, service) });
       toast.success(t("saved"));
     } catch (error) {
@@ -273,14 +377,14 @@ function ModulesForm({ detail, project, service }: { detail: BoxDetail; project:
       {detail.issues.map((issue) => (
         <FormBanner key={issue.field}>{issue.message}</FormBanner>
       ))}
-      <ul className="border-t">
+      <ul ref={rows} className="border-t">
         {boxMatrix.map((definition) => (
           <ModuleRow
             key={definition.id}
             definition={definition}
             draft={draft}
             detail={detail}
-            error={fieldErrors[`${definition.id}.version`] ?? fieldErrors[`${definition.id}.extensions`]}
+            errors={fieldErrors}
             onToggle={(enabled) => toggle(definition, enabled)}
             onChoose={(next) => changeModule(definition.id, next)}
             onDocumentRoot={(documentRoot) => changeModule("nginx", { documentRoot })}

@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import type { Writable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { Redactor } from "./redact";
 
@@ -26,6 +27,11 @@ export interface ToolRequest {
   timeoutMs?: number;
   /** Receives each line of stdout and stderr, with secrets already removed. */
   onLine?: (line: string) => void;
+  /**
+   * Receives stdout as bytes instead, for a program whose output is a file. It is ended with that
+   * output, and the program waits while it catches up. `onLine` and the tail then only see stderr.
+   */
+  stdout?: Writable;
   redact?: Redactor;
 }
 
@@ -128,7 +134,14 @@ export function spawnTool(request: ToolRequest): Promise<ToolResult> {
     };
     const stdout = new LineBuffer(emit);
     const stderr = new LineBuffer(emit);
-    child.stdout.on("data", (chunk: Buffer) => stdout.write(chunk));
+    const bytes = request.stdout;
+    if (bytes === undefined) {
+      child.stdout.on("data", (chunk: Buffer) => stdout.write(chunk));
+    } else {
+      child.stdout.pipe(bytes);
+      // Nobody reads any more: what is left is dropped, or the program would wait for ever.
+      bytes.once("close", () => child.stdout.resume());
+    }
     child.stderr.on("data", (chunk: Buffer) => stderr.write(chunk));
 
     let stopReason: unknown;
@@ -196,7 +209,10 @@ export function spawnTool(request: ToolRequest): Promise<ToolResult> {
       // A straggler holding the pipes open must not keep the caller waiting forever.
       drain = setTimeout(() => {
         killGroup("SIGKILL");
-        child.stdout.destroy();
+        // A slow reader may still be taking the last of the bytes, which must all reach it.
+        if (bytes === undefined || stopReason !== undefined) {
+          child.stdout.destroy();
+        }
         child.stderr.destroy();
       }, DRAIN_MS);
       drain.unref();

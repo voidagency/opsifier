@@ -1,6 +1,6 @@
 # Back up databases and whole servers
 
-Opsifier backs up its managed databases, and the named volumes of apps, to a destination you choose, on a schedule or by hand. This guide sends Postgres, MySQL, MariaDB or MongoDB backups to an S3-compatible bucket, then shows how to download and restore them. The same steps work with the other destinations: a folder on the server, SFTP, FTP, or a cloud drive connected through your own OAuth app.
+Opsifier backs up its managed databases, and the named volumes of apps, to a destination you choose, on a schedule or by hand. This guide sends Postgres, MySQL, MariaDB or MongoDB backups to an S3-compatible bucket, then shows how to download and restore them, and how to bring in a SQL file or an archive made elsewhere. The same steps work with the other destinations: a folder on the server, SFTP, FTP, or a cloud drive connected through your own OAuth app.
 
 > **Early development.** Opsifier is not ready for production yet. Until it is, keep another copy of anything you can't afford to lose.
 
@@ -57,11 +57,51 @@ From the history:
 
 A restore needs the database to be deployed and running, and is refused while other work is in progress on it.
 
+On Postgres, a backup of one database leaves out who owns each table and what other roles may do with it, so that the file can be restored on any server. After a restore, everything belongs to the service's own account. If your apps connect with other roles, give them their rights again, or use a backup of the whole server, which keeps them.
+
 **Restore from a file** takes a backup the panel has no record of, for example one made by another panel: give its path inside the destination, and the manifest next to it is checked before anything changes.
 
 ## Back up volumes too
 
 An app's named volumes are backed up the same way, from its **Storage** tab, under **Volume backups**. Files are read while the app runs, so a copy taken at a busy moment may not be consistent: stop the app first when it has to be exact. A volume restore stops the service only for the moment of the swap, and keeps the old contents in a folder next to the volume until you delete them.
+
+## Import a SQL file made elsewhere
+
+To bring in a database from another server, a hosting company or your own computer, open the database's **Backups** tab and choose **Import a SQL file**. It works with Postgres, MySQL and MariaDB.
+
+1. Make the file for **one database**, as plain SQL, compressed with gzip or not:
+
+   ```bash
+   # Postgres
+   pg_dump --no-owner --no-privileges --file=shop.sql shop
+   # MySQL and MariaDB: the name alone, without --databases
+   mysqldump --single-transaction --result-file=shop.sql shop
+   ```
+
+2. Pick the file, up to 4 GB, or the path of one that is already at a storage provider. Only an administrator can name a file at a storage provider, because the files of every project are there.
+3. Pick the database it goes into. It has to exist already.
+4. Turn on **Empty this database first** when the file only creates tables and the database already holds some. Dumps made by `mysqldump` replace the tables they bring, and leave the others alone.
+5. Type the database's name and choose **Import**.
+
+The panel reads the whole file before anything changes: a file cut short, an archive, or a MySQL file that moves on to another database is refused, with what to do about it. It then takes a safety copy of the database, always, and runs the file. If the file fails or you cancel, the data is put back as it was, and the history shows the line that failed.
+
+The file runs as it is, with the server's administrator account, so import only a file you trust.
+
+If an upload stops after a minute, restart Traefik once, from **Settings, General**: a proxy set up by version 0.27 or earlier keeps its former limit until then.
+
+## Import files into a volume
+
+An app's **Storage** tab has the same for files, under **Volume backups**: **Import files** unpacks an archive into one of the volumes the app is deployed with. It takes zip, tar (also with gzip, bzip2, xz or Zstandard), 7z and rar, up to 4 GB, from your computer or a storage provider.
+
+- **Folder in the volume**: where the files go, such as `web/sites/default/files`. Empty means the volume's root. The dialog shows the path this makes in the container.
+- **Leave out the archive's top folder**: for an archive that holds everything in one folder, when only what is inside is wanted.
+- **Take a safety copy of the volume first**: on unless you turn it off. There is none to take when the folder is empty. A volume that holds a symbolic link, such as a `node_modules` folder, can't be copied: the panel says so before it sends anything, and you can import without a copy if you can do without one.
+
+The files are added next to those that are there. A file of the same name is replaced, nothing is removed, and the app keeps running. An import that stops halfway leaves the files it had written: restore the safety copy to go back.
+
+They belong to whoever owns the folder they go into, which is usually the app, and keep the permissions written in the archive. If that folder belongs to root and the app runs as another user, it can't read what the archive keeps private: the import's log counts those files, and `chown` gives them to the app, from its console if it opens as root, or else from the server's.
+
+The app's image needs a shell and `tar`, which most have.
 
 ## Back up the whole server
 

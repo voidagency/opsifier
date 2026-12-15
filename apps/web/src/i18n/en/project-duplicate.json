@@ -1,0 +1,28 @@
+{
+  "section": {
+    "title": "Duplicate",
+    "description": "A new project with this one's services, ready for a test, a review or a demonstration.",
+    "kept": "Settings, variables, passwords and members come along.",
+    "data": "Databases and volumes are copied as they are at that moment, while this project keeps running.",
+    "left": "The copy gets its own default domains, publishes no ports, and issues its own deploy tokens and webhooks. A box keeps the address of its Git repository, without the key or token that opens it.",
+    "button": "Duplicate this project"
+  },
+  "dialog": {
+    "title": "Duplicate {{name}}",
+    "description": "The copy is a project of its own. Nothing in this one changes.",
+    "name": "Name of the copy",
+    "nameHint": "Lowercase letters, digits and dashes.",
+    "required": "Give the copy a name",
+    "reserved": "This name is reserved",
+    "invalid": "Use lowercase letters, digits and dashes, starting and ending with a letter or digit",
+    "data": "Data",
+    "copy": "Copy the data",
+    "none": "Settings only",
+    "copyHint": "Each database is exported while it runs and each volume is copied. Every database to copy has to be running.",
+    "noneHint": "The copy's databases and volumes start empty.",
+    "deploy": "Deploy the copy",
+    "deployHint": "Starts the services that run here, databases first, once their data is in.",
+    "submit": "Duplicate",
+    "started": "Duplicating into {{name}}"
+  }
+}

@@ -1,0 +1,129 @@
+{
+  "title": "Vulnerabilities",
+  "description": "Known security flaws in the packages of the image this service runs: the system's packages and the libraries your application ships with. The scan reads the image on this server without starting it, and nothing about the image leaves the server.",
+  "scan": "Scan the image",
+  "scanAgain": "Scan again",
+  "scanned": "Scan finished",
+  "scanFailed": "The scan did not finish",
+  "busy": "A scan is already under way.",
+  "unavailable": {
+    "not_deployed": {
+      "title": "Nothing to scan yet",
+      "description": "A scan reads the image this service runs, so it needs a first deployment."
+    },
+    "not_supported": {
+      "title": "This service cannot be scanned",
+      "description": "Only apps and databases can be scanned for now."
+    }
+  },
+  "empty": {
+    "title": "No scan yet",
+    "description": "Scan the image to list the known vulnerabilities of its packages. The first scan also downloads the vulnerability database, so it takes a little longer: about 160 MB, which take 2 GB on the server's disk."
+  },
+  "running": {
+    "title": "Scanning the image"
+  },
+  "severity": {
+    "critical": "Critical",
+    "high": "High",
+    "medium": "Medium",
+    "low": "Low",
+    "unknown": "Unrated"
+  },
+  "counts": {
+    "critical_one": "{{count}} critical",
+    "critical_other": "{{count}} critical",
+    "high_one": "{{count}} high",
+    "high_other": "{{count}} high",
+    "medium_one": "{{count}} medium",
+    "medium_other": "{{count}} medium",
+    "low_one": "{{count}} low",
+    "low_other": "{{count}} low",
+    "unknown_one": "{{count}} unrated",
+    "unknown_other": "{{count}} unrated"
+  },
+  "summary": {
+    "label": "Findings by severity",
+    "fixable_one": "{{count}} finding has a fixed version.",
+    "fixable_other": "{{count}} findings have a fixed version."
+  },
+  "clean": {
+    "title": "No known vulnerabilities",
+    "description": "The scanner knows of no vulnerability in this image's packages. New ones are published every day, so scan again from time to time."
+  },
+  "meta": {
+    "scanned": "Scanned",
+    "image": "Image",
+    "imageId": "Image ID",
+    "system": "System",
+    "database": "Database built",
+    "scanner": "Scanner"
+  },
+  "notices": {
+    "simulated": "These findings are made up: this panel runs on its simulated driver, which reads no image.",
+    "outdated": "The service now runs another image than the one this scan read. Scan again to check the one it runs.",
+    "endOfLife": "{{name}} has reached its end of life and gets no more security fixes. Moving to a supported release removes more than any package update.",
+    "javaSkipped": "Java archives in this image were not read: their vulnerability database is a separate download of about 1 GB.",
+    "omitted_one": "Only the {{kept}} most severe findings are listed. {{count}} more is counted above but not listed.",
+    "omitted_other": "Only the {{kept}} most severe findings are listed. {{count}} more are counted above but not listed."
+  },
+  "filters": {
+    "label": "Narrow the list",
+    "search": "Search an identifier or a package",
+    "kind": "Packages",
+    "kinds": {
+      "all": "All",
+      "os": "System",
+      "library": "Libraries"
+    },
+    "fixable": "Only those with a fix",
+    "count": "{{shown}} of {{total}}",
+    "none": "No finding matches these filters.",
+    "clear": "Clear the filters"
+  },
+  "columns": {
+    "severity": "Severity",
+    "vulnerability": "Vulnerability",
+    "package": "Package",
+    "installed": "Installed",
+    "fixed": "Fixed in",
+    "score": "Score"
+  },
+  "systemPackage": "System package",
+  "systemPackageOf": "System package ({{type}})",
+  "findings": "Findings",
+  "noFix": "No fix yet",
+  "status": {
+    "affected": "No fix yet",
+    "will_not_fix": "Will not be fixed",
+    "fix_deferred": "Fix deferred",
+    "end_of_life": "Out of support",
+    "under_investigation": "Under investigation"
+  },
+  "opensElsewhere": "(opens in a new tab)",
+  "showMore_one": "Show {{count}} more",
+  "showMore_other": "Show {{count}} more",
+  "history": {
+    "title": "Scan history",
+    "description": "The last {{count}} scans are kept, so you can see what a deployment changed.",
+    "columns": {
+      "when": "Scanned",
+      "image": "Image ID",
+      "findings": "Findings",
+      "actions": "Actions"
+    },
+    "shown": "Shown",
+    "show": "Show",
+    "log": "Show the scan's output",
+    "noLog": "This scan's output is no longer kept.",
+    "none": "None"
+  },
+  "past": {
+    "notice": "This is the scan of {{when}}, not the latest.",
+    "back": "Back to the latest scan"
+  },
+  "database": {
+    "fetched": "Vulnerability database from {{repository}}, fetched {{when}}. It is fetched again at most once a day, before a scan.",
+    "never": "Vulnerability database from {{repository}}. The first scan downloads it."
+  }
+}

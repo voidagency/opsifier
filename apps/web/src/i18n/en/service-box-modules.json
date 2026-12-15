@@ -7,6 +7,24 @@
   "pinHint": "Exactly what this version installs.",
   "documentRoot": "Web root",
   "documentRootHint": "A folder inside the workspace, served by the web server.",
+  "documentRootInvalid": "Use a folder inside the workspace, such as public",
+  "limits": {
+    "label": "Set PHP's limits",
+    "hint": "When this is off, PHP keeps its own: {{memoryMb}} MB of memory, files of {{uploadMb}} MB and {{requestSeconds}} seconds per request.",
+    "outside": "Use a whole number from {{min}} to {{max}}",
+    "memoryMb": {
+      "label": "Memory per request (MB)",
+      "hint": "From {{min}} to {{max}}."
+    },
+    "uploadMb": {
+      "label": "Largest file sent (MB)",
+      "hint": "From {{min}} to {{max}}. The web server accepts as much."
+    },
+    "requestSeconds": {
+      "label": "Longest request (seconds)",
+      "hint": "From {{min}} to {{max}}. Commands have no limit."
+    }
+  },
   "extensions": {
     "label": "Extensions",
     "notOn": "Not available on version {{version}}. Works with {{versions}}."

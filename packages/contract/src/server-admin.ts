@@ -53,7 +53,11 @@ export const serverOverview = z.object({
     /** False when the panel does not run as the `opsifier` Swarm service, as in development. */
     managed: z.boolean(),
   }),
-  proxy: z.object({ state: proxyState }),
+  proxy: z.object({
+    state: proxyState,
+    /** It runs with other settings than it would start with now, such as an earlier version's. */
+    restartNeeded: z.boolean(),
+  }),
   docker: dockerEngine,
 });
 export type ServerOverview = z.infer<typeof serverOverview>;

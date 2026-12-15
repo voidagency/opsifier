@@ -29,14 +29,14 @@ const createBoxRoute = createRoute({
   path: "/api/v1/projects/{project}/box",
   tags,
   description:
-    "Creates a box, optionally from a preset. Nothing runs and nothing is built until it is deployed.",
+    "Creates a box, optionally from a preset, which can bring files, scripts and variables of its own. With `database`, a database is created in the same project in the same step and deployed at once, and the box gets it as `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` and `DATABASE_URL`. Nothing of the box is built or run until it is deployed.",
   request: { params: projectPath, body: jsonBody(createBoxRequest) },
   responses: {
     201: jsonResponse(serviceDetail, "The new box."),
     400: invalid,
     401: denied,
     404: missing,
-    409: errorResponse("A service with this name already exists."),
+    409: errorResponse("A service with one of these names already exists."),
   },
 });
 
@@ -53,7 +53,7 @@ const presetRoute = createRoute({
   path: "/api/v1/projects/{project}/services/{service}/box/preset",
   tags,
   description:
-    "Replaces this box's modules, processes and hooks with a preset's. No file in its workspace is changed or removed: only files that don't exist yet are added. Takes effect at the next deploy.",
+    "Replaces this box's modules, processes and hooks with a preset's. The preset's files, scripts and variables are only added, where nothing has the same name: none of this box's own is changed or removed. Takes effect at the next deploy.",
   request: { params: servicePath, body: jsonBody(applyBoxPresetRequest) },
   responses: { 200: detail, 400: invalid, 401: denied, 403: reachRefused, 404: missing },
 });

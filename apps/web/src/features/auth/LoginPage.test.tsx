@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import "../../testing/browser-stubs";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -122,6 +123,32 @@ describe("the login 2FA step", () => {
     await i18n.changeLanguage("fr");
 
     await screen.findByRole("button", { name: "Utiliser plutôt un code de récupération" });
+  });
+});
+
+describe("signing in after too many attempts", () => {
+  it.each([
+    ["en", "Email", "Password", "Sign in", "Too many attempts. Try again in 12 min."],
+    ["fr", "E-mail", "Mot de passe", "Se connecter", "Trop de tentatives. Réessayez dans 12 min."],
+  ])("says how long to wait (%s)", async (language, email, password, submit, sentence) => {
+    await i18n.changeLanguage(language);
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <LoginPage />
+      </QueryClientProvider>,
+    );
+    respond(429, {
+      error: {
+        code: "rate_limited",
+        message: "Too many attempts. Try again in 12 min.",
+        params: { wait: "12 min" },
+      },
+    });
+    fireEvent.change(screen.getByLabelText(email), { target: { value: "a@example.com" } });
+    fireEvent.change(screen.getByLabelText(password), { target: { value: "a password" } });
+    fireEvent.click(screen.getByRole("button", { name: submit }));
+
+    expect(await screen.findByText(sentence)).toBeTruthy();
   });
 });
 

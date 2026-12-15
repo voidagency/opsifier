@@ -233,6 +233,19 @@ export const conceptPictograms = {
       <path d="M12 14V18" {...amber} />
     </>
   ),
+  vulnerability: (
+    <>
+      <path d="M12 2.5L20 5.5V11.5C20 16.2 16.7 19.9 12 21.5C7.3 19.9 4 16.2 4 11.5V5.5Z" />
+      <path d="M12 8V12.5" {...amber} />
+      <circle cx="12" cy="16" r="1.25" {...amberFill} />
+    </>
+  ),
+  dependency: (
+    <>
+      <path d="M4 8H8.5A2.75 2.75 0 1 1 13.5 8H18V12.5A2.75 2.75 0 1 1 18 17.5V21H4Z" />
+      <path d="M7.5 17H13" {...amber} />
+    </>
+  ),
   maintenance: (
     <>
       <path d="M5 21 10 3H14L19 21" />
@@ -337,6 +350,13 @@ export const conceptPictograms = {
       <rect x="3.5" y="13" width="5" height="4" {...inkFill} />
       <rect x="9.5" y="6" width="5" height="4" {...amberFill} />
       <rect x="15.5" y="15" width="5" height="4" {...inkFill} />
+    </>
+  ),
+  duplicate: (
+    <>
+      <path d="M15 6V3H3V15H6" />
+      <rect x="9" y="9" width="12" height="12" />
+      <path d="M15 12V18M12 15H18" {...amber} />
     </>
   ),
   activity: (

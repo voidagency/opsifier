@@ -1,6 +1,6 @@
 # The public API, one fact per line. Generated: see apps/server/src/api-surface.test.ts.
 # Operation, then its inputs and each field of its answers (`!` means required).
-# documented-changes: 70
+# documented-changes: 79
 GET /api/v1/actions
   200 items![].actorEmail!: null|string
   200 items![].createdAt!: string
@@ -758,6 +758,7 @@ GET /api/v1/notifications/channels
   200 channels![].events!.diskUsage!.enabled!: boolean
   200 channels![].events!.diskUsage!.minPercent!: integer
   200 channels![].events!.dockerCleanup!: boolean
+  200 channels![].events!.projectExpiry: boolean
   200 channels![].events!.updateAvailable!: boolean
   200 channels![].hasSecret!: boolean
   200 channels![].id!: string
@@ -778,6 +779,7 @@ POST /api/v1/notifications/channels
   201 events!.diskUsage!.enabled!: boolean
   201 events!.diskUsage!.minPercent!: integer
   201 events!.dockerCleanup!: boolean
+  201 events!.projectExpiry: boolean
   201 events!.updateAvailable!: boolean
   201 hasSecret!: boolean
   201 id!: string
@@ -811,6 +813,7 @@ POST /api/v1/notifications/channels
   body events!.diskUsage!.enabled!: boolean
   body events!.diskUsage!.minPercent!: integer
   body events!.dockerCleanup!: boolean
+  body events!.projectExpiry: boolean
   body events!.updateAvailable!: boolean
   body name!: string
 DELETE /api/v1/notifications/channels/{channel}
@@ -829,6 +832,7 @@ PUT /api/v1/notifications/channels/{channel}
   200 events!.diskUsage!.enabled!: boolean
   200 events!.diskUsage!.minPercent!: integer
   200 events!.dockerCleanup!: boolean
+  200 events!.projectExpiry: boolean
   200 events!.updateAvailable!: boolean
   200 hasSecret!: boolean
   200 id!: string
@@ -863,6 +867,7 @@ PUT /api/v1/notifications/channels/{channel}
   body events!.diskUsage!.enabled!: boolean
   body events!.diskUsage!.minPercent!: integer
   body events!.dockerCleanup!: boolean
+  body events!.projectExpiry: boolean
   body events!.updateAvailable!: boolean
   body name!: string
   path channel!: string
@@ -911,6 +916,11 @@ POST /api/v1/notifications/test
   body id: string
 GET /api/v1/projects
   200 projects![].createdAt!: string
+  200 projects![].expiry.blocked!: null|string
+  200 projects![].expiry.deleteVolumes!: boolean
+  200 projects![].expiry.expiresAt!: string
+  200 projects![].expiry.removing!: boolean
+  200 projects![].expiry.warnedAt!: null|string
   200 projects![].name!: string
   200 projects![].services![].activeAction!.id!: string
   200 projects![].services![].activeAction!.type!: string
@@ -927,6 +937,11 @@ GET /api/v1/projects
   401
 POST /api/v1/projects
   201 createdAt!: string
+  201 expiry.blocked!: null|string
+  201 expiry.deleteVolumes!: boolean
+  201 expiry.expiresAt!: string
+  201 expiry.removing!: boolean
+  201 expiry.warnedAt!: null|string
   201 name!: string
   201 services![].activeAction!.id!: string
   201 services![].activeAction!.type!: string
@@ -944,6 +959,8 @@ POST /api/v1/projects
   401
   409
   502
+  body expiry.deleteVolumes: boolean
+  body expiry.expiresAt!: string
   body name!: string
 DELETE /api/v1/projects/{project}
   202 actorEmail!: null|string
@@ -969,6 +986,11 @@ DELETE /api/v1/projects/{project}
   path project!: string
 GET /api/v1/projects/{project}
   200 createdAt!: string
+  200 expiry.blocked!: null|string
+  200 expiry.deleteVolumes!: boolean
+  200 expiry.expiresAt!: string
+  200 expiry.removing!: boolean
+  200 expiry.warnedAt!: null|string
   200 name!: string
   200 services![].activeAction!.id!: string
   200 services![].activeAction!.type!: string
@@ -1027,8 +1049,10 @@ POST /api/v1/projects/{project}/box
   401
   404
   409
+  body database.engine!: enum(mariadb|mysql|postgres)
+  body database.name!: string
   body name!: string
-  body preset: enum(node-service|null|php-site|python-service|ruby-service|static-site)
+  body preset: enum(drupal|node-service|null|php-site|python-service|ruby-service|static-site)
   path project!: string
 POST /api/v1/projects/{project}/compose
   201 activeAction!.id!: string
@@ -1122,6 +1146,33 @@ POST /api/v1/projects/{project}/databases
   body rootPassword: null|string
   body user: null|string
   path project!: string
+POST /api/v1/projects/{project}/duplicate
+  202 actorEmail!: null|string
+  202 createdAt!: string
+  202 error!: null|string
+  202 finishedAt!: null|string
+  202 hasLog!: boolean
+  202 id!: string
+  202 origin: enum(api_key|session|system|trigger|webhook)
+  202 originDetail: null|string
+  202 phase: null|string
+  202 projectName!: null|string
+  202 serviceName!: null|string
+  202 startedAt!: null|string
+  202 status!: enum(cancelled|failed|queued|running|succeeded|uncertain)
+  202 title!: string
+  202 type!: string
+  400
+  401
+  403
+  404
+  409
+  body data: enum(copy|none)
+  body deploy: boolean
+  body expiry.deleteVolumes: boolean
+  body expiry.expiresAt!: string
+  body name!: string
+  path project!: string
 GET /api/v1/projects/{project}/env
   200 names![]: string
   400
@@ -1141,6 +1192,59 @@ POST /api/v1/projects/{project}/env/reveal
   400
   401
   404
+  path project!: string
+DELETE /api/v1/projects/{project}/expiry
+  200 createdAt!: string
+  200 expiry.blocked!: null|string
+  200 expiry.deleteVolumes!: boolean
+  200 expiry.expiresAt!: string
+  200 expiry.removing!: boolean
+  200 expiry.warnedAt!: null|string
+  200 name!: string
+  200 services![].activeAction!.id!: string
+  200 services![].activeAction!.type!: string
+  200 services![].createdAt!: string
+  200 services![].lastDeployedAt!: null|string
+  200 services![].name!: string
+  200 services![].projectName!: string
+  200 services![].replicas!.desired!: integer
+  200 services![].replicas!.running!: integer
+  200 services![].runtimeUncertain!: enum(interrupted|null|restore_failed)
+  200 services![].status!: enum(failing|running|starting|stopped|undeployed|unknown)
+  200 services![].type!: string
+  200 services![].wake![]: enum(cancelled|failed|running|succeeded|uncertain)
+  400
+  401
+  403
+  404
+  409
+  path project!: string
+PUT /api/v1/projects/{project}/expiry
+  200 createdAt!: string
+  200 expiry.blocked!: null|string
+  200 expiry.deleteVolumes!: boolean
+  200 expiry.expiresAt!: string
+  200 expiry.removing!: boolean
+  200 expiry.warnedAt!: null|string
+  200 name!: string
+  200 services![].activeAction!.id!: string
+  200 services![].activeAction!.type!: string
+  200 services![].createdAt!: string
+  200 services![].lastDeployedAt!: null|string
+  200 services![].name!: string
+  200 services![].projectName!: string
+  200 services![].replicas!.desired!: integer
+  200 services![].replicas!.running!: integer
+  200 services![].runtimeUncertain!: enum(interrupted|null|restore_failed)
+  200 services![].status!: enum(failing|running|starting|stopped|undeployed|unknown)
+  200 services![].type!: string
+  200 services![].wake![]: enum(cancelled|failed|running|succeeded|uncertain)
+  400
+  401
+  403
+  404
+  body deleteVolumes: boolean
+  body expiresAt!: string
   path project!: string
 GET /api/v1/projects/{project}/members
   200 members![].active!: boolean
@@ -1567,6 +1671,7 @@ GET /api/v1/projects/{project}/services/{service}/backups
   200 restores![].error!: null|string
   200 restores![].finishedAt!: null|string
   200 restores![].id!: string
+  200 restores![].imported!: boolean
   200 restores![].kind!: enum(database|volume)
   200 restores![].phase!: enum(checking|done|importing|safety|staging|starting|swapping|verifying)
   200 restores![].safetyBackupId!: null|string
@@ -1740,6 +1845,7 @@ POST /api/v1/projects/{project}/services/{service}/backups/restores/{restore}/di
   200 error!: null|string
   200 finishedAt!: null|string
   200 id!: string
+  200 imported!: boolean
   200 kind!: enum(database|volume)
   200 phase!: enum(checking|done|importing|safety|staging|starting|swapping|verifying)
   200 safetyBackupId!: null|string
@@ -1767,6 +1873,7 @@ POST /api/v1/projects/{project}/services/{service}/backups/restores/{restore}/re
   200 error!: null|string
   200 finishedAt!: null|string
   200 id!: string
+  200 imported!: boolean
   200 kind!: enum(database|volume)
   200 phase!: enum(checking|done|importing|safety|staging|starting|swapping|verifying)
   200 safetyBackupId!: null|string
@@ -1958,6 +2065,9 @@ GET /api/v1/projects/{project}/services/{service}/box
   200 modules!.node.extensions[]: string
   200 modules!.node.version!: string
   200 modules!.php.extensions[]: string
+  200 modules!.php.settings.memoryMb!: integer
+  200 modules!.php.settings.requestSeconds!: integer
+  200 modules!.php.settings.uploadMb!: integer
   200 modules!.php.version!: string
   200 modules!.python.extensions[]: string
   200 modules!.python.version!: string
@@ -1967,7 +2077,7 @@ GET /api/v1/projects/{project}/services/{service}/box
   200 pendingChanges![].kind!: enum(configuration|modules|security|upgrade)
   200 pendingChanges![].subject!: string
   200 pendingChanges![].to!: null|string
-  200 preset!: enum(node-service|null|php-site|python-service|ruby-service|static-site)
+  200 preset!: enum(drupal|node-service|null|php-site|python-service|ruby-service|static-site)
   200 processes![].command!: string
   200 processes![].directory: string
   200 processes![].enabled: boolean
@@ -1980,6 +2090,99 @@ GET /api/v1/projects/{project}/services/{service}/box
   400
   401
   404
+  path project!: string
+  path service!: string
+GET /api/v1/projects/{project}/services/{service}/box/dependencies
+  200 lastUpdate!.actionId!: string
+  200 lastUpdate!.finishedAt!: string
+  200 lastUpdate!.folder!: string
+  200 lastUpdate!.manager!: enum(composer|npm|pnpm|yarn)
+  200 lastUpdate!.results![].from!: string
+  200 lastUpdate!.results![].name!: string
+  200 lastUpdate!.results![].outcome!: enum(failed|skipped|unchanged|updated)
+  200 lastUpdate!.results![].reason!: null|string
+  200 lastUpdate!.results![].to!: string
+  200 lastUpdate!.results![].wanted!: string
+  200 report!.actionId!: string
+  200 report!.checkedAt!: string
+  200 report!.projects![].advisories![].affected!: null|string
+  200 report!.projects![].advisories![].id!: string
+  200 report!.projects![].advisories![].packageName!: string
+  200 report!.projects![].advisories![].severity!: enum(critical|high|low|medium|unknown)
+  200 report!.projects![].advisories![].title!: null|string
+  200 report!.projects![].advisories![].url!: null|string
+  200 report!.projects![].advisoriesProblem!: null|string
+  200 report!.projects![].directCount!: integer
+  200 report!.projects![].folder!: string
+  200 report!.projects![].manager!: enum(composer|npm|pnpm|yarn)
+  200 report!.projects![].omitted!: integer
+  200 report!.projects![].packages![].compatible!: null|string
+  200 report!.projects![].packages![].constraint!: null|string
+  200 report!.projects![].packages![].current!: string
+  200 report!.projects![].packages![].deprecated!.message!: null|string
+  200 report!.projects![].packages![].deprecated!.replacement!: null|string
+  200 report!.projects![].packages![].development!: boolean
+  200 report!.projects![].packages![].direct!: boolean
+  200 report!.projects![].packages![].latest!: null|string
+  200 report!.projects![].packages![].name!: string
+  200 report!.projects![].problem!.code!: enum(failed|not_installed|tool_missing|unsupported)
+  200 report!.projects![].problem!.detail!: string
+  200 report!.projectsOmitted!: integer
+  200 report!.simulated!: boolean
+  200 unavailable!: enum(not_deployed|not_running|null)
+  400
+  401
+  404
+  path project!: string
+  path service!: string
+POST /api/v1/projects/{project}/services/{service}/box/dependencies/check
+  202 actorEmail!: null|string
+  202 createdAt!: string
+  202 error!: null|string
+  202 finishedAt!: null|string
+  202 hasLog!: boolean
+  202 id!: string
+  202 origin: enum(api_key|session|system|trigger|webhook)
+  202 originDetail: null|string
+  202 phase: null|string
+  202 projectName!: null|string
+  202 serviceName!: null|string
+  202 startedAt!: null|string
+  202 status!: enum(cancelled|failed|queued|running|succeeded|uncertain)
+  202 title!: string
+  202 type!: string
+  400
+  401
+  403
+  404
+  409
+  path project!: string
+  path service!: string
+POST /api/v1/projects/{project}/services/{service}/box/dependencies/update
+  202 actorEmail!: null|string
+  202 createdAt!: string
+  202 error!: null|string
+  202 finishedAt!: null|string
+  202 hasLog!: boolean
+  202 id!: string
+  202 origin: enum(api_key|session|system|trigger|webhook)
+  202 originDetail: null|string
+  202 phase: null|string
+  202 projectName!: null|string
+  202 serviceName!: null|string
+  202 startedAt!: null|string
+  202 status!: enum(cancelled|failed|queued|running|succeeded|uncertain)
+  202 title!: string
+  202 type!: string
+  400
+  401
+  403
+  404
+  409
+  body folder!: string
+  body manager!: enum(composer|npm|pnpm|yarn)
+  body packages![].name!: string
+  body packages![].to: enum(compatible|latest)
   path project!: string
   path service!: string
 PUT /api/v1/projects/{project}/services/{service}/box/hooks
@@ -2009,6 +2212,9 @@ PUT /api/v1/projects/{project}/services/{service}/box/hooks
   200 modules!.node.extensions[]: string
   200 modules!.node.version!: string
   200 modules!.php.extensions[]: string
+  200 modules!.php.settings.memoryMb!: integer
+  200 modules!.php.settings.requestSeconds!: integer
+  200 modules!.php.settings.uploadMb!: integer
   200 modules!.php.version!: string
   200 modules!.python.extensions[]: string
   200 modules!.python.version!: string
@@ -2018,7 +2224,7 @@ PUT /api/v1/projects/{project}/services/{service}/box/hooks
   200 pendingChanges![].kind!: enum(configuration|modules|security|upgrade)
   200 pendingChanges![].subject!: string
   200 pendingChanges![].to!: null|string
-  200 preset!: enum(node-service|null|php-site|python-service|ruby-service|static-site)
+  200 preset!: enum(drupal|node-service|null|php-site|python-service|ruby-service|static-site)
   200 processes![].command!: string
   200 processes![].directory: string
   200 processes![].enabled: boolean
@@ -2112,6 +2318,9 @@ PUT /api/v1/projects/{project}/services/{service}/box/modules
   200 modules!.node.extensions[]: string
   200 modules!.node.version!: string
   200 modules!.php.extensions[]: string
+  200 modules!.php.settings.memoryMb!: integer
+  200 modules!.php.settings.requestSeconds!: integer
+  200 modules!.php.settings.uploadMb!: integer
   200 modules!.php.version!: string
   200 modules!.python.extensions[]: string
   200 modules!.python.version!: string
@@ -2121,7 +2330,7 @@ PUT /api/v1/projects/{project}/services/{service}/box/modules
   200 pendingChanges![].kind!: enum(configuration|modules|security|upgrade)
   200 pendingChanges![].subject!: string
   200 pendingChanges![].to!: null|string
-  200 preset!: enum(node-service|null|php-site|python-service|ruby-service|static-site)
+  200 preset!: enum(drupal|node-service|null|php-site|python-service|ruby-service|static-site)
   200 processes![].command!: string
   200 processes![].directory: string
   200 processes![].enabled: boolean
@@ -2139,6 +2348,9 @@ PUT /api/v1/projects/{project}/services/{service}/box/modules
   body node.extensions[]: string
   body node.version!: string
   body php.extensions[]: string
+  body php.settings.memoryMb!: integer
+  body php.settings.requestSeconds!: integer
+  body php.settings.uploadMb!: integer
   body php.version!: string
   body python.extensions[]: string
   body python.version!: string
@@ -2173,6 +2385,9 @@ POST /api/v1/projects/{project}/services/{service}/box/preset
   200 modules!.node.extensions[]: string
   200 modules!.node.version!: string
   200 modules!.php.extensions[]: string
+  200 modules!.php.settings.memoryMb!: integer
+  200 modules!.php.settings.requestSeconds!: integer
+  200 modules!.php.settings.uploadMb!: integer
   200 modules!.php.version!: string
   200 modules!.python.extensions[]: string
   200 modules!.python.version!: string
@@ -2182,7 +2397,7 @@ POST /api/v1/projects/{project}/services/{service}/box/preset
   200 pendingChanges![].kind!: enum(configuration|modules|security|upgrade)
   200 pendingChanges![].subject!: string
   200 pendingChanges![].to!: null|string
-  200 preset!: enum(node-service|null|php-site|python-service|ruby-service|static-site)
+  200 preset!: enum(drupal|node-service|null|php-site|python-service|ruby-service|static-site)
   200 processes![].command!: string
   200 processes![].directory: string
   200 processes![].enabled: boolean
@@ -2196,7 +2411,7 @@ POST /api/v1/projects/{project}/services/{service}/box/preset
   401
   403
   404
-  body preset!: enum(node-service|php-site|python-service|ruby-service|static-site)
+  body preset!: enum(drupal|node-service|php-site|python-service|ruby-service|static-site)
   path project!: string
   path service!: string
 PUT /api/v1/projects/{project}/services/{service}/box/processes
@@ -2226,6 +2441,9 @@ PUT /api/v1/projects/{project}/services/{service}/box/processes
   200 modules!.node.extensions[]: string
   200 modules!.node.version!: string
   200 modules!.php.extensions[]: string
+  200 modules!.php.settings.memoryMb!: integer
+  200 modules!.php.settings.requestSeconds!: integer
+  200 modules!.php.settings.uploadMb!: integer
   200 modules!.php.version!: string
   200 modules!.python.extensions[]: string
   200 modules!.python.version!: string
@@ -2235,7 +2453,7 @@ PUT /api/v1/projects/{project}/services/{service}/box/processes
   200 pendingChanges![].kind!: enum(configuration|modules|security|upgrade)
   200 pendingChanges![].subject!: string
   200 pendingChanges![].to!: null|string
-  200 preset!: enum(node-service|null|php-site|python-service|ruby-service|static-site)
+  200 preset!: enum(drupal|node-service|null|php-site|python-service|ruby-service|static-site)
   200 processes![].command!: string
   200 processes![].directory: string
   200 processes![].enabled: boolean
@@ -2290,6 +2508,321 @@ POST /api/v1/projects/{project}/services/{service}/box/processes/{process}/resta
   404
   409
   path process!: string
+  path project!: string
+  path service!: string
+DELETE /api/v1/projects/{project}/services/{service}/box/repository
+  200 link!.folder!: string
+  200 link!.sshKey!.createdAt!: string
+  200 link!.sshKey!.fingerprint!: string
+  200 link!.sshKey!.publicKey!: string
+  200 link!.token!.savedAt!: string
+  200 link!.token!.username!: string
+  200 link!.transport!: enum(https|ssh)
+  200 link!.url!: string
+  200 simulated!: boolean
+  200 unavailable!: enum(not_deployed|not_running|null)
+  400
+  401
+  403
+  404
+  409
+  path project!: string
+  path service!: string
+GET /api/v1/projects/{project}/services/{service}/box/repository
+  200 link!.folder!: string
+  200 link!.sshKey!.createdAt!: string
+  200 link!.sshKey!.fingerprint!: string
+  200 link!.sshKey!.publicKey!: string
+  200 link!.token!.savedAt!: string
+  200 link!.token!.username!: string
+  200 link!.transport!: enum(https|ssh)
+  200 link!.url!: string
+  200 simulated!: boolean
+  200 unavailable!: enum(not_deployed|not_running|null)
+  400
+  401
+  403
+  404
+  path project!: string
+  path service!: string
+PUT /api/v1/projects/{project}/services/{service}/box/repository
+  200 link!.folder!: string
+  200 link!.sshKey!.createdAt!: string
+  200 link!.sshKey!.fingerprint!: string
+  200 link!.sshKey!.publicKey!: string
+  200 link!.token!.savedAt!: string
+  200 link!.token!.username!: string
+  200 link!.transport!: enum(https|ssh)
+  200 link!.url!: string
+  200 simulated!: boolean
+  200 unavailable!: enum(not_deployed|not_running|null)
+  400
+  401
+  403
+  404
+  body folder: string
+  body url!: string
+  path project!: string
+  path service!: string
+POST /api/v1/projects/{project}/services/{service}/box/repository/branch
+  202 actorEmail!: null|string
+  202 createdAt!: string
+  202 error!: null|string
+  202 finishedAt!: null|string
+  202 hasLog!: boolean
+  202 id!: string
+  202 origin: enum(api_key|session|system|trigger|webhook)
+  202 originDetail: null|string
+  202 phase: null|string
+  202 projectName!: null|string
+  202 serviceName!: null|string
+  202 startedAt!: null|string
+  202 status!: enum(cancelled|failed|queued|running|succeeded|uncertain)
+  202 title!: string
+  202 type!: string
+  400
+  401
+  403
+  404
+  409
+  body create: boolean
+  body name!: string
+  path project!: string
+  path service!: string
+POST /api/v1/projects/{project}/services/{service}/box/repository/clone
+  202 actorEmail!: null|string
+  202 createdAt!: string
+  202 error!: null|string
+  202 finishedAt!: null|string
+  202 hasLog!: boolean
+  202 id!: string
+  202 origin: enum(api_key|session|system|trigger|webhook)
+  202 originDetail: null|string
+  202 phase: null|string
+  202 projectName!: null|string
+  202 serviceName!: null|string
+  202 startedAt!: null|string
+  202 status!: enum(cancelled|failed|queued|running|succeeded|uncertain)
+  202 title!: string
+  202 type!: string
+  400
+  401
+  403
+  404
+  409
+  body branch: null|string
+  body replace: boolean
+  path project!: string
+  path service!: string
+POST /api/v1/projects/{project}/services/{service}/box/repository/commit
+  202 actorEmail!: null|string
+  202 createdAt!: string
+  202 error!: null|string
+  202 finishedAt!: null|string
+  202 hasLog!: boolean
+  202 id!: string
+  202 origin: enum(api_key|session|system|trigger|webhook)
+  202 originDetail: null|string
+  202 phase: null|string
+  202 projectName!: null|string
+  202 serviceName!: null|string
+  202 startedAt!: null|string
+  202 status!: enum(cancelled|failed|queued|running|succeeded|uncertain)
+  202 title!: string
+  202 type!: string
+  400
+  401
+  403
+  404
+  409
+  body author!.email!: string
+  body author!.name!: string
+  body branch!: string
+  body head!: null|string
+  body message!: string
+  body paths![]: string
+  path project!: string
+  path service!: string
+GET /api/v1/projects/{project}/services/{service}/box/repository/diff
+  200 binary!: boolean
+  200 kind!: enum(added|conflicted|deleted|modified|nested|submodule)
+  200 path!: string
+  200 text!: string
+  200 truncated!: boolean
+  400
+  401
+  403
+  404
+  409
+  path project!: string
+  path service!: string
+  query path!: string
+POST /api/v1/projects/{project}/services/{service}/box/repository/pull
+  202 actorEmail!: null|string
+  202 createdAt!: string
+  202 error!: null|string
+  202 finishedAt!: null|string
+  202 hasLog!: boolean
+  202 id!: string
+  202 origin: enum(api_key|session|system|trigger|webhook)
+  202 originDetail: null|string
+  202 phase: null|string
+  202 projectName!: null|string
+  202 serviceName!: null|string
+  202 startedAt!: null|string
+  202 status!: enum(cancelled|failed|queued|running|succeeded|uncertain)
+  202 title!: string
+  202 type!: string
+  400
+  401
+  403
+  404
+  409
+  path project!: string
+  path service!: string
+POST /api/v1/projects/{project}/services/{service}/box/repository/push
+  202 actorEmail!: null|string
+  202 createdAt!: string
+  202 error!: null|string
+  202 finishedAt!: null|string
+  202 hasLog!: boolean
+  202 id!: string
+  202 origin: enum(api_key|session|system|trigger|webhook)
+  202 originDetail: null|string
+  202 phase: null|string
+  202 projectName!: null|string
+  202 serviceName!: null|string
+  202 startedAt!: null|string
+  202 status!: enum(cancelled|failed|queued|running|succeeded|uncertain)
+  202 title!: string
+  202 type!: string
+  400
+  401
+  403
+  404
+  409
+  body commit!: string
+  body to!: string
+  path project!: string
+  path service!: string
+DELETE /api/v1/projects/{project}/services/{service}/box/repository/ssh-key
+  200 link!.folder!: string
+  200 link!.sshKey!.createdAt!: string
+  200 link!.sshKey!.fingerprint!: string
+  200 link!.sshKey!.publicKey!: string
+  200 link!.token!.savedAt!: string
+  200 link!.token!.username!: string
+  200 link!.transport!: enum(https|ssh)
+  200 link!.url!: string
+  200 simulated!: boolean
+  200 unavailable!: enum(not_deployed|not_running|null)
+  400
+  401
+  403
+  404
+  409
+  path project!: string
+  path service!: string
+POST /api/v1/projects/{project}/services/{service}/box/repository/ssh-key
+  200 link!.folder!: string
+  200 link!.sshKey!.createdAt!: string
+  200 link!.sshKey!.fingerprint!: string
+  200 link!.sshKey!.publicKey!: string
+  200 link!.token!.savedAt!: string
+  200 link!.token!.username!: string
+  200 link!.transport!: enum(https|ssh)
+  200 link!.url!: string
+  200 simulated!: boolean
+  200 unavailable!: enum(not_deployed|not_running|null)
+  400
+  401
+  403
+  404
+  409
+  path project!: string
+  path service!: string
+GET /api/v1/projects/{project}/services/{service}/box/repository/status
+  200 folder!: string
+  200 problem!.code!: enum(failed|no_repository)
+  200 problem!.detail!: string
+  200 workingCopy!.ahead!: integer
+  200 workingCopy!.behind!: integer
+  200 workingCopy!.branch!: null|string
+  200 workingCopy!.branches![].local!: boolean
+  200 workingCopy!.branches![].name!: string
+  200 workingCopy!.branches![].remote!: boolean
+  200 workingCopy!.changes![].committable!: boolean
+  200 workingCopy!.changes![].kind!: enum(added|conflicted|deleted|modified|nested|submodule)
+  200 workingCopy!.changes![].path!: string
+  200 workingCopy!.changesOmitted!: integer
+  200 workingCopy!.commits![].author!: string
+  200 workingCopy!.commits![].committedAt!: string
+  200 workingCopy!.commits![].sha!: string
+  200 workingCopy!.commits![].subject!: string
+  200 workingCopy!.commitsOmitted!: integer
+  200 workingCopy!.follows!: null|string
+  200 workingCopy!.head!: null|string
+  200 workingCopy!.identity!.email!: string
+  200 workingCopy!.identity!.name!: string
+  200 workingCopy!.matchesLink!: boolean|null
+  200 workingCopy!.operation!: enum(bisect|cherry_pick|merge|null|rebase|revert)
+  200 workingCopy!.origin!: null|string
+  400
+  401
+  403
+  404
+  409
+  path project!: string
+  path service!: string
+POST /api/v1/projects/{project}/services/{service}/box/repository/test
+  200 branches![]: string
+  200 defaultBranch!: null|string
+  200 detail!: string
+  200 read!: boolean
+  200 write!: boolean|null
+  400
+  401
+  403
+  404
+  409
+  path project!: string
+  path service!: string
+DELETE /api/v1/projects/{project}/services/{service}/box/repository/token
+  200 link!.folder!: string
+  200 link!.sshKey!.createdAt!: string
+  200 link!.sshKey!.fingerprint!: string
+  200 link!.sshKey!.publicKey!: string
+  200 link!.token!.savedAt!: string
+  200 link!.token!.username!: string
+  200 link!.transport!: enum(https|ssh)
+  200 link!.url!: string
+  200 simulated!: boolean
+  200 unavailable!: enum(not_deployed|not_running|null)
+  400
+  401
+  403
+  404
+  409
+  path project!: string
+  path service!: string
+PUT /api/v1/projects/{project}/services/{service}/box/repository/token
+  200 link!.folder!: string
+  200 link!.sshKey!.createdAt!: string
+  200 link!.sshKey!.fingerprint!: string
+  200 link!.sshKey!.publicKey!: string
+  200 link!.token!.savedAt!: string
+  200 link!.token!.username!: string
+  200 link!.transport!: enum(https|ssh)
+  200 link!.url!: string
+  200 simulated!: boolean
+  200 unavailable!: enum(not_deployed|not_running|null)
+  400
+  401
+  403
+  404
+  409
+  body token!: string
+  body username!: string
   path project!: string
   path service!: string
 GET /api/v1/projects/{project}/services/{service}/companions
@@ -3063,6 +3596,133 @@ PUT /api/v1/projects/{project}/services/{service}/expose
   body port!: integer
   path project!: string
   path service!: string
+GET /api/v1/projects/{project}/services/{service}/import
+  200 fromStorage!: boolean
+  200 maxUploadBytes!: integer
+  200 sql!: boolean
+  200 volumes![].name!: string
+  200 volumes![].path!: string
+  400
+  401
+  404
+  path project!: string
+  path service!: string
+POST /api/v1/projects/{project}/services/{service}/import/files
+  202 actorEmail!: null|string
+  202 createdAt!: string
+  202 error!: null|string
+  202 finishedAt!: null|string
+  202 hasLog!: boolean
+  202 id!: string
+  202 origin: enum(api_key|session|system|trigger|webhook)
+  202 originDetail: null|string
+  202 phase: null|string
+  202 projectName!: null|string
+  202 serviceName!: null|string
+  202 startedAt!: null|string
+  202 status!: enum(cancelled|failed|queued|running|succeeded|uncertain)
+  202 title!: string
+  202 type!: string
+  400
+  401
+  403
+  404
+  409
+  body confirm!: string
+  body folder: string
+  body path!: string
+  body safetyBackup: boolean
+  body storageProviderId!: string
+  body stripTopFolder: boolean
+  body volumeName!: string
+  path project!: string
+  path service!: string
+POST /api/v1/projects/{project}/services/{service}/import/files/upload
+  202 actorEmail!: null|string
+  202 createdAt!: string
+  202 error!: null|string
+  202 finishedAt!: null|string
+  202 hasLog!: boolean
+  202 id!: string
+  202 origin: enum(api_key|session|system|trigger|webhook)
+  202 originDetail: null|string
+  202 phase: null|string
+  202 projectName!: null|string
+  202 serviceName!: null|string
+  202 startedAt!: null|string
+  202 status!: enum(cancelled|failed|queued|running|succeeded|uncertain)
+  202 title!: string
+  202 type!: string
+  400
+  401
+  403
+  404
+  409
+  413
+  path project!: string
+  path service!: string
+  query confirm!: string
+  query fileName!: string
+  query folder: string
+  query safetyBackup: enum(false|true)
+  query stripTopFolder: enum(false|true)
+  query volumeName!: string
+POST /api/v1/projects/{project}/services/{service}/import/sql
+  202 actorEmail!: null|string
+  202 createdAt!: string
+  202 error!: null|string
+  202 finishedAt!: null|string
+  202 hasLog!: boolean
+  202 id!: string
+  202 origin: enum(api_key|session|system|trigger|webhook)
+  202 originDetail: null|string
+  202 phase: null|string
+  202 projectName!: null|string
+  202 serviceName!: null|string
+  202 startedAt!: null|string
+  202 status!: enum(cancelled|failed|queued|running|succeeded|uncertain)
+  202 title!: string
+  202 type!: string
+  400
+  401
+  403
+  404
+  409
+  body confirm!: string
+  body databaseName!: string
+  body emptyFirst: boolean
+  body path!: string
+  body storageProviderId!: string
+  path project!: string
+  path service!: string
+POST /api/v1/projects/{project}/services/{service}/import/sql/upload
+  202 actorEmail!: null|string
+  202 createdAt!: string
+  202 error!: null|string
+  202 finishedAt!: null|string
+  202 hasLog!: boolean
+  202 id!: string
+  202 origin: enum(api_key|session|system|trigger|webhook)
+  202 originDetail: null|string
+  202 phase: null|string
+  202 projectName!: null|string
+  202 serviceName!: null|string
+  202 startedAt!: null|string
+  202 status!: enum(cancelled|failed|queued|running|succeeded|uncertain)
+  202 title!: string
+  202 type!: string
+  400
+  401
+  403
+  404
+  409
+  413
+  path project!: string
+  path service!: string
+  query confirm!: string
+  query databaseName!: string
+  query emptyFirst: enum(false|true)
+  query fileName!: string
 GET /api/v1/projects/{project}/services/{service}/logs/search
   200 lines![].at!: null|string
   200 lines![].gap: enum(true)
@@ -4529,6 +5189,133 @@ POST /api/v1/projects/{project}/services/{service}/studio/versions/{sha}/view
   path project!: string
   path service!: string
   path sha!: string
+GET /api/v1/projects/{project}/services/{service}/vulnerabilities
+  200 database!.downloadedAt!: null|string
+  200 database!.repository!: string
+  200 latest!.actionId!: null|string
+  200 latest!.databaseUpdatedAt!: null|string
+  200 latest!.findings![].fixedVersion!: null|string
+  200 latest!.findings![].id!: string
+  200 latest!.findings![].installedVersion!: string
+  200 latest!.findings![].kind!: enum(library|os)
+  200 latest!.findings![].packageName!: string
+  200 latest!.findings![].packagePath!: null|string
+  200 latest!.findings![].publishedAt!: null|string
+  200 latest!.findings![].score!: null|number
+  200 latest!.findings![].severity!: enum(critical|high|low|medium|unknown)
+  200 latest!.findings![].status!: null|string
+  200 latest!.findings![].target!: string
+  200 latest!.findings![].title!: null|string
+  200 latest!.findings![].type!: null|string
+  200 latest!.findings![].url!: null|string
+  200 latest!.id!: string
+  200 latest!.image!: string
+  200 latest!.imageId!: string
+  200 latest!.javaSkipped!: boolean
+  200 latest!.omitted!: integer
+  200 latest!.os!.endOfLife!: boolean
+  200 latest!.os!.family!: string
+  200 latest!.os!.name!: string
+  200 latest!.scannedAt!: string
+  200 latest!.scannerVersion!: string
+  200 latest!.simulated!: boolean
+  200 latest!.summary!.bySeverity!.critical!: integer
+  200 latest!.summary!.bySeverity!.high!: integer
+  200 latest!.summary!.bySeverity!.low!: integer
+  200 latest!.summary!.bySeverity!.medium!: integer
+  200 latest!.summary!.bySeverity!.unknown!: integer
+  200 latest!.summary!.fixable!: integer
+  200 latest!.summary!.total!: integer
+  200 runningImageId!: null|string
+  200 scans![].actionId!: null|string
+  200 scans![].databaseUpdatedAt!: null|string
+  200 scans![].id!: string
+  200 scans![].image!: string
+  200 scans![].imageId!: string
+  200 scans![].javaSkipped!: boolean
+  200 scans![].omitted!: integer
+  200 scans![].os!.endOfLife!: boolean
+  200 scans![].os!.family!: string
+  200 scans![].os!.name!: string
+  200 scans![].scannedAt!: string
+  200 scans![].scannerVersion!: string
+  200 scans![].simulated!: boolean
+  200 scans![].summary!.bySeverity!.critical!: integer
+  200 scans![].summary!.bySeverity!.high!: integer
+  200 scans![].summary!.bySeverity!.low!: integer
+  200 scans![].summary!.bySeverity!.medium!: integer
+  200 scans![].summary!.bySeverity!.unknown!: integer
+  200 scans![].summary!.fixable!: integer
+  200 scans![].summary!.total!: integer
+  200 unavailable!: enum(not_deployed|not_supported|null)
+  400
+  401
+  404
+  path project!: string
+  path service!: string
+POST /api/v1/projects/{project}/services/{service}/vulnerabilities
+  202 actorEmail!: null|string
+  202 createdAt!: string
+  202 error!: null|string
+  202 finishedAt!: null|string
+  202 hasLog!: boolean
+  202 id!: string
+  202 origin: enum(api_key|session|system|trigger|webhook)
+  202 originDetail: null|string
+  202 phase: null|string
+  202 projectName!: null|string
+  202 serviceName!: null|string
+  202 startedAt!: null|string
+  202 status!: enum(cancelled|failed|queued|running|succeeded|uncertain)
+  202 title!: string
+  202 type!: string
+  400
+  401
+  404
+  409
+  path project!: string
+  path service!: string
+GET /api/v1/projects/{project}/services/{service}/vulnerabilities/{scan}
+  200 actionId!: null|string
+  200 databaseUpdatedAt!: null|string
+  200 findings![].fixedVersion!: null|string
+  200 findings![].id!: string
+  200 findings![].installedVersion!: string
+  200 findings![].kind!: enum(library|os)
+  200 findings![].packageName!: string
+  200 findings![].packagePath!: null|string
+  200 findings![].publishedAt!: null|string
+  200 findings![].score!: null|number
+  200 findings![].severity!: enum(critical|high|low|medium|unknown)
+  200 findings![].status!: null|string
+  200 findings![].target!: string
+  200 findings![].title!: null|string
+  200 findings![].type!: null|string
+  200 findings![].url!: null|string
+  200 id!: string
+  200 image!: string
+  200 imageId!: string
+  200 javaSkipped!: boolean
+  200 omitted!: integer
+  200 os!.endOfLife!: boolean
+  200 os!.family!: string
+  200 os!.name!: string
+  200 scannedAt!: string
+  200 scannerVersion!: string
+  200 simulated!: boolean
+  200 summary!.bySeverity!.critical!: integer
+  200 summary!.bySeverity!.high!: integer
+  200 summary!.bySeverity!.low!: integer
+  200 summary!.bySeverity!.medium!: integer
+  200 summary!.bySeverity!.unknown!: integer
+  200 summary!.fixable!: integer
+  200 summary!.total!: integer
+  400
+  401
+  404
+  path project!: string
+  path scan!: string
+  path service!: string
 GET /api/v1/projects/{project}/templates
   200 installs![].category!: enum(automation|communication|data|development|documents|infrastructure|media|monitoring|productivity|security)
   200 installs![].components![].kind!: enum(app|compose|database)
@@ -4959,6 +5746,35 @@ GET /api/v1/server/backup/snapshots
   401
   403
   409
+GET /api/v1/server/capacity-gate
+  200 readings!.cpuPercent!: null|number
+  200 readings!.diskPercent!: null|number
+  200 readings!.memoryPercent!: null|number
+  200 readings!.readAt!: null|string
+  200 refusal!: null|string
+  200 settings!.cpuPercent!: integer
+  200 settings!.diskPercent!: integer
+  200 settings!.enabled!: boolean
+  200 settings!.memoryPercent!: integer
+  401
+  403
+PUT /api/v1/server/capacity-gate
+  200 readings!.cpuPercent!: null|number
+  200 readings!.diskPercent!: null|number
+  200 readings!.memoryPercent!: null|number
+  200 readings!.readAt!: null|string
+  200 refusal!: null|string
+  200 settings!.cpuPercent!: integer
+  200 settings!.diskPercent!: integer
+  200 settings!.enabled!: boolean
+  200 settings!.memoryPercent!: integer
+  400
+  401
+  403
+  body cpuPercent!: integer
+  body diskPercent!: integer
+  body enabled!: boolean
+  body memoryPercent!: integer
 PUT /api/v1/server/daily-cleanup
   200 enabled!: boolean
   400
@@ -5146,6 +5962,7 @@ GET /api/v1/server/overview
   200 hostname!: string
   200 panel!.managed!: boolean
   200 panel!.version!: string
+  200 proxy!.restartNeeded!: boolean
   200 proxy!.state!: enum(failing|missing|running|starting|unknown)
   200 releasesKept!: integer
   200 uptimeSeconds!: null|number

@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { request as httpsRequest } from "node:https";
 import { describe, expect, it } from "vitest";
 import { projectLeftovers } from "../../testing/e2e-inventory";
+import { e2ePanel } from "../../testing/e2e-panel";
 
 /**
  * Checks templates and stacks against a real panel in a Docker-in-Docker sandbox, through the real
@@ -24,28 +25,7 @@ interface ProxyResponse {
   body: string;
 }
 
-let cookie = "";
-
-async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
-  const response = await fetch(`${BASE}${path}`, {
-    method,
-    headers: {
-      cookie,
-      origin: new URL(BASE).origin,
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const setCookie = response.headers.get("set-cookie");
-  if (setCookie !== null) {
-    cookie = setCookie.split(";", 1)[0] ?? "";
-  }
-  const text = await response.text();
-  if (!response.ok) {
-    throw new Error(`${method} ${path}: ${response.status} ${text}`);
-  }
-  return (text === "" ? undefined : JSON.parse(text)) as T;
-}
+const { api, signIn } = e2ePanel(BASE);
 
 /** What a browser would get from this host through the proxy, certificate checks aside. */
 function throughProxy(host: string, path: string, auth?: [string, string]): Promise<ProxyResponse> {
@@ -105,10 +85,7 @@ interface Doc {
 }
 
 async function login(): Promise<void> {
-  await api("/auth/login", "POST", {
-    email: process.env.OPSIFIER_E2E_EMAIL,
-    password: process.env.OPSIFIER_E2E_PASSWORD,
-  });
+  await signIn();
 }
 
 async function createProject(): Promise<string> {

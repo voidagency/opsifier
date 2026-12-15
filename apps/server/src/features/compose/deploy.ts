@@ -424,6 +424,7 @@ async function writeOverride(
       service: target.serviceName,
       id: record.id,
       qualified: composeProject(target),
+      copyOf: record.spec.copyOf,
       children,
     }),
     0o600,
@@ -776,6 +777,7 @@ export async function readStackAccess(
   } = inspectResolved(resolved, {
     project: target.projectName,
     stack: scope.stack,
+    copyOf: requireService(deps, target).spec.copyOf,
     dataDir: deps.config.dataDir,
     projectDirectory: files.projectDirectory,
     stackFiles: tree.files,

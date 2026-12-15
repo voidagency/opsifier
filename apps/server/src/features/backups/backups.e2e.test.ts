@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { e2ePanel } from "../../testing/e2e-panel";
 
 /**
  * Backs up and restores against real database engines, in a Docker-in-Docker sandbox. A dump can look
@@ -18,28 +19,7 @@ const SUFFIX = Date.now().toString(36);
 const PROJECT = `e2e-backups-${SUFFIX}`;
 const LONG = 600_000;
 
-let cookie = "";
-
-async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
-  const response = await fetch(`${BASE}${path}`, {
-    method,
-    headers: {
-      cookie,
-      origin: new URL(BASE).origin,
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const setCookie = response.headers.get("set-cookie");
-  if (setCookie !== null) {
-    cookie = setCookie.split(";", 1)[0] ?? "";
-  }
-  const text = await response.text();
-  if (!response.ok) {
-    throw new Error(`${method} ${path}: ${response.status} ${text}`);
-  }
-  return (text === "" ? undefined : JSON.parse(text)) as T;
-}
+const { api, signIn } = e2ePanel(BASE);
 
 interface Action {
   id: string;
@@ -150,10 +130,7 @@ const signsIn = (service: string, client: string, user: string, password: string
 
 describe.skipIf(!enabled)("backups against real engines", () => {
   beforeAll(async () => {
-    await api("/auth/login", "POST", {
-      email: process.env.OPSIFIER_E2E_EMAIL,
-      password: process.env.OPSIFIER_E2E_PASSWORD,
-    });
+    await signIn();
     await api("/projects", "POST", { name: PROJECT });
   }, LONG);
 

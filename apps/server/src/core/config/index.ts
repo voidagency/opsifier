@@ -19,6 +19,12 @@ const DEMO_EMAIL = "demo@opsifier.com";
 const DEMO_PASSWORD = "opsifier-demo";
 const DEMO_RESET_AT = "03:00";
 
+/**
+ * How long a request may take to arrive, for the panel and for the proxy in front of it: enough for the
+ * largest upload the panel accepts over a slow connection.
+ */
+export const REQUEST_TIMEOUT_MS = 60 * 60 * 1000;
+
 /** The dev server of `apps/web` proxies to us from this origin. Never allowed in production. */
 const DEVELOPMENT_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"];
 
@@ -63,6 +69,8 @@ const envSchema = z.object({
   OPSIFIER_DOCKER_RELEASES_URL: optional(z.url().optional()),
   /** The address service, the one call home. `off`, or anything that isn't a URL, keeps it from being made. */
   OPSIFIER_NAMES_URL: optional(z.string().optional()),
+  /** Where the vulnerability scanner fetches its database, comma-separated, when not from its own sources. */
+  OPSIFIER_TRIVY_DB_REPOSITORY: optional(z.string().optional()),
   /** Where Telegram's API lives. Only ever moved for tests. */
   OPSIFIER_TELEGRAM_API_URL: optional(z.url().optional()),
   /** A public demonstration: simulated services, sample data, and nothing that can be changed but them. */
@@ -128,6 +136,8 @@ export interface Config {
   updateVerifyMs: number;
   /** The address service's base URL, with no trailing slash. Null means it is never called. */
   namesUrl: string | null;
+  /** Where the vulnerability scanner fetches its database. Undefined means its own sources. */
+  trivyDbRepository: string | undefined;
   telegramApiUrl: string;
   /** Where Traefik reaches the panel. Undefined means the shared network's default name. */
   panelUpstream: string | undefined;
@@ -280,6 +290,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
         : (values.OPSIFIER_RELEASES_URL ?? PANEL_RELEASES_URL),
     updateVerifyMs: (values.OPSIFIER_UPDATE_VERIFY_SECONDS ?? DEFAULT_UPDATE_VERIFY_SECONDS) * 1000,
     namesUrl: demo !== null ? null : parseNamesUrl(values.OPSIFIER_NAMES_URL),
+    trivyDbRepository: values.OPSIFIER_TRIVY_DB_REPOSITORY,
     telegramApiUrl: values.OPSIFIER_TELEGRAM_API_URL ?? "https://api.telegram.org",
     panelUpstream: values.OPSIFIER_PANEL_UPSTREAM,
     allowedOrigins: new Set(

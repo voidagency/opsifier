@@ -54,6 +54,7 @@
     "backup": "Sauvegardes",
     "dockerCleanup": "Nettoyages Docker",
     "updateAvailable": "Mise à jour disponible",
+    "projectExpiry": "Projet éphémère bientôt expiré ou supprimé",
     "diskUsage": "Espace disque",
     "minPercent": "Au-delà de (%)",
     "cron": "Vérification",

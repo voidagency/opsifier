@@ -22,7 +22,7 @@ import type { AppDeps } from "../../core/context";
 import { type AppError, badRequest, conflict, notFound } from "../../core/errors";
 import { holdToRequester, requireHostAccessNow } from "../access/guard";
 import { type Access, hasProjectLevel } from "../access/rules";
-import { deployedVolumes } from "../services/applied";
+import { type DeployedVolume, deployedVolumes } from "../services/applied";
 import { qualifiedName } from "../services/compile";
 import { inspectOwnedService } from "../services/ownership";
 import { listActiveServiceActions, type ServiceRecord } from "../services/repo";
@@ -90,16 +90,24 @@ const databaseOf = (record: ServiceRecord): string | null => record.spec.databas
  * never deployed do not exist yet, and removing one from the settings changes nothing until it is
  * deployed. A service with no record of what was deployed is judged by what is saved.
  */
-function backupVolumes(
+export function mountedVolumes(
   deps: Pick<AppDeps, "secrets" | "logger">,
   target: ServiceTarget,
   record: ServiceRecord,
-) {
+): DeployedVolume[] {
   return (
     deployedVolumes(deps, target, record) ??
-    record.spec.mounts.flatMap((mount) => (mount.type === "volume" ? [mount.name] : []))
+    record.spec.mounts.flatMap((mount) =>
+      mount.type === "volume" ? [{ name: mount.name, path: mount.mountPath }] : [],
+    )
   );
 }
+
+const backupVolumes = (
+  deps: Pick<AppDeps, "secrets" | "logger">,
+  target: ServiceTarget,
+  record: ServiceRecord,
+): string[] => mountedVolumes(deps, target, record).map(({ name }) => name);
 
 function requireBackupable(record: ServiceRecord): "database" | "volume" {
   if (record.spec.database !== null) {
@@ -126,16 +134,23 @@ const hasActiveWork = (deps: Pick<AppDeps, "db">, target: ServiceTarget): boolea
     (action) => action.projectName === target.projectName && action.serviceName === target.serviceName,
   );
 
-function assertIdle(deps: Pick<AppDeps, "db">, target: ServiceTarget): void {
+/** What is about to replace a service's data, in the words of a refusal. */
+const DATA_WORK = {
+  restore: { name: "A restore", doing: "restoring into it" },
+  import: { name: "An import", doing: "importing into it" },
+} as const;
+type DataWork = keyof typeof DATA_WORK;
+
+function assertIdle(deps: Pick<AppDeps, "db">, target: ServiceTarget, work: DataWork): void {
   if (hasActiveWork(deps, target)) {
     throw conflict(
       "service_busy",
-      "Other work is in progress on this service. A restore can only start once it has finished.",
+      `Other work is in progress on this service. ${DATA_WORK[work].name} can only start once it has finished.`,
     );
   }
 }
 
-function requireReadyProvider(deps: Pick<AppDeps, "db">, id: string | null): ProviderRow {
+export function requireReadyProvider(deps: Pick<AppDeps, "db">, id: string | null): ProviderRow {
   const provider = id === null ? undefined : findProviderRow(deps.db, id);
   if (provider === undefined) {
     throw badRequest("validation_failed", "Some fields need attention.", {
@@ -220,6 +235,7 @@ export function toRestoreEntry(row: RestoreRow): RestoreEntry {
     kind: row.kind,
     scope: row.scope,
     backupId: row.backupId,
+    imported: row.imported,
     sourcePath: row.sourcePath,
     storageProviderName: row.storageProviderName,
     databaseName: row.databaseName,
@@ -490,7 +506,7 @@ async function runConfiguredBackup(
   ctx.log("Success");
 }
 
-function assertConfirmation(confirm: string, expected: string): void {
+export function assertConfirmation(confirm: string, expected: string): void {
   if (confirm !== expected) {
     throw conflict("confirmation_mismatch", "Type the exact name to confirm.", {
       confirm: "This does not match",
@@ -526,14 +542,16 @@ export async function hasRunningTask(deps: Pick<AppDeps, "docker">, target: Serv
 }
 
 /**
- * Everything that must hold before a restore is even queued. The run checks all of it again. The
- * safety backup of an unresolved restore may always be restored: it is the way out of that state.
+ * Everything that must hold before a restore or an import is even queued. The run checks all of it
+ * again. The safety backup of an unresolved restore may always be restored: it is the way out of
+ * that state.
  */
-async function assertRestoreAllowed(
+export async function assertRestoreAllowed(
   deps: AppDeps,
   target: ServiceTarget,
   record: ServiceRecord,
   backupId: string | null = null,
+  work: DataWork = "restore",
 ): Promise<RestoreRow | null> {
   const unresolved = findUnresolvedRestore(deps.db, target.projectName, target.serviceName) ?? null;
   if (unresolved !== null && unresolved.safetyBackupId !== backupId) {
@@ -542,18 +560,19 @@ async function assertRestoreAllowed(
       "A restore on this service did not finish cleanly. Sort it out first: nothing else may touch its data until then.",
     );
   }
-  assertIdle(deps, target);
+  assertIdle(deps, target, work);
   assertRuntimeCertain(deps, target);
   await inspectOwnedService(deps, target);
   if (record.spec.database?.rotation != null) {
     throw conflict("rotation_unresolved", "A password change on this database has not been settled yet.");
   }
   const what = record.spec.database === null ? "service" : "database";
+  const { doing } = DATA_WORK[work];
   if (record.spec.stopped) {
-    throw conflict("service_stopped", `Start this ${what} before restoring into it.`);
+    throw conflict("service_stopped", `Start this ${what} before ${doing}.`);
   }
   if (!(await hasRunningTask(deps, target))) {
-    throw conflict("service_not_running", `Deploy and start this ${what} before restoring into it.`);
+    throw conflict("service_not_running", `Deploy and start this ${what} before ${doing}.`);
   }
   return unresolved;
 }

@@ -1,7 +1,7 @@
 # Licenses of the programs in the image
 
-The panel's image holds programs that are not Opsifier's: Node.js, restic, the Docker CLI with Buildx and
-Compose, pack, Nixpacks and Railpack. Their licenses ask for their texts to travel with them, so each one's
+The panel's image holds programs that are not Opsifier's: Node.js, restic, Trivy, the Docker CLI with
+Buildx and Compose, pack, Nixpacks and Railpack. Their licenses ask for their texts to travel with them, so each one's
 license, and its NOTICE when it has one, is kept here as its project publishes it, and `programs.json`
 lists them.
 

@@ -42,7 +42,7 @@
       "maintainer": "Maintainer"
     },
     "access": "Projects",
-    "accessHint": "Viewers see states and inventory. Operators can also configure and deploy. Maintainers can also open a console in the project's services.",
+    "accessHint": "Viewers see states and inventory. Operators can also configure and deploy. Maintainers can also open a console in the project's services and link a box to its Git repository.",
     "noProjects": "No projects yet.",
     "projectRole": "Role in {{project}}",
     "everyProject": "Every project",

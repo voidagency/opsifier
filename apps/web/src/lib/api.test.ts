@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { type FakeXhr, installFakeXhr } from "../testing/fake-xhr";
 import { ApiError, api, isApiError, setUnauthorizedHandler } from "./api";
+import { keepSessionBinding } from "./session-binding";
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -158,6 +160,125 @@ describe("the unauthorized handler", () => {
     await failure(api.post("/auth/login", { body: {} }));
 
     expect(handler).not.toHaveBeenCalled();
+  });
+});
+
+describe("a file being sent", () => {
+  const file = new Blob(["content"]);
+
+  it("goes as the body of the request, and tells how far it has got", async () => {
+    keepSessionBinding("the second secret");
+    const xhr = installFakeXhr();
+    const shares: number[] = [];
+    const result = api.upload("POST", "/projects/shop/services/db/import/sql/upload", file, {
+      query: { fileName: "dump & co.sql", skip: undefined },
+      onProgress: (fraction) => shares.push(fraction),
+      schema: { parse: (data) => ({ read: data }) },
+    });
+    const sending = await xhr.sending();
+
+    expect([sending.method, sending.url, sending.sent]).toEqual([
+      "POST",
+      "/api/v1/projects/shop/services/db/import/sql/upload?fileName=dump+%26+co.sql",
+      file,
+    ]);
+    expect(sending.headers).toEqual({
+      Accept: "application/json",
+      "Content-Type": "application/octet-stream",
+      "X-Opsifier-Binding": "the second secret",
+    });
+    sending.progress(0.25);
+    sending.progress(1);
+    sending.answer(202, { id: "a1" });
+
+    expect(await result).toEqual({ read: { id: "a1" } });
+    expect(shares).toEqual([0.25, 1]);
+    keepSessionBinding(undefined);
+  });
+
+  it("is refused like any other request", async () => {
+    const handler = vi.fn();
+    setUnauthorizedHandler(handler);
+    const xhr = installFakeXhr();
+    const refused = failure(api.upload("PUT", "/source/upload", file));
+    (await xhr.sending()).answer(400, {
+      error: {
+        code: "upload_rejected",
+        message: "No.",
+        fields: { fileName: "Bad name" },
+        params: { limit: 3 },
+      },
+    });
+    expect(await refused).toMatchObject({
+      status: 400,
+      code: "upload_rejected",
+      fields: { fileName: "Bad name" },
+      params: { limit: 3 },
+    });
+
+    const signedOut = failure(api.upload("PUT", "/source/upload", file));
+    (await xhr.sending()).answer(401, { error: { code: "unauthorized", message: "Sign in." } });
+    await signedOut;
+    expect(handler).toHaveBeenCalledOnce();
+  });
+
+  it("says when the server could not be reached, whichever way that shows", async () => {
+    const xhr = installFakeXhr();
+    const cut = failure(api.upload("PUT", "/source/upload", file));
+    (await xhr.sending()).onerror?.();
+    expect((await cut).isNetworkError).toBe(true);
+
+    const gateway = failure(api.upload("PUT", "/source/upload", file));
+    const sending = await xhr.sending();
+    sending.status = 502;
+    sending.onload?.();
+    expect((await gateway).isNetworkError).toBe(true);
+  });
+
+  it("recognizes a proxy that still allows a minute, whichever way it cuts the file off", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const cut = async (afterMs: number, how: (sending: FakeXhr) => void): Promise<string> => {
+      const xhr = installFakeXhr();
+      const result = failure(api.upload("PUT", "/source/upload", file));
+      const sending = await xhr.sending();
+      vi.setSystemTime(Date.now() + afterMs);
+      how(sending);
+      return (await result).code;
+    };
+    const closed = (sending: FakeXhr) => sending.onerror?.();
+    const page = (status: number) => (sending: FakeXhr) => {
+      Object.assign(sending, { status, responseText: "Client Closed Request" });
+      sending.onload?.();
+    };
+
+    expect(await cut(60_100, closed)).toBe("upload_cut_off");
+    expect(await cut(60_100, page(502))).toBe("upload_cut_off");
+    expect(await cut(60_100, page(499))).toBe("upload_cut_off");
+    expect(await cut(20_000, page(502))).toBe("network");
+    expect(await cut(300_000, closed)).toBe("network");
+    expect(
+      await cut(60_100, (sending) =>
+        sending.answer(409, { error: { code: "service_busy", message: "Busy." } }),
+      ),
+    ).toBe("service_busy");
+    vi.useRealTimers();
+  });
+
+  it("stops when it is told to, with the reason it was given", async () => {
+    const xhr = installFakeXhr();
+    const controller = new AbortController();
+    const result = api.upload("PUT", "/source/upload", file, { signal: controller.signal });
+    await xhr.sending();
+    controller.abort();
+    await expect(result).rejects.toBe(controller.signal.reason);
+
+    const again = installFakeXhr();
+    await expect(api.upload("PUT", "/source/upload", file, { signal: controller.signal })).rejects.toBe(
+      controller.signal.reason,
+    );
+    await expect(Promise.race([again.sending(), Promise.resolve("nothing sent")])).resolves.toBe(
+      "nothing sent",
+    );
   });
 });
 

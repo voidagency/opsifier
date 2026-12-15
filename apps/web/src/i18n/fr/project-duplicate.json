@@ -1,0 +1,28 @@
+{
+  "section": {
+    "title": "Dupliquer",
+    "description": "Un nouveau projet avec les services de celui-ci, prêt pour un test, une recette ou une démonstration.",
+    "kept": "Les réglages, les variables, les mots de passe et les membres suivent.",
+    "data": "Les bases et les volumes sont copiés tels qu'ils sont à cet instant, pendant que ce projet continue de tourner.",
+    "left": "La copie reçoit ses propres domaines par défaut, ne publie aucun port, et émet ses propres jetons de déploiement et webhooks. Une box garde l'adresse de son dépôt Git, sans la clé ni le jeton qui y donnent accès.",
+    "button": "Dupliquer ce projet"
+  },
+  "dialog": {
+    "title": "Dupliquer {{name}}",
+    "description": "La copie est un projet à part entière. Rien ne change dans celui-ci.",
+    "name": "Nom de la copie",
+    "nameHint": "Lettres minuscules, chiffres et tirets.",
+    "required": "Donnez un nom à la copie",
+    "reserved": "Ce nom est réservé",
+    "invalid": "Lettres minuscules, chiffres et tirets, en commençant et en finissant par une lettre ou un chiffre",
+    "data": "Données",
+    "copy": "Copier les données",
+    "none": "Réglages seuls",
+    "copyHint": "Chaque base est exportée pendant qu'elle tourne et chaque volume est copié. Chaque base à copier doit être démarrée.",
+    "noneHint": "Les bases et les volumes de la copie démarrent vides.",
+    "deploy": "Déployer la copie",
+    "deployHint": "Démarre les services qui tournent ici, les bases d'abord, une fois leurs données en place.",
+    "submit": "Dupliquer",
+    "started": "Duplication vers {{name}} lancée"
+  }
+}

@@ -1,0 +1,532 @@
+import { BOX_WORKSPACE_PATH } from "@opsifier/contract";
+import type { ExecOptions, FakeExecReply, FakeExecResponder } from "../../core/docker";
+import { SimulatedCheckouts, type SimulatedGit } from "./simulated-git";
+import type { StoredBox } from "./spec";
+
+/**
+ * A workspace for a box that only exists on the simulated driver: a Composer project for a box with PHP
+ * and an npm one for a box with Node, in memory, and what their package managers would answer about
+ * them. The packages and their vulnerabilities are made up. The answers are in the managers' own formats,
+ * so what reads them here is what reads the real ones.
+ */
+
+interface SimulatedPackage {
+  name: string;
+  /** Null when another package brought it in. */
+  constraint: string | null;
+  development?: boolean;
+  version: string;
+  /** The newest one the constraint allows, where there is one. */
+  compatible?: string;
+  latest?: string;
+  advisory?: { id: string; severity: string; title: string; fixedIn: string };
+  abandoned?: string;
+  /** What its manager answers to updating it, in place of doing so. */
+  refusal?: readonly string[];
+}
+
+type Kind = "composer" | "npm";
+
+interface SimulatedProject {
+  kind: Kind;
+  packages: SimulatedPackage[];
+}
+
+const FILE_NAMES: Readonly<Record<Kind, readonly [manifest: string, lock: string]>> = {
+  composer: ["composer.json", "composer.lock"],
+  npm: ["package.json", "package-lock.json"],
+};
+
+const composerPackages = (): SimulatedPackage[] => [
+  {
+    name: "example/calendar",
+    constraint: "^2.0",
+    version: "2.0.1",
+    compatible: "2.1.0",
+    refusal: [
+      "Your requirements could not be resolved to an installable set of packages.",
+      "",
+      "  Problem 1",
+      "    - Root composer.json requires example/calendar ^2.0 -> satisfiable by example/calendar[2.1.0].",
+      "    - example/calendar 2.1.0 requires ext-gmp * -> it is missing from your system. Install or enable PHP's gmp extension.",
+    ],
+  },
+  {
+    name: "example/framework",
+    constraint: "^10.2",
+    version: "10.2.1",
+    compatible: "10.3.0",
+    latest: "11.0.2",
+  },
+  { name: "example/http-client", constraint: "^3.1", version: "3.1.0", compatible: "3.2.0" },
+  {
+    name: "example/image-tools",
+    constraint: "^1.4",
+    version: "1.4.2",
+    compatible: "1.4.3",
+    advisory: {
+      id: "DEMO-2026-0101",
+      severity: "high",
+      title: "Example advisory: a crafted image runs code on the server",
+      fixedIn: "1.4.3",
+    },
+  },
+  {
+    name: "example/mail-bridge",
+    constraint: "^1.0",
+    version: "1.0.4",
+    abandoned: "example/mailer",
+  },
+  { name: "example/testing", constraint: "^5.0", development: true, version: "5.0.0", latest: "6.0.0" },
+  {
+    name: "example/yaml",
+    constraint: null,
+    version: "4.1.0",
+    compatible: "4.1.3",
+    advisory: {
+      id: "DEMO-2026-0102",
+      severity: "medium",
+      title: "Example advisory: a nested document takes all the memory",
+      fixedIn: "4.1.3",
+    },
+  },
+];
+
+const npmPackages = (): SimulatedPackage[] => [
+  {
+    name: "example-bundler",
+    constraint: "^5.0.0",
+    development: true,
+    version: "5.0.0",
+    compatible: "5.2.1",
+    latest: "6.0.0",
+  },
+  { name: "example-slider", constraint: "^2.1.0", version: "2.1.0", compatible: "2.1.4" },
+  {
+    name: "example-parser",
+    constraint: null,
+    version: "1.0.2",
+    compatible: "1.0.5",
+    advisory: {
+      id: "DEMO-2026-0103",
+      severity: "critical",
+      title: "Example advisory: a crafted file pollutes every object",
+      fixedIn: "1.0.5",
+    },
+  },
+];
+
+const said = (lines: readonly string[], exitCode = 0): FakeExecReply => ({
+  output: `${lines.join("\n")}\n`,
+  exitCode,
+});
+const json = (value: unknown, exitCode = 0): FakeExecReply =>
+  said([JSON.stringify(value, null, 4)], exitCode);
+
+const asked = (args: readonly string[]): string[] => args.filter((arg) => !arg.startsWith("-"));
+
+const within = (folder: string, name: string): string => (folder === "." ? name : `${folder}/${name}`);
+
+function projectFiles(folder: string, { kind, packages }: SimulatedProject): Array<[string, string]> {
+  const contents = kind === "composer" ? composerFiles(packages) : npmFiles(packages);
+  return FILE_NAMES[kind].map((name, index) => [within(folder, name), contents[index] ?? ""]);
+}
+
+/** What the workspace of a box with these modules starts with. */
+export const simulatedFiles = ({ php, node }: Pick<StoredBox["modules"], "php" | "node">) =>
+  new Map([
+    ...(php === null ? [] : projectFiles(".", { kind: "composer", packages: composerPackages() })),
+    ...(node === null
+      ? []
+      : projectFiles(php === null ? "." : "theme", { kind: "npm", packages: npmPackages() })),
+  ]);
+
+export class SimulatedWorkspace {
+  /** Every file, by its path. What a project is at is read from its own, whoever wrote them last. */
+  private readonly files: Map<string, string>;
+  private readonly checkouts: SimulatedCheckouts;
+
+  constructor(
+    private readonly modules: StoredBox["modules"],
+    git: SimulatedGit,
+  ) {
+    this.files = simulatedFiles(modules);
+    this.checkouts = new SimulatedCheckouts(git, this.files);
+  }
+
+  /** Answers a command run in the workspace, or leaves it to whoever else can. */
+  answer({
+    command,
+    env = [],
+  }: Pick<ExecOptions, "command" | "env">): FakeExecReply | FakeExecResponder | undefined {
+    // How every command enters its folder: `sh -c <script> sh <folder> <program> <arguments>`.
+    const [shell, , , , directory, program, ...args] = command;
+    if (shell !== "sh" || program === undefined || directory?.startsWith(BOX_WORKSPACE_PATH) !== true) {
+      return undefined;
+    }
+    const folder = directory.slice(BOX_WORKSPACE_PATH.length + 1) || ".";
+    switch (program) {
+      case "find": {
+        const names = Object.values(FILE_NAMES).flat();
+        const found = [...this.files.keys()].filter((path) => names.includes(path.split("/").at(-1) ?? ""));
+        return { output: found.map((path) => `./${path}\0`).join(""), exitCode: 0 };
+      }
+      case "cat": {
+        const content = this.files.get(within(folder, args[0] ?? ""));
+        return content === undefined
+          ? said([`cat: can't open '${args[0]}': No such file or directory`], 1)
+          : { output: content, exitCode: 0 };
+      }
+      case "sh":
+        return this.answerShell(folder, args);
+      case "git":
+        return this.checkouts.answer(args, env);
+      case "composer":
+      case "npm": {
+        const project = this.open(folder, program);
+        const reply = (program === "composer" ? composerAnswer : npmAnswer)(project, args);
+        for (const [path, content] of project === undefined ? [] : projectFiles(folder, project)) {
+          this.files.set(path, content);
+        }
+        return reply;
+      }
+      default:
+        return undefined;
+    }
+  }
+
+  private answerShell(
+    folder: string,
+    [, script = "", , ...names]: readonly string[],
+  ): FakeExecReply | FakeExecResponder | undefined {
+    if (script.includes("command -v")) {
+      const present = [
+        ...(this.modules.php?.extensions.includes("composer") === true ? ["composer"] : []),
+        ...(this.modules.node === null ? [] : ["npm", ...this.modules.node.extensions]),
+      ];
+      return said(names.filter((name) => present.includes(name)));
+    }
+    if (script === 'cat > "$1"') {
+      return (content) => {
+        this.files.set(within(folder, names[0] ?? ""), content);
+        return said([]);
+      };
+    }
+    return script === "[ -d node_modules ]"
+      ? said([])
+      : this.checkouts.answerScript(script, names[0] ?? ".", names[1] ?? "");
+  }
+
+  /** A project as its files have it, with what is made up about the packages they name. */
+  private open(folder: string, kind: Kind): SimulatedProject | undefined {
+    const [manifest, lock] = FILE_NAMES[kind].map((name) => this.files.get(within(folder, name)));
+    if (manifest === undefined || lock === undefined) {
+      return undefined;
+    }
+    const { constraints, versions } = (kind === "composer" ? readComposer : readNpm)(
+      JSON.parse(manifest),
+      JSON.parse(lock),
+    );
+    const known = kind === "composer" ? composerPackages() : npmPackages();
+    return {
+      kind,
+      packages: known.flatMap((entry) => {
+        const version = versions.get(entry.name);
+        return version === undefined
+          ? []
+          : [
+              {
+                ...entry,
+                constraint: constraints[entry.name] ?? null,
+                version,
+                compatible: version === entry.version ? entry.compatible : undefined,
+                latest: version === entry.latest ? undefined : entry.latest,
+              },
+            ];
+      }),
+    };
+  }
+}
+
+interface ProjectState {
+  constraints: Record<string, string>;
+  versions: Map<string, string>;
+}
+
+interface Locked {
+  name: string;
+  version: string;
+}
+
+const readComposer = (
+  manifest: { require: Record<string, string>; "require-dev": Record<string, string> },
+  lock: { packages: Locked[]; "packages-dev": Locked[] },
+): ProjectState => ({
+  constraints: { ...manifest.require, ...manifest["require-dev"] },
+  versions: new Map([...lock.packages, ...lock["packages-dev"]].map(({ name, version }) => [name, version])),
+});
+
+const readNpm = (
+  manifest: { dependencies: Record<string, string>; devDependencies: Record<string, string> },
+  lock: { packages: Record<string, { version: string }> },
+): ProjectState => ({
+  constraints: { ...manifest.dependencies, ...manifest.devDependencies },
+  versions: new Map(
+    Object.entries(lock.packages).map(([path, { version }]) => [path.replace("node_modules/", ""), version]),
+  ),
+});
+
+function composerFiles(packages: readonly SimulatedPackage[]): [string, string] {
+  const required = (development: boolean) =>
+    Object.fromEntries(
+      packages
+        .filter((entry) => entry.constraint !== null && (entry.development ?? false) === development)
+        .map(({ name, constraint }) => [name, constraint]),
+    );
+  const locked = (development: boolean) =>
+    packages
+      .filter((entry) => (entry.development ?? false) === development)
+      .map(({ name, version }) => ({ name, version, type: "library" }));
+  return [
+    `${JSON.stringify({ name: "example/site", require: required(false), "require-dev": required(true) }, null, 4)}\n`,
+    `${JSON.stringify({ packages: locked(false), "packages-dev": locked(true) }, null, 4)}\n`,
+  ];
+}
+
+function npmFiles(packages: readonly SimulatedPackage[]): [string, string] {
+  const required = (development: boolean) =>
+    Object.fromEntries(
+      packages
+        .filter((entry) => entry.constraint !== null && (entry.development ?? false) === development)
+        .map(({ name, constraint }) => [name, constraint]),
+    );
+  const root = { name: "theme", dependencies: required(false), devDependencies: required(true) };
+  return [
+    `${JSON.stringify(root, null, 2)}\n`,
+    `${JSON.stringify(
+      {
+        name: "theme",
+        lockfileVersion: 3,
+        packages: {
+          "": root,
+          ...Object.fromEntries(
+            packages.map(({ name, version, development }) => [
+              `node_modules/${name}`,
+              { version, ...(development === true ? { dev: true } : {}) },
+            ]),
+          ),
+        },
+      },
+      null,
+      2,
+    )}\n`,
+  ];
+}
+
+const isVulnerable = ({ advisory, version }: SimulatedPackage): boolean =>
+  advisory !== undefined && advisory.fixedIn !== version;
+
+/** Moves a package to the newest version it is now allowed, and says what it was at. */
+function move(entry: SimulatedPackage): { from: string; to: string } | null {
+  const from = entry.version;
+  // Allowed since its constraint was widened, which is written before the update is asked for.
+  const major = entry.latest?.split(".")[0];
+  const widened = major !== undefined && entry.constraint?.startsWith(`^${major}`) === true;
+  const to = widened ? entry.latest : entry.compatible;
+  if (to === undefined) {
+    return null;
+  }
+  entry.version = to;
+  entry.compatible = undefined;
+  if (widened) {
+    entry.latest = undefined;
+  }
+  return { from, to };
+}
+
+function widen(
+  project: SimulatedProject,
+  requested: string,
+  separator: string,
+): SimulatedPackage | undefined {
+  const at = requested.lastIndexOf(separator);
+  const entry = project.packages.find(({ name }) => name === requested.slice(0, at));
+  if (entry !== undefined) {
+    entry.constraint = requested.slice(at + 1);
+  }
+  return entry;
+}
+
+function composerAnswer(
+  project: SimulatedProject | undefined,
+  [verb, ...args]: readonly string[],
+): FakeExecReply | undefined {
+  if (project === undefined) {
+    return said(["Composer could not find a composer.json file in this folder"], 1);
+  }
+  const { packages } = project;
+  const upgrade = ({ name }: SimulatedPackage, from: string, to: string) =>
+    `  - Upgrading ${name} (${from} => ${to})`;
+  switch (verb) {
+    case "show":
+      return json({ installed: [] });
+    case "outdated":
+      return json({
+        locked: packages
+          .filter(({ constraint }) => constraint !== null)
+          .map(({ name, version, compatible, latest, abandoned }) => ({
+            name,
+            "direct-dependency": true,
+            version,
+            latest: latest ?? compatible ?? version,
+            abandoned: abandoned ?? false,
+          })),
+      });
+    case "audit": {
+      const vulnerable = packages.filter(isVulnerable);
+      return json(
+        {
+          advisories: Object.fromEntries(
+            vulnerable.map(({ name, advisory }) => [
+              name,
+              [
+                {
+                  advisoryId: advisory?.id,
+                  packageName: name,
+                  affectedVersions: `<${advisory?.fixedIn}`,
+                  title: advisory?.title,
+                  cve: null,
+                  link: null,
+                  severity: advisory?.severity,
+                },
+              ],
+            ]),
+          ),
+          abandoned: Object.fromEntries(
+            packages.flatMap(({ name, abandoned }) => (abandoned === undefined ? [] : [[name, abandoned]])),
+          ),
+        },
+        vulnerable.length > 0 ? 1 : 0,
+      );
+    }
+    case "require":
+      for (const requested of asked(args)) {
+        widen(project, requested, ":");
+      }
+      return said(["./composer.json has been updated"]);
+    case "install":
+      return said([
+        "Installing dependencies from lock file (including require-dev)",
+        "Nothing to install, update or remove",
+      ]);
+    case "why-not":
+      return said([]);
+    case "update": {
+      if (args.includes("--dry-run")) {
+        const movable = packages.filter(({ compatible }) => compatible !== undefined);
+        return said([
+          "Loading composer repositories with package information",
+          "Updating dependencies",
+          `Lock file operations: 0 installs, ${movable.length} updates, 0 removals`,
+          ...movable.map((entry) => upgrade(entry, entry.version, entry.compatible ?? "")),
+        ]);
+      }
+      const chosen = packages.filter(({ name }) => asked(args).includes(name));
+      const refusal = chosen.find((entry) => entry.refusal !== undefined)?.refusal;
+      if (refusal !== undefined) {
+        return said(
+          ["Loading composer repositories with package information", "Updating dependencies", ...refusal],
+          2,
+        );
+      }
+      const moved = chosen.flatMap((entry) => {
+        const step = move(entry);
+        return step === null ? [] : [upgrade(entry, step.from, step.to)];
+      });
+      return said([
+        "Loading composer repositories with package information",
+        "Updating dependencies",
+        `Lock file operations: 0 installs, ${moved.length} updates, 0 removals`,
+        ...moved,
+        "Writing lock file",
+        "Installing dependencies from lock file (including require-dev)",
+        "Generating autoload files",
+      ]);
+    }
+    default:
+      return undefined;
+  }
+}
+
+function npmAnswer(
+  project: SimulatedProject | undefined,
+  [verb, ...args]: readonly string[],
+): FakeExecReply | undefined {
+  if (project === undefined) {
+    return said(["npm error enoent Could not read package.json"], 254);
+  }
+  const { packages } = project;
+  const names = asked(args);
+  switch (verb) {
+    case "outdated": {
+      const outdated = packages.filter(
+        ({ name, constraint, compatible, latest }) =>
+          (names.length === 0 ? constraint !== null : names.includes(name)) &&
+          (compatible ?? latest) !== undefined,
+      );
+      return json(
+        Object.fromEntries(
+          outdated.map(({ name, version, compatible, latest }) => [
+            name,
+            {
+              current: version,
+              wanted: compatible ?? version,
+              latest: latest ?? compatible ?? version,
+              dependent: "theme",
+            },
+          ]),
+        ),
+        outdated.length > 0 ? 1 : 0,
+      );
+    }
+    case "audit": {
+      const vulnerable = packages.filter(isVulnerable);
+      return json(
+        {
+          auditReportVersion: 2,
+          vulnerabilities: Object.fromEntries(
+            vulnerable.map(({ name, advisory, constraint }) => [
+              name,
+              {
+                name,
+                severity: advisory?.severity,
+                isDirect: constraint !== null,
+                via: [
+                  {
+                    source: advisory?.id,
+                    name,
+                    title: advisory?.title,
+                    severity: advisory?.severity,
+                    range: `<${advisory?.fixedIn}`,
+                  },
+                ],
+              },
+            ]),
+          ),
+        },
+        vulnerable.length > 0 ? 1 : 0,
+      );
+    }
+    case "install":
+    case "update": {
+      const chosen =
+        verb === "install"
+          ? names.flatMap((requested) => widen(project, requested, "@") ?? [])
+          : packages.filter(({ name }) => names.includes(name));
+      const moved = chosen.filter((entry) => move(entry) !== null).length;
+      return said([`changed ${moved} ${moved === 1 ? "package" : "packages"} in 1s`]);
+    }
+    default:
+      return undefined;
+  }
+}

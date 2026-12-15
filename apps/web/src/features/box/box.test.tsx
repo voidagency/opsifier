@@ -105,6 +105,72 @@ describe("the create page", () => {
       preset: null,
     });
   });
+
+  it("adds a database with the box when asked, named after it until someone names it", async () => {
+    const server = pageServer({
+      "GET /projects": { items: [] },
+      "POST /projects/shop/box": withStatus(201, service),
+    });
+    renderApp("/projects/shop/create");
+    fireEvent.click(await screen.findByRole("button", { name: /Box/ }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Add a box" }));
+    const field = (name: string) => dialog.getByRole("textbox", { name }) as HTMLInputElement;
+    const type = (name: string, value: string) => fireEvent.change(field(name), { target: { value } });
+
+    fireEvent.click(dialog.getByRole("switch", { name: "With a database" }));
+    expect(field("Name of the database service").value).toBe("");
+    type("Service name", "dev");
+    expect(field("Name of the database service").value).toBe("dev-db");
+    type("Name of the database service", "Data Base");
+    type("Service name", "site");
+    expect(field("Name of the database service").value).toBe("Data Base");
+
+    fireEvent.click(dialog.getByRole("button", { name: "Add box" }));
+    expect(await dialog.findByText(/^Use lowercase letters/)).toBeTruthy();
+    expect(server.calls.some((call) => call.path === "/projects/shop/box")).toBe(false);
+
+    type("Name of the database service", "data");
+    fireEvent.click(dialog.getByRole("combobox", { name: "Database server" }));
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "MariaDB",
+      "MySQL",
+      "Postgres",
+    ]);
+    fireEvent.click(screen.getByRole("option", { name: "Postgres" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add box" }));
+
+    await waitFor(() => expect(server.calls.some((call) => call.path === "/projects/shop/box")).toBe(true));
+    expect(server.calls.find((call) => call.path === "/projects/shop/box")?.body).toEqual({
+      name: "site",
+      preset: null,
+      database: { engine: "postgres", name: "data" },
+    });
+    expect(await screen.findByText("data is starting")).toBeTruthy();
+  });
+
+  it("says which of the two names is already taken", async () => {
+    pageServer({
+      "GET /projects": { items: [] },
+      "POST /projects/shop/box": withStatus(409, {
+        error: {
+          code: "name_taken",
+          message: "This name is already used.",
+          fields: { "database.name": "Already used in this project" },
+        },
+      }),
+    });
+    renderApp("/projects/shop/create");
+    fireEvent.click(await screen.findByRole("button", { name: /Box/ }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Add a box" }));
+    fireEvent.change(dialog.getByRole("textbox"), { target: { value: "dev" } });
+    fireEvent.click(dialog.getByRole("switch", { name: "With a database" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add box" }));
+
+    await dialog.findByRole("alert");
+    const invalid = (name: string) => dialog.getByRole("textbox", { name }).getAttribute("aria-invalid");
+    expect(invalid("Name of the database service")).toBe("true");
+    expect(invalid("Service name")).not.toBe("true");
+  });
 });
 
 describe("the Modules tab", () => {
@@ -142,6 +208,91 @@ describe("the Modules tab", () => {
       true,
     );
     expect((screen.getByRole("button", { name: "gd" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  describe("with PHP", () => {
+    const limits = { memoryMb: 512, uploadMb: 64, requestSeconds: 120 };
+    const visit = async (settings: typeof limits | null) => {
+      const server = pageServer({
+        [`GET ${SERVICE}/box`]: {
+          ...box,
+          modules: boxModulesConfig.parse({
+            php: { version: "8.3", extensions: ["gd", "opcache"], settings },
+          }),
+        },
+        [`PUT ${SERVICE}/box/modules`]: box,
+      });
+      renderApp("/projects/shop/box/dev/modules");
+      await screen.findByRole("switch", { name: "Set PHP's limits" });
+      return server;
+    };
+    const save = () => fireEvent.click(screen.getByRole("button", { name: "Save modules" }));
+    const saved = (server: Awaited<ReturnType<typeof visit>>) =>
+      waitFor(() => {
+        const sent = server.calls.find((call) => call.method === "PUT");
+        expect(sent).toBeDefined();
+        return (sent?.body as { php: unknown } | undefined)?.php;
+      });
+    const limit = (name: string) => screen.getByRole("textbox", { name }) as HTMLInputElement;
+
+    it("keeps the rest of what was chosen when the version changes", async () => {
+      const server = await visit(limits);
+      fireEvent.click(screen.getByRole("combobox", { name: "Version of PHP" }));
+      fireEvent.click(await screen.findByRole("option", { name: "8.5" }));
+      save();
+      expect(await saved(server)).toEqual({ version: "8.5", extensions: ["gd"], settings: limits });
+    });
+
+    it("starts from PHP's own limits, and holds each one to what the server accepts", async () => {
+      const server = await visit(null);
+      expect(screen.queryByRole("textbox", { name: "Memory per request (MB)" })).toBeNull();
+      fireEvent.click(screen.getByRole("switch", { name: "Set PHP's limits" }));
+      expect(limit("Memory per request (MB)").value).toBe("128");
+      expect(limit("Largest file sent (MB)").value).toBe("2");
+      expect(limit("Longest request (seconds)").value).toBe("30");
+
+      fireEvent.change(limit("Memory per request (MB)"), { target: { value: "lots" } });
+      fireEvent.change(limit("Largest file sent (MB)"), { target: { value: "5000" } });
+      const intoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+      save();
+      expect(await screen.findByText("Use a whole number from 64 to 8192")).toBeTruthy();
+      // The button is under every module: the first refused value may be out of sight.
+      await waitFor(() => expect(intoView).toHaveBeenCalledOnce());
+      expect((intoView.mock.contexts[0] as HTMLElement).contains(limit("Memory per request (MB)"))).toBe(
+        true,
+      );
+      intoView.mockRestore();
+      expect(screen.getByText("Use a whole number from 1 to 4096")).toBeTruthy();
+      expect(server.calls.some((call) => call.method === "PUT")).toBe(false);
+
+      fireEvent.change(limit("Memory per request (MB)"), { target: { value: "256" } });
+      expect(screen.queryByText("Use a whole number from 64 to 8192")).toBeNull();
+      fireEvent.change(limit("Largest file sent (MB)"), { target: { value: "100" } });
+      save();
+      expect(await saved(server)).toEqual({
+        version: "8.3",
+        extensions: ["gd", "opcache"],
+        settings: { memoryMb: 256, uploadMb: 100, requestSeconds: 30 },
+      });
+    });
+
+    it("gives PHP its own limits back", async () => {
+      const server = await visit(limits);
+      fireEvent.click(screen.getByRole("switch", { name: "Set PHP's limits" }));
+      save();
+      expect(await saved(server)).toMatchObject({ settings: null });
+    });
+  });
+
+  it("says which folder can't be the web root, before anything is sent", async () => {
+    const server = pageServer({
+      [`GET ${SERVICE}/box`]: { ...box, modules: boxModulesConfig.parse({ nginx: { documentRoot: "web" } }) },
+    });
+    renderApp("/projects/shop/box/dev/modules");
+    fireEvent.change(await screen.findByRole("textbox", { name: "Web root" }), { target: { value: "/etc" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save modules" }));
+    expect(await screen.findByText("Use a folder inside the workspace, such as public")).toBeTruthy();
+    expect(server.calls.some((call) => call.method === "PUT")).toBe(false);
   });
 
   it("shows why an image needs rebuilding, and the history of past builds", async () => {

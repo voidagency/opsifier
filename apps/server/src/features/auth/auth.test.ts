@@ -1175,6 +1175,7 @@ describe("login rate limiting", () => {
 
     expect(result.status).toBe(429);
     expect(apiErrorOf(result).code).toBe("rate_limited");
+    expect(apiErrorOf(result).params).toEqual({ wait: "15 min" });
     expect(Number(result.headers.get("retry-after"))).toBeGreaterThan(0);
   });
 

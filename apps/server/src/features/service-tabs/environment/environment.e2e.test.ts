@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { e2ePanel } from "../../../testing/e2e-panel";
 
 /**
  * What a deployed container really receives, read back from the process itself, because a Swarm spec
@@ -17,28 +18,7 @@ const SERVICE = "probe";
 const PATH = `/projects/${PROJECT}/services/${SERVICE}`;
 const LONG = 300_000;
 
-let cookie = "";
-
-async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
-  const response = await fetch(`${BASE}${path}`, {
-    method,
-    headers: {
-      cookie,
-      origin: new URL(BASE).origin,
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const setCookie = response.headers.get("set-cookie");
-  if (setCookie !== null) {
-    cookie = setCookie.split(";", 1)[0] ?? "";
-  }
-  const text = await response.text();
-  if (!response.ok) {
-    throw new Error(`${method} ${path}: ${response.status} ${text}`);
-  }
-  return (text === "" ? undefined : JSON.parse(text)) as T;
-}
+const { api, signIn } = e2ePanel(BASE);
 
 async function deploy(): Promise<void> {
   const accepted = await api<{ id: string }>(`${PATH}/deploy`, "POST", {});
@@ -75,10 +55,7 @@ function runningEnv(): Map<string, string> {
 
 describe.skipIf(!enabled)("variables on a real deployment", () => {
   beforeAll(async () => {
-    await api("/auth/login", "POST", {
-      email: process.env.OPSIFIER_E2E_EMAIL,
-      password: process.env.OPSIFIER_E2E_PASSWORD,
-    });
+    await signIn();
     await api("/projects", "POST", { name: PROJECT });
     await api(`/projects/${PROJECT}/services`, "POST", { name: SERVICE });
     await api(`${PATH}/source`, "PUT", { type: "image", image: "alpine:3.20" });

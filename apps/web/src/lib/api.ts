@@ -9,6 +9,8 @@ export const clientErrorCode = {
   badResponse: "bad_response",
   /** The request was never sent: its address could have led somewhere other than the route it names. */
   badRequest: "invalid_request",
+  /** The file stopped on its way where a proxy set up by an earlier version of the panel cuts it. */
+  uploadCutOff: "upload_cut_off",
 } as const;
 
 /** Every failed API call rejects with this error, so callers can always read `code` and `fields`. */
@@ -108,11 +110,11 @@ function isUnsafePath(path: string): boolean {
 }
 
 /**
- * The address of an API path, for what the browser sends by other means than this client: an upload
- * that reports its progress, a download link, a WebSocket. Refused like any request's.
+ * The address of an API path, for what the browser opens by other means than this client: a download
+ * link, a WebSocket. Refused like any request's.
  */
-export function apiUrl(path: string, query?: RequestOptions<unknown>["query"]): string {
-  return buildUrl(path, query);
+export function apiUrl(path: string): string {
+  return buildUrl(path, undefined);
 }
 
 /**
@@ -169,6 +171,53 @@ async function toApiError(response: Response): Promise<ApiError> {
   return new ApiError(response.status, code, message, fields ?? {}, params ?? {});
 }
 
+/** The error a refused request rejects with, once whoever watches over the session has been told. */
+async function refusalOf(path: string, response: Response): Promise<ApiError> {
+  if (response.status === 401 && path !== "/auth/login") {
+    onUnauthorized?.();
+  }
+  const error = await toApiError(response);
+  if (error.code === "two_factor_setup_required") {
+    onTwoFactorRequired?.();
+  }
+  return error;
+}
+
+/** What the server answered, checked against the schema, or the error it stands for. */
+async function readResponse<T>(
+  path: string,
+  response: Response,
+  schema: ResponseSchema<T> | undefined,
+): Promise<T> {
+  if (!response.ok) {
+    throw await refusalOf(path, response);
+  }
+  let data: unknown;
+  try {
+    data = await readJson(response);
+  } catch {
+    throw new ApiError(
+      response.status,
+      clientErrorCode.badResponse,
+      "The server sent an unreadable response",
+    );
+  }
+  if (!schema) {
+    return data as T;
+  }
+  try {
+    return schema.parse(data);
+  } catch {
+    throw new ApiError(
+      response.status,
+      clientErrorCode.badResponse,
+      "The server sent an unexpected response",
+    );
+  }
+}
+
+const noAnswer = () => new ApiError(0, clientErrorCode.network, "The server could not be reached");
+
 async function request<T>(method: Method, path: string, options: RequestOptions<T> = {}): Promise<T> {
   const { body, rawBody, query, signal, schema } = options;
   // Outside the try below: an address refused here is not the server being unreachable.
@@ -194,41 +243,78 @@ async function request<T>(method: Method, path: string, options: RequestOptions<
     if (signal?.aborted) {
       throw cause;
     }
-    throw new ApiError(0, clientErrorCode.network, "The server could not be reached");
+    throw noAnswer();
   }
+  return readResponse(path, response, schema);
+}
 
-  if (!response.ok) {
-    if (response.status === 401 && path !== "/auth/login") {
-      onUnauthorized?.();
-    }
-    const error = await toApiError(response);
-    if (error.code === "two_factor_setup_required") {
-      onTwoFactorRequired?.();
-    }
-    throw error;
-  }
+export interface UploadOptions<T> extends Pick<RequestOptions<T>, "query" | "signal" | "schema"> {
+  /** Called with how much of the file has left, from 0 to 1. */
+  onProgress?: (fraction: number) => void;
+}
 
-  let data: unknown;
+/** Sends a file as the body of a request, and tells how far it has got: only XMLHttpRequest says that. */
+function send(
+  method: "POST" | "PUT",
+  path: string,
+  file: Blob,
+  { query, signal, onProgress }: UploadOptions<unknown>,
+): Promise<Response> {
+  const url = buildUrl(path, query);
+  signal?.throwIfAborted();
+  return new Promise<Response>((resolve, reject) => {
+    const sending = new XMLHttpRequest();
+    sending.open(method, url);
+    const headers = {
+      Accept: "application/json",
+      "Content-Type": "application/octet-stream",
+      ...bindingHeaders(),
+    };
+    for (const [name, value] of Object.entries(headers)) {
+      sending.setRequestHeader(name, value);
+    }
+    sending.upload.onprogress = (event) => {
+      if (event.lengthComputable) {
+        onProgress?.(event.loaded / event.total);
+      }
+    };
+    sending.onload = () => {
+      const { status, statusText, responseText } = sending;
+      resolve(new Response(responseText === "" ? null : responseText, { status, statusText }));
+    };
+    sending.onerror = () => reject(noAnswer());
+    sending.onabort = () => reject(signal?.reason ?? noAnswer());
+    signal?.addEventListener("abort", () => sending.abort(), { once: true });
+    sending.send(file);
+  });
+}
+
+/**
+ * Whether a file was most likely cut off by a proxy that still has Traefik's own limit, a minute for a
+ * whole request. The panel gives it a longer one, which a proxy already running gets at its next restart.
+ */
+function cutAfterOneMinute(error: unknown, elapsedMs: number): error is ApiError {
+  // The proxy answers with an error page of its own, or only closes the connection.
+  const unexplained =
+    isApiError(error) &&
+    (error.isNetworkError || (error.code === clientErrorCode.badResponse && error.status >= 400));
+  return unexplained && elapsedMs > 55_000 && elapsedMs < 75_000;
+}
+
+/** Sends a file, and reads the answer like any other. */
+async function upload<T>(
+  method: "POST" | "PUT",
+  path: string,
+  file: Blob,
+  options: UploadOptions<T> = {},
+): Promise<T> {
+  const started = Date.now();
   try {
-    data = await readJson(response);
-  } catch {
-    throw new ApiError(
-      response.status,
-      clientErrorCode.badResponse,
-      "The server sent an unreadable response",
-    );
-  }
-  if (!schema) {
-    return data as T;
-  }
-  try {
-    return schema.parse(data);
-  } catch {
-    throw new ApiError(
-      response.status,
-      clientErrorCode.badResponse,
-      "The server sent an unexpected response",
-    );
+    return await readResponse(path, await send(method, path, file, options), options.schema);
+  } catch (error) {
+    throw cutAfterOneMinute(error, Date.now() - started)
+      ? new ApiError(error.status, clientErrorCode.uploadCutOff, "The upload was cut off after a minute")
+      : error;
   }
 }
 
@@ -250,17 +336,10 @@ async function image(path: string, options: Pick<RequestOptions<unknown>, "signa
     if (signal?.aborted) {
       throw cause;
     }
-    throw new ApiError(0, clientErrorCode.network, "The server could not be reached");
+    throw noAnswer();
   }
   if (!response.ok) {
-    if (response.status === 401) {
-      onUnauthorized?.();
-    }
-    const error = await toApiError(response);
-    if (error.code === "two_factor_setup_required") {
-      onTwoFactorRequired?.();
-    }
-    throw error;
+    throw await refusalOf(path, response);
   }
   const type = response.headers.get("content-type") ?? "";
   if (!/^image\/(jpeg|png|webp)$/.test(type)) {
@@ -286,5 +365,6 @@ export const api = {
   put: <T>(path: string, options?: RequestOptions<T>) => request<T>("PUT", path, options),
   patch: <T>(path: string, options?: RequestOptions<T>) => request<T>("PATCH", path, options),
   delete: <T>(path: string, options?: RequestOptions<T>) => request<T>("DELETE", path, options),
+  upload,
   image,
 };

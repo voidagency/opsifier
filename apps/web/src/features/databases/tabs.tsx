@@ -6,6 +6,7 @@ import { DatabaseAdvancedTab } from "../services/tabs/database-advanced/Database
 import { DatabaseOverviewTab } from "../services/tabs/database-overview/DatabaseOverviewTab";
 import { DatabaseResourcesTab } from "../services/tabs/database-resources/DatabaseResourcesTab";
 import { ExposeTab } from "../services/tabs/expose/ExposeTab";
+import { VulnerabilitiesTab } from "../services/tabs/vulnerabilities/VulnerabilitiesTab";
 
 const BASE = "/projects/$project/$engine/$service" as const;
 
@@ -20,6 +21,12 @@ export const databaseTabs = [
   { key: "expose", path: "expose", to: `${BASE}/expose`, component: ExposeTab },
   { key: "backups", path: "backups", to: `${BASE}/backups`, component: BackupsTab },
   { key: "resources", path: "resources", to: `${BASE}/resources`, component: DatabaseResourcesTab },
+  {
+    key: "vulnerabilities",
+    path: "vulnerabilities",
+    to: `${BASE}/vulnerabilities`,
+    component: VulnerabilitiesTab,
+  },
   { key: "advanced", path: "advanced", to: `${BASE}/advanced`, component: DatabaseAdvancedTab },
 ] as const satisfies ReadonlyArray<{ key: string; path: string; to: string; component: ComponentType }>;
 

@@ -1,10 +1,11 @@
 import { createProjectRequest, isReservedProjectName } from "@opsifier/contract";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useForm } from "../../lib/forms";
 import { Button, Dialog, Field, FormBanner, Input, toast } from "../../ui";
+import { EphemeralFields, expiryRequestOf, noEphemeral } from "../project-expiry/EphemeralFields";
 import { projectsApi, projectsKey } from "./api";
 
 export function CreateProjectDialog({
@@ -17,6 +18,7 @@ export function CreateProjectDialog({
   const { t } = useTranslation("projects");
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const [ephemeral, setEphemeral] = useState(noEphemeral);
 
   const form = useForm({
     t,
@@ -36,7 +38,7 @@ export function CreateProjectDialog({
       };
     },
     onSubmit: async ({ name }) => {
-      await projectsApi.create({ name });
+      await projectsApi.create({ name, expiry: expiryRequestOf(ephemeral) });
       await queryClient.invalidateQueries({ queryKey: projectsKey });
       onOpenChange(false);
       toast.success(t("create.created", { name }));
@@ -48,6 +50,7 @@ export function CreateProjectDialog({
   useEffect(() => {
     if (open) {
       form.reset({ name: "" });
+      setEphemeral(noEphemeral);
     }
   }, [open]);
 
@@ -75,6 +78,7 @@ export function CreateProjectDialog({
         <Field label={t("create.name")} hint={t("create.nameHint")} error={form.errors.name}>
           <Input {...form.field("name")} mono autoFocus autoComplete="off" spellCheck={false} />
         </Field>
+        <EphemeralFields value={ephemeral} onChange={setEphemeral} />
       </div>
     </Dialog>
   );

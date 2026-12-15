@@ -10,6 +10,8 @@ export const notificationEvents = z.strictObject({
   backup: z.boolean(),
   dockerCleanup: z.boolean(),
   updateAvailable: z.boolean(),
+  /** An ephemeral project's date is near, it has come, or its removal is held up. Channels saved before it existed get it. */
+  projectExpiry: z.boolean().default(true),
   diskUsage: z.strictObject({
     enabled: z.boolean(),
     minPercent: z.number().int().min(1, "At least 1").max(100, "At most 100"),
@@ -32,6 +34,7 @@ export const defaultNotificationEvents: NotificationEvents = {
   backup: true,
   dockerCleanup: true,
   updateAvailable: true,
+  projectExpiry: true,
   diskUsage: { enabled: true, minPercent: 80, cron: "0 2 * * *" },
 };
 

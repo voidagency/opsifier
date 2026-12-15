@@ -16,8 +16,10 @@ export interface GitRemote {
   url: string;
   /** Sealed deploy key, for a remote reached over SSH. */
   sealedKey: string | null;
-  /** The GitHub token, in the clear for as long as this operation holds it. */
+  /** An access token for an HTTPS address, in the clear for as long as this operation holds it. */
   token: string | null;
+  /** The user name that goes with the token. Left out, the one GitHub takes. */
+  username?: string;
   /** The registry's `known_hosts` lines for this host. ssh refuses anything not in them. */
   knownHosts: string;
 }
@@ -88,7 +90,9 @@ export interface GitOptions {
   allowProtocols?: string;
 }
 
-interface GitSession {
+export interface GitSession {
+  /** Private to this operation, and gone with it. What git is to work on can go here too. */
+  dir: string;
   env: Record<string, string>;
   redact: Redactor;
 }
@@ -116,9 +120,10 @@ export async function withGitSession<T>(
       const file = join(dir, "credentials");
       // With the path in the entry and useHttpPath below, the token answers for this repository alone.
       const repository = new URL(remote.url);
-      const entry = `https://x-access-token:${encodeURIComponent(remote.token)}@${repository.host}${repository.pathname}\n`;
+      const username = encodeURIComponent(remote.username ?? "x-access-token");
+      const entry = `https://${username}:${encodeURIComponent(remote.token)}@${repository.host}${repository.pathname}\n`;
       await writeFile(file, entry, { mode: 0o600, flag: "wx" });
-      redact.addToken(remote.token);
+      redact.addToken(remote.token, remote.username);
       // The empty value clears any helper configured elsewhere. Git runs this one through a shell,
       // which is why the only variable part of it is a path this function chose.
       config.push(["credential.helper", ""], ["credential.helper", `store --file=${singleQuote(file)}`]);
@@ -171,7 +176,7 @@ export async function withGitSession<T>(
       env[`GIT_CONFIG_VALUE_${index}`] = value;
     }
 
-    return await run({ env, redact });
+    return await run({ dir, env, redact });
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -193,7 +198,7 @@ export function describeGitFailure(tail: readonly string[]): string {
   return (meaningful.length > 0 ? meaningful : lines).slice(-2).join(" ").slice(0, 400);
 }
 
-async function runGit(
+export async function runGit(
   deps: Pick<AppDeps, "tools">,
   session: GitSession,
   args: readonly string[],

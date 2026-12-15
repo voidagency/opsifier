@@ -57,6 +57,9 @@ export const backupActionTypes = {
   server: "backup.server",
   restoreDatabase: "backup.restore-database",
   restoreVolume: "backup.restore-volume",
+  /** A plain SQL file or an archive from elsewhere, rather than a backup the panel made. */
+  importDatabase: "backup.import-database",
+  importFiles: "backup.import-files",
   /** A whole server brought back from its backup, after `install.sh --restore`. */
   restoreServer: "backup.restore-server",
   remove: "backup.delete",
@@ -139,13 +142,13 @@ export const retentionCount = z.preprocess(
   ),
 );
 
-const storageProviderId = z.string("Required").trim().min(1, "Required").max(64, "Required");
+export const storageProviderChoice = z.string("Required").trim().min(1, "Required").max(64, "Required");
 
 const baseConfig = {
   enabled: z.boolean().default(true),
   schedule: cronExpression,
   retention: retentionCount,
-  storageProviderId,
+  storageProviderId: storageProviderChoice,
   path: backupPath,
 };
 
@@ -187,46 +190,49 @@ export const runBackupRequest = z.object({
 export type RunBackupRequest = z.input<typeof runBackupRequest>;
 
 /** Exactly what is about to be replaced, typed by a person and checked again on the server. */
-const confirmation = z.string("Required").min(1, "Required").max(256);
+export const typedConfirmation = z.string("Required").min(1, "Required").max(256);
 
 /** POST .../backups/{id}/restore: put one recorded backup back. */
 export const restoreBackupRequest = z.object({
-  confirm: confirmation,
+  confirm: typedConfirmation,
   /** Only for databases: load into another database of this service. Defaults to the original. */
   databaseName: z.preprocess(blank, backupDatabaseName.optional()),
 });
 export type RestoreBackupRequest = z.input<typeof restoreBackupRequest>;
 
+/** One file inside a storage provider. A leading slash does not matter. */
+export const storedFilePath = z
+  .string("Required")
+  .trim()
+  .min(1, "Required")
+  .max(1024, "This is too long")
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what this rejects
+  .regex(/^[^\u0000-\u001f\u007f\\]*$/, "Must not contain control characters")
+  .refine(
+    (value) =>
+      value
+        .replace(/^\/+/, "")
+        .split("/")
+        .every((segment) => segment !== "" && segment !== "." && segment !== ".."),
+    "Use the path of a file, with no . or .. in it",
+  )
+  .transform((value) => value.replace(/^\/+/, ""));
+
 /** POST .../backups/restore: a file named directly, for a backup the panel has no record of. */
 export const restoreFromPathRequest = z.object({
-  storageProviderId,
+  storageProviderId: storageProviderChoice,
   /** The file itself, inside the provider. */
-  path: z
-    .string("Required")
-    .trim()
-    .min(1, "Required")
-    .max(1024, "This is too long")
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what this rejects
-    .regex(/^[^\u0000-\u001f\u007f\\]*$/, "Must not contain control characters")
-    .refine(
-      (value) =>
-        value
-          .replace(/^\/+/, "")
-          .split("/")
-          .every((segment) => segment !== "" && segment !== "." && segment !== ".."),
-      "Use the path of a file, with no . or .. in it",
-    )
-    .transform((value) => value.replace(/^\/+/, "")),
+  path: storedFilePath,
   /** For a database, what the file is expected to hold. It has to agree with the file's manifest. */
   scope: databaseBackupScope.optional(),
   /** For a database, which one to restore into. For a service with volumes, which volume. */
   databaseName: z.preprocess(blank, backupDatabaseName.optional()),
-  confirm: confirmation,
+  confirm: typedConfirmation,
 });
 export type RestoreFromPathRequest = z.input<typeof restoreFromPathRequest>;
 export type RestoreFromPathFields = z.output<typeof restoreFromPathRequest>;
 
-export const resolveRestoreRequest = z.object({ confirm: confirmation });
+export const resolveRestoreRequest = z.object({ confirm: typedConfirmation });
 export type ResolveRestoreRequest = z.input<typeof resolveRestoreRequest>;
 
 export const backupConfigPath = servicePath.extend({ config: z.string().min(1).max(64) });
@@ -312,8 +318,11 @@ export const restoreEntry = z.object({
   kind: backupKind,
   scope: backupScope,
   backupId: z.string().nullable(),
-  /** The file it came from, inside its provider. */
+  /** It brought in a file from elsewhere, a plain SQL file or an archive, and not a backup. */
+  imported: z.boolean(),
+  /** The file it came from, inside its provider. For a file sent from a browser, its name. */
   sourcePath: z.string(),
+  /** Empty for a file sent from a browser. */
   storageProviderName: z.string(),
   databaseName: z.string().nullable(),
   volumeName: z.string().nullable(),

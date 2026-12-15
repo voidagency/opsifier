@@ -17,6 +17,9 @@ import { DockerDriverError } from "../../core/docker";
 import { badRequest, conflict } from "../../core/errors";
 import { requireHostAccessForProject } from "../access/guard";
 import type { Access } from "../access/rules";
+import { assertCapacityForNewEphemeral } from "../project-expiry/capacity";
+import { saveExpiry } from "../project-expiry/repo";
+import { expiryOf, parseExpiry } from "../project-expiry/view";
 import { listDomainRows } from "../service-tabs/domains/service";
 import { toPublicSource } from "../service-tabs/source/public";
 import { envNames, openEnv, sealEnv, sealRetired, valuesGone } from "../services/env-store";
@@ -43,6 +46,7 @@ function toSummary(deps: AppDeps, project: ProjectRow, live: LiveState): Project
   return {
     name: project.name,
     createdAt: project.createdAt.toISOString(),
+    expiry: expiryOf(project, deps.now()),
     services: listServiceRecords(deps.db, project.name).map((record) =>
       summarize(deps, record, live, active),
     ),
@@ -86,6 +90,11 @@ export async function createProject(
   if (listProjects(deps.db).length >= MAX_PROJECTS) {
     throw conflict("too_many_projects", "This server holds as many projects as it can.");
   }
+  // Checked before anything is made, so a refused date or a server under pressure leaves nothing behind.
+  const expiry = request.expiry === undefined ? null : parseExpiry(request.expiry, deps.now());
+  if (expiry !== null) {
+    assertCapacityForNewEphemeral(deps);
+  }
 
   try {
     await ensureProjectNetwork(deps.docker, request.name);
@@ -112,9 +121,16 @@ export async function createProject(
     }
     throw error;
   }
+  if (expiry !== null) {
+    saveExpiry(deps.db, request.name, expiry, new Date(deps.now()));
+    project = findProject(deps.db, request.name) ?? project;
+  }
   deps.actions.record({
     type: "project.create",
-    title: `Create project ${request.name}`,
+    title:
+      expiry === null
+        ? `Create project ${request.name}`
+        : `Create project ${request.name}, removed on ${expiry.expiresAt.toISOString()}${expiry.deleteVolumes ? " with its volumes" : ""}`,
     projectName: request.name,
     actorEmail,
   });

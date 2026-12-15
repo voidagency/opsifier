@@ -9,7 +9,11 @@ import {
   services,
 } from "../../core/db/schema";
 import { moveBackupRecords } from "../backups/repo";
+import { withoutRepositoryAccess } from "../box/spec";
+import { moveDependencyRecords } from "../service-tabs/box-dependencies/repo";
 import { moveScriptRecords } from "../service-tabs/scripts/repo";
+import { moveScanRecords } from "../service-tabs/vulnerabilities/repo";
+import type { CopiedFrom } from "./compile/names";
 import { type AppServiceSpec, appServiceSpec } from "./spec";
 
 export type ServiceRow = typeof services.$inferSelect;
@@ -46,14 +50,22 @@ export function listServiceRecords(db: DbHandle, project?: string): ServiceRecor
     .map(toRecord);
 }
 
-/** What it takes to work out who answers to which address, without reading any spec. */
-export function listServiceIdentities(
-  db: DbHandle,
-): Array<Pick<ServiceRow, "projectName" | "name" | "type">> {
+export interface ServiceIdentity extends Pick<ServiceRow, "projectName" | "name" | "type"> {
+  copyOf: CopiedFrom[];
+}
+
+/** What it takes to work out who answers to which address, without reading the rest of any spec. */
+export function listServiceIdentities(db: DbHandle): ServiceIdentity[] {
   return db
-    .select({ projectName: services.projectName, name: services.name, type: services.type })
+    .select({
+      projectName: services.projectName,
+      name: services.name,
+      type: services.type,
+      copyOf: sql<string | null>`json_extract(${services.spec}, '$.copyOf')`,
+    })
     .from(services)
-    .all();
+    .all()
+    .map((row) => ({ ...row, copyOf: JSON.parse(row.copyOf ?? "[]") as CopiedFrom[] }));
 }
 
 export function countServices(db: DbHandle, project: string): number {
@@ -160,11 +172,11 @@ export interface ServiceKey {
   name: string;
 }
 
-/** A primary key cannot simply change while domains point at it, so the row moves in three steps. */
 /**
  * What a project's people were handed for a service, which works without signing in: its deployment
  * token, a webhook secret one of them made, and its IDE token. They keep those when the service moves
- * to another project, whose people did not hand them out, so none of it works there.
+ * to another project, whose people did not hand them out, so none of it works there. Nor does what a box
+ * sends its commits with: its new project's people were not given the right to write to that repository.
  */
 function withoutHandedOutAccess(spec: AppServiceSpec): AppServiceSpec {
   const { build } = spec;
@@ -177,10 +189,18 @@ function withoutHandedOutAccess(spec: AppServiceSpec): AppServiceSpec {
       deployToken: null,
       webhook: build.webhook === null || managed ? build.webhook : { ...build.webhook, paused: true },
     },
-    box: spec.box === null ? null : { ...spec.box, ide: { ...spec.box.ide, token: null } },
+    box:
+      spec.box === null
+        ? null
+        : {
+            ...spec.box,
+            ide: { ...spec.box.ide, token: null },
+            repository: withoutRepositoryAccess(spec.box.repository),
+          },
   };
 }
 
+/** A primary key cannot simply change while domains point at it, so the row moves in three steps. */
 export function moveServiceRow(db: Db, from: ServiceKey, to: ServiceKey, now: Date): void {
   db.transaction((tx) => {
     const row = tx
@@ -192,7 +212,10 @@ export function moveServiceRow(db: Db, from: ServiceKey, to: ServiceKey, now: Da
       return;
     }
     const spec =
-      from.project === to.project ? row.spec : withoutHandedOutAccess(appServiceSpec.parse(row.spec));
+      from.project === to.project
+        ? row.spec
+        : // Nothing in the other project calls it by the names it had for having been copied.
+          { ...withoutHandedOutAccess(appServiceSpec.parse(row.spec)), copyOf: [] };
     // What was deployed under the old name is gone, so nothing has been applied under the new one.
     tx.insert(services)
       .values({
@@ -212,6 +235,8 @@ export function moveServiceRow(db: Db, from: ServiceKey, to: ServiceKey, now: Da
       .run();
     moveBackupRecords(tx, from, to);
     moveScriptRecords(tx, from, to);
+    moveScanRecords(tx, from, to);
+    moveDependencyRecords(tx, from, to);
     tx.delete(services)
       .where(and(eq(services.projectName, from.project), eq(services.name, from.name)))
       .run();

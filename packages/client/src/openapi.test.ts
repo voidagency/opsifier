@@ -64,7 +64,11 @@ describe("what an operation is called", () => {
         const schema = operation.requestBody?.content?.["application/json"]?.schema as
           | { properties?: Record<string, unknown>; required?: string[] }
           | undefined;
-        if (schema?.properties?.confirm !== undefined && schema.required?.includes("confirm") === true) {
+        // In the body, or in the address when the body is a file.
+        const confirmed =
+          (schema?.properties?.confirm !== undefined && schema.required?.includes("confirm") === true) ||
+          operation.parameters?.some(({ name, required }) => name === "confirm" && required === true);
+        if (confirmed === true) {
           expect(classifyOperation(method, path).kind, `${method} ${path}`).toBe("destructive");
         }
       }
@@ -85,6 +89,16 @@ describe("what an operation is called", () => {
     const service = "/api/v1/projects/shop/services/web";
     for (const path of [`${service}/environment/reveal`, `${service}/credentials/reveal`]) {
       expect(classifyOperation("POST", path), path).toEqual({ kind: "destructive", risk: "high" });
+    }
+  });
+
+  it("is destructive for a clone, which can replace files, and for commits that leave the server", () => {
+    const repository = "/api/v1/projects/shop/services/dev/box/repository";
+    for (const work of ["clone", "push"]) {
+      expect(classifyOperation("POST", `${repository}/${work}`).kind, work).toBe("destructive");
+    }
+    for (const work of ["pull", "branch", "commit", "test"]) {
+      expect(classifyOperation("POST", `${repository}/${work}`).kind, work).toBe("change");
     }
   });
 

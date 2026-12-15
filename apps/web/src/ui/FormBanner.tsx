@@ -26,7 +26,7 @@ export function FormBanner({ tone = "error", title, children, className }: FormB
       role={tone === "error" ? "alert" : undefined}
       aria-live={tone === "error" ? undefined : "polite"}
       className={cn(
-        "relative flex gap-2.5 overflow-hidden rounded-sm bg-wash py-2.5 pr-3 pl-3.5 text-sm before:absolute before:inset-y-0 before:left-0 before:w-0.5",
+        "relative flex scroll-my-4 gap-2.5 overflow-hidden rounded-sm bg-wash py-2.5 pr-3 pl-3.5 text-sm before:absolute before:inset-y-0 before:left-0 before:w-0.5",
         edge,
         className,
       )}

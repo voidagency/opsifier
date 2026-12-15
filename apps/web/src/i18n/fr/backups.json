@@ -8,6 +8,10 @@
     "volume": "Des copies des volumes nommés de ce service. Les fichiers sont lus pendant que l'application tourne : une copie prise à un moment chargé peut ne pas être cohérente. Arrêtez l'application avant si elle doit être exacte. Les fichiers de sauvegarde ne sont pas chiffrés par le panneau."
   },
   "actions": {
+    "import": {
+      "database": "Importer un fichier SQL",
+      "volume": "Importer des fichiers"
+    },
     "restore": "Restaurer",
     "create": "Ajouter une sauvegarde",
     "run": "Lancer",
@@ -18,6 +22,7 @@
     "discardEarlier": "Supprimer la copie précédente",
     "viewLog": "Voir la sortie",
     "noVolumes": "Ce service n'a aucun volume nommé.",
+    "noDeployedVolume": "Ce service n'est pas encore déployé avec un volume nommé.",
     "destinationNotReady": "Sa destination est inaccessible pour l'instant.",
     "download": "Télécharger ce fichier"
   },
@@ -40,6 +45,11 @@
       "database": "Restauration",
       "volume": "Restauration de volume"
     },
+    "import": {
+      "database": "Import SQL",
+      "volume": "Import de fichiers"
+    },
+    "fromBrowser": "Envoyé depuis un navigateur",
     "safetyDetail": "Prise avant une restauration",
     "status": {
       "running": "En cours",
@@ -167,7 +177,54 @@
     "confirmHint": "Saisir le nom exact confirme qu'il s'agit du bon.",
     "targetHint": "Ce que la sauvegarde remplace. Son contenu actuel est écrasé."
   },
+  "import": {
+    "title": {
+      "database": "Importer un fichier SQL",
+      "volume": "Importer des fichiers"
+    },
+    "description": {
+      "database": "Exécute un fichier SQL fait ailleurs, un export par exemple, dans une des bases de ce service. Une copie de sécurité est prise d'abord, et les données sont remises comme avant si le fichier échoue.",
+      "volume": "Décompresse une archive faite ailleurs dans un des volumes de ce service, à côté de ce qui s'y trouve. Un fichier du même nom est remplacé. Le service continue de tourner."
+    },
+    "origin": "Où se trouve le fichier",
+    "origins": {
+      "device": "Sur cet appareil",
+      "storage": "Dans un stockage"
+    },
+    "file": "Fichier",
+    "drop": {
+      "database": "Déposez un fichier SQL ici, ou choisissez-en un",
+      "volume": "Déposez une archive ici, ou choisissez-en une"
+    },
+    "formats": {
+      "database": "SQL, tel quel ou compressé avec gzip, jusqu'à {{limit}}",
+      "volume": "zip, tar, tar.gz, tar.bz2, tar.xz, tar.zst, 7z ou rar, jusqu'à {{limit}}"
+    },
+    "uploading": "Envoi en cours, {{percent}} %",
+    "stopUpload": "Arrêter l'envoi",
+    "provider": "Stockage",
+    "providerHint": "L'endroit où se trouve le fichier.",
+    "providerPlaceholder": "Choisir un stockage",
+    "databaseHint": "Elle doit exister. Le fichier s'y exécute avec le compte administrateur du serveur : n'utilisez qu'un fichier de confiance.",
+    "emptyFirst": "Vider d'abord cette base",
+    "emptyFirstHint": "Pour un fichier qui ne remplace pas les tables déjà présentes. Le contenu de la base est effacé une fois la copie de sécurité prise.",
+    "volumeHint": "Un des volumes avec lesquels ce service est déployé.",
+    "folder": "Dossier dans le volume",
+    "folderHint": "Dans le conteneur, les fichiers vont dans {{path}}",
+    "stripTopFolder": "Laisser de côté le dossier principal de l'archive",
+    "stripTopFolderHint": "Pour une archive qui contient tout dans un seul dossier, quand seul son contenu est voulu.",
+    "safetyBackup": "Prendre d'abord une copie de sécurité du volume",
+    "safetyBackupHint": "Gardée sur ce serveur et visible dans l'historique. Il n'y en a pas à prendre quand le dossier est vide.",
+    "confirm": "Importer",
+    "started": "Import lancé",
+    "done": "Import terminé",
+    "failed": "L'import a échoué"
+  },
   "errors": {
+    "file": "Choisissez un fichier",
+    "fileType": "Utilisez une archive zip, tar, 7z ou rar",
+    "fileTooLarge": "Ce fichier dépasse la limite de {{limit}}",
+    "folder": "Indiquez le chemin d'un dossier, sans . ni ..",
     "schedule": "Saisissez une expression cron valide, ou choisissez un modèle",
     "retention": "Saisissez un nombre entier, ou laissez vide",
     "databaseName": "Saisissez le nom de la base",
@@ -190,6 +247,7 @@
   },
   "unresolved": {
     "title": "Une restauration demande votre attention",
+    "importTitle": "Un import demande votre attention",
     "description": "Le panneau n'a pas pu savoir comment la dernière restauration s'est terminée : les sauvegardes et restaurations de ce service sont bloquées jusqu'à ce que quelqu'un vérifie.",
     "useSafety": "Restaurer la copie de sécurité",
     "markChecked": "Marquer comme vérifié",

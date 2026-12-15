@@ -1314,11 +1314,53 @@ describe("restoring on an engine with no transactional import", () => {
     expect(action.error).toMatch(/put back/);
     expect(action.log).toMatch(/Putting the previous data back/);
     expect(action.log).toMatch(/Nothing was lost/);
-    // The reload dropped what the failed import had added: "orders" was not there before it.
     expect(engine.commands.filter((name) => name === "mysql").length).toBeGreaterThan(2);
     const restore = (await document()).restores[0] as RestoreEntry;
     expect(restore.status).toBe("failed");
     expect(restore.unresolved).toBe(false);
+  });
+
+  it("drops what the failed import created, each under its own kind, and nothing else", async () => {
+    const config = (await createConfig()).body;
+    await suite.run(`${backupsPath}/configs/${config.id}/run`, "POST", {});
+    const backup = (await document()).backups[0] as BackupEntry;
+    engine.options.objects = ["BASE TABLE:orders", "VIEW:recent"];
+    engine.beforeImport = (_options, index) => {
+      engine.options.importExit = index === 0 ? 1 : 0;
+      engine.options.objects?.push(
+        "BASE TABLE:odd:name",
+        "VIEW:late",
+        "PROCEDURE:clean",
+        "FUNCTION:total",
+        "EVENT:nightly",
+        "SEQUENCE:numbers",
+      );
+    };
+
+    await suite.run(`${backupsPath}/${backup.id}/restore`, "POST", { confirm: "app" });
+    const dropped = engine.scripts.filter((script) => script.includes("DROP "));
+    expect(dropped).toHaveLength(1);
+    expect(dropped[0]?.split("\n").filter((line) => line.startsWith("DROP "))).toEqual([
+      "DROP TABLE IF EXISTS `odd:name`;",
+      "DROP VIEW IF EXISTS `late`;",
+      "DROP PROCEDURE IF EXISTS `clean`;",
+      "DROP FUNCTION IF EXISTS `total`;",
+      "DROP EVENT IF EXISTS `nightly`;",
+      "DROP TABLE IF EXISTS `numbers`;",
+    ]);
+  });
+
+  it("restores a database with more tables than a short answer could name", async () => {
+    const config = (await createConfig()).body;
+    await suite.run(`${backupsPath}/configs/${config.id}/run`, "POST", {});
+    const backup = (await document()).backups[0] as BackupEntry;
+    engine.options.objects = Array.from(
+      { length: 2000 },
+      (_, index) => `BASE TABLE:node_revision__field_${index}`,
+    );
+
+    const action = await suite.run(`${backupsPath}/${backup.id}/restore`, "POST", { confirm: "app" });
+    expect(action.error ?? action.status).toBe("succeeded");
   });
 
   it("blocks the service when even the safety copy cannot be put back", async () => {

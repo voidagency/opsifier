@@ -37,7 +37,7 @@
     },
     "access": {
       "title": "Access",
-      "description": "Who reaches this project, and as what. Viewers see states and inventory; operators can also configure and deploy; maintainers can also open a console in its services. Administrators reach every project.",
+      "description": "Who reaches this project, and as what. Viewers see states and inventory; operators can also configure and deploy; maintainers can also open a console in its services and link a box to its Git repository. Administrators reach every project.",
       "asAdministrator": "Every project, as an administrator",
       "everyProject": "{{role}} in every project, set on the Users page",
       "raisedHere": "{{role}} in every project · {{here}} here",
@@ -51,7 +51,7 @@
       "accountHint": "Members who don't reach this project yet. Someone new is invited from Settings → Users.",
       "chooseAccount": "Choose an account",
       "role": "Role",
-      "roleHint": "Viewers see states and inventory. Operators can also configure and deploy. Maintainers can also open a console in the services.",
+      "roleHint": "Viewers see states and inventory. Operators can also configure and deploy. Maintainers can also open a console in the services and link a box to its Git repository.",
       "nobodyToAdd": "Every member already reaches this project. Someone new is invited from Settings → Users.",
       "submit": "Give access",
       "saved": "Access updated",

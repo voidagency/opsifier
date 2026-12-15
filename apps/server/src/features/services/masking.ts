@@ -1,6 +1,7 @@
 import { parseEnvText } from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
 import { Redactor } from "../../core/tools";
+import { REPOSITORY_TOKEN_CONTEXT } from "../box/spec";
 import { unsealSecrets } from "../databases/service";
 import { COMPANION_TOKEN_CONTEXT } from "../databases/spec";
 import { getGithubToken } from "../github/service";
@@ -150,6 +151,23 @@ function addBuild(deps: MaskingDeps, redact: Redactor, record: ServiceRecord): v
   }
 }
 
+/** What a box's commits are sent with. The box never holds it, but somebody may have typed it there. */
+function addRepository(deps: MaskingDeps, redact: Redactor, record: ServiceRecord): void {
+  const repository = record.spec.box?.repository;
+  if (repository?.sshKey != null) {
+    const { sealedPrivateKey } = repository.sshKey;
+    attempt(deps, () => {
+      redact.addSecret(deps.secrets.unseal(sealedPrivateKey, SSH_KEY_CONTEXT));
+    });
+  }
+  if (repository?.token != null) {
+    const { sealedToken, username } = repository.token;
+    attempt(deps, () => {
+      redact.addToken(deps.secrets.unseal(sealedToken, REPOSITORY_TOKEN_CONTEXT), username);
+    });
+  }
+}
+
 /** The passwords of the service's basic auth users, where the panel kept them. */
 function addBasicAuth(deps: MaskingDeps, redact: Redactor, record: ServiceRecord): void {
   for (const { sealedPassword } of record.spec.basicAuth) {
@@ -184,6 +202,7 @@ export function serviceRedactor(
     });
     addEnvironment(deps, redact, target, record, projectEnv);
     addBuild(deps, redact, record);
+    addRepository(deps, redact, record);
     addDatabase(deps, redact, record);
     addBasicAuth(deps, redact, record);
   }

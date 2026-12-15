@@ -1,14 +1,12 @@
 import { serve } from "@hono/node-server";
 import type { Logger } from "pino";
 import { runCommand } from "./bootstrap/cli";
-import { ConfigError, loadConfig } from "./core/config";
+import { ConfigError, loadConfig, REQUEST_TIMEOUT_MS } from "./core/config";
 import { createLogger } from "./core/logger";
 import { SecretsError } from "./core/secrets";
 import { createRuntime, type Runtime } from "./runtime";
 
 const FORCED_EXIT_MS = 15_000;
-/** Long enough to receive the largest upload the panel accepts over a slow connection. */
-const REQUEST_TIMEOUT_MS = 60 * 60 * 1000;
 
 function closeOnSignal(server: ReturnType<typeof serve>, runtime: Runtime, logger: Logger): void {
   let closing = false;

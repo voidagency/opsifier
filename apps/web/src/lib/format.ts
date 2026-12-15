@@ -14,7 +14,7 @@ export function formatBytes(value: number | null | undefined): string {
     amount /= 1024;
     unit += 1;
   }
-  return `${unit === 0 ? amount : amount.toFixed(amount < 10 ? 1 : 0)} ${BYTE_UNITS[unit]}`;
+  return `${amount.toFixed(unit > 0 && amount < 10 ? 1 : 0)} ${BYTE_UNITS[unit]}`;
 }
 
 export function formatPercent(value: number | null | undefined): string {

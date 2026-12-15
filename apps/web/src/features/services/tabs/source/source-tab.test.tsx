@@ -6,7 +6,7 @@ import {
   type ServiceDetail,
   type SourceSettings,
 } from "@opsifier/contract";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   expectLocation,
@@ -16,6 +16,7 @@ import {
   resetApp,
   withStatus,
 } from "../../../../testing/appHarness";
+import { installFakeXhr } from "../../../../testing/fake-xhr";
 
 vi.mock("../../../../ui/CodeEditor", () => ({
   CodeEditor: ({
@@ -463,33 +464,6 @@ describe("an inline Dockerfile", () => {
 });
 
 describe("an upload", () => {
-  class FakeXhr {
-    static last: FakeXhr | undefined;
-    upload: {
-      onprogress: ((event: { lengthComputable: boolean; loaded: number; total: number }) => void) | null;
-    } = {
-      onprogress: null,
-    };
-    onload: (() => void) | null = null;
-    onerror: (() => void) | null = null;
-    url = "";
-    status = 200;
-    statusText = "OK";
-    responseText = "";
-    sent: unknown;
-
-    constructor() {
-      FakeXhr.last = this;
-    }
-    open(_method: string, url: string) {
-      this.url = url;
-    }
-    setRequestHeader() {}
-    send(body: unknown) {
-      this.sent = body;
-    }
-  }
-
   const chooseFile = (name: string, size = 10) => {
     const input = screen.getByLabelText("Choose an archive") as HTMLInputElement;
     const file = new File(["x".repeat(size)], name, { type: "application/zip" });
@@ -518,7 +492,7 @@ describe("an upload", () => {
   });
 
   it("sends the archive and saves the build path with it", async () => {
-    vi.stubGlobal("XMLHttpRequest", FakeXhr);
+    const xhr = installFakeXhr();
     const { server, app } = await openInit();
     selectTab("Upload");
     await screen.findByText(/zip, tar/);
@@ -537,37 +511,33 @@ describe("an upload", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Save and continue" }));
 
-    await waitFor(() => expect(FakeXhr.last?.sent).toBeInstanceOf(File));
-    expect(FakeXhr.last?.url).toBe(
+    const sending = await xhr.sending();
+    expect(sending.sent).toBeInstanceOf(File);
+    expect([sending.method, sending.url]).toEqual([
+      "PUT",
       "/api/v1/projects/shop/services/web/source/upload?fileName=app.tar.gz&path=%2F",
-    );
+    ]);
 
-    act(() => FakeXhr.last?.upload.onprogress?.({ lengthComputable: true, loaded: 5, total: 10 }));
+    sending.progress(0.5);
     expect(await screen.findByText("Uploading, 50%")).toBeTruthy();
 
-    const xhr = FakeXhr.last as FakeXhr;
-    xhr.responseText = JSON.stringify(uploaded);
-    act(() => xhr.onload?.());
+    sending.answer(200, uploaded);
 
     await expectLocation(app, "/projects/shop/app/web");
   });
 
   it("shows what the server refused", async () => {
-    vi.stubGlobal("XMLHttpRequest", FakeXhr);
+    const xhr = installFakeXhr();
     await openInit();
     selectTab("Upload");
     await screen.findByText(/zip, tar/);
     chooseFile("app.tar.gz");
     await screen.findByText("app.tar.gz");
     fireEvent.click(screen.getByRole("button", { name: "Save and continue" }));
-    await waitFor(() => expect(FakeXhr.last?.sent).toBeInstanceOf(File));
 
-    const xhr = FakeXhr.last as FakeXhr;
-    xhr.status = 400;
-    xhr.responseText = JSON.stringify({
+    (await xhr.sending()).answer(400, {
       error: { code: "upload_rejected", message: "This archive has entries that would escape its folder." },
     });
-    act(() => xhr.onload?.());
 
     expect(await screen.findByText("This archive can't be used.")).toBeTruthy();
   });

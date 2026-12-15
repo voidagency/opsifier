@@ -454,6 +454,10 @@ describe("per-project access", () => {
     expect((await api("GET", "/api/v1/projects/shop/services/web/environment", cookie)).status).toBe(403);
     expect((await api("GET", "/api/v1/projects/shop/services/web/logs/search", cookie)).status).toBe(403);
     expect((await api("POST", "/api/v1/projects/shop/services/web/deploy", cookie, {})).status).toBe(403);
+    expect((await api("GET", "/api/v1/projects/shop/services/web/vulnerabilities", cookie)).status).toBe(200);
+    expect((await api("POST", "/api/v1/projects/shop/services/web/vulnerabilities", cookie, {})).status).toBe(
+      403,
+    );
   });
 
   describe("a backup download", () => {

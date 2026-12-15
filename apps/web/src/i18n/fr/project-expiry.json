@@ -1,0 +1,56 @@
+{
+  "badge": {
+    "expires": "Expire {{when}}",
+    "hint": "Supprimé le {{date}} avec ses services. Les volumes et les sauvegardes restent.",
+    "hintWithVolumes": "Supprimé le {{date}} avec ses services et leurs volumes. Les sauvegardes restent.",
+    "removing": "Suppression en cours",
+    "removingHint": "Sa date, {{date}}, est passée : ses services sont en cours de suppression.",
+    "blocked": "Suppression bloquée"
+  },
+  "settings": {
+    "title": "Expiration",
+    "description": "Un projet éphémère est supprimé à sa date, avec ses services. Les sauvegardes restent toujours à leur destination.",
+    "stays": "Ce projet reste jusqu'à ce que quelqu'un le supprime.",
+    "goes": "Supprimé le {{date}} ({{when}}), avec ses services. Les volumes qu'ils ont gardés restent, dans Monitor, Stockage.",
+    "goesWithVolumes": "Supprimé le {{date}} ({{when}}), avec ses services et les volumes qu'ils ont gardés.",
+    "removing": "Sa date, {{date}}, est passée : le panel supprime ses services, puis le projet.",
+    "blocked": "Bloquée : {{reason}} Le panel réessaie chaque minute.",
+    "adminOnly": "Seul un administrateur peut changer cette date.",
+    "removeIn": "Le supprimer",
+    "moveTo": "Déplacer la date à",
+    "inDays_one": "Dans {{count}} jour",
+    "inDays_other": "Dans {{count}} jours",
+    "custom": "À une date…",
+    "date": "Date et heure",
+    "pickDate": "Choisissez une date et une heure.",
+    "deleteVolumes": "Supprimer aussi les volumes de ses services",
+    "deleteVolumesHint": "Leurs données ne pourront plus être récupérées, sauf depuis une sauvegarde.",
+    "makeEphemeral": "Le rendre éphémère",
+    "saveDate": "Enregistrer la date",
+    "keep": "Le garder",
+    "saved": "Date d'expiration enregistrée",
+    "cleared": "Ce projet est maintenant permanent",
+    "whenHint": "À partir de maintenant. La veille, les canaux de notification préviennent.",
+    "dateHint": "Dans votre fuseau horaire, de 15 minutes à un an d'ici."
+  },
+  "create": {
+    "ephemeral": "Projet éphémère",
+    "ephemeralHint": "Pour une préproduction ou un test : il se supprime seul, avec ses services, après la durée choisie.",
+    "removeIn": "Le supprimer"
+  },
+  "gate": {
+    "title": "Capacité pour les projets éphémères",
+    "description": "Au-delà de ces limites, aucun projet éphémère n'est créé et aucun de leurs services n'est déployé. Les projets permanents ne sont jamais bloqués.",
+    "enabled": "Bloquer les projets éphémères quand le serveur est chargé",
+    "enabledHint": "Une mesure illisible ne bloque rien.",
+    "memoryPercent": "Mémoire (%)",
+    "cpuPercent": "CPU (%)",
+    "diskPercent": "Disque (%)",
+    "readings": "Actuellement : mémoire {{memory}}, CPU {{cpu}}, disque {{disk}}.",
+    "noReadings": "Pas de mesure récente : rien n'est bloqué.",
+    "refusing": "Les projets éphémères sont bloqués en ce moment : une mesure dépasse sa limite.",
+    "save": "Enregistrer",
+    "saved": "Limites enregistrées",
+    "limitHint": "De 10 à 100."
+  }
+}

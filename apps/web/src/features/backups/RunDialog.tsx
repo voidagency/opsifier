@@ -1,8 +1,7 @@
-import type { BackupConfigEntry } from "@opsifier/contract";
+import type { ActionEntry, BackupConfigEntry } from "@opsifier/contract";
 import { useTranslation } from "react-i18next";
 import { useForm } from "../../lib/forms";
-import { Button, Dialog, Field, FormBanner, Input, toast } from "../../ui";
-import { useActionFollower } from "../services/ActionFollower";
+import { Button, Dialog, Field, FormBanner, Input } from "../../ui";
 import { backupsApi } from "./api";
 
 export interface RunDialogProps {
@@ -10,26 +9,19 @@ export interface RunDialogProps {
   service: string;
   config: BackupConfigEntry;
   onClose: () => void;
-  onStarted: () => Promise<unknown>;
+  onStarted: (action: ActionEntry) => Promise<unknown>;
 }
 
 /** Takes a backup right now, with an optional name shown in the history. */
 export function RunDialog({ project, service, config, onClose, onStarted }: RunDialogProps) {
   const { t } = useTranslation(["backups", "common"]);
-  const follow = useActionFollower();
 
   const form = useForm({
     t,
     initialValues: { name: "" },
     validate: ({ name }) => (name.length > 80 ? { name: t("errors.runName") } : {}),
     onSubmit: async ({ name }) => {
-      const action = await backupsApi.run(project, service, config.id, { name });
-      follow(action.id, {
-        success: () => toast.success(t("run.done")),
-        failure: (ended) => toast.error(t("run.failed"), ended.error ?? undefined),
-      });
-      toast({ title: t("run.started") });
-      await onStarted();
+      await onStarted(await backupsApi.run(project, service, config.id, { name }));
       onClose();
     },
   });

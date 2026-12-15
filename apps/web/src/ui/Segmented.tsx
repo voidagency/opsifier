@@ -18,15 +18,15 @@ export function Segmented<T extends string>({ value, onChange, options, label }:
   return (
     <fieldset className="m-0 flex border-0 p-0">
       <legend className="sr-only">{label}</legend>
-      {options.map((option) => (
+      {options.map((option, index) => (
         <button
           key={option.value}
           type="button"
           aria-pressed={option.value === value}
           onClick={() => onChange(option.value)}
           className={cn(
-            "h-7 border border-off bg-raised px-2.5 text-xs text-muted first:rounded-l-sm last:rounded-r-sm hover:text-ink aria-pressed:bg-wash aria-pressed:font-medium aria-pressed:text-ink",
-            "-ml-px first:ml-0",
+            "min-h-7 border border-off bg-raised px-2.5 py-1 text-xs text-muted last:rounded-r-sm hover:text-ink aria-pressed:bg-wash aria-pressed:font-medium aria-pressed:text-ink",
+            index === 0 ? "rounded-l-sm" : "-ml-px",
           )}
         >
           {option.label}

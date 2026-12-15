@@ -1,0 +1,129 @@
+{
+  "title": "Vulnérabilités",
+  "description": "Les failles de sécurité connues des paquets de l'image que ce service exécute : les paquets du système et les bibliothèques livrées avec votre application. L'analyse lit l'image sur ce serveur sans la démarrer, et rien de l'image ne quitte le serveur.",
+  "scan": "Analyser l'image",
+  "scanAgain": "Analyser à nouveau",
+  "scanned": "Analyse terminée",
+  "scanFailed": "L'analyse n'a pas abouti",
+  "busy": "Une analyse est déjà en cours.",
+  "unavailable": {
+    "not_deployed": {
+      "title": "Rien à analyser pour l'instant",
+      "description": "L'analyse lit l'image que ce service exécute : il faut d'abord un premier déploiement."
+    },
+    "not_supported": {
+      "title": "Ce service ne peut pas être analysé",
+      "description": "Seules les applications et les bases de données peuvent être analysées pour l'instant."
+    }
+  },
+  "empty": {
+    "title": "Aucune analyse pour l'instant",
+    "description": "Analysez l'image pour lister les vulnérabilités connues de ses paquets. La première analyse prend un peu plus de temps, car elle télécharge aussi la base des vulnérabilités : environ 160 Mo, qui occupent 2 Go sur le disque du serveur."
+  },
+  "running": {
+    "title": "Analyse de l'image en cours"
+  },
+  "severity": {
+    "critical": "Critique",
+    "high": "Élevée",
+    "medium": "Moyenne",
+    "low": "Faible",
+    "unknown": "Non évaluée"
+  },
+  "counts": {
+    "critical_one": "{{count}} critique",
+    "critical_other": "{{count}} critiques",
+    "high_one": "{{count}} élevée",
+    "high_other": "{{count}} élevées",
+    "medium_one": "{{count}} moyenne",
+    "medium_other": "{{count}} moyennes",
+    "low_one": "{{count}} faible",
+    "low_other": "{{count}} faibles",
+    "unknown_one": "{{count}} non évaluée",
+    "unknown_other": "{{count}} non évaluées"
+  },
+  "summary": {
+    "label": "Vulnérabilités par gravité",
+    "fixable_one": "{{count}} vulnérabilité a une version corrigée.",
+    "fixable_other": "{{count}} vulnérabilités ont une version corrigée."
+  },
+  "clean": {
+    "title": "Aucune vulnérabilité connue",
+    "description": "L'analyseur ne connaît aucune vulnérabilité dans les paquets de cette image. De nouvelles sont publiées chaque jour : relancez une analyse de temps en temps."
+  },
+  "meta": {
+    "scanned": "Analysée",
+    "image": "Image",
+    "imageId": "ID de l'image",
+    "system": "Système",
+    "database": "Base construite",
+    "scanner": "Analyseur"
+  },
+  "notices": {
+    "simulated": "Ces résultats sont inventés : ce panneau fonctionne avec son pilote simulé, qui ne lit aucune image.",
+    "outdated": "Le service exécute désormais une autre image que celle lue par cette analyse. Relancez l'analyse pour vérifier celle qu'il exécute.",
+    "endOfLife": "{{name}} est arrivé en fin de vie et ne reçoit plus de correctifs de sécurité. Passer à une version encore suivie en corrige plus que toute mise à jour de paquet.",
+    "javaSkipped": "Les archives Java de cette image n'ont pas été lues : leur base de vulnérabilités est un téléchargement à part, d'environ 1 Go.",
+    "omitted_one": "Seules les {{kept}} vulnérabilités les plus graves sont listées. {{count}} autre est comptée plus haut mais pas listée.",
+    "omitted_other": "Seules les {{kept}} vulnérabilités les plus graves sont listées. {{count}} autres sont comptées plus haut mais pas listées."
+  },
+  "filters": {
+    "label": "Affiner la liste",
+    "search": "Chercher un identifiant ou un paquet",
+    "kind": "Paquets",
+    "kinds": {
+      "all": "Tous",
+      "os": "Système",
+      "library": "Bibliothèques"
+    },
+    "fixable": "Seulement celles qui ont un correctif",
+    "count": "{{shown}} sur {{total}}",
+    "none": "Aucune vulnérabilité ne correspond à ces filtres.",
+    "clear": "Effacer les filtres"
+  },
+  "columns": {
+    "severity": "Gravité",
+    "vulnerability": "Vulnérabilité",
+    "package": "Paquet",
+    "installed": "Installée",
+    "fixed": "Corrigée en",
+    "score": "Score"
+  },
+  "systemPackage": "Paquet du système",
+  "systemPackageOf": "Paquet du système ({{type}})",
+  "findings": "Vulnérabilités trouvées",
+  "noFix": "Pas encore de correctif",
+  "status": {
+    "affected": "Pas encore de correctif",
+    "will_not_fix": "Ne sera pas corrigée",
+    "fix_deferred": "Correctif reporté",
+    "end_of_life": "Plus suivi",
+    "under_investigation": "En cours d'examen"
+  },
+  "opensElsewhere": "(s'ouvre dans un nouvel onglet)",
+  "showMore_one": "Afficher {{count}} de plus",
+  "showMore_other": "Afficher {{count}} de plus",
+  "history": {
+    "title": "Historique des analyses",
+    "description": "Les {{count}} dernières analyses sont conservées, pour voir ce qu'un déploiement a changé.",
+    "columns": {
+      "when": "Analysée",
+      "image": "ID de l'image",
+      "findings": "Vulnérabilités",
+      "actions": "Actions"
+    },
+    "shown": "Affichée",
+    "show": "Afficher",
+    "log": "Voir la sortie de l'analyse",
+    "noLog": "La sortie de cette analyse n'est plus conservée.",
+    "none": "Aucune"
+  },
+  "past": {
+    "notice": "Voici l'analyse du {{when}}, pas la plus récente.",
+    "back": "Revenir à la dernière analyse"
+  },
+  "database": {
+    "fetched": "Base des vulnérabilités venant de {{repository}}, récupérée {{when}}. Elle est récupérée au plus une fois par jour, avant une analyse.",
+    "never": "Base des vulnérabilités venant de {{repository}}. La première analyse la télécharge."
+  }
+}

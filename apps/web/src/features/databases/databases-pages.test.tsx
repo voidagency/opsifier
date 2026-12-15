@@ -242,7 +242,7 @@ describe("the database page (DAT-03, DAT-04, DAT-12)", () => {
     renderApp("/projects/shop/postgres/db/");
 
     const tabs = within(await screen.findByRole("navigation", { name: "Database sections" }));
-    for (const tab of ["Overview", "Credentials", "Expose", "Resources", "Advanced"]) {
+    for (const tab of ["Overview", "Credentials", "Expose", "Resources", "Vulnerabilities", "Advanced"]) {
       expect(tabs.getByRole("link", { name: tab })).toBeTruthy();
     }
     expect(screen.queryByRole("button", { name: "Deploy" })).toBeNull();

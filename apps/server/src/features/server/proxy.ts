@@ -11,6 +11,7 @@ import { compareSync, hashSync } from "bcryptjs";
 import { parse as parseYaml } from "yaml";
 import { moveProxyOffSwarm, PROXY_CONTAINER, replaceProxy } from "../../bootstrap/proxy-container";
 import type { ActionContext, ActionRow } from "../../core/actions";
+import { REQUEST_TIMEOUT_MS } from "../../core/config";
 import type { AppDeps } from "../../core/context";
 import type { SwarmServiceSpec } from "../../core/docker";
 import { DockerDriverError } from "../../core/docker";
@@ -189,7 +190,6 @@ async function writeCustomFile(deps: AppDeps): Promise<void> {
 
 const traefikDir = (deps: AppDeps) => `${deps.config.dataDir}/traefik`;
 
-/** Where the proxy's task sees the panel's traefik folder, which is mounted under its own path. */
 /** Where the proxy sees the panel's Traefik folder: the same path, unless it was bound elsewhere. */
 function mountedTraefikDir(deps: AppDeps, binds: ReadonlyArray<{ source?: string; target: string }>): string {
   const host = traefikDir(deps);
@@ -235,6 +235,9 @@ export function renderProxyEnv(input: {
     env.TRAEFIK_CERTIFICATESRESOLVERS_LETSENCRYPT_ACME_EMAIL = input.email;
   }
   for (const entryPoint of ["WEB", "WEBSECURE"]) {
+    // Traefik allows a minute, body included, which cuts off any file that takes longer to send.
+    env[`TRAEFIK_ENTRYPOINTS_${entryPoint}_TRANSPORT_RESPONDINGTIMEOUTS_READTIMEOUT`] =
+      `${REQUEST_TIMEOUT_MS / 1000}s`;
     if (input.trustAll) {
       env[`TRAEFIK_ENTRYPOINTS_${entryPoint}_FORWARDEDHEADERS_INSECURE`] = "true";
     } else if (input.entries.length > 0) {
@@ -283,6 +286,42 @@ export async function proxyStatus(deps: AppDeps): Promise<ProxyState> {
   return desired.some((task) => task.state === "failed" || task.state === "rejected")
     ? "failing"
     : "starting";
+}
+
+/** The settings the proxy starts with, given the folders bound into it. */
+function currentProxyEnv(deps: AppDeps, binds: ReadonlyArray<{ source?: string; target: string }>): string[] {
+  const settings = readSettings(deps);
+  const directory = mountedTraefikDir(deps, binds);
+  return renderProxyEnv({
+    directory,
+    email: getLetsEncryptEmail(deps),
+    trustAll: settings.trustAll,
+    entries: settings.entries,
+    userEnv: unsealEnv(deps, settings.sealedEnv),
+    addressChallenge: addressChallengeFor(deps, directory),
+  });
+}
+
+/** The contact the certificate authorities are given. Certificates come without it, so it can wait. */
+const CERTIFICATE_CONTACT = /^TRAEFIK_CERTIFICATESRESOLVERS_(?:LETSENCRYPT|OPSIFIER)_ACME_EMAIL=/;
+
+/**
+ * Whether the proxy runs with other settings than it would start with now. A new version of the panel
+ * leaves it as it is, since replacing it cuts every site for a few seconds, and so does saving its
+ * environment.
+ */
+export async function proxyRestartNeeded(deps: AppDeps): Promise<boolean> {
+  const container = await deps.docker.inspectPlainContainer(PROXY_CONTAINER).catch(() => null);
+  if (container === null) {
+    return false;
+  }
+  const current = new Set(currentProxyEnv(deps, container.binds));
+  const running = new Set(container.env);
+  const changed = [
+    ...[...current].filter((entry) => !running.has(entry)),
+    ...[...running].filter((entry) => entry.startsWith("TRAEFIK_") && !current.has(entry)),
+  ];
+  return changed.some((entry) => !CERTIFICATE_CONTACT.test(entry));
 }
 
 /** The proxy is watched like a deployment: polled often enough that a switch is not drawn out by it. */
@@ -346,19 +385,8 @@ async function applyProxy(deps: AppDeps, ctx: ActionContext): Promise<void> {
   const settings = readSettings(deps);
   await writeCustomFile(deps);
 
-  const directory = mountedTraefikDir(
-    deps,
-    container?.binds ?? (proxy === null ? [] : serviceBinds(proxy.spec)),
-  );
   ctx.log("Applying the proxy's configuration");
-  const env = renderProxyEnv({
-    directory,
-    email: getLetsEncryptEmail(deps),
-    trustAll: settings.trustAll,
-    entries: settings.entries,
-    userEnv: unsealEnv(deps, settings.sealedEnv),
-    addressChallenge: addressChallengeFor(deps, directory),
-  });
+  const env = currentProxyEnv(deps, container?.binds ?? (proxy === null ? [] : serviceBinds(proxy.spec)));
 
   // Rotates the dashboard's password: a restart should leave nothing valid from before it.
   if (settings.dashboardPasswordHash !== null) {

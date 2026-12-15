@@ -5,7 +5,13 @@ import { FakeDriver } from "./fake";
 
 export { DockerodeDriver } from "./dockerode";
 export * from "./driver";
-export { FakeDriver, type FakeDriverOptions, type FakeExec } from "./fake";
+export {
+  FakeDriver,
+  type FakeDriverOptions,
+  type FakeExec,
+  type FakeExecReply,
+  type FakeExecResponder,
+} from "./fake";
 export * from "./rollout";
 export * from "./support";
 

@@ -19,6 +19,7 @@
     "redirects": "Redirections",
     "scripts": "Scripts",
     "security": "Sécurité",
+    "vulnerabilities": "Vulnérabilités",
     "resources": "Ressources",
     "maintenance": "Maintenance",
     "storage": "Stockage",
@@ -165,7 +166,7 @@
     "name": "Nom",
     "submit": "Enregistrer",
     "done": "Le service s'appelle désormais {{name}}",
-    "projectHint": "Le projet vers lequel il est déplacé."
+    "projectHint": "Le projet vers lequel il est déplacé. Ses jetons de déploiement et d'IDE ne le suivent pas, ni la clé ou le jeton du dépôt Git d'une box."
   },
   "notes": {
     "title": "Notes",
@@ -219,5 +220,9 @@
     "pendingHint": "Des réglages enregistrés que la version en marche n'a pas encore. Ils arrivent au prochain déploiement. Cliquez pour les voir.",
     "silent": "Ne répond pas",
     "silentHint": "Ses tâches tournent, mais rien n'a répondu sur son port au dernier déploiement. Un conteneur démarré ne prouve pas que l'application fonctionne."
+  },
+  "liveAction": {
+    "queued": "En attente de la fin des autres opérations de ce service.",
+    "logFailed": "La sortie n'a pas pu être ouverte"
   }
 }

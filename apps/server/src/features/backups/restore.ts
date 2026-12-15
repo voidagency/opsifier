@@ -67,7 +67,7 @@ import {
   volumeDirectory,
 } from "./run";
 
-const RESTORE_COMPLETE_MARKER = "opsifier-restore-complete";
+export const RESTORE_COMPLETE_MARKER = "opsifier-restore-complete";
 
 /** What a backup is, however it was found: from its record, from its manifest, or from both. */
 interface ResolvedSource {
@@ -252,7 +252,7 @@ class TailCollector extends Writable {
   }
 }
 
-function dumpStream(file: string, gzipped: boolean): Readable {
+export function dumpStream(file: string, gzipped: boolean): Readable {
   const source = createReadStream(file);
   if (!gzipped) {
     return source;
@@ -484,7 +484,7 @@ const opsTargetOf = (target: ServiceTarget, user: string, databaseName: string |
 });
 
 /** After the import: the engine still answers, and still accepts the panel's credentials. */
-async function probeAfterRestore(
+export async function probeAfterRestore(
   deps: AppDeps,
   target: ServiceTarget,
   engine: DatabaseEngine,
@@ -522,7 +522,7 @@ function listObjectLines(lines: readonly string[]): string[] {
   return lines.map((line) => line.trim()).filter((line) => line !== "");
 }
 
-async function currentObjects(
+export async function currentObjects(
   deps: AppDeps,
   service: string,
   ops: EngineBackupOps,
@@ -548,7 +548,7 @@ async function currentObjects(
  * Undoes a failed import on an engine that can't do it in one transaction: objects the import brought
  * in are dropped, then the safety backup taken moments earlier is loaded over what remains.
  */
-async function reloadSafetyCopy(
+export async function reloadSafetyCopy(
   deps: AppDeps,
   service: string,
   ops: EngineBackupOps,
@@ -585,6 +585,8 @@ async function reloadSafetyCopy(
           ops.dropObjects(credentials, databaseName, extras),
           "Could not remove what the failed import created",
           secretsOf(credentials),
+          undefined,
+          DUMP_TIMEOUT_MS,
         );
       }
     }
@@ -598,6 +600,73 @@ async function reloadSafetyCopy(
     safetyFile,
     (line) => ctx.log(redactor.apply(line)),
     undefined,
+  );
+}
+
+/** How long a server that went down during an import has to come back before it can be undone. */
+const COMEBACK_MS = 2 * 60_000;
+const COMEBACK_POLL_MS = 2000;
+
+/** A large import can take the server down with it, when it runs out of memory for instance. */
+export async function untilAnswering(
+  deps: AppDeps,
+  target: ServiceTarget,
+  ops: EngineBackupOps,
+  credentials: EngineCredentials,
+): Promise<void> {
+  const deadline = Date.now() + COMEBACK_MS;
+  for (;;) {
+    const answers = await engineVersionOf(deps, target, ops, credentials).then(
+      () => true,
+      () => false,
+    );
+    if (answers || Date.now() >= deadline) {
+      return;
+    }
+    await sleep(COMEBACK_POLL_MS);
+  }
+}
+
+/**
+ * Puts the data back after an import that failed part of the way, and returns what to report. When even
+ * that fails the record stays unresolved, which keeps everything else off the data until a person has
+ * looked at it.
+ */
+export async function undoImport(
+  deps: AppDeps,
+  row: RestoreRow,
+  error: unknown,
+  putBack: () => Promise<void>,
+  ctx: ActionContext,
+): Promise<Error> {
+  const reason = describeFailure(error);
+  ctx.log(`The import failed: ${reason}`);
+  ctx.log("Putting the previous data back");
+  try {
+    await putBack();
+  } catch (undoError) {
+    const detail = describeFailure(undoError);
+    ctx.log(`The previous data could not be put back: ${detail}`);
+    updateRestore(deps.db, row.id, {
+      status: "failed",
+      unresolved: true,
+      error: `The import failed and the previous data could not be put back automatically. A safety backup was kept. ${detail}`,
+      finishedAt: new Date(deps.now()),
+    });
+    return new Error(
+      `The import failed and the previous data could not be put back automatically: ${detail}. A safety backup is available in the list of backups.`,
+    );
+  }
+  ctx.log("The previous data was put back. Nothing was lost.");
+  updateRestore(deps.db, row.id, {
+    status: ctx.signal.aborted ? "cancelled" : "failed",
+    error: ctx.signal.aborted ? null : reason,
+    finishedAt: new Date(deps.now()),
+  });
+  return new Error(
+    ctx.signal.aborted
+      ? `The ${workOf(row)} was cancelled and the previous data was put back.`
+      : `The import failed and the previous data was put back: ${reason}`,
   );
 }
 
@@ -762,31 +831,13 @@ export async function performDatabaseRestore(
       throw error;
     }
     if (importing && safetyFile !== null) {
-      ctx.log(`The import failed: ${describeFailure(error)}`);
-      ctx.log("Putting the previous data back");
-      try {
-        await reloadSafetyCopy(deps, service, ops, scope, credentials, importTarget, before, safetyFile, ctx);
+      const safetyCopy = safetyFile;
+      const putBack = async () => {
+        await untilAnswering(deps, target, ops, credentials);
+        await reloadSafetyCopy(deps, service, ops, scope, credentials, importTarget, before, safetyCopy, ctx);
         await probeAfterRestore(deps, target, engine, credentials, importTarget, ctx);
-      } catch (restoreError) {
-        const reason = describeFailure(restoreError);
-        ctx.log(`The previous data could not be put back: ${reason}`);
-        updateRestore(deps.db, row.id, {
-          status: "failed",
-          unresolved: true,
-          error: `The import failed and the previous data could not be put back automatically. A safety backup was kept. ${reason}`,
-          finishedAt: new Date(deps.now()),
-        });
-        throw new Error(
-          `The import failed and the previous data could not be put back automatically: ${reason}. A safety backup is available in the list of backups.`,
-        );
-      }
-      ctx.log("The previous data was put back. Nothing was lost.");
-      fail(error);
-      throw new Error(
-        ctx.signal.aborted
-          ? "The restore was cancelled and the previous data was put back."
-          : `The import failed and the previous data was put back: ${describeFailure(error)}`,
-      );
+      };
+      throw await undoImport(deps, row, error, putBack, ctx);
     }
     fail(error);
     throw error;
@@ -1403,14 +1454,16 @@ export async function performVolumeRestore(
 }
 
 /**
- * At boot, for a restore the panel died in the middle of. A volume's folder names say exactly where
- * it stopped, so it is finished or rolled back. A database gives no such signal, so it stays blocked
- * until a person has checked it: guessing could lose data.
+ * At boot, for a restore or an import the panel died in the middle of. A restored volume's folder
+ * names say exactly where it stopped, so it is finished or rolled back. A database gives no such
+ * signal, so it stays blocked until a person has checked it: guessing could lose data.
  */
 export async function recoverInterruptedRestores(deps: AppDeps, rows: readonly RestoreRow[]): Promise<void> {
   for (const row of rows) {
     try {
-      if (row.kind === "volume") {
+      if (row.kind === "volume" && row.imported) {
+        recoverFilesImport(deps, row);
+      } else if (row.kind === "volume") {
         await recoverVolumeRestore(deps, row);
       } else if (row.scope === "instance") {
         await recoverInstanceRestore(deps, row);
@@ -1422,7 +1475,7 @@ export async function recoverInterruptedRestores(deps: AppDeps, rows: readonly R
       updateRestore(deps.db, row.id, {
         status: "failed",
         unresolved: true,
-        error: `The panel restarted during this restore and could not work out where it stopped: ${describeFailure(error)}`,
+        error: `The panel restarted during this ${workOf(row)} and could not work out where it stopped: ${describeFailure(error)}`,
         finishedAt: new Date(deps.now()),
       });
     }
@@ -1430,6 +1483,7 @@ export async function recoverInterruptedRestores(deps: AppDeps, rows: readonly R
 }
 
 const RESTARTED = "The panel restarted during this restore.";
+const workOf = (row: RestoreRow): string => (row.imported ? "import" : "restore");
 
 /** Before the swap the real service never changed, and what was prepared for it can simply go. */
 async function recoverInstanceRestore(deps: AppDeps, row: RestoreRow): Promise<void> {
@@ -1467,12 +1521,27 @@ async function recoverInstanceRestore(deps: AppDeps, row: RestoreRow): Promise<v
   });
 }
 
+/** What an import into a volume leaves when it stops part of the way. */
+export const whatMayRemain = (safetyBackupId: string | null): string =>
+  `Some of its files may already be in the volume.${safetyBackupId === null ? "" : " The safety backup holds what was there before."}`;
+
+/** Files are added one by one, next to those that were there, so the service can go on with them. */
+function recoverFilesImport(deps: AppDeps, row: RestoreRow): void {
+  const started = row.phase !== "verifying" && row.phase !== "safety";
+  const detail = started ? whatMayRemain(row.safetyBackupId) : "Nothing had been changed yet.";
+  updateRestore(deps.db, row.id, {
+    status: "failed",
+    error: `The panel restarted during this import. ${detail}`,
+    finishedAt: new Date(deps.now()),
+  });
+}
+
 function recoverDatabaseRestore(deps: AppDeps, row: RestoreRow): void {
   const finishedAt = new Date(deps.now());
   if (row.phase === "verifying" || row.phase === "safety") {
     updateRestore(deps.db, row.id, {
       status: "failed",
-      error: `${RESTARTED} Nothing had been changed yet.`,
+      error: `The panel restarted during this ${workOf(row)}. Nothing had been changed yet.`,
       finishedAt,
     });
     return;
@@ -1484,7 +1553,7 @@ function recoverDatabaseRestore(deps: AppDeps, row: RestoreRow): void {
   updateRestore(deps.db, row.id, {
     status: "failed",
     unresolved: true,
-    error: `${RESTARTED} The database may hold either the old or the restored data.${detail}`,
+    error: `The panel restarted during this ${workOf(row)}. The database may hold either the old or the ${row.imported ? "imported" : "restored"} data.${detail}`,
     finishedAt,
   });
   deps.logger.warn(

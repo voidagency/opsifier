@@ -63,6 +63,7 @@ describe("the notices the image ships", () => {
     const dockerfile = read("Dockerfile");
     expect(versionOf("Node.js")).toBe(/ARG NODE_IMAGE=node:(\d+\.\d+\.\d+)-/.exec(dockerfile)?.[1]);
     expect(versionOf("restic")).toBe(/ARG RESTIC_VERSION=(\S+)/.exec(dockerfile)?.[1]);
+    expect(versionOf("Trivy")).toBe(/ARG TRIVY_VERSION=(\S+)/.exec(dockerfile)?.[1]);
     expect(versionOf("pack")).toBe(packVersion);
     expect(versionOf("Nixpacks")).toBe(range(nixpacksVersions));
     expect(versionOf("Railpack")).toBe(range(railpackVersions));

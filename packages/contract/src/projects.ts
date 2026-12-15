@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { projectName } from "./common";
+import { projectExpiry, setProjectExpiryRequest } from "./project-expiry";
 import { serviceSource } from "./service-tabs/source";
 import { serviceSummary } from "./services";
 
@@ -19,6 +20,8 @@ export const RESERVED_PROJECT_NAME_MESSAGE = "This name is reserved";
 /** POST /api/v1/projects */
 export const createProjectRequest = z.object({
   name: projectName.refine((name) => !isReservedProjectName(name), RESERVED_PROJECT_NAME_MESSAGE),
+  /** Makes it ephemeral from the start. */
+  expiry: setProjectExpiryRequest.optional(),
 });
 export type CreateProjectRequest = z.infer<typeof createProjectRequest>;
 
@@ -26,6 +29,8 @@ export type CreateProjectRequest = z.infer<typeof createProjectRequest>;
 export const projectSummary = z.object({
   name: z.string(),
   createdAt: z.iso.datetime(),
+  /** Null on a project that stays, and from a panel older than ephemeral projects. */
+  expiry: projectExpiry.nullable().default(null),
   services: z.array(serviceSummary),
 });
 export type ProjectSummary = z.infer<typeof projectSummary>;

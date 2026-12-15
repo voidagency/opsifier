@@ -8,6 +8,10 @@
     "volume": "Copies of this service's named volumes. Files are read while the application runs, so a copy taken at a busy moment may not be consistent: stop the application first if it has to be exact. Backup files are not encrypted by the panel."
   },
   "actions": {
+    "import": {
+      "database": "Import a SQL file",
+      "volume": "Import files"
+    },
     "restore": "Restore",
     "create": "Add backup",
     "run": "Run now",
@@ -18,6 +22,7 @@
     "discardEarlier": "Delete the earlier copy",
     "viewLog": "See the output",
     "noVolumes": "This service has no named volume.",
+    "noDeployedVolume": "This service is not deployed with a named volume yet.",
     "destinationNotReady": "Its destination can't be reached right now.",
     "download": "Download this file"
   },
@@ -40,6 +45,11 @@
       "database": "Restore",
       "volume": "Volume restore"
     },
+    "import": {
+      "database": "SQL import",
+      "volume": "File import"
+    },
+    "fromBrowser": "Sent from a browser",
     "safetyDetail": "Taken before a restore",
     "status": {
       "running": "In progress",
@@ -167,7 +177,54 @@
     "confirmHint": "Typing the exact name confirms this is the right one.",
     "targetHint": "What the backup replaces. Its current content is overwritten."
   },
+  "import": {
+    "title": {
+      "database": "Import a SQL file",
+      "volume": "Import files"
+    },
+    "description": {
+      "database": "Runs a SQL file made elsewhere, such as a dump, in one of this service's databases. A safety copy is taken first, and the data is put back as it was if the file fails.",
+      "volume": "Unpacks an archive made elsewhere into one of this service's volumes, next to what is there. A file of the same name is replaced. The service keeps running."
+    },
+    "origin": "Where the file is",
+    "origins": {
+      "device": "On this device",
+      "storage": "At a storage provider"
+    },
+    "file": "File",
+    "drop": {
+      "database": "Drop a SQL file here, or choose one",
+      "volume": "Drop an archive here, or choose one"
+    },
+    "formats": {
+      "database": "SQL, as it is or compressed with gzip, up to {{limit}}",
+      "volume": "zip, tar, tar.gz, tar.bz2, tar.xz, tar.zst, 7z or rar, up to {{limit}}"
+    },
+    "uploading": "Uploading, {{percent}}%",
+    "stopUpload": "Stop the upload",
+    "provider": "Storage provider",
+    "providerHint": "Where the file is now.",
+    "providerPlaceholder": "Pick a storage provider",
+    "databaseHint": "It has to exist. The file runs there with the server's administrator account, so use only a file you trust.",
+    "emptyFirst": "Empty this database first",
+    "emptyFirstHint": "For a file that does not replace the tables already there. What the database holds is removed once the safety copy is taken.",
+    "volumeHint": "One of the volumes this service is deployed with.",
+    "folder": "Folder in the volume",
+    "folderHint": "In the container, the files go to {{path}}",
+    "stripTopFolder": "Leave out the archive's top folder",
+    "stripTopFolderHint": "For an archive that holds everything in one folder, when only the contents are wanted.",
+    "safetyBackup": "Take a safety copy of the volume first",
+    "safetyBackupHint": "Kept on this server, and listed in the history. There is none to take when the folder is empty.",
+    "confirm": "Import",
+    "started": "Import started",
+    "done": "Import finished",
+    "failed": "The import failed"
+  },
   "errors": {
+    "file": "Choose a file",
+    "fileType": "Use a zip, tar, 7z or rar archive",
+    "fileTooLarge": "This file is larger than the limit of {{limit}}",
+    "folder": "Use the path of a folder, with no . or .. in it",
     "schedule": "Enter a valid cron expression, or pick a preset",
     "retention": "Enter a whole number, or leave it empty",
     "databaseName": "Enter the database's name",
@@ -190,6 +247,7 @@
   },
   "unresolved": {
     "title": "A restore needs attention",
+    "importTitle": "An import needs attention",
     "description": "The panel could not tell how the last restore ended, so backups and restores on this service are held back until someone has checked it.",
     "useSafety": "Restore the safety copy",
     "markChecked": "Mark as checked",
