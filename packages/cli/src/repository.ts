@@ -5,6 +5,7 @@ import {
   type BoxRepositoryStatus,
   type BoxWorkingCopy,
   type CommitBoxRepositoryRequest,
+  gitHostOf,
   isSshRemote,
   tokenUsernameFor,
 } from "@opsifier/contract";
@@ -178,6 +179,12 @@ function addressFrom(context: CommandContext, value: string): string {
   return account === undefined ? address : address.replace(/^(https:\/\/)[^/@]*@/i, "$1");
 }
 
+/** What a key can't do on Bitbucket Cloud, and where that answers over SSH. */
+const bitbucketNotes = ({ t }: CommandContext, target: ServiceRef, url: string): readonly string[] =>
+  gitHostOf(url) === "bitbucket" && isSshRemote(url)
+    ? [t("git.bitbucketKey", { target: label(target) })]
+    : [];
+
 async function link(context: CommandContext, next: number): Promise<CommandResult> {
   const { t } = context;
   const { target, value } = await serviceBefore(context, next, "<address>");
@@ -193,6 +200,7 @@ async function link(context: CommandContext, next: number): Promise<CommandResul
       [
         t("git.linked", { target: label(target), url }),
         context.styles.dim(t(isSshRemote(url) ? "git.nextKey" : "git.nextToken", { target: label(target) })),
+        ...bitbucketNotes(context, target, url).map(context.styles.dim),
       ].join("\n"),
   };
 }
@@ -255,12 +263,14 @@ async function key(context: CommandContext, next: number): Promise<CommandResult
     requireYes(context, t("confirm.gitNewKey"));
   }
   const made = linked.sshKey === null || replaces ? await api.box.makeRepositoryKey(target) : repository;
+  const notes = bitbucketNotes(context, target, linked.url);
   return {
     data: made,
     text: () =>
       [
         made.link?.sshKey?.publicKey.trim() ?? "-",
-        context.styles.dim(t("git.keyHint", { url: linked.url })),
+        context.styles.dim(t(notes.length === 0 ? "git.keyHint" : "git.keyHintRead", { url: linked.url })),
+        ...notes.map(context.styles.dim),
       ].join("\n"),
   };
 }

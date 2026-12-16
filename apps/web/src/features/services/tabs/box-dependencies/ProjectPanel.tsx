@@ -1,5 +1,6 @@
 import {
   type DependencyAdvisory,
+  type DependencyNodeMismatch,
   type DependencyPackage,
   type DependencyProject,
   type DependencyTarget,
@@ -221,11 +222,41 @@ function PackageRow({
   );
 }
 
+const lineOf = (version: string): string => version.split(".", 1)[0] ?? version;
+
+/** A project made for another Node.js than the box's, which its manager can refuse to update because of it. */
+function NodeNotice({ wanted, current, available }: DependencyNodeMismatch) {
+  const { t } = useTranslation("service-box-dependencies");
+  const params = useServiceParams();
+  const remedy = () => {
+    if (available === null) {
+      return t("node.none");
+    }
+    return lineOf(available) === lineOf(current)
+      ? t("node.deploy", { available })
+      : t("node.choose", { line: lineOf(available) });
+  };
+  return (
+    <FormBanner tone="warning" title={t("node.title")}>
+      {t("node.body", { wanted, current })} {remedy()}{" "}
+      {available !== null && (
+        <Link
+          to="/projects/$project/box/$service/modules"
+          params={params}
+          className="underline underline-offset-2 hover:text-ink"
+        >
+          {t("node.link")}
+        </Link>
+      )}
+    </FormBanner>
+  );
+}
+
 /** Why a project's list is missing or only partly there, and what to do about it. */
 function ProjectNotices({ project }: { project: DependencyProject }) {
   const { t } = useTranslation("service-box-dependencies");
   const params = useServiceParams();
-  const { problem, advisoriesProblem, omitted } = project;
+  const { problem, nodeMismatch, advisoriesProblem, omitted } = project;
   const manager = MANAGER_NAMES[project.manager];
   const words = (text: string) =>
     text === "" ? null : (
@@ -250,6 +281,7 @@ function ProjectNotices({ project }: { project: DependencyProject }) {
           {problem.code === "failed" && words(problem.detail)}
         </FormBanner>
       )}
+      {nodeMismatch !== null && <NodeNotice {...nodeMismatch} />}
       {advisoriesProblem !== null && (
         <FormBanner tone="warning" title={t("problems.advisories.title")}>
           {t("problems.advisories.body")}

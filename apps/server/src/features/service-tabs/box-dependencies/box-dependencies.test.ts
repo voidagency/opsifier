@@ -167,6 +167,40 @@ describe("checking the dependencies of a box", () => {
     });
   });
 
+  it("says which Node.js a project asks for when it is not the box's", async () => {
+    await deploy();
+    const answer = context.docker.execHandler;
+    context.docker.execHandler = (options: ExecOptions) => {
+      const [, , , , , program, file] = options.command;
+      return program === "cat" && file === "package.json"
+        ? { output: JSON.stringify({ name: "theme", engines: { node: ">=99" } }), exitCode: 0 }
+        : answer?.(options);
+    };
+    expect((await check()).log).toContain("This project asks for Node.js >=99, and this box has 24.");
+    const after = await state();
+    expect(projectIn(after, "theme").nodeMismatch).toMatchObject({ wanted: ">=99", available: null });
+    expect(projectIn(after, ".").nodeMismatch).toBeNull();
+  });
+
+  it("reads what an earlier version of the panel kept, which looked at less", async () => {
+    await deploy();
+    await check();
+    await run(`${DEPENDENCIES}/update`, {
+      folder: ".",
+      manager: "composer",
+      packages: [{ name: "example/image-tools" }],
+    });
+    const now = await state();
+    const older = (value: unknown) =>
+      JSON.stringify(value, (key, entry) =>
+        key === "nodeMismatch" || key === "brokenPatches" ? undefined : entry,
+      );
+    context.deps.db.$client
+      .prepare("update box_dependency_reports set report = ?, last_update = ?")
+      .run(older(now.report), older(now.lastUpdate));
+    expect(await state()).toEqual(now);
+  });
+
   it("stays with the box when it is renamed", async () => {
     await deploy();
     await check();
@@ -216,6 +250,7 @@ describe("updating the dependencies of a box", () => {
         to: "2.0.1",
         outcome: "failed",
         reason: expect.stringContaining("example/calendar 2.1.0 requires ext-gmp *"),
+        brokenPatches: [],
       },
       {
         name: "example/image-tools",
@@ -224,6 +259,7 @@ describe("updating the dependencies of a box", () => {
         to: "1.4.3",
         outcome: "updated",
         reason: null,
+        brokenPatches: [],
       },
       {
         name: "example/framework",
@@ -232,6 +268,7 @@ describe("updating the dependencies of a box", () => {
         to: "11.0.2",
         outcome: "updated",
         reason: null,
+        brokenPatches: [],
       },
     ]);
 
@@ -258,6 +295,36 @@ describe("updating the dependencies of a box", () => {
     expect((await state()).lastUpdate?.results.map(({ name, to }) => [name, to])).toEqual([
       ["example-bundler", "6.0.0"],
       ["example-parser", "1.0.5"],
+    ]);
+  });
+
+  it("puts back an update that would lose a change the project makes to the package, unless told to", async () => {
+    await check();
+    const slider = (rest: object) =>
+      run(
+        `${DEPENDENCIES}/update`,
+        update([{ name: "example-slider" }], { folder: "theme", manager: "npm", ...rest }),
+      );
+    const patch = "patches/example-slider+2.1.0.patch";
+    const result = { name: "example-slider", from: "2.1.0", wanted: "2.1.4", brokenPatches: [patch] };
+
+    expect((await slider({})).status).toBe("failed");
+    const after = await state();
+    expect(after.lastUpdate?.results).toEqual([
+      {
+        ...result,
+        to: "2.1.0",
+        outcome: "failed",
+        reason: `${patch} no longer applies after this update, so the change it makes to a package would be lost.`,
+      },
+    ]);
+    expect(packageIn(projectIn(after, "theme"), "example-slider")).toMatchObject({ compatible: "2.1.4" });
+
+    const kept = await slider({ allowBrokenPatches: true });
+    expect(kept.status).toBe("succeeded");
+    expect(kept.log).toContain(`example-slider 2.1.0 → 2.1.4, without ${patch}`);
+    expect((await state()).lastUpdate?.results).toEqual([
+      { ...result, to: "2.1.4", outcome: "updated", reason: null },
     ]);
   });
 

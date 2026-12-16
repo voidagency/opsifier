@@ -89,7 +89,10 @@ opsifier git push trial/site --yes                                  # a person s
 - A date to go removes the project by itself. Its volumes stay unless `--delete-volumes` was given: they take room on the disk, and a later copy of the same name is refused while they are there. Give it for a copy, never for a project that holds the only copy of something.
 - Creating or deploying a project that has a date is refused when the server is too busy (`capacity_exceeded`). Say so; don't make the project permanent to get past it.
 - `deps` lists only packages with something to say. After an update, the new versions are in the workspace alone until they are committed.
+- `deps update` refuses an update after which one of the project's own patches (`patch-package`, `composer-patches`) no longer applies, and names the patch. Tell the person, and use `--allow-broken-patches` only when they choose to make that patch again or to do without it: the update is then in place and the change the patch made is gone.
+- `deps` can say that a project asks for another Node.js than the box has: give the box the version it names before updating.
 - `box set php=8.5` can drop an extension that version has built in, and says so.
+- On Bitbucket Cloud an access key only reads. To push, link the box to the `https://` address, with a token the person types. SSH addresses there start with `git@ssh.bitbucket.org:`.
 - Names of scripts can have spaces: quote them.
 - Passwords, variables and tokens are secrets: `config get`, `db url`, `db password` and `box editor token` print them. Run these only when the person asked for the value, and never repeat one in a message, a file or a commit.
 

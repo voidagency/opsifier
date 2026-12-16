@@ -124,7 +124,15 @@ export function BoxDependenciesTab() {
 
   const outdated = report !== null && lastUpdate !== null && report.checkedAt < lastUpdate.finishedAt;
   const results = lastUpdate !== null && (
-    <LastUpdate update={lastUpdate} onLog={() => openLog(lastUpdate.actionId)} />
+    <LastUpdate
+      update={lastUpdate}
+      project={report?.projects.find(
+        ({ folder, manager }) => folder === lastUpdate.folder && manager === lastUpdate.manager,
+      )}
+      disabledReason={disabledReason}
+      onUpdate={update}
+      onLog={() => openLog(lastUpdate.actionId)}
+    />
   );
   // An update ends with a check of its own. As long as that is the last one, its results come first.
   const justUpdated = outdated || lastUpdate?.actionId === report?.actionId;

@@ -40,9 +40,9 @@ export const boxMatrix: readonly BoxModuleDefinition[] = [
   {
     id: "node",
     versions: [
-      { version: "22", pin: "node:22.23.4-alpine3.24" },
-      { version: "24", pin: "node:24.22.2-alpine3.24" },
-      { version: "26", pin: "node:26.13.0-alpine3.24" },
+      { version: "22", pin: "node:22.24.0-alpine3.24" },
+      { version: "24", pin: "node:24.24.0-alpine3.24" },
+      { version: "26", pin: "node:26.15.0-alpine3.24" },
     ],
     defaultVersion: "24",
     extensions: [{ id: "pnpm" }, { id: "yarn" }],
@@ -114,6 +114,9 @@ export function boxModule(id: BoxModuleId): BoxModuleDefinition {
   }
   return definition;
 }
+
+/** The release a pin installs, such as `24.24.0` out of `node:24.24.0-alpine3.24`. */
+export const pinnedRelease = (pin: string): string | null => /\d+\.\d+\.\d+/.exec(pin)?.[0] ?? null;
 
 const MAX_RELATIVE_PATH_CHARS = 1024;
 const MAX_PATH_SEGMENTS = 64;

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   cloneBoxRepositoryRequest,
   commitBoxRepositoryRequest,
+  gitHostOf,
   isBranchName,
   isRepositoryPath,
   MAX_REPOSITORY_CHANGES,
@@ -41,6 +42,24 @@ describe("a branch", () => {
       expect(isBranchName(name)).toBe(false);
     },
   );
+});
+
+describe("the host of an address", () => {
+  it.each([
+    ["https://github.com/team/site.git", "github"],
+    ["git@github.com:team/site.git", "github"],
+    ["ssh://git@ssh.github.com:443/team/site.git", "github"],
+    ["https://gitlab.com/team/site.git", "gitlab"],
+    ["git@gitlab.example.com:team/site.git", "gitlab"],
+    ["https://bitbucket.org/team/site.git", "bitbucket"],
+    ["git@bitbucket.org:team/site.git", "bitbucket"],
+    ["git@ssh.bitbucket.org:team/site.git", "bitbucket"],
+    ["https://git.example.com/team/site.git", "other"],
+    ["https://git.example.com/github.com/site.git", "other"],
+    ["https://github.com.example.com/team/site.git", "other"],
+  ])("reads %s as %s", (address, host) => {
+    expect(gitHostOf(address)).toBe(host);
+  });
 });
 
 describe("the user name of a token", () => {

@@ -10,6 +10,8 @@ type Versions = Record<string, string>;
 interface Behaviour {
   /** Decides what an update of these packages does. What it returns as `lock` is written before it ends. */
   update: (names: string[], versions: Versions) => Attempt & { lock?: Versions };
+  /** Installs the project before its first update. */
+  prepare?: () => Attempt;
   reinstall?: () => Attempt;
   explain?: (name: string) => string | null;
   /** Called as each update starts. */
@@ -33,9 +35,11 @@ function lab(versions: Versions, behaviour: Behaviour) {
     program: "lab",
     manifest: "manifest",
     locks: ["lock"],
+    otherFiles: ["workspace"],
     check: async () => {
       throw new Error("Not part of an update.");
     },
+    prepare: async () => behaviour.prepare?.() ?? { ok: true, reason: null },
     update: async (_shell: ProjectShell, requests: readonly UpdateRequest[]) => {
       const names = requests.map(({ name }) => name);
       steps.push(`update ${names.join(" ")}`);
@@ -58,12 +62,13 @@ function lab(versions: Versions, behaviour: Behaviour) {
     },
     explain: async (_shell, name) => behaviour.explain?.(name) ?? null,
   };
-  const run = (plans: readonly PlannedUpdate[]) =>
+  const run = (plans: readonly PlannedUpdate[], { allowBrokenPatches = false } = {}) =>
     updatePackages(plans, {
       manager,
       shellFor: () => shell,
       signal: controller.signal,
       log: (line) => log.push(line),
+      allowBrokenPatches,
     });
   return { run, steps, log, shell, locked, controller };
 }
@@ -96,10 +101,11 @@ describe("updating packages one by one", () => {
       plan("c", "1.0.0", "1.1.0"),
     ]);
     expect(stopped).toBeNull();
+    const result = { from: "1.0.0", wanted: "1.1.0", to: "1.1.0", reason: null, brokenPatches: [] };
     expect(results).toEqual([
-      { name: "a", from: "1.0.0", wanted: "1.1.0", to: "1.1.0", outcome: "updated", reason: null },
-      { name: "b", from: "1.0.0", wanted: "1.1.0", to: "1.0.0", outcome: "failed", reason: "b needs more" },
-      { name: "c", from: "1.0.0", wanted: "1.1.0", to: "1.1.0", outcome: "updated", reason: null },
+      { ...result, name: "a", outcome: "updated" },
+      { ...result, name: "b", to: "1.0.0", outcome: "failed", reason: "b needs more" },
+      { ...result, name: "c", outcome: "updated" },
     ]);
     // Tried again once, since the project moved after it.
     expect(steps).toEqual(["update a", "update b", "update c", "update b"]);
@@ -116,6 +122,25 @@ describe("updating packages one by one", () => {
     expect(locked()).toEqual({ a: "1.0.0" });
     expect(shell.files.get("manifest")).toBe("first");
     expect(results[0]).toMatchObject({ outcome: "failed", to: "1.0.0", reason: "The archive is gone" });
+  });
+
+  it("puts back what else an update changed, in a project that has such a file", async () => {
+    const { run, shell } = lab(
+      { a: "1.0.0" },
+      {
+        update: () => {
+          shell.files.set("workspace", "overrides: changed");
+          return refused("No such version");
+        },
+      },
+    );
+    await run([plan("a", "1.0.0", "2.0.0", "^2.0.0")]);
+    // It had none, and one that its manager made is not the panel's to take away.
+    expect(shell.files.get("workspace")).toBe("overrides: changed");
+
+    shell.files.set("workspace", "overrides: first");
+    await run([plan("a", "1.0.0", "2.0.0", "^2.0.0")]);
+    expect(shell.files.get("workspace")).toBe("overrides: first");
   });
 
   it("installs nothing again when only the manifest had been written", async () => {
@@ -293,5 +318,103 @@ describe("updating packages one by one", () => {
       ["failed", "The command was stopped after running for 1800 seconds."],
       ["updated", null],
     ]);
+  });
+});
+
+describe("a project that can't be installed as it is", () => {
+  it("is left alone, and no package takes the blame for it", async () => {
+    const { run, steps } = lab(
+      { a: "1.0.0", b: "1.0.0" },
+      { update: () => moved({}), prepare: () => refused("It asks for another Node.js.") },
+    );
+    const { results, stopped } = await run([plan("a", "1.0.0", "1.1.0"), plan("b", "1.0.0", "1.1.0")]);
+    expect(steps).toEqual([]);
+    expect((stopped as Error).message).toBe(
+      "Nothing was updated: the project can't be installed in this box as it is.\nIt asks for another Node.js.",
+    );
+    expect(results.map(({ outcome, to, reason }) => [outcome, to, reason])).toEqual([
+      ["skipped", "1.0.0", null],
+      ["skipped", "1.0.0", null],
+    ]);
+  });
+});
+
+describe("the patches a project keeps for its packages", () => {
+  const PATCH = "patches/a+1.0.0.patch";
+  /** Whether the patch of `a` applies is a matter of the version it is at. */
+  const patched = (versions: Versions, rest: Partial<Behaviour> = {}) =>
+    lab(versions, {
+      update: ([name = ""], now) => ({
+        ...moved({ [name]: "2.0.0" }),
+        brokenPatches: name === "a" || now.a === "2.0.0" ? [PATCH] : [],
+      }),
+      ...rest,
+    });
+
+  it("refuse an update that would leave one of them without effect, and no other", async () => {
+    const { run, steps, log, locked } = patched({ a: "1.0.0", b: "1.0.0" });
+    const { results } = await run([plan("a", "1.0.0", "2.0.0"), plan("b", "1.0.0", "2.0.0")]);
+    expect(results).toMatchObject([
+      {
+        name: "a",
+        to: "1.0.0",
+        outcome: "failed",
+        brokenPatches: [PATCH],
+        reason: `${PATCH} no longer applies after this update, so the change it makes to a package would be lost.`,
+      },
+      { name: "b", to: "2.0.0", outcome: "updated", brokenPatches: [], reason: null },
+    ]);
+    expect(locked()).toEqual({ a: "1.0.0", b: "2.0.0" });
+    // Installed again, which applies the patch again too, and not tried a second time once `b` has moved.
+    expect(steps).toEqual(["update a", "reinstall", "update b"]);
+    expect(log).toContain("  The project is as it was before");
+  });
+
+  it("are said to be made again when the update is kept anyway, and stop no later one", async () => {
+    const { run, log } = patched({ a: "1.0.0", b: "1.0.0" });
+    const { results } = await run([plan("a", "1.0.0", "2.0.0"), plan("b", "1.0.0", "2.0.0")], {
+      allowBrokenPatches: true,
+    });
+    expect(results).toMatchObject([
+      { name: "a", to: "2.0.0", outcome: "updated", brokenPatches: [PATCH], reason: null },
+      { name: "b", to: "2.0.0", outcome: "updated", brokenPatches: [], reason: null },
+    ]);
+    expect(log).toContain(`  To be made again, as they no longer apply: ${PATCH}`);
+  });
+
+  it("blame no update when they already did not apply before it", async () => {
+    const { run, log } = patched(
+      { a: "2.0.0", b: "1.0.0" },
+      { prepare: () => ({ ok: true, reason: null, brokenPatches: [PATCH] }) },
+    );
+    const { results } = await run([plan("b", "1.0.0", "2.0.0")]);
+    expect(results).toMatchObject([{ name: "b", to: "2.0.0", outcome: "updated", brokenPatches: [] }]);
+    expect(log).toContain(`  These patches already don't apply: ${PATCH}`);
+  });
+
+  it("say why when one was not even tried", async () => {
+    const { run } = lab(
+      { a: "1.0.0" },
+      {
+        update: () => ({
+          ...moved({ a: "2.0.0" }),
+          brokenPatches: [PATCH],
+          untriedPatches: new Map([[PATCH, "It could not be downloaded."]]),
+        }),
+      },
+    );
+    const { results } = await run([plan("a", "1.0.0", "2.0.0")]);
+    expect(results[0]?.reason).toMatch(/ no longer applies after .+\nIt could not be downloaded\.$/);
+  });
+
+  it("are each named when an update costs several", async () => {
+    const { run } = lab(
+      { a: "1.0.0" },
+      { update: () => ({ ...moved({ a: "2.0.0" }), brokenPatches: [PATCH, "patches/b+1.0.0.patch"] }) },
+    );
+    const { results } = await run([plan("a", "1.0.0", "2.0.0")]);
+    expect(results[0]?.reason).toBe(
+      "These patches no longer apply after this update, so the changes they make to packages would be lost: patches/a+1.0.0.patch, patches/b+1.0.0.patch",
+    );
   });
 });

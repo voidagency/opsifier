@@ -9,10 +9,12 @@ import {
   type DependencyProject,
   type DependencyReport,
   type DependencyUpdate,
+  type DependencyUpdateResult,
   type ServiceDetail,
 } from "@opsifier/contract";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { i18n } from "../../../../i18n";
 import {
   type FakeRoute,
   installFakeServer,
@@ -22,7 +24,10 @@ import {
   withStatus,
 } from "../../../../testing/appHarness";
 
-afterEach(resetApp);
+afterEach(async () => {
+  resetApp();
+  await i18n.changeLanguage("en");
+});
 
 const SERVICE = "/projects/shop/services/dev";
 const PATH = `${SERVICE}/box/dependencies`;
@@ -74,6 +79,7 @@ const project = (overrides: Partial<DependencyProject> = {}): DependencyProject 
   folder: ".",
   manager: "composer",
   problem: null,
+  nodeMismatch: null,
   directCount: 12,
   packages: [],
   advisories: [],
@@ -91,6 +97,17 @@ const report = (
   projects,
   projectsOmitted: 0,
   simulated: false,
+  ...overrides,
+});
+
+const result = (name: string, overrides: Partial<DependencyUpdateResult> = {}): DependencyUpdateResult => ({
+  name,
+  from: "1.0.0",
+  wanted: "1.1.0",
+  to: "1.1.0",
+  outcome: "updated",
+  reason: null,
+  brokenPatches: [],
   ...overrides,
 });
 
@@ -413,15 +430,8 @@ describe("choosing what to update", () => {
       folder: "theme",
       manager: "npm",
       results: [
-        { name: "left", from: "1.0.0", wanted: "1.1.0", to: "1.1.0", outcome: "updated", reason: null },
-        {
-          name: "@example/right",
-          from: "1.0.0",
-          wanted: "1.1.0",
-          to: "1.0.0",
-          outcome: "failed",
-          reason: "It needs left 2 or later.",
-        },
+        result("left"),
+        result("@example/right", { to: "1.0.0", outcome: "failed", reason: "It needs left 2 or later." }),
       ],
     };
     server.set({
@@ -453,14 +463,9 @@ describe("choosing what to update", () => {
   });
 
   it("says that the list is older than the last update", async () => {
-    const results = Array.from({ length: 9 }, (_, index) => ({
-      name: `example/package-${index}`,
-      from: "1.0.0",
-      wanted: "1.1.0",
-      to: "1.0.0",
-      outcome: "skipped" as const,
-      reason: null,
-    }));
+    const results = Array.from({ length: 9 }, (_, index) =>
+      result(`example/package-${index}`, { to: "1.0.0", outcome: "skipped" }),
+    );
     installFakeServer(
       base({
         [`GET ${PATH}`]: state({
@@ -484,5 +489,131 @@ describe("choosing what to update", () => {
     expect(rows()).toHaveLength(9);
     // Nothing was updated, so there is nothing to commit.
     expect(screen.queryByRole("link", { name: "Commit them in the Git tab" })).toBeNull();
+  });
+});
+
+describe("the Node.js a project asks for", () => {
+  const asking = (available: string | null) =>
+    project({
+      folder: `with-${available ?? "none"}`,
+      manager: "yarn",
+      nodeMismatch: { wanted: ">=26.15.0", current: "26.13.0", available },
+    });
+
+  it("is said when the box has another, with what to do about it", async () => {
+    installFakeServer(
+      base({
+        [`GET ${PATH}`]: state({ report: report([asking("26.15.0"), asking("28.1.0"), asking(null)]) }),
+      }),
+    );
+    renderApp(PAGE);
+
+    const region = (name: string) => within(screen.getByRole("region", { name: new RegExp(`^${name}`) }));
+    expect(await screen.findAllByText("This project asks for another Node.js")).toHaveLength(3);
+    const same = region("with-26.15.0");
+    expect(same.getByText(/^It asks for >=26\.15\.0, and this box has 26\.13\.0\./)).toBeTruthy();
+    expect(same.getByText(/Deploy the box again to get 26\.15\.0\./)).toBeTruthy();
+    expect(same.getByRole("link", { name: "Open Modules" }).getAttribute("href")).toBe(
+      "/projects/shop/box/dev/modules",
+    );
+    expect(region("with-28.1.0").getByText(/Choose Node\.js 28 in Modules/)).toBeTruthy();
+    const none = region("with-none");
+    expect(none.getByText(/This panel has no version that suits it yet\./)).toBeTruthy();
+    expect(none.queryByRole("link")).toBeNull();
+  });
+});
+
+describe("the patches a project makes to its packages", () => {
+  const PATCH = "patches/left+1.0.0.patch";
+  const LOST = `${PATCH} no longer applies after this update, so the change it makes to a package would be lost.`;
+  const refused = (name: string, patches = [PATCH]) =>
+    result(name, { to: "1.0.0", outcome: "failed", reason: LOST, brokenPatches: patches });
+  const after = (results: DependencyUpdateResult[], packages: DependencyPackage[]) =>
+    state({
+      report: report([project({ folder: "theme", manager: "npm", packages })], { actionId: "u1" }),
+      lastUpdate: {
+        actionId: "u1",
+        finishedAt: "2026-12-15T09:30:00.000Z",
+        folder: "theme",
+        manager: "npm",
+        results,
+      },
+    });
+
+  it("hold an update back until it is asked for all the same", async () => {
+    const server = installFakeServer(
+      base({
+        [`GET ${PATH}`]: after(
+          [refused("left"), refused("right"), refused("gone")],
+          [found("left"), found("right", { compatible: "1.0.1", latest: "1.1.0" })],
+        ),
+        [`POST ${PATH}/update`]: action("box.dependencies-update"),
+        "GET /actions/a1": underWay(action("box.dependencies-update", { status: "running" })),
+      }),
+    );
+    renderApp(PAGE);
+
+    expect(await screen.findAllByText(LOST)).toHaveLength(3);
+    // The last check no longer has that version of the third one, so there is nothing to ask for.
+    expect(screen.getAllByRole("button", { name: /^Update anyway/ })).toHaveLength(2);
+    fireEvent.click(button("Update anyway: right"));
+    expect(await screen.findByRole("region", { name: "Updating the packages" })).toBeTruthy();
+    expect(bodyOf(server, `${PATH}/update`)).toEqual({
+      folder: "theme",
+      manager: "npm",
+      packages: [{ name: "right", to: "latest" }],
+      allowBrokenPatches: true,
+    });
+    expect(isOff(button("Update anyway: left"))).toBe(true);
+  });
+
+  it("are spoken of in the person's language, with why one could not be tried in its manager's words", async () => {
+    await i18n.changeLanguage("fr");
+    const cut = 'The network failed: The "https://example.com/left.patch" file could not be downloaded';
+    installFakeServer(
+      base({
+        [`GET ${PATH}`]: after(
+          [
+            { ...refused("left"), reason: `${LOST}\n${cut}` },
+            result("right", { to: "1.0.0", outcome: "failed", reason: "Peer dependencies don't match." }),
+          ],
+          [],
+        ),
+      }),
+    );
+    renderApp(PAGE);
+
+    const [left, right] = within(
+      await screen.findByRole("list", { name: "Dernière mise à jour" }),
+    ).getAllByRole("listitem");
+    expect(left?.textContent).toContain(
+      `${PATCH} ne s'applique plus après cette mise à jour : la modification qu'il apporte à un paquet serait perdue.\n${cut}`,
+    );
+    expect(left?.textContent).not.toContain("no longer applies");
+    expect(right?.textContent).toContain("Peer dependencies don't match.");
+  });
+
+  it("are named as what is left to do on an update kept without them", async () => {
+    installFakeServer(
+      base({
+        [`GET ${PATH}`]: after(
+          [
+            result("right"),
+            result("left", { brokenPatches: [PATCH] }),
+            result("both", { brokenPatches: [PATCH, "patches/both+1.0.0.patch"] }),
+          ],
+          [],
+        ),
+      }),
+    );
+    renderApp(PAGE);
+
+    const rows = within(await screen.findByRole("list", { name: "Last update" })).getAllByRole("listitem");
+    expect(rows.map((row) => row.textContent)).toEqual([
+      `Updatedleft1.0.0 → 1.1.0${PATCH} no longer applies to this version, so the change it made is missing. Make the patch again, or remove it if this version doesn't need it.`,
+      `Updatedboth1.0.0 → 1.1.0These patches no longer apply to this version, so the changes they made are missing: ${PATCH}, patches/both+1.0.0.patch. Make them again, or remove those this version doesn't need.`,
+      "Updatedright1.0.0 → 1.1.0",
+    ]);
+    expect(screen.queryByRole("button", { name: /^Update anyway/ })).toBeNull();
   });
 });

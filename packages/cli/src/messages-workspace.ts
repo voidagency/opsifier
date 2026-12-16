@@ -42,6 +42,8 @@ export const workspaceEn = {
   "flag.vulnerable": "Every package with a known vulnerability and an update",
   "flag.allUpdates": "Every package with an update",
   "flag.latest": "Go past what the project allows, to the newest version. Its code may need changes",
+  "flag.allowBrokenPatches":
+    "Keep an update after which patches of the project's own no longer apply. They are then to be made again",
   "flag.depsFolder": "The project's folder in the workspace, when several have something to update",
   "flag.manager": "The project's package manager, for the same reason: composer, npm, pnpm or yarn",
   "flag.gitFolder": "The repository's folder in the workspace. The workspace itself when not given",
@@ -221,6 +223,11 @@ export const workspaceEn = {
   "deps.problem.not_installed":
     "The packages are not installed, so they were only compared in part. Install them, then check again. {detail}",
   "deps.problem.failed": "The package manager failed: {detail}",
+  "deps.node":
+    "It asks for Node.js {wanted}, and this box has {current}, so its package manager can refuse to update it.",
+  "deps.node.deploy": "Deploying the box again gives it {available}: opsifier deploy {target} --wait",
+  "deps.node.choose": "Give the box Node.js {line}: opsifier box set {target} node={line} --deploy --wait",
+  "deps.node.none": "This panel has no version that suits it yet.",
   "deps.unknownProject": "No such project in the workspace. The last check found {places}.",
   "deps.unknownPackage":
     "Not in the last check: {names}. It only lists packages with something to say, and opsifier deps check runs it again.",
@@ -233,6 +240,12 @@ export const workspaceEn = {
   "deps.updated": "Updated: {count} of {total}.",
   "deps.stayed": "{name} stays at {version}.",
   "deps.stayedWhy": "{name} stays at {version}: {reason}",
+  "deps.lostPatches":
+    "these patches no longer apply to the version it would get, so the changes they make would be lost: {patches}",
+  "deps.refusedPatches":
+    "With --allow-broken-patches, a package refused over a patch is updated all the same. The patch is then to be made again, or removed.",
+  "deps.withoutPatches":
+    "{name} is at {version} without what these patches change in it: {patches}. Make them again for that version, or remove those it doesn't need.",
   "deps.leftHeld":
     "Still vulnerable, as the project does not allow a newer version: {names}. --latest goes past that, which may need changes to the code.",
   "deps.leftStuck": "Still vulnerable, with no newer version to move to: {names}.",
@@ -277,6 +290,9 @@ export const workspaceEn = {
   "git.takesKey": "{url} opens with an SSH key, not with a token: opsifier git key {target}",
   "git.takesToken": "{url} opens with an access token, not with a key: opsifier git token {target}",
   "git.keyHint": "Add this key to {url}, with write access so that the box can push.",
+  "git.keyHintRead": "Add this key to {url}, so that the box can read it.",
+  "git.bitbucketKey":
+    "On Bitbucket Cloud an access key only reads. To push, link the box to the repository's https:// address, then opsifier git token {target}. Its SSH addresses start with git@ssh.bitbucket.org: since December 2026.",
   "git.keyDeleted": "The key of {target} is deleted. Take it off the repository too.",
   "git.tokenPrompt": "Access token for {url}: ",
   "git.tokenSaved": "{target} now reaches its repository with the token of {username}.",
@@ -421,6 +437,8 @@ export const workspaceFr: Record<keyof typeof workspaceEn, string> = {
   "flag.allUpdates": "Tous les paquets qui ont une mise à jour",
   "flag.latest":
     "Aller au-delà de ce que le projet autorise, à la dernière version. Son code peut demander des changements",
+  "flag.allowBrokenPatches":
+    "Garder une mise à jour après laquelle des correctifs du projet ne s'appliquent plus. Ils sont alors à refaire",
   "flag.depsFolder": "Le dossier du projet dans l'espace de travail, quand plusieurs ont des mises à jour",
   "flag.manager": "Le gestionnaire de paquets du projet, pour la même raison : composer, npm, pnpm ou yarn",
   "flag.gitFolder": "Le dossier du dépôt dans l'espace de travail. L'espace de travail lui-même par défaut",
@@ -607,6 +625,12 @@ export const workspaceFr: Record<keyof typeof workspaceEn, string> = {
   "deps.problem.not_installed":
     "Les paquets ne sont pas installés, ils n'ont donc été comparés qu'en partie. Installez-les, puis vérifiez à nouveau. {detail}",
   "deps.problem.failed": "Le gestionnaire de paquets a échoué : {detail}",
+  "deps.node":
+    "Il demande Node.js {wanted}, et cette box a {current} : son gestionnaire de paquets peut refuser de le mettre à jour.",
+  "deps.node.deploy": "Déployer à nouveau la box lui donne {available} : opsifier deploy {target} --wait",
+  "deps.node.choose":
+    "Donnez Node.js {line} à la box : opsifier box set {target} node={line} --deploy --wait",
+  "deps.node.none": "Ce panneau n'a pas encore de version qui convienne.",
   "deps.unknownProject":
     "Pas de tel projet dans l'espace de travail. La dernière vérification a trouvé {places}.",
   "deps.unknownPackage":
@@ -621,6 +645,12 @@ export const workspaceFr: Record<keyof typeof workspaceEn, string> = {
   "deps.updated": "Mis à jour : {count} sur {total}.",
   "deps.stayed": "{name} reste en {version}.",
   "deps.stayedWhy": "{name} reste en {version} : {reason}",
+  "deps.lostPatches":
+    "ces correctifs ne s'appliquent plus à la version demandée, et les modifications qu'ils apportent seraient perdues : {patches}",
+  "deps.refusedPatches":
+    "Avec --allow-broken-patches, un paquet refusé à cause d'un correctif est mis à jour quand même. Le correctif est ensuite à refaire, ou à retirer.",
+  "deps.withoutPatches":
+    "{name} est en {version} sans ce que ces correctifs y changent : {patches}. Refaites-les pour cette version, ou retirez ceux dont elle n'a pas besoin.",
   "deps.leftHeld":
     "Toujours vulnérables, car le projet n'autorise pas de version plus récente : {names}. --latest va au-delà, ce qui peut demander des changements dans le code.",
   "deps.leftStuck": "Toujours vulnérables, sans version plus récente où aller : {names}.",
@@ -667,6 +697,9 @@ export const workspaceFr: Record<keyof typeof workspaceEn, string> = {
   "git.takesKey": "{url} s'ouvre avec une clé SSH, et non avec un jeton : opsifier git key {target}",
   "git.takesToken": "{url} s'ouvre avec un jeton d'accès, et non avec une clé : opsifier git token {target}",
   "git.keyHint": "Ajoutez cette clé à {url}, avec le droit d'écriture pour que la box puisse pousser.",
+  "git.keyHintRead": "Ajoutez cette clé à {url}, pour que la box puisse le lire.",
+  "git.bitbucketKey":
+    "Sur Bitbucket Cloud, une clé d'accès ne fait que lire. Pour pousser, liez la box à l'adresse https:// du dépôt, puis opsifier git token {target}. Ses adresses SSH commencent par git@ssh.bitbucket.org: depuis décembre 2026.",
   "git.keyDeleted": "La clé de {target} est supprimée. Retirez-la aussi du dépôt.",
   "git.tokenPrompt": "Jeton d'accès pour {url} : ",
   "git.tokenSaved": "{target} ouvre désormais son dépôt avec le jeton de {username}.",

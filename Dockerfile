@@ -6,7 +6,7 @@
 # Only the final stage ends up in the image: each of the others exists so that its compilers,
 # package lists and download tools stay out of it.
 
-ARG NODE_IMAGE=node:22.23.4-bookworm-slim
+ARG NODE_IMAGE=node:22.24.0-bookworm-slim
 
 # ---- JavaScript: the same output on every platform, so it runs natively on the build machine.
 FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS build

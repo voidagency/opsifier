@@ -3,6 +3,7 @@ import {
   type BoxDependencies,
   type DependencyPackage,
   type DependencyProject,
+  type DependencyUpdateResult,
   dependencyManagers,
   MAX_DEPENDENCY_UPDATES,
   VULNERABILITY_SEVERITIES,
@@ -55,21 +56,49 @@ function noteOf({ t }: CommandContext, project: DependencyProject, found: Depend
   ].join(", ");
 }
 
-/** What kept the last check from being about the whole project. */
-const problemsOf = (
-  { t }: CommandContext,
-  { problem, advisoriesProblem }: DependencyProject,
-): readonly string[] => [
-  ...(problem === null ? [] : [t(`deps.problem.${problem.code}`, { detail: problem.detail }).trim()]),
-  ...(advisoriesProblem === null ? [] : [t("deps.noAdvisories", { reason: advisoriesProblem })]),
-];
+const lineOf = (version: string): string => version.split(".", 1)[0] ?? version;
 
-function projectText(context: CommandContext, project: DependencyProject): string {
+/** A project made for another Node.js than the box's, whose manager can refuse to update it. */
+function nodeProblem(
+  { t }: CommandContext,
+  target: ServiceRef,
+  { nodeMismatch }: DependencyProject,
+): readonly string[] {
+  // A panel older than this command line says nothing of it.
+  if (nodeMismatch == null) {
+    return [];
+  }
+  const { wanted, current, available } = nodeMismatch;
+  const remedy =
+    available === null
+      ? t("deps.node.none")
+      : lineOf(available) === lineOf(current)
+        ? t("deps.node.deploy", { available, target: label(target) })
+        : t("deps.node.choose", { line: lineOf(available), target: label(target) });
+  return [`${t("deps.node", { wanted, current })} ${remedy}`];
+}
+
+/** What kept the last check from being about the whole project, and what can keep it from being updated. */
+const problemsOf = (
+  context: CommandContext,
+  target: ServiceRef,
+  project: DependencyProject,
+): readonly string[] => {
+  const { t } = context;
+  const { problem, advisoriesProblem } = project;
+  return [
+    ...(problem === null ? [] : [t(`deps.problem.${problem.code}`, { detail: problem.detail }).trim()]),
+    ...nodeProblem(context, target, project),
+    ...(advisoriesProblem === null ? [] : [t("deps.noAdvisories", { reason: advisoriesProblem })]),
+  ];
+};
+
+function projectText(context: CommandContext, target: ServiceRef, project: DependencyProject): string {
   const { t } = context;
   const { problem, packages, omitted } = project;
   return [
     t("deps.project", { place: placeOf(project), count: project.directCount }),
-    ...problemsOf(context, project),
+    ...problemsOf(context, target, project),
     packages.length === 0
       ? problem === null
         ? t("deps.upToDate")
@@ -100,7 +129,7 @@ function dependenciesText(context: CommandContext, target: ServiceRef, document:
     t("deps.checkedAt", { target: label(target), date: formatTime(report.checkedAt) }),
     ...(report.simulated ? [styles.dim(t("simulated"))] : []),
     ...(report.projects.length === 0 ? [t("deps.noProject")] : []),
-    ...report.projects.flatMap((project) => ["", projectText(context, project)]),
+    ...report.projects.flatMap((project) => ["", projectText(context, target, project)]),
     ...(report.projectsOmitted === 0
       ? []
       : ["", t("deps.projectsOmitted", { count: report.projectsOmitted })]),
@@ -227,6 +256,23 @@ function assertAllCanMove(
   );
 }
 
+/** The project's patches an update left behind, or was refused for. An older panel doesn't say. */
+const brokenPatchesOf = ({ brokenPatches }: DependencyUpdateResult): readonly string[] => brokenPatches ?? [];
+
+/** Refused over the project's own patches, which can be set aside. */
+const refusedOverPatches = (result: DependencyUpdateResult): boolean =>
+  result.outcome === "failed" && brokenPatchesOf(result).length > 0;
+
+/** The manager's own words, but for what the panel says of the patches, which is said here in the person's. */
+function whyStayed({ t }: CommandContext, result: DependencyUpdateResult): string | null {
+  if (result.reason === null) {
+    return null;
+  }
+  const [said, ...more] = result.reason.split("\n");
+  const lost = t("deps.lostPatches", { patches: brokenPatchesOf(result).join(", ") });
+  return [refusedOverPatches(result) ? lost : said, ...more].join("\n  ");
+}
+
 /** What became of the packages. The whole story of each is in the output printed before this. */
 function updateText(
   context: CommandContext,
@@ -243,13 +289,40 @@ function updateText(
   );
   return [
     t("deps.updated", { count: moved, total: results.length }),
-    ...stayed.map(({ name, to: version, reason }) => {
-      const why = reason === null ? undefined : reason.replaceAll("\n", "\n  ");
-      return `  ${why === undefined ? t("deps.stayed", { name, version }) : t("deps.stayedWhy", { name, version, reason: why })}`;
+    ...stayed.map((result) => {
+      const { name, to: version } = result;
+      const reason = whyStayed(context, result);
+      return `  ${reason === null ? t("deps.stayed", { name, version }) : t("deps.stayedWhy", { name, version, reason })}`;
     }),
+    ...(stayed.some(refusedOverPatches) ? [t("deps.refusedPatches")] : []),
+    ...results
+      .filter((result) => result.outcome === "updated" && brokenPatchesOf(result).length > 0)
+      .map((result) =>
+        t("deps.withoutPatches", {
+          name: result.name,
+          version: result.to,
+          patches: brokenPatchesOf(result).join(", "),
+        }),
+      ),
     ...(everything && project !== undefined ? leftVulnerable(context, [project]) : []),
     ...(moved === 0 ? [] : [styles.dim(t("deps.nextCommit", { target: label(target) }))]),
   ].join("\n");
+}
+
+/** An update that failed over the project's own patches also says how to go on without them. */
+async function withPatchesRemedy(
+  { api, t }: CommandContext,
+  target: ServiceRef,
+  action: string,
+  failure: unknown,
+): Promise<unknown> {
+  if (!(failure instanceof ClientError) || failure.code !== "action_failed") {
+    return failure;
+  }
+  const { lastUpdate } = await api.box.dependencies(target);
+  return lastUpdate?.actionId === action && lastUpdate.results.some(refusedOverPatches)
+    ? new ClientError(failure.code, `${failure.message}\n${t("deps.refusedPatches")}`)
+    : failure;
 }
 
 async function update(context: CommandContext, next: number): Promise<CommandResult> {
@@ -274,7 +347,7 @@ async function update(context: CommandContext, next: number): Promise<CommandRes
         [
           t("deps.nothingToUpdate"),
           ...projects.flatMap((project) =>
-            problemsOf(context, project).map((problem) => `${placeOf(project)}: ${problem}`),
+            problemsOf(context, target, project).map((problem) => `${placeOf(project)}: ${problem}`),
           ),
           ...leftVulnerable(context, projects),
         ].join("\n"),
@@ -292,11 +365,17 @@ async function update(context: CommandContext, next: number): Promise<CommandRes
     folder: project.folder,
     manager: project.manager,
     packages: now.map(({ name }) => ({ name, to: latest ? "latest" : "compatible" })),
+    // Said only when it is meant: an older panel refuses a request with something it doesn't know in it.
+    ...(context.flags["allow-broken-patches"] === true ? { allowBrokenPatches: true } : {}),
   });
-  return followed(context, action, target, async () => {
-    const after = await api.box.dependencies(target);
-    return { data: after, text: () => updateText(context, target, after, names.length === 0) };
-  });
+  try {
+    return await followed(context, action, target, async () => {
+      const after = await api.box.dependencies(target);
+      return { data: after, text: () => updateText(context, target, after, names.length === 0) };
+    });
+  } catch (error) {
+    throw await withPatchesRemedy(context, target, action.id, error);
+  }
 }
 
 const FORMS: Readonly<Record<string, Form>> = {
@@ -310,7 +389,7 @@ const FORMS: Readonly<Record<string, Form>> = {
     },
   },
   update: {
-    flags: ["package", "vulnerable", "all", "latest", "folder", "manager", "detach"],
+    flags: ["package", "vulnerable", "all", "latest", "allow-broken-patches", "folder", "manager", "detach"],
     run: update,
   },
 };
@@ -322,13 +401,14 @@ export const DEPS_COMMAND: Command = {
   args: "[<project>/<service>]",
   more: [
     "deps check [<project>/<service>] [--detach]",
-    "deps update [<project>/<service>] (--package <name>,… | --vulnerable | --all) [--latest] [--folder <path>] [--manager composer] [--detach]",
+    "deps update [<project>/<service>] (--package <name>,… | --vulnerable | --all) [--latest] [--allow-broken-patches] [--folder <path>] [--manager composer] [--detach]",
   ],
   options: {
     package: { type: "string", multiple: true, description: "flag.package" },
     vulnerable: { type: "boolean", description: "flag.vulnerable" },
     all: { type: "boolean", short: "a", description: "flag.allUpdates" },
     latest: { type: "boolean", description: "flag.latest" },
+    "allow-broken-patches": { type: "boolean", description: "flag.allowBrokenPatches" },
     folder: { type: "string", description: "flag.depsFolder" },
     manager: { type: "string", description: "flag.manager" },
     ...detachOption,

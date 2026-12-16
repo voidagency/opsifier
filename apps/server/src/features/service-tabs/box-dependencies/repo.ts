@@ -1,4 +1,9 @@
-import type { DependencyReport, DependencyUpdate } from "@opsifier/contract";
+import {
+  type DependencyReport,
+  type DependencyUpdate,
+  dependencyReport,
+  dependencyUpdate,
+} from "@opsifier/contract";
 import { and, eq } from "drizzle-orm";
 import type { DbHandle } from "../../../core/db";
 import { boxDependencyReports } from "../../../core/db/schema";
@@ -20,7 +25,11 @@ export function findDependencyRecords(db: DbHandle, target: ServiceTarget): Depe
       ),
     )
     .get();
-  return { report: row?.report ?? null, lastUpdate: row?.lastUpdate ?? null };
+  // Kept by an earlier version of the panel, they lack what it did not look at yet.
+  return {
+    report: dependencyReport.nullable().parse(row?.report ?? null),
+    lastUpdate: dependencyUpdate.nullable().parse(row?.lastUpdate ?? null),
+  };
 }
 
 /** Keeps what it is given in place of the last one, and leaves the other alone. */

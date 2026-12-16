@@ -105,6 +105,17 @@ export const dependencyProblem = z.object({
 });
 export type DependencyProblem = z.infer<typeof dependencyProblem>;
 
+/** A project that asks for another Node.js than its box has. Some managers then refuse to do anything in it. */
+export const dependencyNodeMismatch = z.object({
+  /** The versions the project's manifest asks for, as it writes them. */
+  wanted: z.string(),
+  /** The version the box has. */
+  current: z.string(),
+  /** A version that suits the project and that a box can have. Null when there is none yet. */
+  available: z.string().nullable(),
+});
+export type DependencyNodeMismatch = z.infer<typeof dependencyNodeMismatch>;
+
 /** A folder of the workspace with a manager's manifest and lock file in it. */
 export const dependencyProject = z.object({
   /** Relative to the workspace, where `.` is the workspace itself. */
@@ -112,6 +123,8 @@ export const dependencyProject = z.object({
   manager: dependencyManager,
   /** Null when all of it was checked. What could be read in spite of a problem is still here. */
   problem: dependencyProblem.nullable(),
+  /** Null when the box's Node.js suits the project, or when it does not say which it needs. */
+  nodeMismatch: dependencyNodeMismatch.nullable().default(null),
   /** How many packages the project asks for by name. */
   directCount: z.number().int().nonnegative(),
   packages: z.array(dependencyPackage),
@@ -152,8 +165,17 @@ export const dependencyUpdateResult = z.object({
   /** The version it is at now. */
   to: z.string(),
   outcome: dependencyOutcome,
-  /** Why it did not get there, in the manager's own words. */
+  /**
+   * Why it did not get there, in the manager's own words. Refused over `brokenPatches`, its first line only
+   * says that, and those after it why some of them could not be tried.
+   */
   reason: z.string().nullable(),
+  /**
+   * The project's own patches that don't apply to the version it was asked to reach, by their file, or their
+   * address for one that Composer downloads. It was refused for them, or updated in spite of them when that
+   * was asked for, and they are to be made again.
+   */
+  brokenPatches: z.array(z.string()).default([]),
 });
 export type DependencyUpdateResult = z.infer<typeof dependencyUpdateResult>;
 
@@ -201,5 +223,10 @@ export const updateBoxDependenciesRequest = z.object({
       (packages) => new Set(packages.map(({ name }) => name)).size === packages.length,
       "Lists the same package twice",
     ),
+  /**
+   * Keeps an update after which patches of the project's own no longer apply. Without it, such an update is
+   * put back, so that no change made to a package on purpose is lost unnoticed.
+   */
+  allowBrokenPatches: z.boolean().default(false),
 });
 export type UpdateBoxDependenciesRequest = z.input<typeof updateBoxDependenciesRequest>;

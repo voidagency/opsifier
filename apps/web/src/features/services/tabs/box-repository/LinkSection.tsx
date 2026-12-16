@@ -2,6 +2,7 @@ import {
   type BoxRepository,
   type BoxRepositoryAccess,
   type BoxRepositoryLink,
+  gitHostOf,
   saveBoxRepositoryRequest,
   saveBoxRepositoryTokenRequest,
   tokenUsernameFor,
@@ -22,7 +23,7 @@ import {
   PasswordInput,
   toast,
 } from "../../../../ui";
-import { gitHostOf, pastedAddress } from "./address";
+import { pastedAddress } from "./address";
 import { boxRepositoryApi, boxRepositoryKey } from "./api";
 
 interface SettingsProps {

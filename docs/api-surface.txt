@@ -1,6 +1,6 @@
 # The public API, one fact per line. Generated: see apps/server/src/api-surface.test.ts.
 # Operation, then its inputs and each field of its answers (`!` means required).
-# documented-changes: 79
+# documented-changes: 81
 GET /api/v1/actions
   200 items![].actorEmail!: null|string
   200 items![].createdAt!: string
@@ -2097,6 +2097,7 @@ GET /api/v1/projects/{project}/services/{service}/box/dependencies
   200 lastUpdate!.finishedAt!: string
   200 lastUpdate!.folder!: string
   200 lastUpdate!.manager!: enum(composer|npm|pnpm|yarn)
+  200 lastUpdate!.results![].brokenPatches[]: string
   200 lastUpdate!.results![].from!: string
   200 lastUpdate!.results![].name!: string
   200 lastUpdate!.results![].outcome!: enum(failed|skipped|unchanged|updated)
@@ -2115,6 +2116,9 @@ GET /api/v1/projects/{project}/services/{service}/box/dependencies
   200 report!.projects![].directCount!: integer
   200 report!.projects![].folder!: string
   200 report!.projects![].manager!: enum(composer|npm|pnpm|yarn)
+  200 report!.projects![].nodeMismatch.available!: null|string
+  200 report!.projects![].nodeMismatch.current!: string
+  200 report!.projects![].nodeMismatch.wanted!: string
   200 report!.projects![].omitted!: integer
   200 report!.projects![].packages![].compatible!: null|string
   200 report!.projects![].packages![].constraint!: null|string
@@ -2179,6 +2183,7 @@ POST /api/v1/projects/{project}/services/{service}/box/dependencies/update
   403
   404
   409
+  body allowBrokenPatches: boolean
   body folder!: string
   body manager!: enum(composer|npm|pnpm|yarn)
   body packages![].name!: string

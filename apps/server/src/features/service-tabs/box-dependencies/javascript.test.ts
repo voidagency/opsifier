@@ -16,6 +16,10 @@ const MANIFEST = JSON.stringify({
   devDependencies: { "acme-old": "^5.0.0" },
 });
 
+/** What a project answers when it is asked for the versions it has installed, with nothing installed. */
+const NOTHING_INSTALLED = (command: string): Recorded | undefined =>
+  command.startsWith("node -e ") ? {} : undefined;
+
 const byName = <T extends { name: string }>(packages: readonly T[]) =>
   new Map(packages.map((entry) => [entry.name, entry]));
 
@@ -72,6 +76,7 @@ describe("npm", () => {
       { "package.json": MANIFEST, "package-lock.json": LOCK },
       (command) =>
         answers[command] ??
+        NOTHING_INSTALLED(command) ??
         {
           "npm outdated --json": { stdout: OUTDATED, exitCode: 1 },
           "npm audit --json": { stdout: AUDIT, exitCode: 1 },
@@ -191,13 +196,10 @@ describe("npm", () => {
     expect(byName(packages).get("acme-logger")).toMatchObject({ compatible: "1.1.0" });
   });
 
-  it("gives npm's reason without its trace, and leaves each package in the list it is in", async () => {
-    const shell = new RecordedProject("package-lock.json", {}, (command) =>
-      command.startsWith("npm install acme-logger@^2.0.0 ")
-        ? {}
-        : {
-            exitCode: 1,
-            stderr: `npm error code E404
+  it("gives npm's reason without its trace", async () => {
+    const shell = new RecordedProject("package-lock.json", {}, () => ({
+      exitCode: 1,
+      stderr: `npm error code E404
 npm error 404 Not Found - GET http://127.0.0.1:4874/npm/acme-vuln/-/acme-vuln-1.2.1.tgz - gone
 npm error 404
 npm error 404  'acme-vuln@http://127.0.0.1:4874/npm/acme-vuln' is not in this registry.
@@ -205,16 +207,11 @@ npm error 404 Note that you can also install from a
 npm error 404 tarball, folder, http url, or git url.
 npm error A complete log of this run can be found in: /home/box/.npm/_logs/debug-0.log
 `,
-          },
-    );
+    }));
     const attempt = await npm.update(shell, [
-      { name: "acme-logger", range: "^2.0.0", development: false },
-      { name: "acme-vuln", range: null, development: false },
+      { name: "acme-vuln", wanted: "1.2.1", range: null, development: false },
     ]);
-    expect(shell.commands).toEqual([
-      "npm install acme-logger@^2.0.0 --no-audit --no-fund --no-progress",
-      "npm update acme-vuln --no-audit --no-fund --no-progress",
-    ]);
+    expect(shell.commands).toEqual(["npm update acme-vuln --no-audit --no-fund --no-progress"]);
     expect(attempt).toMatchObject({
       ok: false,
       reason:
@@ -329,6 +326,37 @@ describe("pnpm", () => {
     expect(advisoriesProblem).toBe("The audit endpoint answered 500.");
   });
 
+  it("draws what led to an error from version 11 on, which is read as sentences", async () => {
+    const shell = new RecordedProject("pnpm-lock.yaml", {}, () => ({
+      exitCode: 1,
+      stdout: `✓ Lockfile passes supply-chain policies (verified 564ms ago)
+Error: ERR_PNPM_NO_MATCHING_VERSION
+
+  × installing dependencies
+  ├─▶ Failed to resolve dependency tree: No matching version found for
+  │   acme-logger@9.0.0 while fetching it from https://registry.example.com/
+  │   
+  │   Failed to resolve acme-logger@9.0.0
+  ╰─▶ No matching version found for acme-logger@9.0.0 while fetching it from https://
+      registry.example.com/
+  help: The latest release of acme-logger is "2.0.0".
+        
+        Other releases are:
+          * beta: 3.0.0-beta.2
+        
+        If you need the full list of all 32 published versions run "pnpm view
+        acme-logger versions".
+`,
+    }));
+    const { reason } = await pnpm.update(shell, [
+      { name: "acme-logger", wanted: "9.0.0", range: null, development: false },
+    ]);
+    expect(reason).toBe(`ERR_PNPM_NO_MATCHING_VERSION
+Failed to resolve dependency tree: No matching version found for acme-logger@9.0.0 while fetching it from https://registry.example.com/
+Failed to resolve acme-logger@9.0.0
+help: The latest release of acme-logger is "2.0.0".`);
+  });
+
   it("leaves the manifest's ranges alone when they allow the update, and what is installed in doubt when it fails", async () => {
     const shell = new RecordedProject("pnpm-lock.yaml", {}, () => ({
       exitCode: 1,
@@ -338,7 +366,9 @@ describe("pnpm", () => {
 This error happened while installing a direct dependency of /workspace
 `,
     }));
-    const attempt = await pnpm.update(shell, [{ name: "acme-logger", range: null, development: false }]);
+    const attempt = await pnpm.update(shell, [
+      { name: "acme-logger", wanted: "1.1.0", range: null, development: false },
+    ]);
     expect(shell.commands).toEqual(["pnpm update acme-logger --no-save"]);
     expect(attempt).toMatchObject({
       ok: false,
@@ -382,7 +412,8 @@ acme-vuln@1.2.0:
     new RecordedProject("yarn.lock", { "package.json": MANIFEST, "yarn.lock": LOCK }, (command) =>
       command in answers
         ? answers[command]
-        : {
+        : (NOTHING_INSTALLED(command) ??
+          {
             "yarn --version": { stdout: "1.22.22\n" },
             "yarn outdated --json": {
               exitCode: 1,
@@ -399,7 +430,7 @@ acme-vuln@1.2.0:
               // Once for each way that leads to the package.
               stdout: [ADVISORY, ADVISORY, line("auditSummary", {})].join("\n"),
             },
-          }[command],
+          }[command]),
     );
 
   it("reads its table, its advisories and the versions of its lock file", async () => {

@@ -227,7 +227,7 @@
     "where": {
       "github": "On GitHub, add it in the repository's settings, \"Deploy keys\", and tick \"Allow write access\" to be able to push.",
       "gitlab": "On GitLab, add it in the project's settings, \"Repository\" then \"Deploy keys\", and tick \"Grant write permissions to this key\" to be able to push.",
-      "bitbucket": "On Bitbucket Cloud, a repository's access key can only read it. To push from this box, change the address to the https:// one and save an access token instead.",
+      "bitbucket": "On Bitbucket Cloud, a repository's access key can only read it. To push from this box, change the address to the https:// one and save an access token instead. Since December 2026, its SSH addresses start with git@ssh.bitbucket.org:",
       "other": "Add it to the repository on your Git host, as a deploy key with write access to be able to push."
     },
     "make": "Generate an SSH key",

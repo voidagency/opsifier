@@ -594,6 +594,7 @@ describe("what changed in the box", () => {
           to: "1.1.0",
           outcome: "updated",
           reason: null,
+          brokenPatches: [],
         },
         {
           name: "example/yaml",
@@ -602,6 +603,7 @@ describe("what changed in the box", () => {
           to: "4.1.3",
           outcome: "updated",
           reason: null,
+          brokenPatches: [],
         },
         {
           name: "example/held",
@@ -610,6 +612,7 @@ describe("what changed in the box", () => {
           to: "2.0.0",
           outcome: "failed",
           reason: "No.",
+          brokenPatches: [],
         },
       ],
     };

@@ -5,7 +5,7 @@ import { runInWorkspace } from "../../box/workspace-run";
 import type { ServiceTarget } from "../../services/service";
 import { composer } from "./composer";
 import type { Manager } from "./manager";
-import { namedManager } from "./manifest";
+import { namedManager, PACKAGE_JSON } from "./manifest";
 import { npm } from "./npm";
 import { pnpm } from "./pnpm";
 import { jsonIn, reasonOf } from "./text";
@@ -121,7 +121,7 @@ export async function findProjects(
     const manifest = await runInWorkspace(
       deps,
       target,
-      { command: ["cat", "package.json"], folder },
+      { command: ["cat", PACKAGE_JSON], folder },
       { signal, timeoutMs: ASK_TIMEOUT_MS },
     );
     const named = namedManager(manifest.stdout.toString("utf8"));

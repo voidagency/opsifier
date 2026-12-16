@@ -73,6 +73,14 @@
       "body": "This list only says which versions are newer. The answer was:"
     }
   },
+  "node": {
+    "title": "This project asks for another Node.js",
+    "body": "It asks for {{wanted}}, and this box has {{current}}. Its updates can be refused until it has one that suits it.",
+    "deploy": "Deploy the box again to get {{available}}.",
+    "choose": "Choose Node.js {{line}} in Modules, then deploy the box again.",
+    "none": "This panel has no version that suits it yet.",
+    "link": "Open Modules"
+  },
   "omitted_one": "{{count}} more entry was found and is not listed.",
   "omitted_other": "{{count}} more entries were found and are not listed.",
   "clean": {
@@ -132,6 +140,13 @@
     "updated_one": "{{count}} package updated out of {{total}}",
     "updated_other": "{{count}} packages updated out of {{total}}",
     "stayed": "{{version}}, asked for {{wanted}}",
+    "lost_one": "{{patches}} no longer applies after this update, so the change it makes to a package would be lost.",
+    "lost_other": "These patches no longer apply after this update, so the changes they make to packages would be lost: {{patches}}",
+    "insist": "Update anyway",
+    "insistHint_one": "The patch then has to be made again for the new version, or removed if that version doesn't need it.",
+    "insistHint_other": "The patches then have to be made again for the new version, or removed if that version doesn't need them.",
+    "unfinished_one": "{{patches}} no longer applies to this version, so the change it made is missing. Make the patch again, or remove it if this version doesn't need it.",
+    "unfinished_other": "These patches no longer apply to this version, so the changes they made are missing: {{patches}}. Make them again, or remove those this version doesn't need.",
     "all_one": "Show the {{count}} package",
     "all_other": "Show all {{count}} packages",
     "fewer": "Show fewer",

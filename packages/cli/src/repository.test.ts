@@ -251,6 +251,24 @@ describe("another address", () => {
     expect((await linkOf())?.sshKey?.publicKey).not.toBe(shown);
   });
 
+  it("at Bitbucket Cloud says what a key can't do there", async () => {
+    await panel.session("POST", "/api/v1/settings/known-hosts", {
+      host: "ssh.bitbucket.org",
+      publicKey: HOST_KEY,
+    });
+    const linked = await git("link", "lab/site", "git@ssh.bitbucket.org:example/site.git", "--text");
+    expect(linked.code, linked.stderr).toBe(0);
+    expect(linked.stdout).toContain("an access key only reads");
+
+    const key = await git("key", "lab/site", "--text");
+    expect(key.stdout).toMatch(/^ssh-/);
+    expect(key.stdout).toContain("so that the box can read it");
+    expect(key.stdout).toContain("https:// address, then opsifier git token lab/site");
+
+    const https = await git("link", "lab/site", "https://bitbucket.org/example/site.git", "--text");
+    expect(https.stdout).not.toContain("only reads");
+  });
+
   it("is forgotten once confirmed, the files left where they are", async () => {
     expect((await git("unlink", "lab/site")).code).toBe(2);
     expect((await git("unlink", "lab/site", "--yes")).code).toBe(0);

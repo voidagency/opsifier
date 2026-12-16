@@ -89,7 +89,7 @@ function planUpdates(project: DependencyProject, { manager, packages }: ParsedRe
 async function runUpdate(
   deps: AppDeps,
   target: ServiceTarget,
-  { folder, manager }: ParsedRequest,
+  { folder, manager, allowBrokenPatches }: ParsedRequest,
   plans: readonly PlannedUpdate[],
   ctx: ActionContext,
 ): Promise<void> {
@@ -104,6 +104,7 @@ async function runUpdate(
     shellFor: (signal) => projectShell(deps, target, project, { signal, log: ctx.log }),
     signal: ctx.signal,
     log: ctx.log,
+    allowBrokenPatches,
   });
   saveDependencyRecords(deps.db, target, {
     lastUpdate: {
@@ -150,8 +151,10 @@ const WORDS: Readonly<Record<DependencyUpdateResult["outcome"], string>> = {
 function summaryOf(results: readonly DependencyUpdateResult[]): string[] {
   return [
     "Result:",
-    ...results.map(({ name, from, to, outcome }) =>
-      outcome === "updated" ? `  ${name} ${from} → ${to}` : `  ${name} ${WORDS[outcome]}, at ${to}`,
+    ...results.map(({ name, from, to, outcome, brokenPatches }) =>
+      outcome === "updated"
+        ? `  ${name} ${from} → ${to}${brokenPatches.length > 0 ? `, without ${brokenPatches.join(", ")}` : ""}`
+        : `  ${name} ${WORDS[outcome]}, at ${to}`,
     ),
   ];
 }

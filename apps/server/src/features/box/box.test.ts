@@ -39,7 +39,7 @@ import { serviceRedactor } from "../services/masking";
 import { findService, listServiceRecords, type ServiceRecord, saveServiceSpec } from "../services/repo";
 import { boxModuleFixtures } from "./box.fixtures";
 import { renderBoxDockerfile } from "./dockerfile";
-import { boxManifestOf } from "./manifest";
+import { boxChanges, boxManifestOf } from "./manifest";
 import { boxWorkspaceDir } from "./service";
 import { type StoredBox, storedBox } from "./spec";
 
@@ -166,6 +166,16 @@ describe("the generated image", () => {
     expect(dockerfile.indexOf("npm install --global")).toBeGreaterThan(dockerfile.indexOf("scanelf"));
   });
 
+  it("makes room for Yarn, whose links some images of Node.js bring along", () => {
+    const dockerfileWith = (extensions: string[]) =>
+      renderBoxDockerfile(box({ modules: boxModulesConfig.parse({ node: { version: "22", extensions } }) }));
+    const dockerfile = dockerfileWith(["pnpm", "yarn"]);
+    const room = dockerfile.indexOf("rm -f /usr/local/bin/yarn /usr/local/bin/yarnpkg");
+    expect(room).toBeGreaterThan(dockerfile.indexOf("/usr/local/bin/ /usr/local/bin/"));
+    expect(room).toBeLessThan(dockerfile.indexOf("npm install --global pnpm"));
+    expect(dockerfileWith(["pnpm"])).not.toContain("yarn");
+  });
+
   const phpBox = (php: Record<string, unknown>) =>
     renderBoxDockerfile(box({ modules: boxModulesConfig.parse({ php, nginx: { documentRoot: "web" } }) }));
 
@@ -231,9 +241,51 @@ describe("the generated image", () => {
 
   it("finds the commands Composer installs in a project, after the system's own", () => {
     expect(phpBox({ version: "8.4", extensions: ["composer"] })).toContain(
-      "ENV HOME=/home/box PATH=$PATH:/workspace/vendor/bin\n",
+      "ENV HOME=/home/box PATH=$PATH:/workspace/vendor/bin ",
     );
     expect(phpBox({ version: "8.4" })).toContain("ENV HOME=/home/box\n");
+  });
+
+  it("has Composer apply a project's patches, and stop at one that no longer applies", () => {
+    const dockerfile = phpBox({ version: "8.4", extensions: ["composer"] });
+    expect(dockerfile).toMatch(/&& apk add --no-cache patch \\\n/);
+    expect(dockerfile).toMatch(/^ENV .* COMPOSER_EXIT_ON_PATCH_FAILURE=1$/m);
+    expect(phpBox({ version: "8.4" })).not.toMatch(/patch|COMPOSER/i);
+  });
+
+  it("starts a box whatever becomes of a patch, so that it can be repaired from inside", () => {
+    const starting = (extensions: string[]) => {
+      const modules = boxModulesConfig.parse({ php: { version: "8.4", extensions } });
+      const dockerfile = renderBoxDockerfile(
+        box({ modules, hooks: { build: "", start: "composer install" } }),
+      );
+      return dockerfile.slice(dockerfile.indexOf("/opt/opsifier/hooks/start"));
+    };
+    expect(starting(["composer"])).toContain(
+      "#!/bin/sh\nset -e\nexport COMPOSER_EXIT_ON_PATCH_FAILURE=\ncomposer install\n",
+    );
+    expect(starting([])).toContain("#!/bin/sh\nset -e\ncomposer install\n");
+  });
+
+  it("reports what Composer comes with when that moves, and not when Composer itself is added", () => {
+    const withPhp = (...extensions: string[]) =>
+      boxManifestOf(box({ modules: boxModulesConfig.parse({ php: { version: "8.4", extensions } }) }));
+    const desired = withPhp("composer", "gd");
+    const { pin = "" } = desired.modules.php ?? {};
+    const runtime = boxMatrix
+      .find(({ id }) => id === "php")
+      ?.versions.find(({ version }) => version === "8.4");
+    expect(pin).toBe(`${runtime?.pin}, composer 2.11.1, patch`);
+
+    // What a box built before its record named them has in it.
+    const before = structuredClone(desired);
+    Object.assign(before.modules.php ?? {}, { pin: runtime?.pin });
+    expect(boxChanges(before, desired)).toEqual([
+      { kind: "security", subject: "php", from: runtime?.pin, to: pin },
+    ]);
+    expect(boxChanges(withPhp("gd"), desired)).toEqual([
+      { kind: "modules", subject: "php extensions", from: "gd", to: "composer, gd" },
+    ]);
   });
 
   it("calls a box changed once its PHP limits are, and never one that has none", () => {

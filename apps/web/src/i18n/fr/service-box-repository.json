@@ -227,7 +227,7 @@
     "where": {
       "github": "Sur GitHub, ajoutez-la dans les réglages du dépôt, « Deploy keys », et cochez « Allow write access » pour pouvoir pousser.",
       "gitlab": "Sur GitLab, ajoutez-la dans les réglages du projet, « Repository » puis « Deploy keys », et cochez « Grant write permissions to this key » pour pouvoir pousser.",
-      "bitbucket": "Sur Bitbucket Cloud, la clé d'accès d'un dépôt ne permet que de le lire. Pour pousser depuis cette box, modifiez plutôt l'adresse en https:// et enregistrez un jeton d'accès.",
+      "bitbucket": "Sur Bitbucket Cloud, la clé d'accès d'un dépôt ne permet que de le lire. Pour pousser depuis cette box, modifiez plutôt l'adresse en https:// et enregistrez un jeton d'accès. Depuis décembre 2026, ses adresses SSH commencent par git@ssh.bitbucket.org:",
       "other": "Ajoutez-la au dépôt chez votre hébergeur Git, comme clé de déploiement avec le droit d'écrire pour pouvoir pousser."
     },
     "make": "Générer une clé SSH",

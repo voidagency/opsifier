@@ -94,6 +94,21 @@ export const saveBoxRepositoryTokenRequest = z.object({
 });
 export type SaveBoxRepositoryTokenRequest = z.input<typeof saveBoxRepositoryTokenRequest>;
 
+/** The Git hosts whose ways are known: where a key or a token goes, and what it can do there. */
+export type GitHost = "github" | "gitlab" | "bitbucket" | "other";
+
+export function gitHostOf(address: string): GitHost {
+  const [, host = ""] = /^(?:[a-z]+:\/\/)?(?:[^/@]*@)?([^/:]+)/i.exec(address) ?? [];
+  const name = host.toLowerCase();
+  if (name === "github.com" || name.endsWith(".github.com")) {
+    return "github";
+  }
+  if (name === "bitbucket.org" || name.endsWith(".bitbucket.org")) {
+    return "bitbucket";
+  }
+  return name.includes("gitlab") ? "gitlab" : "other";
+}
+
 /** The user name that goes with an access token, where the host is known to expect a given one. */
 export function tokenUsernameFor(url: string): string {
   const host = /^https:\/\/([^/:]+)/.exec(url)?.[1]?.toLowerCase() ?? "";

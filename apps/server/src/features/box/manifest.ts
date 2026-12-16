@@ -9,6 +9,7 @@ import {
   boxChangeKinds,
   boxModule,
 } from "@opsifier/contract";
+import { boxToolsOf } from "./dockerfile";
 import type { StoredBox } from "./spec";
 
 const RUNTIMES: readonly Exclude<BoxModuleId, "nginx">[] = ["node", "php", "python", "ruby"];
@@ -42,7 +43,7 @@ export function boxManifestOf(box: StoredBox): BoxManifest {
     if (choice !== null) {
       modules[id] = {
         version: choice.version,
-        pin: pinFor(id, choice.version),
+        pin: [pinFor(id, choice.version), ...boxToolsOf(id, choice)].join(", "),
         extensions: [...choice.extensions].sort(),
       };
     }
@@ -58,6 +59,9 @@ export function boxManifestOf(box: StoredBox): BoxManifest {
     configuration: configurationFingerprint(box),
   };
 }
+
+/** A pin without the tools that follow the runtime in it, which come and go with the extensions. */
+const runtimeIn = (pin: string): string => pin.split(", ", 1)[0] ?? pin;
 
 /** What a build of `desired` would change compared with `built`, the most urgent first. */
 export function boxChanges(built: BoxManifest | null, desired: BoxManifest): BoxChange[] {
@@ -76,12 +80,14 @@ export function boxChanges(built: BoxManifest | null, desired: BoxManifest): Box
     } else if (wanted === undefined) {
       changes.push({ kind: "modules", subject: id, from: was.version, to: null });
     } else {
+      const sameExtensions = was.extensions.join() === wanted.extensions.join();
+      const moved = sameExtensions ? was.pin !== wanted.pin : runtimeIn(was.pin) !== runtimeIn(wanted.pin);
       if (was.version !== wanted.version) {
         changes.push({ kind: "upgrade", subject: id, from: was.version, to: wanted.version });
-      } else if (was.pin !== wanted.pin) {
+      } else if (moved) {
         changes.push({ kind: "security", subject: id, from: was.pin, to: wanted.pin });
       }
-      if (was.extensions.join() !== wanted.extensions.join()) {
+      if (!sameExtensions) {
         changes.push({
           kind: "modules",
           subject: `${id} extensions`,

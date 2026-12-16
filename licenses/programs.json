@@ -1,7 +1,7 @@
 [
   {
     "name": "Node.js",
-    "version": "22.23.4",
+    "version": "22.24.0",
     "license": "MIT",
     "url": "https://nodejs.org",
     "files": ["nodejs-LICENSE.txt"]

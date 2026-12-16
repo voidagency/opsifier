@@ -9,6 +9,8 @@ import type { AppDeps } from "../../../core/context";
 import { AppError } from "../../../core/errors";
 import type { ServiceTarget } from "../../services/service";
 import type { ProjectFindings } from "./manager";
+import { PACKAGE_JSON } from "./manifest";
+import { adviceOn, nodeMismatch } from "./node-version";
 import { type FoundProject, findProjects } from "./projects";
 import { projectShell, type ShellOptions } from "./shell";
 import { reasonOf } from "./text";
@@ -58,6 +60,7 @@ export function toProject({ folder, manager }: FoundProject, findings: ProjectFi
     folder,
     manager: manager.id,
     problem: findings.problem,
+    nodeMismatch: findings.nodeMismatch ?? null,
     directCount: findings.directCount,
     packages: packages.slice(0, MAX_DEPENDENCY_ENTRIES),
     advisories: advisories.slice(0, MAX_DEPENDENCY_ENTRIES),
@@ -70,9 +73,16 @@ export function toProject({ folder, manager }: FoundProject, findings: ProjectFi
 
 const counted = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
 
-function describe({ problem, packages, advisories, advisoriesProblem }: DependencyProject): string[] {
+function describe({
+  problem,
+  nodeMismatch,
+  packages,
+  advisories,
+  advisoriesProblem,
+}: DependencyProject): string[] {
   const newer = packages.filter(({ compatible, latest }) => compatible !== null || latest !== null).length;
   return [
+    ...(nodeMismatch === null ? [] : [`  ${adviceOn(nodeMismatch)}`]),
     ...(problem?.code === "tool_missing" || problem?.code === "unsupported"
       ? []
       : [
@@ -118,8 +128,12 @@ async function checkProject(
   if (!project.available) {
     return nothingWith({ code: "tool_missing", detail: "" });
   }
+  const shell = projectShell(deps, target, project, options);
   try {
-    return await project.manager.check(projectShell(deps, target, project, options));
+    const findings = await project.manager.check(shell);
+    return project.manager.manifest === PACKAGE_JSON
+      ? { ...findings, nodeMismatch: await nodeMismatch(shell) }
+      : findings;
   } catch (error) {
     // Without a box to ask there is nothing more to check. Anything else is this project's own trouble.
     if (options.signal.aborted || error instanceof AppError) {

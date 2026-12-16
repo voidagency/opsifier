@@ -24,6 +24,8 @@ export interface UpdateOptions {
   shellFor: (signal: AbortSignal) => ProjectShell;
   signal: AbortSignal;
   log: (line: string) => void;
+  /** Keeps an update even when patches of the project's own no longer apply after it. */
+  allowBrokenPatches: boolean;
 }
 
 export interface UpdateOutcome {
@@ -36,15 +38,20 @@ export interface UpdateOutcome {
 class KeptFiles {
   private readonly kept = new Map<string, Buffer>();
 
-  constructor(private readonly files: readonly string[]) {}
+  constructor(
+    private readonly files: readonly string[],
+    /** Kept as well by the projects that have them. */
+    private readonly others: readonly string[],
+  ) {}
 
   async keep(shell: ProjectShell): Promise<void> {
-    for (const file of this.files) {
+    for (const file of [...this.files, ...this.others]) {
       const content = await shell.read(file);
-      if (content === null) {
+      if (content !== null) {
+        this.kept.set(file, content);
+      } else if (this.files.includes(file)) {
         throw new Error(`${file} could not be read.`);
       }
-      this.kept.set(file, content);
     }
   }
 
@@ -69,6 +76,8 @@ interface Verdict {
   reason: string | null;
   /** All its manager had to say about it, where the names of other packages are looked for. */
   said: string;
+  /** The patches it was refused for. */
+  brokenPatches: readonly string[];
 }
 
 /** Whether a text names a package, and not another one whose name merely contains it. */
@@ -77,6 +86,21 @@ const mentions = (text: string, name: string): boolean =>
 
 const messageOf = (error: unknown): string =>
   reasonOf([error instanceof Error ? error.message : String(error)]) ?? "no reason given";
+
+const lostWith = (patches: readonly string[]): string =>
+  patches.length === 1
+    ? `${patches[0]} no longer applies after this update, so the change it makes to a package would be lost.`
+    : `These patches no longer apply after this update, so the changes they make to packages would be lost: ${patches.join(", ")}`;
+
+/** An update that leaves one of the project's own patches without effect undoes a change made on purpose. */
+function unlessLost(attempt: Attempt, lost: readonly string[]): Attempt {
+  if (!attempt.ok || lost.length === 0) {
+    return attempt;
+  }
+  const why = lost.flatMap((patch) => attempt.untriedPatches?.get(patch) ?? []);
+  const reason = [lostWith(lost), ...why].join("\n");
+  return { ok: false, reason, said: reason, unsettled: true, brokenPatches: lost };
+}
 
 /** Runs the updates of one project, and remembers the state each leaves it in. */
 class UpdateRun {
@@ -87,19 +111,25 @@ class UpdateRun {
   private readonly verdicts = new Map<string, Verdict>();
   /** How many updates changed the project so far. */
   private moves = 0;
+  /** The patches of the project's own that don't apply as it stands. */
+  private broken: ReadonlySet<string> = new Set();
+  /** Those each package that was updated anyway left behind. */
+  private readonly lost = new Map<string, readonly string[]>();
 
   constructor(
     private readonly plans: readonly PlannedUpdate[],
     private readonly options: UpdateOptions,
   ) {
     this.shell = options.shellFor(options.signal);
-    this.files = new KeptFiles([options.manager.manifest, this.shell.lock]);
+    const { manifest, otherFiles = [] } = options.manager;
+    this.files = new KeptFiles([manifest, this.shell.lock], otherFiles);
   }
 
   async run(): Promise<UpdateOutcome> {
     let stopped: unknown = null;
     try {
       await this.files.keep(this.shell);
+      await this.prepare();
       await this.readVersions(this.shell);
       for (const { name, current } of this.plans) {
         this.first.set(name, this.now.get(name) ?? current);
@@ -107,12 +137,28 @@ class UpdateRun {
       await this.updateAll();
     } catch (error) {
       stopped = error;
-      if (this.options.signal.aborted) {
+      if (this.options.signal.aborted && this.first.size > 0) {
         // An update can have ended well just as it was cancelled.
         await this.readVersions(this.lastingShell()).catch(() => {});
       }
     }
     return { results: this.plans.map((plan) => this.resultOf(plan)), stopped };
+  }
+
+  private async prepare(): Promise<void> {
+    const { manager, log, signal } = this.options;
+    if (manager.prepare === undefined) {
+      return;
+    }
+    const { ok, reason, brokenPatches = [] } = await manager.prepare(this.shell, log);
+    if (!ok) {
+      signal.throwIfAborted();
+      throw new Error(`Nothing was updated: the project can't be installed in this box as it is.\n${reason}`);
+    }
+    this.broken = new Set(brokenPatches);
+    if (brokenPatches.length > 0) {
+      log(`  These patches already don't apply: ${brokenPatches.join(", ")}`);
+    }
   }
 
   private async updateAll(): Promise<void> {
@@ -130,9 +176,10 @@ class UpdateRun {
     for (const plan of this.plans) {
       await tryAlone(plan);
     }
-    // What held one back may have moved since.
+    // What held one back may have moved since. A patch suits one version, whatever else moves.
     for (const plan of left()) {
-      if ((triedAt.get(plan.name) ?? 0) < this.moves) {
+      const heldByPatch = (this.verdicts.get(plan.name)?.brokenPatches.length ?? 0) > 0;
+      if (!heldByPatch && (triedAt.get(plan.name) ?? 0) < this.moves) {
         await tryAlone(plan);
       }
     }
@@ -183,15 +230,28 @@ class UpdateRun {
         : `Updating ${names} in one step, in case each needs the others`,
     );
     const before = new Map(this.now);
-    const attempt = await this.change(group);
+    const changed = await this.change(group);
+    const lost = (changed.brokenPatches ?? []).filter((patch) => !this.broken.has(patch));
+    const attempt = this.options.allowBrokenPatches ? changed : unlessLost(changed, lost);
     if (!attempt.ok) {
       if (!signal.aborted) {
         this.refuse(group, attempt);
+        log("  It could not be updated:");
+        this.quote(attempt.reason);
       }
       await this.restore(attempt.unsettled === true);
       signal.throwIfAborted();
-      log("  It could not be updated. The project is as it was before");
+      log("  The project is as it was before");
       return;
+    }
+    if (changed.brokenPatches !== undefined) {
+      this.broken = new Set(changed.brokenPatches);
+    }
+    if (lost.length > 0) {
+      for (const { name } of group) {
+        this.lost.set(name, lost);
+      }
+      log(`  To be made again, as they no longer apply: ${lost.join(", ")}`);
     }
     await this.files.keep(this.shell);
     await this.readVersions(this.shell);
@@ -215,10 +275,19 @@ class UpdateRun {
     }
   }
 
-  private refuse(group: readonly PlannedUpdate[], { reason, said = "" }: Attempt): void {
-    // Refused with others as well, a package keeps the reason it was refused for on its own.
-    if (group.length === 1 && group[0] !== undefined) {
-      this.verdicts.set(group[0].name, { outcome: "failed", reason, said });
+  private refuse(group: readonly PlannedUpdate[], { reason, said = "", brokenPatches = [] }: Attempt): void {
+    // Refused with others as well, a package keeps the reason it was refused for on its own. Unless
+    // nothing but a patch stands in the way of them all.
+    if (group.length === 1 || brokenPatches.length > 0) {
+      for (const { name } of group) {
+        this.verdicts.set(name, { outcome: "failed", reason, said, brokenPatches });
+      }
+    }
+  }
+
+  private quote(reason: string | null): void {
+    for (const line of reason?.split("\n") ?? []) {
+      this.options.log(`    ${line}`);
     }
   }
 
@@ -231,11 +300,9 @@ class UpdateRun {
       return;
     }
     const reason = await manager.explain(this.shell, plan.name, plan.wanted);
-    this.verdicts.set(plan.name, { outcome: "unchanged", reason, said: reason ?? "" });
+    this.verdicts.set(plan.name, { outcome: "unchanged", reason, said: reason ?? "", brokenPatches: [] });
     log(`  ${manager.label} kept ${plan.name} at ${version}${reason === null ? "" : ":"}`);
-    for (const line of reason?.split("\n") ?? []) {
-      log(`    ${line}`);
-    }
+    this.quote(reason);
   }
 
   private lastingShell(): ProjectShell {
@@ -268,6 +335,7 @@ class UpdateRun {
     const to = this.now.get(name) ?? from;
     const verdict = this.hasReached(plan) ? undefined : this.verdicts.get(name);
     const stayed = this.hasReached(plan) ? "unchanged" : (verdict?.outcome ?? "skipped");
+    const left = (this.lost.get(name) ?? []).filter((patch) => this.broken.has(patch));
     return {
       name,
       from,
@@ -275,6 +343,7 @@ class UpdateRun {
       to,
       outcome: from === to ? stayed : "updated",
       reason: verdict?.reason ?? null,
+      brokenPatches: [...(verdict?.brokenPatches ?? []), ...left],
     };
   }
 }

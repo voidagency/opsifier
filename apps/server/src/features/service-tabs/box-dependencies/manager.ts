@@ -1,15 +1,19 @@
 import type {
   DependencyAdvisory,
   DependencyManager,
+  DependencyNodeMismatch,
   DependencyPackage,
   DependencyProblem,
 } from "@opsifier/contract";
+import { networkFailureIn } from "./network";
 import { type ProjectShell, wasKilled } from "./shell";
 import { reasonOf } from "./text";
 
 /** What a manager can say of one project. */
 export interface ProjectFindings {
   problem: DependencyProblem | null;
+  /** The Node.js it asks for when that is not the box's. */
+  nodeMismatch?: DependencyNodeMismatch | null;
   directCount: number;
   packages: DependencyPackage[];
   advisories: DependencyAdvisory[];
@@ -18,6 +22,8 @@ export interface ProjectFindings {
 
 export interface UpdateRequest {
   name: string;
+  /** The version it has to reach. */
+  wanted: string;
   /** The versions the manifest has to allow from now on. Null to stay within those it allows. */
   range: string | null;
   development: boolean;
@@ -34,6 +40,10 @@ export interface Attempt {
    * manager does not undo what it had started.
    */
   unsettled?: boolean;
+  /** The project's own patches that don't apply to what is installed now, by their file or address. */
+  brokenPatches?: readonly string[];
+  /** Why some of those were not even tried, such as one that can't be downloaded. */
+  untriedPatches?: ReadonlyMap<string, string>;
 }
 
 /** One package manager, in its own commands. Nothing outside of these files knows what any of them prints. */
@@ -45,7 +55,15 @@ export interface Manager {
   manifest: string;
   /** The lock files it keeps, the one it prefers first. */
   locks: readonly string[];
+  /** What else an update may have to change, in the projects that have it. */
+  otherFiles?: readonly string[];
   check(shell: ProjectShell): Promise<ProjectFindings>;
+  /**
+   * Installs the project as it is before its first update, for one whose updates are judged by what such
+   * an install leaves: what is wrong with the project is found out then, and no update takes the blame for
+   * it. Says so first, under {@link INSTALLING_FIRST}.
+   */
+  prepare?(shell: ProjectShell, log: (line: string) => void): Promise<Attempt>;
   /** Updates these packages, all or none, whatever else has to move with them. */
   update(shell: ProjectShell, requests: readonly UpdateRequest[]): Promise<Attempt>;
   /** The version the project is at, for those of the names it knows. */
@@ -55,6 +73,8 @@ export interface Manager {
   /** Why a version it accepted to update to is not the one it chose. */
   explain(shell: ProjectShell, name: string, version: string): Promise<string | null>;
 }
+
+export const INSTALLING_FIRST = "Installing the project as it is";
 
 export const OUT_OF_MEMORY = "It was killed before it could finish. The box may need more memory.";
 
@@ -73,7 +93,11 @@ export function attemptOf(
   if (wasKilled(run)) {
     return { ok: false, reason: OUT_OF_MEMORY, unsettled: true };
   }
-  const lines = reason(run.tail);
+  const said = reason(run.tail);
+  // It can be a package's own program that the network failed, far above what its manager ends on.
+  const network = networkFailureIn(run.tail);
+  const lines =
+    network === null || networkFailureIn(said) !== null ? said : [`The network failed: ${network}`, ...said];
   return {
     ok: false,
     reason: reasonOf(lines) ?? `It ended with code ${run.exitCode ?? "unknown"}.`,

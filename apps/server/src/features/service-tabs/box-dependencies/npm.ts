@@ -1,8 +1,9 @@
 import { type DependencyAdvisory, type DependencyPackage, isPackageName } from "@opsifier/contract";
 import { z } from "zod";
-import { attemptOf, type Manager, OUT_OF_MEMORY } from "./manager";
-import { readPackageJson } from "./manifest";
-import { type ProjectShell, wasKilled } from "./shell";
+import { updatesWith } from "./javascript-updates";
+import { type Manager, OUT_OF_MEMORY } from "./manager";
+import { PACKAGE_JSON, readPackageJson } from "./manifest";
+import { type ProjectShell, textOf, wasKilled } from "./shell";
 import { clip, jsonIn, reasonOf, severityOf, webLink } from "./text";
 import { beyondReach, isNewer } from "./versions";
 
@@ -196,19 +197,16 @@ export function readNpmAdvisories(value: unknown): DependencyAdvisory[] | null {
   return [...found.values()];
 }
 
-const fileOf = async (shell: ProjectShell, file: string): Promise<string> =>
-  (await shell.read(file))?.toString("utf8") ?? "";
-
 export const npm: Manager = {
   id: "npm",
   label: "npm",
   program: "npm",
-  manifest: "package.json",
+  manifest: PACKAGE_JSON,
   locks: ["package-lock.json", "npm-shrinkwrap.json"],
 
   async check(shell) {
-    const wanted = readPackageJson(await fileOf(shell, "package.json"));
-    const lock = readNpmLock(await fileOf(shell, shell.lock));
+    const wanted = readPackageJson(await textOf(shell, PACKAGE_JSON));
+    const lock = readNpmLock(await textOf(shell, shell.lock));
     const { outdated, reason } = await askOutdated(shell, []);
     if (outdated === null) {
       return {
@@ -273,37 +271,25 @@ export const npm: Manager = {
     };
   },
 
-  async update(shell, requests) {
-    const ranged = requests.flatMap(({ name, range }) => (range === null ? [] : [`${name}@${range}`]));
-    if (ranged.length > 0) {
-      // Without being told which, npm leaves each package in the list it is in.
-      const installed = attemptOf(await shell.run(["npm", "install", ...ranged, ...CHANGE]), npmReason);
-      if (!installed.ok) {
-        return installed;
-      }
-    }
-    const names = requests.filter(({ range }) => range === null).map(({ name }) => name);
-    return names.length === 0
-      ? { ok: true, reason: null }
-      : attemptOf(await shell.run(["npm", "update", ...names, ...CHANGE]), npmReason);
-  },
-
-  async versions(shell, names) {
-    const wanted = readPackageJson(await fileOf(shell, "package.json"));
-    const lock = readNpmLock(await fileOf(shell, shell.lock));
-    return new Map(
-      names.flatMap((name) => {
-        const version = npmVersion(lock, name, wanted.has(name));
-        return version === null ? [] : [[name, version]];
-      }),
-    );
-  },
-
-  async reinstall(shell) {
-    return attemptOf(await shell.run(["npm", "install", ...CHANGE]), npmReason);
-  },
-
-  explain: async () => null,
+  ...updatesWith({
+    id: "npm",
+    install: ["npm", "install", ...CHANGE],
+    // Saving would write the lock file again, in the format of the npm that is there.
+    restore: ["npm", "install", "--no-save", ...CHANGE],
+    upgrade: (names) => ["npm", "update", ...names, ...CHANGE],
+    reason: npmReason,
+    undoes: true,
+    async locked(shell, names) {
+      const wanted = readPackageJson(await textOf(shell, PACKAGE_JSON));
+      const lock = readNpmLock(await textOf(shell, shell.lock));
+      return new Map(
+        names.flatMap((name) => {
+          const version = npmVersion(lock, name, wanted.has(name));
+          return version === null ? [] : [[name, version]];
+        }),
+      );
+    },
+  }),
 };
 
 /** Whether the project's packages are there at all. */

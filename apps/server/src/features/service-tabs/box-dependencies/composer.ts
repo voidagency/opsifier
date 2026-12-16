@@ -1,8 +1,11 @@
 import { type DependencyAdvisory, type DependencyPackage, isPackageName } from "@opsifier/contract";
 import { z } from "zod";
-import { attemptOf, type Manager, type UpdateRequest } from "./manager";
+import type { WorkspaceRun } from "../../box/workspace-run";
+import { asksForPatches, PATCHES_PLUGIN, skippedPatches } from "./composer-patches";
+import { type Attempt, attemptOf, INSTALLING_FIRST, type Manager, type UpdateRequest } from "./manager";
 import type { Wanted } from "./manifest";
-import type { ProjectShell } from "./shell";
+import { networkFailureIn } from "./network";
+import { type ProjectShell, textOf } from "./shell";
 import { clip, jsonIn, reasonOf, severityOf, webLink } from "./text";
 import { beyondReach } from "./versions";
 
@@ -173,11 +176,6 @@ function advisoriesOf(report: z.infer<typeof auditReport>): DependencyAdvisory[]
   return found;
 }
 
-/** The text of a file every Composer project has: without it there is nothing to check. */
-async function fileOf(shell: ProjectShell, file: string): Promise<string> {
-  return (await shell.read(file))?.toString("utf8") ?? "";
-}
-
 /**
  * The versions the project allows as it is, all its packages moving together: the same question as a
  * plain `composer update`, answered without changing anything. Composer refuses to answer while the only
@@ -196,16 +194,36 @@ async function askUpgrades(
   return { upgrades: readUpgrades(run.tail), reason: attemptOf(run, composerReason).reason };
 }
 
+const NO_PATCH_PROGRAM =
+  "Composer needs the program patch to apply the project's own patches, and this box was built without it. Deploy the box again to add it.";
+
+/** Ends an install, or an update, which is one as well, with the patches it went on without. */
+function installedBy(run: Pick<WorkspaceRun, "exitCode" | "tail">): Attempt {
+  const attempt = attemptOf(run, composerReason);
+  if (!attempt.ok) {
+    return attempt;
+  }
+  const skipped = skippedPatches(run.tail);
+  const untried = new Map([...skipped].flatMap(([patch, why]) => (why === null ? [] : [[patch, why]])));
+  const cut = [...untried.values()].find((why) => networkFailureIn([why]) !== null);
+  // It may well apply: nobody knows, and installing again is what tells.
+  return cut === undefined
+    ? { ...attempt, brokenPatches: [...skipped.keys()], untriedPatches: untried }
+    : { ok: false, reason: `The network failed: ${cut}`, unsettled: true };
+}
+
 export const composer: Manager = {
   id: "composer",
   label: "Composer",
   program: "composer",
   manifest: "composer.json",
   locks: ["composer.lock"],
+  // Where the second version of the patches' plugin keeps what it resolved.
+  otherFiles: ["patches.lock.json"],
 
   async check(shell) {
-    const wanted = readComposerManifest(await fileOf(shell, "composer.json")) ?? new Map<string, Wanted>();
-    const locked = readComposerLock(await fileOf(shell, "composer.lock"));
+    const wanted = readComposerManifest(await textOf(shell, "composer.json")) ?? new Map<string, Wanted>();
+    const locked = readComposerLock(await textOf(shell, "composer.lock"));
 
     const outdated = await shell.ask([
       "composer",
@@ -274,6 +292,21 @@ export const composer: Manager = {
     };
   },
 
+  async prepare(shell, log) {
+    const plugin = readComposerLock(await textOf(shell, "composer.lock")).get(PATCHES_PLUGIN);
+    if (plugin === undefined) {
+      // An update is already a whole install, and says by itself what is wrong with it.
+      return { ok: true, reason: null };
+    }
+    const needsProgram =
+      plugin.version.startsWith("1.") && asksForPatches(await textOf(shell, "composer.json"));
+    if (needsProgram && (await shell.ask(["patch", "--version"])).exitCode !== 0) {
+      return { ok: false, reason: NO_PATCH_PROGRAM };
+    }
+    log(INSTALLING_FIRST);
+    return installedBy(await shell.run(["composer", "install", ...CHANGE]));
+  },
+
   async update(shell, requests) {
     for (const development of [false, true]) {
       const widened = requests.filter(
@@ -296,14 +329,13 @@ export const composer: Manager = {
       }
     }
     const names = requests.map(({ name }) => name);
-    return attemptOf(
+    return installedBy(
       await shell.run(["composer", "update", ...names, "--with-all-dependencies", ...CHANGE]),
-      composerReason,
     );
   },
 
   async versions(shell, names) {
-    const locked = readComposerLock(await fileOf(shell, "composer.lock"));
+    const locked = readComposerLock(await textOf(shell, "composer.lock"));
     return new Map(
       names.flatMap((name) => {
         const version = locked.get(name)?.version;

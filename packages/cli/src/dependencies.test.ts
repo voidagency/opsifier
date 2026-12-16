@@ -150,8 +150,54 @@ describe("updating packages", () => {
   });
 });
 
+describe("the patches a project makes to its packages", () => {
+  const PATCH = "patches/example-slider+2.1.0.patch";
+  const slider = (...argv: string[]) => update("--manager", "npm", "--package", "example-slider", ...argv);
+
+  it("hold an update back, with how to go on without them", async () => {
+    const result = await slider();
+
+    expect(result.code).toBe(1);
+    expect(errorOf(result).code).toBe("action_failed");
+    expect(errorOf(result).message).toContain(`${PATCH} no longer applies after this update`);
+    expect(errorOf(result).message).toMatch(/--allow-broken-patches.*updated all the same/);
+    expect(await currentOf("example-slider")).toBe("2.1.0");
+  });
+
+  it("are named with the others that stayed when something else was updated", async () => {
+    const result = await update("--manager", "npm", "--all", "--text");
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toMatch(
+      /example-slider stays at 2\.1\.0: these patches no longer apply to .*: (.+)/,
+    );
+    expect(result.stdout).toContain(`would be lost: ${PATCH}\n`);
+    expect(result.stdout).toContain("With --allow-broken-patches, a package refused over a patch is updated");
+  });
+
+  it("are left to be made again when the update is asked for all the same", async () => {
+    const result = await slider("--allow-broken-patches", "--text");
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain(
+      `example-slider is at 2.1.4 without what these patches change in it: ${PATCH}.`,
+    );
+    expect((await documentOf()).lastUpdate?.results).toMatchObject([
+      { name: "example-slider", to: "2.1.4", outcome: "updated", brokenPatches: [PATCH] },
+    ]);
+  });
+});
+
 describe("what an update cannot fix", () => {
-  /** The document of the last check, as if it had found this: the simulated box is always the same. */
+  /** The panel, except that its last check is as given here: the simulated box is always the same. */
+  const answering = (answer: unknown): typeof fetch => {
+    const body = JSON.stringify(answer);
+    return async (input, init) =>
+      String(input).endsWith("/box/dependencies") && init?.method === "GET"
+        ? new Response(body, { headers: { "content-type": "application/json" } })
+        : fetch(input, init);
+  };
+
   const withFinding = async (compatible: string | null, latest: string | null): Promise<typeof fetch> => {
     const document = await documentOf();
     const [first] = document.report?.projects ?? [];
@@ -174,11 +220,7 @@ describe("what an update cannot fix", () => {
       url: null,
     };
     const projects = [{ ...first, packages: [found], advisories: [advisory] }];
-    const answer = JSON.stringify({ ...document, report: { ...document.report, projects } });
-    return async (input, init) =>
-      String(input).endsWith("/box/dependencies") && init?.method === "GET"
-        ? new Response(answer, { headers: { "content-type": "application/json" } })
-        : fetch(input, init);
+    return answering({ ...document, report: { ...document.report, projects } });
   };
 
   it("is named when only --latest goes far enough", async () => {
@@ -198,5 +240,29 @@ describe("what an update cannot fix", () => {
 
     expect(result.code).toBe(0);
     expect(result.stdout).toMatch(/Still vulnerable, with no newer version.*example\/stuck 1\.0\.0/);
+  });
+
+  it("is the Node.js of the box, when the project asks for another", async () => {
+    const document = await documentOf();
+    const [first] = document.report?.projects ?? [];
+    const said = async (nodeMismatch: unknown) => {
+      const projects = [{ ...first, packages: [], advisories: [], nodeMismatch }];
+      const result = await cli.run(["deps", "lab/site", "--text"], {
+        fetch: answering({ ...document, report: { ...document.report, projects } }),
+      });
+      expect(result.code).toBe(0);
+      return result.stdout;
+    };
+    const mismatch = { wanted: ">=26.15.0", current: "26.13.0" };
+
+    const same = await said({ ...mismatch, available: "26.15.0" });
+    expect(same).toContain("It asks for Node.js >=26.15.0, and this box has 26.13.0");
+    expect(same).toContain("gives it 26.15.0: opsifier deploy lab/site --wait");
+    expect(await said({ ...mismatch, available: "28.1.0" })).toContain(
+      "opsifier box set lab/site node=28 --deploy --wait",
+    );
+    expect(await said({ ...mismatch, available: null })).toContain("no version that suits it yet");
+    // A panel older than this command line doesn't say.
+    expect(await said(undefined)).not.toContain("Node.js");
   });
 });

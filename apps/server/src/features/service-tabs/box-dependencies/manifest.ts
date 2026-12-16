@@ -2,6 +2,7 @@ import { isPackageName } from "@opsifier/contract";
 import { z } from "zod";
 import { jsonIn } from "./text";
 
+export const PACKAGE_JSON = "package.json";
 const MAX_CONSTRAINT = 100;
 
 export interface Wanted {

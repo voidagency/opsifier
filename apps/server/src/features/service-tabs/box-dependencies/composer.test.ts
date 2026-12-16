@@ -230,9 +230,9 @@ describe("updating with Composer", () => {
   it("widens the manifest first, each package in the list it is in, and then updates them together", async () => {
     const shell = updating();
     const attempt = await composer.update(shell, [
-      { name: "acme/logger", range: "^2.0.0", development: false },
-      { name: "acme/uptodate", range: "^6.0.0", development: true },
-      { name: "acme/pinned", range: null, development: false },
+      { name: "acme/logger", wanted: "2.0.0", range: "^2.0.0", development: false },
+      { name: "acme/uptodate", wanted: "6.0.0", range: "^6.0.0", development: true },
+      { name: "acme/pinned", wanted: "1.1.0", range: null, development: false },
     ]);
     expect(attempt.ok).toBe(true);
     const quiet = "--no-interaction --no-ansi --no-progress";
@@ -255,5 +255,137 @@ Not finding what you were looking for? Try calling \`composer require "acme/conf
     expect(await composer.explain(shell, "acme/conflict", "1.1.0")).toBe(
       "acme/conflict 1.1.0 requires acme/logger (^2.0)\nacme/site - requires acme/logger (^1.0)",
     );
+  });
+});
+
+// What Composer 2.11 printed around cweagans/composer-patches, 1.7.3 and then 2.0.0.
+describe("the patches of a Composer project", () => {
+  const QUIET = "--no-interaction --no-ansi --no-progress";
+  const KIT = { name: "acme/kit", wanted: "2.0.0", range: null, development: false };
+  const applied = `Package operations: 0 installs, 1 update, 0 removals
+  - Upgrading acme/kit (1.0.0 => 2.0.0): Extracting archive
+  - Applying patches for acme/kit
+    patches/loop.patch (Let it loop)
+`;
+  const skipped = (why = "Cannot apply patch patches/loop.patch") =>
+    `${applied}   Could not apply patch! Skipping. The error was: ${why}
+
+Generating autoload files
+`;
+
+  const patched = (
+    answer: (command: string) => Recorded | undefined,
+    { plugin = "1.7.3", patches = { "acme/kit": { "Let it loop": "patches/loop.patch" } } as unknown } = {},
+  ) =>
+    new RecordedProject(
+      "composer.lock",
+      {
+        "composer.json": JSON.stringify({ name: "acme/site", extra: { patches } }),
+        "composer.lock": JSON.stringify({
+          packages: [
+            { name: "acme/kit", version: "1.0.0" },
+            { name: "cweagans/composer-patches", version: plugin },
+          ],
+        }),
+      },
+      (command) => answer(command) ?? (command === "patch --version" ? { stdout: "GNU patch 2.8.1" } : {}),
+    );
+
+  it("are named when an update leaves them without effect, though Composer ends well", async () => {
+    const attempt = await composer.update(
+      patched(() => ({ stderr: skipped() })),
+      [KIT],
+    );
+    expect(attempt).toMatchObject({ ok: true, brokenPatches: ["patches/loop.patch"] });
+    expect(
+      await composer.update(
+        patched(() => ({ stderr: applied })),
+        [KIT],
+      ),
+    ).toMatchObject({ ok: true, brokenPatches: [] });
+  });
+
+  it("come with the reason when one can't be downloaded", async () => {
+    const why = 'The "https://example.com/12.diff" file could not be downloaded (HTTP/1.1 404 Not Found)';
+    const attempt = await composer.update(
+      patched(() => ({ stderr: skipped(why) })),
+      [KIT],
+    );
+    expect(attempt.untriedPatches?.get("patches/loop.patch")).toBe(why);
+  });
+
+  it("fail the update when it is the network that kept one away", async () => {
+    const why = 'The "https://example.com/12.diff" file could not be downloaded: Connection timed out';
+    const attempt = await composer.update(
+      patched(() => ({ stderr: skipped(why) })),
+      [KIT],
+    );
+    expect(attempt).toEqual({ ok: false, reason: `The network failed: ${why}`, unsettled: true });
+  });
+
+  it("stop Composer in a project that asks for it, which says so in its own words", async () => {
+    const usage = "update [--with WITH] [--prefer-source] [--] [<packages>...]";
+    const strict = `${skipped()}
+In Patches.php line 331:
+
+  Cannot apply patch Let it loop (patches/loop.patch)!
+
+${usage}
+`;
+    const second = `  - Patching acme/kit
+
+In Patches.php line 288:
+
+  No available patcher was able to apply patch patches/loop.patch to acme/kit
+
+${usage}
+`;
+    for (const [stderr, reason] of [
+      [strict, "Cannot apply patch Let it loop (patches/loop.patch)!"],
+      [second, "No available patcher was able to apply patch patches/loop.patch to acme/kit"],
+    ]) {
+      const attempt = await composer.update(
+        patched(() => ({ stderr, exitCode: 1 })),
+        [KIT],
+      );
+      expect(attempt).toMatchObject({ ok: false, reason });
+      // It would stop there again, so there is nothing to keep anyway.
+      expect(attempt.brokenPatches).toBeUndefined();
+    }
+  });
+
+  it("are tried on the project as it is first, which tells those that already don't apply", async () => {
+    const log: string[] = [];
+    const shell = patched((command) =>
+      command.startsWith("composer install") ? { stderr: skipped() } : undefined,
+    );
+    const attempt = await composer.prepare?.(shell, (line) => log.push(line));
+    expect(attempt).toMatchObject({ ok: true, brokenPatches: ["patches/loop.patch"] });
+    expect(shell.commands).toEqual(["patch --version", `composer install ${QUIET}`]);
+    expect(log).toEqual(["Installing the project as it is"]);
+  });
+
+  it("need a program that a box built before has not, and nothing is updated without it", async () => {
+    const shell = patched((command) => (command === "patch --version" ? { exitCode: 127 } : undefined));
+    const attempt = await composer.prepare?.(shell, () => {});
+    expect(attempt?.ok).toBe(false);
+    expect(attempt?.reason).toContain("Deploy the box again to add it.");
+    expect(shell.commands).toEqual(["patch --version"]);
+  });
+
+  it.each([
+    ["the second version, which has its own", { plugin: "2.0.0" }],
+    ["a project that asks for none", { patches: [] }],
+  ])("do not need that program with %s", async (_name, options) => {
+    const shell = patched(() => undefined, options);
+    expect(await composer.prepare?.(shell, () => {})).toMatchObject({ ok: true });
+    expect(shell.commands).toEqual([`composer install ${QUIET}`]);
+  });
+
+  it("ask nothing of a project without the plugin", async () => {
+    const log: string[] = [];
+    const shell = project();
+    expect(await composer.prepare?.(shell, (line) => log.push(line))).toEqual({ ok: true, reason: null });
+    expect([...shell.commands, ...log]).toEqual([]);
   });
 });

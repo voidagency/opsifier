@@ -1,9 +1,10 @@
 import { type DependencyPackage, isPackageName } from "@opsifier/contract";
 import { z } from "zod";
-import { attemptOf, type Manager, OUT_OF_MEMORY, unsettledBy } from "./manager";
-import { readPackageJson } from "./manifest";
+import { updatesWith } from "./javascript-updates";
+import { type Manager, OUT_OF_MEMORY } from "./manager";
+import { PACKAGE_JSON, readPackageJson } from "./manifest";
 import { type KnownAdvisory, readOldAdvisory, versionsFound } from "./pnpm";
-import { wasKilled } from "./shell";
+import { textOf, wasKilled } from "./shell";
 import { clip, jsonIn, reasonOf } from "./text";
 import { beyondReach, isNewer } from "./versions";
 
@@ -91,11 +92,11 @@ export const yarn: Manager = {
   id: "yarn",
   label: "Yarn",
   program: "yarn",
-  manifest: "package.json",
+  manifest: PACKAGE_JSON,
   locks: ["yarn.lock"],
 
   async check(shell) {
-    const wanted = readPackageJson((await shell.read("package.json"))?.toString("utf8") ?? "");
+    const wanted = readPackageJson(await textOf(shell, PACKAGE_JSON));
     const nothing = {
       directCount: wanted.size,
       packages: [],
@@ -132,7 +133,7 @@ export const yarn: Manager = {
     const audited = lines.some(({ type }) => type === "auditSummary");
 
     const found = versionsFound([...known.values()]);
-    const locked = readYarnLock((await shell.read(shell.lock))?.toString("utf8") ?? "");
+    const locked = readYarnLock(await textOf(shell, shell.lock));
     const packages: DependencyPackage[] = [];
     for (const name of new Set([...rows.keys(), ...found.keys()])) {
       const direct = wanted.get(name);
@@ -166,26 +167,22 @@ export const yarn: Manager = {
     };
   },
 
-  async update(shell, requests) {
-    // With a range it writes that range in the manifest, and without one it stays within the range there is.
-    const packages = requests.map(({ name, range }) => (range === null ? name : `${name}@${range}`));
-    return unsettledBy(attemptOf(await shell.run(["yarn", "upgrade", ...packages, ...CHANGE]), yarnReason));
-  },
-
-  async versions(shell, names) {
-    const wanted = readPackageJson((await shell.read("package.json"))?.toString("utf8") ?? "");
-    const locked = readYarnLock((await shell.read(shell.lock))?.toString("utf8") ?? "");
-    return new Map(
-      names.flatMap((name) => {
-        const version = locked.get(`${name}@${wanted.get(name)?.constraint}`);
-        return version === undefined ? [] : [[name, version]];
-      }),
-    );
-  },
-
-  async reinstall(shell) {
-    return attemptOf(await shell.run(["yarn", "install", ...CHANGE]), yarnReason);
-  },
-
-  explain: async () => null,
+  ...updatesWith({
+    id: "yarn",
+    install: ["yarn", "install", ...CHANGE],
+    restore: ["yarn", "install", "--pure-lockfile", ...CHANGE],
+    upgrade: (names) => ["yarn", "upgrade", ...names, ...CHANGE],
+    reason: yarnReason,
+    undoes: false,
+    async locked(shell, names) {
+      const wanted = readPackageJson(await textOf(shell, PACKAGE_JSON));
+      const locked = readYarnLock(await textOf(shell, shell.lock));
+      return new Map(
+        names.flatMap((name) => {
+          const version = locked.get(`${name}@${wanted.get(name)?.constraint}`);
+          return version === undefined ? [] : [[name, version]];
+        }),
+      );
+    },
+  }),
 };

@@ -2,14 +2,24 @@ import type { DependencyUpdate } from "@opsifier/contract";
 import { describe, expect, it } from "vitest";
 import { packagesMoved } from "./update-message";
 
+const moved = { reason: null, brokenPatches: [] };
+
 const update = (overrides: Partial<DependencyUpdate> = {}): DependencyUpdate => ({
   actionId: "u1",
   finishedAt: "2026-12-15T10:00:00.000Z",
   folder: "theme",
   manager: "npm",
   results: [
-    { name: "left", from: "1.0.0", wanted: "1.1.0", to: "1.1.0", outcome: "updated", reason: null },
-    { name: "right", from: "2.0.0", wanted: "2.1.0", to: "2.0.0", outcome: "failed", reason: "No." },
+    { ...moved, name: "left", from: "1.0.0", wanted: "1.1.0", to: "1.1.0", outcome: "updated" },
+    {
+      ...moved,
+      name: "right",
+      from: "2.0.0",
+      wanted: "2.1.0",
+      to: "2.0.0",
+      outcome: "failed",
+      reason: "No.",
+    },
   ],
   ...overrides,
 });

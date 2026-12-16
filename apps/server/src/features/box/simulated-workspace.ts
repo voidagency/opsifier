@@ -1,4 +1,4 @@
-import { BOX_WORKSPACE_PATH } from "@opsifier/contract";
+import { BOX_WORKSPACE_PATH, boxModule, pinnedRelease } from "@opsifier/contract";
 import type { ExecOptions, FakeExecReply, FakeExecResponder } from "../../core/docker";
 import { SimulatedCheckouts, type SimulatedGit } from "./simulated-git";
 import type { StoredBox } from "./spec";
@@ -116,6 +116,43 @@ const npmPackages = (): SimulatedPackage[] => [
   },
 ];
 
+/** A change the npm project makes to one of its packages, kept with patch-package as a file of its own. */
+const PATCH = { file: "patches/example-slider+2.1.0.patch", name: "example-slider", version: "2.1.0" };
+const PATCH_PROGRAM = "node_modules/.bin/patch-package";
+const PATCH_CONTENT = `diff --git a/node_modules/example-slider/index.js b/node_modules/example-slider/index.js
+--- a/node_modules/example-slider/index.js
++++ b/node_modules/example-slider/index.js
+@@ -1 +1 @@
+-export const loop = false;
++export const loop = true;
+`;
+
+/** What patch-package says of that change, which only suits the version it was made for. */
+function applyPatch(packages: readonly SimulatedPackage[]): { lines: string[]; applied: boolean } {
+  const installed = packages.find(({ name }) => name === PATCH.name)?.version;
+  const start = ["patch-package 8.0.0", "Applying patches..."];
+  return installed === PATCH.version
+    ? { lines: [...start, `${PATCH.name}@${PATCH.version} ✔`], applied: true }
+    : {
+        lines: [
+          ...start,
+          "",
+          `**ERROR** Failed to apply patch for package ${PATCH.name} at path`,
+          "",
+          `    node_modules/${PATCH.name}`,
+          "",
+          "  Info:",
+          `    Patch file: ${PATCH.file}`,
+          `    Patch was made for version: ${PATCH.version}`,
+          `    Installed version: ${installed}`,
+          "",
+          "---",
+          "patch-package finished with 1 error(s).",
+        ],
+        applied: false,
+      };
+}
+
 const said = (lines: readonly string[], exitCode = 0): FakeExecReply => ({
   output: `${lines.join("\n")}\n`,
   exitCode,
@@ -133,13 +170,18 @@ function projectFiles(folder: string, { kind, packages }: SimulatedProject): Arr
 }
 
 /** What the workspace of a box with these modules starts with. */
-export const simulatedFiles = ({ php, node }: Pick<StoredBox["modules"], "php" | "node">) =>
-  new Map([
+export function simulatedFiles({ php, node }: Pick<StoredBox["modules"], "php" | "node">) {
+  const theme = php === null ? "." : "theme";
+  return new Map([
     ...(php === null ? [] : projectFiles(".", { kind: "composer", packages: composerPackages() })),
     ...(node === null
       ? []
-      : projectFiles(php === null ? "." : "theme", { kind: "npm", packages: npmPackages() })),
+      : [
+          ...projectFiles(theme, { kind: "npm", packages: npmPackages() }),
+          [within(theme, PATCH.file), PATCH_CONTENT] as const,
+        ]),
   ]);
+}
 
 export class SimulatedWorkspace {
   /** Every file, by its path. What a project is at is read from its own, whoever wrote them last. */
@@ -181,6 +223,12 @@ export class SimulatedWorkspace {
         return this.answerShell(folder, args);
       case "git":
         return this.checkouts.answer(args, env);
+      case "node":
+        return this.answerNode(folder, args);
+      case PATCH_PROGRAM: {
+        const { lines, applied } = applyPatch(this.open(folder, "npm")?.packages ?? []);
+        return said(lines, applied || !args.includes("--error-on-fail") ? 0 : 1);
+      }
       case "composer":
       case "npm": {
         const project = this.open(folder, program);
@@ -193,6 +241,22 @@ export class SimulatedWorkspace {
       default:
         return undefined;
     }
+  }
+
+  /** Its version, or what the panel has it say: the version each of these packages is installed at. */
+  private answerNode(folder: string, [option, , ...names]: readonly string[]): FakeExecReply | undefined {
+    const { node } = this.modules;
+    if (node === null) {
+      return undefined;
+    }
+    if (option === "--version") {
+      const build = boxModule("node").versions.find(({ version }) => version === node.version);
+      return said([`v${pinnedRelease(build?.pin ?? "")}`]);
+    }
+    const packages = this.open(folder, "npm")?.packages ?? [];
+    return said(
+      packages.filter(({ name }) => names.includes(name)).map(({ name, version }) => `${name} ${version}`),
+    );
   }
 
   private answerShell(
@@ -302,7 +366,7 @@ function npmFiles(packages: readonly SimulatedPackage[]): [string, string] {
     );
   const root = { name: "theme", dependencies: required(false), devDependencies: required(true) };
   return [
-    `${JSON.stringify(root, null, 2)}\n`,
+    `${JSON.stringify({ ...root, scripts: { postinstall: "patch-package" } }, null, 2)}\n`,
     `${JSON.stringify(
       {
         name: "theme",
@@ -326,12 +390,16 @@ function npmFiles(packages: readonly SimulatedPackage[]): [string, string] {
 const isVulnerable = ({ advisory, version }: SimulatedPackage): boolean =>
   advisory !== undefined && advisory.fixedIn !== version;
 
+/** Whether its newest version is allowed since its constraint was widened, which is written first. */
+function isWidened({ constraint, latest }: SimulatedPackage): boolean {
+  const major = latest?.split(".")[0];
+  return major !== undefined && constraint?.startsWith(`^${major}`) === true;
+}
+
 /** Moves a package to the newest version it is now allowed, and says what it was at. */
 function move(entry: SimulatedPackage): { from: string; to: string } | null {
   const from = entry.version;
-  // Allowed since its constraint was widened, which is written before the update is asked for.
-  const major = entry.latest?.split(".")[0];
-  const widened = major !== undefined && entry.constraint?.startsWith(`^${major}`) === true;
+  const widened = isWidened(entry);
   const to = widened ? entry.latest : entry.compatible;
   if (to === undefined) {
     return null;
@@ -342,19 +410,6 @@ function move(entry: SimulatedPackage): { from: string; to: string } | null {
     entry.latest = undefined;
   }
   return { from, to };
-}
-
-function widen(
-  project: SimulatedProject,
-  requested: string,
-  separator: string,
-): SimulatedPackage | undefined {
-  const at = requested.lastIndexOf(separator);
-  const entry = project.packages.find(({ name }) => name === requested.slice(0, at));
-  if (entry !== undefined) {
-    entry.constraint = requested.slice(at + 1);
-  }
-  return entry;
 }
 
 function composerAnswer(
@@ -410,8 +465,11 @@ function composerAnswer(
       );
     }
     case "require":
-      for (const requested of asked(args)) {
-        widen(project, requested, ":");
+      for (const [name, constraint] of asked(args).map((requested) => requested.split(":"))) {
+        const entry = packages.find((candidate) => candidate.name === name);
+        if (entry !== undefined && constraint !== undefined) {
+          entry.constraint = constraint;
+        }
       }
       return said(["./composer.json has been updated"]);
     case "install":
@@ -519,12 +577,14 @@ function npmAnswer(
     }
     case "install":
     case "update": {
-      const chosen =
-        verb === "install"
-          ? names.flatMap((requested) => widen(project, requested, "@") ?? [])
-          : packages.filter(({ name }) => names.includes(name));
+      const installs = verb === "install";
+      const chosen = packages.filter((entry) => (installs ? isWidened(entry) : names.includes(entry.name)));
       const moved = chosen.filter((entry) => move(entry) !== null).length;
-      return said([`changed ${moved} ${moved === 1 ? "package" : "packages"} in 1s`]);
+      return said([
+        // Only an install runs the project's own scripts.
+        ...(installs ? ["> theme@ postinstall", "> patch-package", "", ...applyPatch(packages).lines] : []),
+        `changed ${moved} ${moved === 1 ? "package" : "packages"} in 1s`,
+      ]);
     }
     default:
       return undefined;

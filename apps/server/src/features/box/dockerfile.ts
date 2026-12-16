@@ -71,12 +71,31 @@ const FORM_MARGIN_MB = 8;
 const PHP_WAIT_MARGIN_SECONDS = 10;
 
 const COMPOSER = {
-  url: "https://getcomposer.org/download/2.11.1/composer.phar",
+  version: "2.11.1",
   sha256: "6f1b891e1d4927d62740276c540fb490e47689e19e102c49e8da849794882f8c",
 };
+/** What Composer's plugins apply a project's own patches with. Without it they skip every one of them. */
+const PATCH_PACKAGE = "patch";
+/**
+ * Has the plugin most projects use for that stop at a patch that does not apply. On its own it goes on
+ * without, and Composer ends well.
+ */
+const STRICT_PATCHES = "COMPOSER_EXIT_ON_PATCH_FAILURE";
+
+const hasComposer = (php: Pick<BoxModuleChoice, "extensions"> | null): boolean =>
+  php?.extensions.includes("composer") === true;
+
+/** What a runtime's own pin leaves out: the tools it comes with, which move on their own. */
+export const boxToolsOf = (id: BoxModuleId, choice: Pick<BoxModuleChoice, "extensions">): string[] =>
+  id === "php" && hasComposer(choice) ? [`composer ${COMPOSER.version}`, PATCH_PACKAGE] : [];
 
 /** The versions of the package managers Node.js can be given. */
 const NODE_TOOLS: Readonly<Record<string, string>> = { pnpm: "12.18.0", yarn: "1.22.22" };
+/**
+ * Node.js 22 and 24 come with a Yarn of their own, of which only two links reach the box, leading nowhere.
+ * npm refuses to write over them.
+ */
+const DROP_BUNDLED_YARN = "rm -f /usr/local/bin/yarn /usr/local/bin/yarnpkg";
 
 const shellQuote = (value: string): string => `'${value.replaceAll("'", `'\\''`)}'`;
 
@@ -137,9 +156,10 @@ function phpSteps(choice: BoxModuleChoice): string[] {
     `ln -sf /usr/sbin/php-fpm${pinName.slice(3)} /usr/local/bin/php-fpm`,
     "php --version",
     ...(loaded.length > 0 ? [phpLoadsCheck(loaded)] : []),
-    ...(choice.extensions.includes("composer")
+    ...(hasComposer(choice)
       ? [
-          `curl -fsSL -o /usr/local/bin/composer ${COMPOSER.url}`,
+          `apk add --no-cache ${PATCH_PACKAGE}`,
+          `curl -fsSL -o /usr/local/bin/composer https://getcomposer.org/download/${COMPOSER.version}/composer.phar`,
           `echo "${COMPOSER.sha256}  /usr/local/bin/composer" | sha256sum -c -`,
           "chmod 755 /usr/local/bin/composer",
         ]
@@ -166,6 +186,7 @@ function nodeToolSteps(choice: BoxModuleChoice): string[] {
   return tools.length === 0
     ? []
     : runStep(
+        ...(choice.extensions.includes("yarn") ? [DROP_BUNDLED_YARN] : []),
         `npm install --global ${tools.join(" ")}`,
         ...choice.extensions.map((name) => `${name} --version`),
       );
@@ -294,6 +315,15 @@ const processScript = (directory: string, command: string): string =>
 
 const hookScript = (text: string): string => `#!/bin/sh\nset -e\n${text.endsWith("\n") ? text : `${text}\n`}`;
 
+/**
+ * A box whose start hook fails does not start, and its patches are repaired from inside it. So there, a
+ * patch that does not apply only stops the projects that ask for it themselves.
+ */
+const startHookScript = (box: StoredBox): string =>
+  hookScript(
+    hasComposer(box.modules.php) ? `export ${STRICT_PATCHES}=\n${box.hooks.start}` : box.hooks.start,
+  );
+
 function configSteps(box: StoredBox): string[] {
   const { nginx, php } = box.modules;
   const steps: string[] = [
@@ -337,7 +367,7 @@ function configSteps(box: StoredBox): string[] {
     }
   }
   if (box.hooks.start.trim() !== "") {
-    steps.push(...fileStep(`${BOX_INSTALL_DIR}/hooks/start`, hookScript(box.hooks.start), "0755"));
+    steps.push(...fileStep(`${BOX_INSTALL_DIR}/hooks/start`, startHookScript(box), "0755"));
   }
   return steps;
 }
@@ -354,7 +384,7 @@ export function renderBoxDockerfile(box: StoredBox): string {
   const environment = [
     `HOME=/home/${user}`,
     // Last, so that nothing a project installs stands in for a command of the system.
-    ...(php?.extensions.includes("composer") === true ? [`PATH=$PATH:${BOX_WORKSPACE_PATH}/vendor/bin`] : []),
+    ...(hasComposer(php) ? [`PATH=$PATH:${BOX_WORKSPACE_PATH}/vendor/bin`, `${STRICT_PATCHES}=1`] : []),
     ...(ruby === null ? [] : [`BUNDLE_PATH=${BOX_WORKSPACE_PATH}/vendor/bundle`]),
   ];
   const tests = smokeTests(box);

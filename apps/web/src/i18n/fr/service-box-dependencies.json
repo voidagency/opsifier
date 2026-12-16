@@ -73,6 +73,14 @@
       "body": "Cette liste ne dit que les versions plus récentes. La réponse était :"
     }
   },
+  "node": {
+    "title": "Ce projet demande un autre Node.js",
+    "body": "Il demande {{wanted}}, et cette box a {{current}}. Ses mises à jour peuvent être refusées tant qu'elle n'en a pas un qui convient.",
+    "deploy": "Déployez à nouveau la box pour avoir {{available}}.",
+    "choose": "Choisissez Node.js {{line}} dans Modules, puis déployez à nouveau la box.",
+    "none": "Ce panneau n'a pas encore de version qui convienne.",
+    "link": "Ouvrir Modules"
+  },
   "omitted_one": "{{count}} autre entrée a été trouvée et n'est pas listée.",
   "omitted_other": "{{count}} autres entrées ont été trouvées et ne sont pas listées.",
   "clean": {
@@ -132,6 +140,13 @@
     "updated_one": "{{count}} paquet mis à jour sur {{total}}",
     "updated_other": "{{count}} paquets mis à jour sur {{total}}",
     "stayed": "{{version}}, {{wanted}} demandée",
+    "lost_one": "{{patches}} ne s'applique plus après cette mise à jour : la modification qu'il apporte à un paquet serait perdue.",
+    "lost_other": "Ces correctifs ne s'appliquent plus après cette mise à jour, et les modifications qu'ils apportent à des paquets seraient perdues : {{patches}}",
+    "insist": "Mettre à jour quand même",
+    "insistHint_one": "Le correctif sera ensuite à refaire pour la nouvelle version, ou à retirer si elle n'en a pas besoin.",
+    "insistHint_other": "Les correctifs seront ensuite à refaire pour la nouvelle version, ou à retirer si elle n'en a pas besoin.",
+    "unfinished_one": "{{patches}} ne s'applique plus à cette version : la modification qu'il apportait manque. Refaites ce correctif, ou retirez-le si cette version n'en a pas besoin.",
+    "unfinished_other": "Ces correctifs ne s'appliquent plus à cette version, et les modifications qu'ils apportaient manquent : {{patches}}. Refaites-les, ou retirez ceux dont cette version n'a pas besoin.",
     "all_one": "Afficher le paquet",
     "all_other": "Afficher les {{count}} paquets",
     "fewer": "En afficher moins",

@@ -40,7 +40,7 @@ The built file can be copied to any other machine that has Node.
 
 The command line is released with the panel, under the same number, and either can be a little older than the other. `opsifier --version` says which one you have, `opsifier <command> --help` describes what that one does, and `opsifier api` reaches what its own commands don't cover.
 
-Boxes, their packages and their repository, copies of a project, dates to go, imports and scans came to the command line in 0.29.0, and need a panel 0.28.0 or later. When a panel older than the command line has no such operation, the error says so, with both versions.
+Boxes, their packages and their repository, copies of a project, dates to go, imports and scans came to the command line in 0.29.0, and need a panel 0.28.0 or later; `--allow-broken-patches` needs a panel 0.30.0 or later. When a panel older than the command line has no such operation, the error says so, with both versions.
 
 ### Shell completion
 
@@ -249,6 +249,8 @@ A process is a command the box keeps running. A hook is a script: `build` runs a
 
 A command runs in a box as a saved script, like in any service, so that what was run stays listed in the panel: `opsifier scripts add lab/site <name> --command "<script>"` saves one, and `opsifier run` runs it in the workspace and prints what it says. Some starting points bring their own, which `opsifier scripts lab/site` lists.
 
+In a box with Composer, a command stops at a patch of the project's that no longer applies, where Composer could go on without it and end well. `opsifier config set lab/site COMPOSER_EXIT_ON_PATCH_FAILURE= --deploy` turns that off.
+
 `opsifier box editor token lab/site --expires 12h --yes` prints a token that opens the workspace in a browser, at the address shown with it, and ends the one before it. `opsifier box editor revoke` ends it at once. The editor takes [a person](#sign-in-as-a-person).
 
 ### The packages of a box
@@ -260,11 +262,16 @@ opsifier deps update lab/site --vulnerable             # what has a known vulner
 opsifier deps update lab/site --package example/mail,example/router
 opsifier deps update lab/site --package example/forms --latest
 opsifier deps update lab/site --all --folder themes/main
+opsifier deps update lab/site --package example/slider --allow-broken-patches
 ```
 
 `opsifier deps` reads the Composer, npm, pnpm and Yarn projects of the workspace. It lists the packages that have a newer version, a known vulnerability or were abandoned, and nothing of the others.
 
 An update goes to the newest version the project allows, or past it with `--latest`, which may need changes to the code. It takes the packages of one project: `--folder` or `--manager` says which when several have something to update. Each package is updated on its own, so that one that can't move is put back as it was, with the reason, and doesn't hold the others. The command fails when none could be updated, and ends well when there was nothing to update. The versions are those of the last check: check again when it is not recent.
+
+A package counts as updated once the project's own install leaves it at its new version. A version that the project also sets in `resolutions` or `overrides` is moved along with it. When the project has patches of its own, applied by `patch-package` or `cweagans/composer-patches`, an update after which one of them no longer applies is put back, and the patch is named: `--allow-broken-patches` keeps such an update, and the patch is then to be made again for the new version, or removed, before the commit.
+
+A project that asks for another Node.js than the box has can be refused by its package manager. `opsifier deps` says so, with the command that gives the box a version that suits it.
 
 The new versions are then in the workspace, and nowhere else: check that the project still works, then commit them.
 
@@ -285,6 +292,8 @@ opsifier git push lab/site --yes
 `opsifier git` works on the copy that is in the box's workspace, never on the folder you are in, and it runs no Git of this machine.
 
 An `https://` address opens with an access token. `opsifier git token` asks for it, or reads it from standard input, and never takes it as an argument. A `git@` address opens with an SSH key: `opsifier git key` makes one for this box alone and prints the half to add to the repository, with write access for a box that pushes. The server of an SSH address has to be in **Settings, Known hosts** first. The panel keeps either one sealed, and the box never holds it. Linking the box to another address forgets both, and so does a copy of the project.
+
+On Bitbucket Cloud, an access key only reads its repository: a box that pushes there takes the `https://` address and an access token. Its SSH addresses start with `git@ssh.bitbucket.org:`, since `git@bitbucket.org:` is refused since December 2026.
 
 Linking a box, and giving it its key or its token, take a maintainer of the project, and pushing an operator, each [signed in as a person](#sign-in-as-a-person). The rest works with a key.
 

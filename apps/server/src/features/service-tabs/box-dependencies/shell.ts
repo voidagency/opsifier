@@ -2,6 +2,7 @@ import { Readable } from "node:stream";
 import type { AppDeps } from "../../../core/context";
 import { runInWorkspace, type WorkspaceRun, type WorkspaceRunOptions } from "../../box/workspace-run";
 import type { ServiceTarget } from "../../services/service";
+import { despiteTheNetwork } from "./network";
 
 const FILE_TIMEOUT_MS = 60_000;
 const READ_TIMEOUT_MS = 5 * 60_000;
@@ -16,7 +17,8 @@ const KILLED = 137;
 /**
  * What a manager does for somebody at a keyboard and not here: drawing, wrapping its lines, saying there
  * is a newer version of itself. Composer sets itself a memory limit too, which a large site goes past:
- * the box has its own.
+ * the box has its own. And a box has it stop at a patch that no longer applies, where here it goes on to
+ * the end: what it said of each patch is read, and decides whether the update is kept.
  */
 const ENVIRONMENT = [
   "NO_COLOR=1",
@@ -24,6 +26,7 @@ const ENVIRONMENT = [
   "COLUMNS=500",
   "npm_config_update_notifier=false",
   "COMPOSER_MEMORY_LIMIT=-1",
+  "COMPOSER_EXIT_ON_PATCH_FAILURE=",
 ];
 
 /** A folder of a box's workspace, as its package manager sees it. */
@@ -47,6 +50,10 @@ export interface ShellOptions {
   log: (line: string) => void;
 }
 
+/** A text file of the project, empty when it has none. */
+export const textOf = async (shell: Pick<ProjectShell, "read">, file: string): Promise<string> =>
+  (await shell.read(file))?.toString("utf8") ?? "";
+
 /** Whether the process was killed, which only says so through its exit code. */
 export const wasKilled = (run: Pick<WorkspaceRun, "exitCode">): boolean => run.exitCode === KILLED;
 
@@ -58,7 +65,10 @@ export function projectShell(
 ): ProjectShell {
   const { folder, lock } = project;
   const start = (command: string[], options: Omit<WorkspaceRunOptions, "signal">) =>
-    runInWorkspace(deps, target, { command, folder, env: ENVIRONMENT }, { signal, ...options });
+    despiteTheNetwork(
+      () => runInWorkspace(deps, target, { command, folder, env: ENVIRONMENT }, { signal, ...options }),
+      { signal, log },
+    );
   return {
     folder,
     lock,

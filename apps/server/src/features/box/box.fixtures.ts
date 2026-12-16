@@ -14,7 +14,7 @@ export interface BoxModuleFixture {
 export const boxModuleFixtures: Record<BoxModuleId, BoxModuleFixture> = {
   node: {
     module: "node",
-    modules: { node: { version: "24", extensions: ["pnpm"] } },
+    modules: { node: { version: "24", extensions: ["pnpm", "yarn"] } },
     processes: [
       {
         name: "web",

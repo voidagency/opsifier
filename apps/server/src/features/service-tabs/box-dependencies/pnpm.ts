@@ -1,16 +1,17 @@
 import { type DependencyAdvisory, type DependencyPackage, isPackageName } from "@opsifier/contract";
 import { z } from "zod";
-import { attemptOf, type Manager, OUT_OF_MEMORY, unsettledBy } from "./manager";
-import { readPackageJson } from "./manifest";
-import { type ProjectShell, wasKilled } from "./shell";
+import { updatesWith } from "./javascript-updates";
+import { type Manager, OUT_OF_MEMORY } from "./manager";
+import { PACKAGE_JSON, readPackageJson } from "./manifest";
+import { type ProjectShell, textOf, wasKilled } from "./shell";
 import { clip, jsonIn, reasonOf, severityOf, webLink } from "./text";
 import { beyondReach, isNewer } from "./versions";
 
 const MAX_VERSION = 100;
 const MAX_TEXT = 300;
 
-/** In a project of several packages, what is asked of the folder is about the folder. */
-const AT_ROOT = "--ignore-workspace-root-check";
+/** Without it, pnpm does nothing at all for a project it believes is up to date, the project's own scripts included. */
+const WHOLE = "--config.optimistic-repeat-install=false";
 
 const text = z.string().optional().catch(undefined);
 
@@ -52,12 +53,52 @@ const failure = z.object({ error: z.object({ code: text, message: text }) });
 const NOISE =
   /^(?:This error happened while|If you need the full list|No authorization header was set|For help, run)/;
 
+const STARTS_ERROR = /^\s*(?:Error:\s+)?(ERR_PNPM_\w+|ERROR)(?:\s|$)/;
+
+/** From version 11 on, pnpm draws what led to an error, and folds each sentence at 80 columns. */
+const DRAWN = /^\s*(×|├─▶|╰─▶|help:)\s*(.*)$/;
+const DOING = "×";
+
+/** The sentences of a drawn error: its causes, or what pnpm was doing when it gives none. */
+function undrawn(lines: readonly string[]): string[] {
+  const sentences: Array<{ mark: string; text: string }> = [];
+  for (const line of lines) {
+    const [, mark, start = ""] = DRAWN.exec(line) ?? [];
+    const last = sentences.at(-1);
+    if (mark !== undefined) {
+      sentences.push({ mark, text: start });
+    } else if (last !== undefined) {
+      const rest = line.replace(/^[\s│]+/, "");
+      if (rest === "") {
+        sentences.push({ mark: last.mark, text: "" });
+      } else {
+        // A path is cut after one of these, where a sentence is cut at a space.
+        last.text += last.text === "" || /[-/]$/.test(last.text) ? rest : ` ${rest}`;
+      }
+    }
+  }
+  const causes = sentences.filter(({ mark }) => mark !== DOING && mark !== "help:");
+  const said = (causes.length > 0 ? sentences.filter(({ mark }) => mark !== DOING) : sentences).filter(
+    ({ text }) => text !== "" && !NOISE.test(text),
+  );
+  return (
+    said
+      .map(({ mark, text }) => ({ mark, text: text.replace(/\s*Other releases are:.*$/, "").trim() }))
+      // A cause that only repeats the end of the one before it.
+      .filter(({ text }, index) => !said.slice(0, index).some((before) => before.text.includes(text)))
+      .map(({ mark, text }) => (mark === "help:" ? `${mark} ${text}` : text))
+  );
+}
+
 /** What pnpm says it could not do. It says so on its standard output, after what it was doing. */
 export function pnpmReason(tail: readonly string[]): readonly string[] {
-  const from = tail.findIndex((line) => /^\s*(?:ERR_PNPM_\w+|ERROR)\s/.test(line));
-  return (from === -1 ? tail.slice(-4) : tail.slice(from))
-    .map((line) => line.trim())
-    .filter((line) => !NOISE.test(line));
+  const from = tail.findIndex((line) => STARTS_ERROR.test(line));
+  const said = from === -1 ? tail.slice(-4) : tail.slice(from);
+  if (said.slice(1).some((line) => DRAWN.test(line))) {
+    const [first = "", ...rest] = said;
+    return [first.replace(/^\s*Error:\s+/, "").trim(), ...undrawn(rest)];
+  }
+  return said.map((line) => line.trim()).filter((line) => !NOISE.test(line));
 }
 
 export interface KnownAdvisory {
@@ -141,11 +182,11 @@ export const pnpm: Manager = {
   id: "pnpm",
   label: "pnpm",
   program: "pnpm",
-  manifest: "package.json",
+  manifest: PACKAGE_JSON,
   locks: ["pnpm-lock.yaml"],
 
   async check(shell) {
-    const wanted = readPackageJson((await shell.read("package.json"))?.toString("utf8") ?? "");
+    const wanted = readPackageJson(await textOf(shell, PACKAGE_JSON));
     const newest = await askOutdated(shell, []);
     if (newest.outdated === null) {
       return {
@@ -205,35 +246,22 @@ export const pnpm: Manager = {
     };
   },
 
-  async update(shell, requests) {
-    const ranged = requests.flatMap(({ name, range }) => (range === null ? [] : [`${name}@${range}`]));
-    if (ranged.length > 0) {
-      // Without being told which, pnpm leaves each package in the list it is in.
-      const added = attemptOf(await shell.run(["pnpm", "add", ...ranged, AT_ROOT]), pnpmReason);
-      if (!added.ok) {
-        return unsettledBy(added);
-      }
-    }
-    const names = requests.filter(({ range }) => range === null).map(({ name }) => name);
-    return names.length === 0
-      ? { ok: true, reason: null }
-      : // Saving would rewrite the ranges of the manifest, which already allow what is asked.
-        unsettledBy(attemptOf(await shell.run(["pnpm", "update", ...names, "--no-save"]), pnpmReason));
-  },
-
-  async versions(shell, names) {
-    const installed = await listVersions(shell);
-    return new Map(
-      names.flatMap((name) => {
-        const version = installed.get(name);
-        return version === undefined ? [] : [[name, version]];
-      }),
-    );
-  },
-
-  async reinstall(shell) {
-    return attemptOf(await shell.run(["pnpm", "install"]), pnpmReason);
-  },
-
-  explain: async () => null,
+  ...updatesWith({
+    id: "pnpm",
+    install: ["pnpm", "install", "--no-frozen-lockfile", WHOLE],
+    restore: ["pnpm", "install", WHOLE],
+    // Saving would rewrite the ranges of the manifest, which already allow what is asked.
+    upgrade: (names) => ["pnpm", "update", ...names, "--no-save"],
+    reason: pnpmReason,
+    undoes: false,
+    async locked(shell, names) {
+      const installed = await listVersions(shell);
+      return new Map(
+        names.flatMap((name) => {
+          const version = installed.get(name);
+          return version === undefined ? [] : [[name, version]];
+        }),
+      );
+    },
+  }),
 };
