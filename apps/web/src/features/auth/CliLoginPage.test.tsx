@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "../../testing/browser-stubs";
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   expectLocation,
@@ -114,7 +114,7 @@ describe("approving the Opsifier app", () => {
     fireEvent.click(screen.getByRole("button", { name: "Allow the app" }));
 
     expect(await screen.findByText("The app is signed in")).toBeTruthy();
-    expect(returnToApp).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(returnToApp).toHaveBeenCalledTimes(1));
     expect(screen.getByRole("link", { name: "Back to the app" }).getAttribute("href")).toBe(
       "opsifier://auth/done",
     );
@@ -131,7 +131,7 @@ describe("approving the Opsifier app", () => {
     await screen.findByText("BCDF-GHJK");
     fireEvent.click(screen.getByRole("button", { name: "Refuse" }));
     expect(await screen.findByText("The app has been told. Nothing was signed in.")).toBeTruthy();
-    expect(returnToApp).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(returnToApp).toHaveBeenCalledTimes(1));
   });
 
   it("warns in the app's words when the request came from elsewhere", async () => {

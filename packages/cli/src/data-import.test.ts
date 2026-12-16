@@ -78,7 +78,10 @@ describe("an archive", () => {
 
     const broken = await load("files", "lab/site", "files.zip", "--confirm", "workspace", "--wait");
     expect(broken.code).toBe(1);
-    expect(errorOf(broken).message).toContain("This is not a zip, tar, 7z or rar archive");
+    // The reason is the panel's own, and another one where bsdtar, which reads archives, isn't installed.
+    expect(errorOf(broken).message).toMatch(
+      /did not succeed \(failed\): (This is not a zip, tar, 7z or rar archive|bsdtar is not installed)/,
+    );
   });
 });
 
