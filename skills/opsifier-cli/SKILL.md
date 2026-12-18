@@ -10,7 +10,7 @@ description: Work with an Opsifier panel (a self-hosted control panel for apps a
 ## Start here
 
 ```sh
-opsifier --version                 # boxes, deps, git, duplicate, expiry, scan and import need 0.29.0 or later, tests 0.31.0
+opsifier --version                 # boxes, deps, git, duplicate, expiry, scan and import need 0.29.0 or later, tests 0.31.0, the security watch 0.32.0
 opsifier whoami --text             # which panel, whose key, what it reaches
 opsifier status --text             # everything at a glance, problems first
 opsifier duplicate --help          # every form and option of one command, for the version installed
@@ -49,6 +49,9 @@ A secret is never yours to type: for `opsifier login` with a key, and for `opsif
 | Update them | `opsifier deps update trial/site --vulnerable --text` |
 | The repository of a box: changes, commits | `opsifier git trial/site --text` |
 | Known vulnerabilities of an app's image | `opsifier scan run shop/web --severity high --text` |
+| What changed since the last survey | `opsifier scan diff shop/web --text` |
+| Leave one out until a day, with the reason | `opsifier scan accept shop/web CVE-2026-0001 --reason "…" --until 2027-03-31` |
+| Every project's open vulnerabilities (administrator) | `opsifier security --text` |
 | Open a site's pages, as a computer and a phone show them | `opsifier tests pages shop/web --path /,/contact --text` |
 | Look at the pictures it took | `opsifier tests pictures shop/web --output pages` |
 | Run Playwright tests of a box, or of a folder here | `opsifier tests run trial/site --folder tests/e2e --text`, `opsifier tests run shop/web --from ./e2e --text` |

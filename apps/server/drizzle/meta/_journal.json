@@ -253,6 +253,13 @@
       "when": 1797439959470,
       "tag": "0035_site_tests",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1797622407004,
+      "tag": "0036_security_watch",
+      "breakpoints": true
     }
   ]
 }

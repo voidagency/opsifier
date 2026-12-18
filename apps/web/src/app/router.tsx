@@ -26,6 +26,7 @@ import { MonitorPage } from "../features/monitor/MonitorPage";
 import { OverviewPage } from "../features/overview/OverviewPage";
 import { ProjectPage } from "../features/projects/ProjectPage";
 import { ProjectSettingsPage } from "../features/projects/ProjectSettingsPage";
+import { SecurityPage } from "../features/security/SecurityPage";
 import { ServerPurposePage } from "../features/server-purpose/ServerPurposePage";
 import { serviceQuery } from "../features/services/api";
 import {
@@ -221,6 +222,13 @@ const monitorRoute = createRoute({
   component: MonitorPage,
 });
 
+const securityRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "security",
+  staticData: { crumb: "nav.security" },
+  component: SecurityPage,
+});
+
 const domainsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "domains",
@@ -372,6 +380,7 @@ const routeTree = rootRoute.addChildren([
     userAuthenticationRoute,
     activityRoute,
     monitorRoute,
+    securityRoute,
     domainsRoute,
     createStudioRoutes(() => appRoute),
     settingsRoute.addChildren([

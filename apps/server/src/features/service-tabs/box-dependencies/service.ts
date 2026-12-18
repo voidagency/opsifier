@@ -13,6 +13,7 @@ import { holdToRequester, requireHostAccessNow } from "../../access/guard";
 import type { Access } from "../../access/rules";
 import { boxUnavailable, requireRunningBox } from "../../box/availability";
 import { requireBox } from "../../box/service";
+import { reachesServer } from "../../services/reach";
 import type { ServiceTarget } from "../../services/service";
 import { checkWorkspace } from "./check";
 import { findProjects, isManaged } from "./projects";
@@ -64,6 +65,29 @@ export async function enqueueCheck(
     title: `Check the dependencies of ${target.projectName}/${target.serviceName}`,
     ...target,
     actorEmail,
+    run,
+    join: () => run,
+  });
+}
+
+/**
+ * The same check, queued by the panel itself for the security watch, with nobody behind it. A box
+ * that reaches the server is left to a person who may reach it.
+ */
+export async function enqueueWatchCheck(deps: AppDeps, target: ServiceTarget): Promise<ActionRow> {
+  const record = requireBox(deps, target);
+  if (reachesServer(record)) {
+    throw conflict(
+      "box_reaches_server",
+      "This box reaches the server: only a person who may reach it checks it.",
+    );
+  }
+  await requireRunningBox(deps, target, record);
+  const run: ActionRun = (ctx) => runCheck(deps, target, ctx);
+  return deps.actions.enqueue({
+    type: CHECK_ACTION_TYPE,
+    title: `Check the dependencies of ${target.projectName}/${target.serviceName}`,
+    ...target,
     run,
     join: () => run,
   });

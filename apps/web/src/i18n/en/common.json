@@ -25,6 +25,9 @@
     "unexpected": "Something went wrong. Try again in a moment."
   },
   "apiErrors": {
+    "exception_end_past": "That day has passed: pick a day after today.",
+    "exception_too_long": "An exception lasts a year at most: pick an earlier day.",
+    "results_out_of_order": "Compare an older result with a newer one, of the same kind.",
     "capacity_exceeded": "The server is too busy for an ephemeral project: memory {{memory}} (limit {{memoryLimit}}), CPU {{cpu}} (limit {{cpuLimit}}), disk {{disk}} (limit {{diskLimit}}). Permanent projects are never held back, and an administrator can change these limits in Settings, General.",
     "project_not_ephemeral": "This project has no expiry date: it already stays.",
     "address_service_failed": "The address service could not be used, so nothing changed. Try again later.",

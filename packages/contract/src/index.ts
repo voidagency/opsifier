@@ -25,6 +25,7 @@ export * from "./project-expiry";
 export * from "./projects";
 export * from "./realtime";
 export * from "./retained-volumes";
+export * from "./security-watch";
 export * from "./server-admin";
 export * from "./server-backup";
 export * from "./server-purpose";

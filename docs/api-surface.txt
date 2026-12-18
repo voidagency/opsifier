@@ -1,6 +1,6 @@
 # The public API, one fact per line. Generated: see apps/server/src/api-surface.test.ts.
 # Operation, then its inputs and each field of its answers (`!` means required).
-# documented-changes: 83
+# documented-changes: 86
 GET /api/v1/actions
   200 items![].actorEmail!: null|string
   200 items![].createdAt!: string
@@ -754,13 +754,19 @@ GET /api/v1/notifications/channels
   200 channels![].createdAt!: string
   200 channels![].events!.backup!: boolean
   200 channels![].events!.deploy!: boolean
+  200 channels![].events!.depsCheckFailed: boolean
   200 channels![].events!.diskUsage!.cron!: string
   200 channels![].events!.diskUsage!.enabled!: boolean
   200 channels![].events!.diskUsage!.minPercent!: integer
   200 channels![].events!.dockerCleanup!: boolean
   200 channels![].events!.projectExpiry: boolean
+  200 channels![].events!.scanFailed: boolean
+  200 channels![].events!.scheduleMissed: boolean
+  200 channels![].events!.scriptFailed: boolean
   200 channels![].events!.testsFailed: boolean
   200 channels![].events!.updateAvailable!: boolean
+  200 channels![].events!.vulnerabilityFixed: boolean
+  200 channels![].events!.vulnerabilityNew: boolean
   200 channels![].hasSecret!: boolean
   200 channels![].id!: string
   200 channels![].lastDeliveryAt!: null|string
@@ -776,13 +782,19 @@ POST /api/v1/notifications/channels
   201 createdAt!: string
   201 events!.backup!: boolean
   201 events!.deploy!: boolean
+  201 events!.depsCheckFailed: boolean
   201 events!.diskUsage!.cron!: string
   201 events!.diskUsage!.enabled!: boolean
   201 events!.diskUsage!.minPercent!: integer
   201 events!.dockerCleanup!: boolean
   201 events!.projectExpiry: boolean
+  201 events!.scanFailed: boolean
+  201 events!.scheduleMissed: boolean
+  201 events!.scriptFailed: boolean
   201 events!.testsFailed: boolean
   201 events!.updateAvailable!: boolean
+  201 events!.vulnerabilityFixed: boolean
+  201 events!.vulnerabilityNew: boolean
   201 hasSecret!: boolean
   201 id!: string
   201 lastDeliveryAt!: null|string
@@ -811,13 +823,19 @@ POST /api/v1/notifications/channels
   body config!.webhookUrl: string
   body events!.backup!: boolean
   body events!.deploy!: boolean
+  body events!.depsCheckFailed: boolean
   body events!.diskUsage!.cron!: string
   body events!.diskUsage!.enabled!: boolean
   body events!.diskUsage!.minPercent!: integer
   body events!.dockerCleanup!: boolean
   body events!.projectExpiry: boolean
+  body events!.scanFailed: boolean
+  body events!.scheduleMissed: boolean
+  body events!.scriptFailed: boolean
   body events!.testsFailed: boolean
   body events!.updateAvailable!: boolean
+  body events!.vulnerabilityFixed: boolean
+  body events!.vulnerabilityNew: boolean
   body name!: string
 DELETE /api/v1/notifications/channels/{channel}
   200 ok!: enum(true)
@@ -831,13 +849,19 @@ PUT /api/v1/notifications/channels/{channel}
   200 createdAt!: string
   200 events!.backup!: boolean
   200 events!.deploy!: boolean
+  200 events!.depsCheckFailed: boolean
   200 events!.diskUsage!.cron!: string
   200 events!.diskUsage!.enabled!: boolean
   200 events!.diskUsage!.minPercent!: integer
   200 events!.dockerCleanup!: boolean
   200 events!.projectExpiry: boolean
+  200 events!.scanFailed: boolean
+  200 events!.scheduleMissed: boolean
+  200 events!.scriptFailed: boolean
   200 events!.testsFailed: boolean
   200 events!.updateAvailable!: boolean
+  200 events!.vulnerabilityFixed: boolean
+  200 events!.vulnerabilityNew: boolean
   200 hasSecret!: boolean
   200 id!: string
   200 lastDeliveryAt!: null|string
@@ -867,13 +891,19 @@ PUT /api/v1/notifications/channels/{channel}
   body config!.webhookUrl: string
   body events!.backup!: boolean
   body events!.deploy!: boolean
+  body events!.depsCheckFailed: boolean
   body events!.diskUsage!.cron!: string
   body events!.diskUsage!.enabled!: boolean
   body events!.diskUsage!.minPercent!: integer
   body events!.dockerCleanup!: boolean
   body events!.projectExpiry: boolean
+  body events!.scanFailed: boolean
+  body events!.scheduleMissed: boolean
+  body events!.scriptFailed: boolean
   body events!.testsFailed: boolean
   body events!.updateAvailable!: boolean
+  body events!.vulnerabilityFixed: boolean
+  body events!.vulnerabilityNew: boolean
   body name!: string
   path channel!: string
 GET /api/v1/notifications/deliveries
@@ -1321,6 +1351,147 @@ GET /api/v1/projects/{project}/schema
   401
   404
   path project!: string
+GET /api/v1/projects/{project}/security
+  200 ephemeral!: boolean
+  200 lastSurvey!.actionId!: null|string
+  200 lastSurvey!.counts!.critical!: integer
+  200 lastSurvey!.counts!.high!: integer
+  200 lastSurvey!.counts!.low!: integer
+  200 lastSurvey!.counts!.medium!: integer
+  200 lastSurvey!.counts!.unknown!: integer
+  200 lastSurvey!.finishedAt!: null|string
+  200 lastSurvey!.fixed!: integer
+  200 lastSurvey!.id!: string
+  200 lastSurvey!.new!: integer
+  200 lastSurvey!.projectName!: string
+  200 lastSurvey!.reason!: null|string
+  200 lastSurvey!.startedAt!: string
+  200 lastSurvey!.status!: enum(cancelled|done|failed|missed|running)
+  200 lastSurvey!.targets![].actionId!: null|string
+  200 lastSurvey!.targets![].reason!: null|string
+  200 lastSurvey!.targets![].resultId!: null|string
+  200 lastSurvey!.targets![].serviceName!: string
+  200 lastSurvey!.targets![].source!: enum(dependencies|image)
+  200 lastSurvey!.targets![].status!: enum(done|failed|skipped)
+  200 lastSurvey!.trigger!: enum(catch_up|manual|schedule)
+  200 nextAt!: null|string
+  200 open!.counts!.critical!: integer
+  200 open!.counts!.high!: integer
+  200 open!.counts!.low!: integer
+  200 open!.counts!.medium!: integer
+  200 open!.counts!.unknown!: integer
+  200 open!.excepted!: integer
+  200 open!.newThisWeek!: integer
+  200 open!.oldestSince!: null|string
+  200 open!.total!: integer
+  200 projectName!: string
+  200 surveyedAt!: null|string
+  200 watched!: boolean
+  400
+  401
+  403
+  404
+  path project!: string
+GET /api/v1/projects/{project}/security/surveys
+  200 items![].actionId!: null|string
+  200 items![].counts!.critical!: integer
+  200 items![].counts!.high!: integer
+  200 items![].counts!.low!: integer
+  200 items![].counts!.medium!: integer
+  200 items![].counts!.unknown!: integer
+  200 items![].finishedAt!: null|string
+  200 items![].fixed!: integer
+  200 items![].id!: string
+  200 items![].new!: integer
+  200 items![].projectName!: string
+  200 items![].reason!: null|string
+  200 items![].startedAt!: string
+  200 items![].status!: enum(cancelled|done|failed|missed|running)
+  200 items![].targets![].actionId!: null|string
+  200 items![].targets![].reason!: null|string
+  200 items![].targets![].resultId!: null|string
+  200 items![].targets![].serviceName!: string
+  200 items![].targets![].source!: enum(dependencies|image)
+  200 items![].targets![].status!: enum(done|failed|skipped)
+  200 items![].trigger!: enum(catch_up|manual|schedule)
+  200 nextCursor!: null|string
+  400
+  401
+  403
+  404
+  path project!: string
+  query before: string
+  query limit: integer
+POST /api/v1/projects/{project}/security/surveys
+  202 action!.actorEmail!: null|string
+  202 action!.createdAt!: string
+  202 action!.error!: null|string
+  202 action!.finishedAt!: null|string
+  202 action!.hasLog!: boolean
+  202 action!.id!: string
+  202 action!.origin: enum(api_key|session|system|trigger|webhook)
+  202 action!.originDetail: null|string
+  202 action!.phase: null|string
+  202 action!.projectName!: null|string
+  202 action!.serviceName!: null|string
+  202 action!.startedAt!: null|string
+  202 action!.status!: enum(cancelled|failed|queued|running|succeeded|uncertain)
+  202 action!.title!: string
+  202 action!.type!: string
+  202 survey!.actionId!: null|string
+  202 survey!.counts!.critical!: integer
+  202 survey!.counts!.high!: integer
+  202 survey!.counts!.low!: integer
+  202 survey!.counts!.medium!: integer
+  202 survey!.counts!.unknown!: integer
+  202 survey!.finishedAt!: null|string
+  202 survey!.fixed!: integer
+  202 survey!.id!: string
+  202 survey!.new!: integer
+  202 survey!.projectName!: string
+  202 survey!.reason!: null|string
+  202 survey!.startedAt!: string
+  202 survey!.status!: enum(cancelled|done|failed|missed|running)
+  202 survey!.targets![].actionId!: null|string
+  202 survey!.targets![].reason!: null|string
+  202 survey!.targets![].resultId!: null|string
+  202 survey!.targets![].serviceName!: string
+  202 survey!.targets![].source!: enum(dependencies|image)
+  202 survey!.targets![].status!: enum(done|failed|skipped)
+  202 survey!.trigger!: enum(catch_up|manual|schedule)
+  400
+  401
+  403
+  404
+  path project!: string
+GET /api/v1/projects/{project}/security/surveys/{survey}
+  200 actionId!: null|string
+  200 counts!.critical!: integer
+  200 counts!.high!: integer
+  200 counts!.low!: integer
+  200 counts!.medium!: integer
+  200 counts!.unknown!: integer
+  200 finishedAt!: null|string
+  200 fixed!: integer
+  200 id!: string
+  200 new!: integer
+  200 projectName!: string
+  200 reason!: null|string
+  200 startedAt!: string
+  200 status!: enum(cancelled|done|failed|missed|running)
+  200 targets![].actionId!: null|string
+  200 targets![].reason!: null|string
+  200 targets![].resultId!: null|string
+  200 targets![].serviceName!: string
+  200 targets![].source!: enum(dependencies|image)
+  200 targets![].status!: enum(done|failed|skipped)
+  200 trigger!: enum(catch_up|manual|schedule)
+  400
+  401
+  403
+  404
+  path project!: string
+  path survey!: string
 POST /api/v1/projects/{project}/services
   201 activeAction!.id!: string
   201 activeAction!.type!: string
@@ -5482,6 +5653,218 @@ POST /api/v1/projects/{project}/services/{service}/vulnerabilities
   409
   path project!: string
   path service!: string
+GET /api/v1/projects/{project}/services/{service}/vulnerabilities/diff
+  200 fixed![].advisory!: string
+  200 fixed![].exception!.active!: boolean
+  200 fixed![].exception!.advisory!: string
+  200 fixed![].exception!.author!: null|string
+  200 fixed![].exception!.createdAt!: string
+  200 fixed![].exception!.endedAt!: null|string
+  200 fixed![].exception!.endsAt!: string
+  200 fixed![].exception!.id!: string
+  200 fixed![].exception!.installedVersion!: string
+  200 fixed![].exception!.key!: string
+  200 fixed![].exception!.kind!: enum(accepted_risk|false_positive)
+  200 fixed![].exception!.location!: string
+  200 fixed![].exception!.packageName!: string
+  200 fixed![].exception!.projectName!: string
+  200 fixed![].exception!.reason!: string
+  200 fixed![].exception!.serviceName!: string
+  200 fixed![].exception!.source!: enum(dependencies|image)
+  200 fixed![].firstSeenAt!: string
+  200 fixed![].fixedVersion!: null|string
+  200 fixed![].goneAt!: null|string
+  200 fixed![].installedVersion!: string
+  200 fixed![].key!: string
+  200 fixed![].location!: string
+  200 fixed![].packageName!: string
+  200 fixed![].severity!: enum(critical|high|low|medium|unknown)
+  200 fixed![].source!: enum(dependencies|image)
+  200 fixed![].title!: null|string
+  200 fixed![].url!: null|string
+  200 from!.actionId!: null|string
+  200 from!.at!: string
+  200 from!.counts!.critical!: integer
+  200 from!.counts!.high!: integer
+  200 from!.counts!.low!: integer
+  200 from!.counts!.medium!: integer
+  200 from!.counts!.unknown!: integer
+  200 from!.databaseUpdatedAt!: null|string
+  200 from!.fingerprint!: string
+  200 from!.fixed!: integer
+  200 from!.id!: string
+  200 from!.imageId!: null|string
+  200 from!.new!: integer
+  200 from!.partial!: boolean
+  200 from!.projectName!: string
+  200 from!.serviceName!: string
+  200 from!.source!: enum(dependencies|image)
+  200 from!.surveyId!: null|string
+  200 from!.total!: integer
+  200 from!.unchanged!: integer
+  200 new![].advisory!: string
+  200 new![].exception!.active!: boolean
+  200 new![].exception!.advisory!: string
+  200 new![].exception!.author!: null|string
+  200 new![].exception!.createdAt!: string
+  200 new![].exception!.endedAt!: null|string
+  200 new![].exception!.endsAt!: string
+  200 new![].exception!.id!: string
+  200 new![].exception!.installedVersion!: string
+  200 new![].exception!.key!: string
+  200 new![].exception!.kind!: enum(accepted_risk|false_positive)
+  200 new![].exception!.location!: string
+  200 new![].exception!.packageName!: string
+  200 new![].exception!.projectName!: string
+  200 new![].exception!.reason!: string
+  200 new![].exception!.serviceName!: string
+  200 new![].exception!.source!: enum(dependencies|image)
+  200 new![].firstSeenAt!: string
+  200 new![].fixedVersion!: null|string
+  200 new![].goneAt!: null|string
+  200 new![].installedVersion!: string
+  200 new![].key!: string
+  200 new![].location!: string
+  200 new![].packageName!: string
+  200 new![].severity!: enum(critical|high|low|medium|unknown)
+  200 new![].source!: enum(dependencies|image)
+  200 new![].title!: null|string
+  200 new![].url!: null|string
+  200 to!.actionId!: null|string
+  200 to!.at!: string
+  200 to!.counts!.critical!: integer
+  200 to!.counts!.high!: integer
+  200 to!.counts!.low!: integer
+  200 to!.counts!.medium!: integer
+  200 to!.counts!.unknown!: integer
+  200 to!.databaseUpdatedAt!: null|string
+  200 to!.fingerprint!: string
+  200 to!.fixed!: integer
+  200 to!.id!: string
+  200 to!.imageId!: null|string
+  200 to!.new!: integer
+  200 to!.partial!: boolean
+  200 to!.projectName!: string
+  200 to!.serviceName!: string
+  200 to!.source!: enum(dependencies|image)
+  200 to!.surveyId!: null|string
+  200 to!.total!: integer
+  200 to!.unchanged!: integer
+  200 unchanged!: integer
+  400
+  401
+  404
+  path project!: string
+  path service!: string
+  query from: string
+  query source: enum(dependencies|image)
+  query to: string
+GET /api/v1/projects/{project}/services/{service}/vulnerabilities/exceptions
+  200 items![].active!: boolean
+  200 items![].advisory!: string
+  200 items![].author!: null|string
+  200 items![].createdAt!: string
+  200 items![].endedAt!: null|string
+  200 items![].endsAt!: string
+  200 items![].id!: string
+  200 items![].installedVersion!: string
+  200 items![].key!: string
+  200 items![].kind!: enum(accepted_risk|false_positive)
+  200 items![].location!: string
+  200 items![].packageName!: string
+  200 items![].projectName!: string
+  200 items![].reason!: string
+  200 items![].serviceName!: string
+  200 items![].source!: enum(dependencies|image)
+  400
+  401
+  404
+  path project!: string
+  path service!: string
+POST /api/v1/projects/{project}/services/{service}/vulnerabilities/exceptions
+  201 items![].active!: boolean
+  201 items![].advisory!: string
+  201 items![].author!: null|string
+  201 items![].createdAt!: string
+  201 items![].endedAt!: null|string
+  201 items![].endsAt!: string
+  201 items![].id!: string
+  201 items![].installedVersion!: string
+  201 items![].key!: string
+  201 items![].kind!: enum(accepted_risk|false_positive)
+  201 items![].location!: string
+  201 items![].packageName!: string
+  201 items![].projectName!: string
+  201 items![].reason!: string
+  201 items![].serviceName!: string
+  201 items![].source!: enum(dependencies|image)
+  400
+  401
+  403
+  404
+  body advisory!: string
+  body endsAt!: string
+  body installedVersion: string
+  body kind!: enum(accepted_risk|false_positive)
+  body location: string
+  body packageName: string
+  body reason!: string
+  path project!: string
+  path service!: string
+DELETE /api/v1/projects/{project}/services/{service}/vulnerabilities/exceptions/{exception}
+  200 active!: boolean
+  200 advisory!: string
+  200 author!: null|string
+  200 createdAt!: string
+  200 endedAt!: null|string
+  200 endsAt!: string
+  200 id!: string
+  200 installedVersion!: string
+  200 key!: string
+  200 kind!: enum(accepted_risk|false_positive)
+  200 location!: string
+  200 packageName!: string
+  200 projectName!: string
+  200 reason!: string
+  200 serviceName!: string
+  200 source!: enum(dependencies|image)
+  400
+  401
+  403
+  404
+  path exception!: string
+  path project!: string
+  path service!: string
+GET /api/v1/projects/{project}/services/{service}/vulnerabilities/history
+  200 items![].actionId!: null|string
+  200 items![].at!: string
+  200 items![].counts!.critical!: integer
+  200 items![].counts!.high!: integer
+  200 items![].counts!.low!: integer
+  200 items![].counts!.medium!: integer
+  200 items![].counts!.unknown!: integer
+  200 items![].databaseUpdatedAt!: null|string
+  200 items![].fingerprint!: string
+  200 items![].fixed!: integer
+  200 items![].id!: string
+  200 items![].imageId!: null|string
+  200 items![].new!: integer
+  200 items![].partial!: boolean
+  200 items![].projectName!: string
+  200 items![].serviceName!: string
+  200 items![].source!: enum(dependencies|image)
+  200 items![].surveyId!: null|string
+  200 items![].total!: integer
+  200 items![].unchanged!: integer
+  200 nextCursor!: null|string
+  400
+  401
+  404
+  path project!: string
+  path service!: string
+  query before: string
+  query limit: integer
+  query source: enum(dependencies|image)
 GET /api/v1/projects/{project}/services/{service}/vulnerabilities/{scan}
   200 actionId!: null|string
   200 databaseUpdatedAt!: null|string
@@ -5722,6 +6105,223 @@ DELETE /api/v1/retained-volumes/{name}
   409
   body confirm!: string
   path name!: string
+GET /api/v1/security
+  200 heldBack!: null|string
+  200 open!.counts!.critical!: integer
+  200 open!.counts!.high!: integer
+  200 open!.counts!.low!: integer
+  200 open!.counts!.medium!: integer
+  200 open!.counts!.unknown!: integer
+  200 open!.excepted!: integer
+  200 open!.newThisWeek!: integer
+  200 open!.oldestSince!: null|string
+  200 open!.total!: integer
+  200 projects![].ephemeral!: boolean
+  200 projects![].lastSurvey!.actionId!: null|string
+  200 projects![].lastSurvey!.counts!.critical!: integer
+  200 projects![].lastSurvey!.counts!.high!: integer
+  200 projects![].lastSurvey!.counts!.low!: integer
+  200 projects![].lastSurvey!.counts!.medium!: integer
+  200 projects![].lastSurvey!.counts!.unknown!: integer
+  200 projects![].lastSurvey!.finishedAt!: null|string
+  200 projects![].lastSurvey!.fixed!: integer
+  200 projects![].lastSurvey!.id!: string
+  200 projects![].lastSurvey!.new!: integer
+  200 projects![].lastSurvey!.projectName!: string
+  200 projects![].lastSurvey!.reason!: null|string
+  200 projects![].lastSurvey!.startedAt!: string
+  200 projects![].lastSurvey!.status!: enum(cancelled|done|failed|missed|running)
+  200 projects![].lastSurvey!.targets![].actionId!: null|string
+  200 projects![].lastSurvey!.targets![].reason!: null|string
+  200 projects![].lastSurvey!.targets![].resultId!: null|string
+  200 projects![].lastSurvey!.targets![].serviceName!: string
+  200 projects![].lastSurvey!.targets![].source!: enum(dependencies|image)
+  200 projects![].lastSurvey!.targets![].status!: enum(done|failed|skipped)
+  200 projects![].lastSurvey!.trigger!: enum(catch_up|manual|schedule)
+  200 projects![].nextAt!: null|string
+  200 projects![].open!.counts!.critical!: integer
+  200 projects![].open!.counts!.high!: integer
+  200 projects![].open!.counts!.low!: integer
+  200 projects![].open!.counts!.medium!: integer
+  200 projects![].open!.counts!.unknown!: integer
+  200 projects![].open!.excepted!: integer
+  200 projects![].open!.newThisWeek!: integer
+  200 projects![].open!.oldestSince!: null|string
+  200 projects![].open!.total!: integer
+  200 projects![].projectName!: string
+  200 projects![].surveyedAt!: null|string
+  200 projects![].watched!: boolean
+  200 running!.actionId!: null|string
+  200 running!.counts!.critical!: integer
+  200 running!.counts!.high!: integer
+  200 running!.counts!.low!: integer
+  200 running!.counts!.medium!: integer
+  200 running!.counts!.unknown!: integer
+  200 running!.finishedAt!: null|string
+  200 running!.fixed!: integer
+  200 running!.id!: string
+  200 running!.new!: integer
+  200 running!.projectName!: string
+  200 running!.reason!: null|string
+  200 running!.startedAt!: string
+  200 running!.status!: enum(cancelled|done|failed|missed|running)
+  200 running!.targets![].actionId!: null|string
+  200 running!.targets![].reason!: null|string
+  200 running!.targets![].resultId!: null|string
+  200 running!.targets![].serviceName!: string
+  200 running!.targets![].source!: enum(dependencies|image)
+  200 running!.targets![].status!: enum(done|failed|skipped)
+  200 running!.trigger!: enum(catch_up|manual|schedule)
+  200 settings!.alertSeverity!: enum(critical|high|low|medium|unknown)
+  200 settings!.enabled!: boolean
+  200 settings!.retentionDays!: integer
+  200 settings!.windowEnd!: integer
+  200 settings!.windowStart!: integer
+  401
+  403
+GET /api/v1/security/exceptions
+  200 items![].active!: boolean
+  200 items![].advisory!: string
+  200 items![].author!: null|string
+  200 items![].createdAt!: string
+  200 items![].endedAt!: null|string
+  200 items![].endsAt!: string
+  200 items![].id!: string
+  200 items![].installedVersion!: string
+  200 items![].key!: string
+  200 items![].kind!: enum(accepted_risk|false_positive)
+  200 items![].location!: string
+  200 items![].packageName!: string
+  200 items![].projectName!: string
+  200 items![].reason!: string
+  200 items![].serviceName!: string
+  200 items![].source!: enum(dependencies|image)
+  400
+  401
+  403
+  query state: enum(active|all)
+PUT /api/v1/security/projects/{project}
+  200 ephemeral!: boolean
+  200 lastSurvey!.actionId!: null|string
+  200 lastSurvey!.counts!.critical!: integer
+  200 lastSurvey!.counts!.high!: integer
+  200 lastSurvey!.counts!.low!: integer
+  200 lastSurvey!.counts!.medium!: integer
+  200 lastSurvey!.counts!.unknown!: integer
+  200 lastSurvey!.finishedAt!: null|string
+  200 lastSurvey!.fixed!: integer
+  200 lastSurvey!.id!: string
+  200 lastSurvey!.new!: integer
+  200 lastSurvey!.projectName!: string
+  200 lastSurvey!.reason!: null|string
+  200 lastSurvey!.startedAt!: string
+  200 lastSurvey!.status!: enum(cancelled|done|failed|missed|running)
+  200 lastSurvey!.targets![].actionId!: null|string
+  200 lastSurvey!.targets![].reason!: null|string
+  200 lastSurvey!.targets![].resultId!: null|string
+  200 lastSurvey!.targets![].serviceName!: string
+  200 lastSurvey!.targets![].source!: enum(dependencies|image)
+  200 lastSurvey!.targets![].status!: enum(done|failed|skipped)
+  200 lastSurvey!.trigger!: enum(catch_up|manual|schedule)
+  200 nextAt!: null|string
+  200 open!.counts!.critical!: integer
+  200 open!.counts!.high!: integer
+  200 open!.counts!.low!: integer
+  200 open!.counts!.medium!: integer
+  200 open!.counts!.unknown!: integer
+  200 open!.excepted!: integer
+  200 open!.newThisWeek!: integer
+  200 open!.oldestSince!: null|string
+  200 open!.total!: integer
+  200 projectName!: string
+  200 surveyedAt!: null|string
+  200 watched!: boolean
+  400
+  401
+  403
+  404
+  body watched!: boolean
+  path project!: string
+PUT /api/v1/security/settings
+  200 heldBack!: null|string
+  200 open!.counts!.critical!: integer
+  200 open!.counts!.high!: integer
+  200 open!.counts!.low!: integer
+  200 open!.counts!.medium!: integer
+  200 open!.counts!.unknown!: integer
+  200 open!.excepted!: integer
+  200 open!.newThisWeek!: integer
+  200 open!.oldestSince!: null|string
+  200 open!.total!: integer
+  200 projects![].ephemeral!: boolean
+  200 projects![].lastSurvey!.actionId!: null|string
+  200 projects![].lastSurvey!.counts!.critical!: integer
+  200 projects![].lastSurvey!.counts!.high!: integer
+  200 projects![].lastSurvey!.counts!.low!: integer
+  200 projects![].lastSurvey!.counts!.medium!: integer
+  200 projects![].lastSurvey!.counts!.unknown!: integer
+  200 projects![].lastSurvey!.finishedAt!: null|string
+  200 projects![].lastSurvey!.fixed!: integer
+  200 projects![].lastSurvey!.id!: string
+  200 projects![].lastSurvey!.new!: integer
+  200 projects![].lastSurvey!.projectName!: string
+  200 projects![].lastSurvey!.reason!: null|string
+  200 projects![].lastSurvey!.startedAt!: string
+  200 projects![].lastSurvey!.status!: enum(cancelled|done|failed|missed|running)
+  200 projects![].lastSurvey!.targets![].actionId!: null|string
+  200 projects![].lastSurvey!.targets![].reason!: null|string
+  200 projects![].lastSurvey!.targets![].resultId!: null|string
+  200 projects![].lastSurvey!.targets![].serviceName!: string
+  200 projects![].lastSurvey!.targets![].source!: enum(dependencies|image)
+  200 projects![].lastSurvey!.targets![].status!: enum(done|failed|skipped)
+  200 projects![].lastSurvey!.trigger!: enum(catch_up|manual|schedule)
+  200 projects![].nextAt!: null|string
+  200 projects![].open!.counts!.critical!: integer
+  200 projects![].open!.counts!.high!: integer
+  200 projects![].open!.counts!.low!: integer
+  200 projects![].open!.counts!.medium!: integer
+  200 projects![].open!.counts!.unknown!: integer
+  200 projects![].open!.excepted!: integer
+  200 projects![].open!.newThisWeek!: integer
+  200 projects![].open!.oldestSince!: null|string
+  200 projects![].open!.total!: integer
+  200 projects![].projectName!: string
+  200 projects![].surveyedAt!: null|string
+  200 projects![].watched!: boolean
+  200 running!.actionId!: null|string
+  200 running!.counts!.critical!: integer
+  200 running!.counts!.high!: integer
+  200 running!.counts!.low!: integer
+  200 running!.counts!.medium!: integer
+  200 running!.counts!.unknown!: integer
+  200 running!.finishedAt!: null|string
+  200 running!.fixed!: integer
+  200 running!.id!: string
+  200 running!.new!: integer
+  200 running!.projectName!: string
+  200 running!.reason!: null|string
+  200 running!.startedAt!: string
+  200 running!.status!: enum(cancelled|done|failed|missed|running)
+  200 running!.targets![].actionId!: null|string
+  200 running!.targets![].reason!: null|string
+  200 running!.targets![].resultId!: null|string
+  200 running!.targets![].serviceName!: string
+  200 running!.targets![].source!: enum(dependencies|image)
+  200 running!.targets![].status!: enum(done|failed|skipped)
+  200 running!.trigger!: enum(catch_up|manual|schedule)
+  200 settings!.alertSeverity!: enum(critical|high|low|medium|unknown)
+  200 settings!.enabled!: boolean
+  200 settings!.retentionDays!: integer
+  200 settings!.windowEnd!: integer
+  200 settings!.windowStart!: integer
+  400
+  401
+  403
+  body alertSeverity!: enum(critical|high|low|medium|unknown)
+  body enabled!: boolean
+  body retentionDays!: integer
+  body windowEnd!: integer
+  body windowStart!: integer
 GET /api/v1/server-purpose
   200 confirmation!: string
   200 domains![].host!: string

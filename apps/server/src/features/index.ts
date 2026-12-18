@@ -23,6 +23,7 @@ export { feature as projects } from "./projects/routes";
 export { feature as proxyPages } from "./proxy-pages/routes";
 export { feature as releases } from "./releases/routes";
 export { feature as retainedVolumes } from "./retained-volumes/routes";
+export { feature as securityWatch } from "./security-watch/routes";
 export { feature as server } from "./server/routes";
 export { feature as serverBackup } from "./server-backup/routes";
 export { feature as serverPurpose } from "./server-purpose/routes";

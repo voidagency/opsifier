@@ -25,6 +25,9 @@
     "unexpected": "Une erreur est survenue. Réessayez dans un instant."
   },
   "apiErrors": {
+    "exception_end_past": "Ce jour est passé : choisissez un jour après aujourd'hui.",
+    "exception_too_long": "Une exception dure au plus un an : choisissez un jour plus proche.",
+    "results_out_of_order": "Comparez un résultat plus ancien avec un plus récent, de la même sorte.",
     "capacity_exceeded": "Le serveur est trop chargé pour un projet éphémère : mémoire {{memory}} (limite {{memoryLimit}}), CPU {{cpu}} (limite {{cpuLimit}}), disque {{disk}} (limite {{diskLimit}}). Les projets permanents ne sont jamais bloqués, et un administrateur peut changer ces limites dans Réglages, Général.",
     "project_not_ephemeral": "Ce projet n'a pas de date d'expiration : il reste déjà.",
     "address_service_failed": "Le service d'adresses n'a pas pu être utilisé : rien n'a changé. Réessayez plus tard.",

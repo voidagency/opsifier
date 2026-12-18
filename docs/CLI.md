@@ -40,7 +40,7 @@ The built file can be copied to any other machine that has Node.
 
 The command line is released with the panel, under the same number, and either can be a little older than the other. `opsifier --version` says which one you have, `opsifier <command> --help` describes what that one does, and `opsifier api` reaches what its own commands don't cover.
 
-Boxes, their packages and their repository, copies of a project, dates to go, imports and scans came to the command line in 0.29.0, and need a panel 0.28.0 or later; `--allow-broken-patches` needs a panel 0.30.0 or later, and `opsifier tests` a command line and a panel 0.31.0 or later. When a panel older than the command line has no such operation, the error says so, with both versions.
+Boxes, their packages and their repository, copies of a project, dates to go, imports and scans came to the command line in 0.29.0, and need a panel 0.28.0 or later; `--allow-broken-patches` needs a panel 0.30.0 or later, `opsifier tests` a command line and a panel 0.31.0 or later, and the security watch (`scan history`, `scan diff`, `scan accept`, `scan exceptions` and `opsifier security`) 0.32.0 or later. When a panel older than the command line has no such operation, the error says so, with both versions.
 
 ### Shell completion
 
@@ -156,6 +156,7 @@ opsifier open
 | A box's packages: newer, vulnerable    | `opsifier deps check shop/site`                                         |
 | A box's repository and its changes     | `opsifier git shop/site`                                                |
 | Vulnerabilities of a service's image   | `opsifier scan run shop/web`                                            |
+| What changed since the last survey     | `opsifier scan diff shop/web`                                           |
 | Open a site's pages in a browser       | `opsifier tests pages shop/web`                                         |
 | Run a project's Playwright tests       | `opsifier tests run shop/web --from ./e2e`                              |
 | Load a SQL file into a database        | `opsifier import sql shop/db dump.sql --confirm shop --wait`            |
@@ -325,6 +326,24 @@ opsifier scan shop/web --severity high --fixable       # the last scan, the wors
 ```
 
 `opsifier scan` lists the known vulnerabilities of an app's or a database's image, the most severe first, with the version that fixes each one. The first scan of a server takes longer: it downloads the list of known vulnerabilities, which takes 2 GB of its disk. Boxes and Compose stacks can't be scanned yet. For the packages of a box, see [above](#the-packages-of-a-box).
+
+### The security watch
+
+Every night the panel surveys each project: it scans each image and checks the packages of each box linked to its repository, one after the other, and keeps what each found. What alerts is what changed since the time before, never the total.
+
+```sh
+opsifier scan history shop/web                        # its results, newest first: counts, new, fixed
+opsifier scan diff shop/web                           # new and fixed since the result before
+opsifier scan diff shop/site --source dependencies    # the same for the packages of a box
+opsifier scan accept shop/web CVE-2026-0001 --reason "Not reachable" --until 2027-03-31
+opsifier scan exceptions shop/web                     # its exceptions in force
+opsifier scan exceptions end shop/web <exception>     # counts again from now
+opsifier security survey shop                         # surveys the project now, and waits for it
+opsifier security                                     # every project: what is open, the last survey, the next
+opsifier security exceptions --all                    # every exception, ended ones included
+```
+
+`scan diff` compares the newest result with the one before, or the two that `--from` and `--to` name, ids from `scan history`. `scan accept` leaves one vulnerability out of the counts and the alerts until the day `--until` gives, a year ahead at most, with the reason, as an accepted risk or, with `--false-positive`, as a false positive. `--package`, `--installed` and `--location` narrow it to one package when the advisory is in several. At its end, or once ended with `scan exceptions end`, it counts again, and is announced as new if it is still there. `opsifier security` and its exceptions are for the panel's administrators; a survey can be started by an operator of the project. Each command has `--json`.
 
 ## Tests of a site
 

@@ -14,6 +14,18 @@ export const notificationEvents = z.strictObject({
   projectExpiry: z.boolean().default(true),
   /** The check of a site's pages that follows a deployment found one that fails. On for older channels too. */
   testsFailed: z.boolean().default(true),
+  /** A survey of the security watch found vulnerabilities the one before had not, at its alert severity or worse. */
+  vulnerabilityNew: z.boolean().default(true),
+  /** A survey no longer found vulnerabilities the one before had. */
+  vulnerabilityFixed: z.boolean().default(true),
+  /** A scan that nobody started by hand failed. */
+  scanFailed: z.boolean().default(true),
+  /** A check of a box's packages that nobody started by hand failed. */
+  depsCheckFailed: z.boolean().default(true),
+  /** A script that ran by its schedule or a hook failed. Off unless a channel asks for it. */
+  scriptFailed: z.boolean().default(false),
+  /** A survey, or a script's schedule, did not run in its time. */
+  scheduleMissed: z.boolean().default(true),
   diskUsage: z.strictObject({
     enabled: z.boolean(),
     minPercent: z.number().int().min(1, "At least 1").max(100, "At most 100"),
@@ -38,6 +50,12 @@ export const defaultNotificationEvents: NotificationEvents = {
   updateAvailable: true,
   projectExpiry: true,
   testsFailed: true,
+  vulnerabilityNew: true,
+  vulnerabilityFixed: true,
+  scanFailed: true,
+  depsCheckFailed: true,
+  scriptFailed: false,
+  scheduleMissed: true,
   diskUsage: { enabled: true, minPercent: 80, cron: "0 2 * * *" },
 };
 

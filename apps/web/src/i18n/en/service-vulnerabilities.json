@@ -87,7 +87,8 @@
     "package": "Package",
     "installed": "Installed",
     "fixed": "Fixed in",
-    "score": "Score"
+    "score": "Score",
+    "actions": "Actions"
   },
   "systemPackage": "System package",
   "systemPackageOf": "System package ({{type}})",

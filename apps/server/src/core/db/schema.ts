@@ -12,7 +12,10 @@ import type {
   TestFindings,
   TestKind,
   TestRun,
+  VulnerabilityCounts,
   VulnerabilityFinding,
+  VulnerabilitySeverity,
+  WatchSurveyTarget,
 } from "@opsifier/contract";
 import { sql } from "drizzle-orm";
 import {
@@ -1114,5 +1117,151 @@ export const studioConversationEvents = sqliteTable(
   (table) => [
     primaryKey({ columns: [table.conversationId, table.position] }),
     uniqueIndex("studio_conversation_events_event_unique").on(table.conversationId, table.eventId),
+  ],
+);
+
+/** Whether the security watch surveys a project by itself. A project without a row is surveyed. */
+export const securityWatchProjects = sqliteTable("security_watch_projects", {
+  projectName: text("project_name")
+    .primaryKey()
+    .references(() => projects.name, { onDelete: "cascade" }),
+  watched: integer("watched", { mode: "boolean" }).notNull(),
+  updatedAt: millis("updated_at").notNull(),
+});
+
+/** One survey of a project by the security watch, and how each of its services went. */
+export const securitySurveys = sqliteTable(
+  "security_surveys",
+  {
+    id: text("id").primaryKey(),
+    projectName: text("project_name")
+      .notNull()
+      .references(() => projects.name, { onDelete: "cascade" }),
+    trigger: text("trigger", { enum: ["schedule", "catch_up", "manual"] }).notNull(),
+    status: text("status", { enum: ["running", "done", "failed", "cancelled", "missed"] }).notNull(),
+    /** The Action that ran it. Null for a survey that never started. */
+    actionId: text("action_id"),
+    reason: text("reason"),
+    /** The day of the window a survey that started by itself belongs to, as `YYYY-MM-DD`. */
+    windowDay: text("window_day"),
+    counts: text("counts", { mode: "json" }).$type<VulnerabilityCounts>().notNull(),
+    newCount: integer("new_count").notNull().default(0),
+    fixedCount: integer("fixed_count").notNull().default(0),
+    targets: text("targets", { mode: "json" }).$type<WatchSurveyTarget[]>().notNull(),
+    startedAt: millis("started_at").notNull(),
+    finishedAt: millis("finished_at"),
+  },
+  (table) => [index("security_surveys_project_idx").on(table.projectName, table.startedAt)],
+);
+
+/**
+ * What one scan, or one check of a box's packages, found on a service, compared with the result before
+ * it. Every successful one counts, whoever started it, and each is numbered per service and source.
+ */
+export const securityResults = sqliteTable(
+  "security_results",
+  {
+    id: text("id").primaryKey(),
+    projectName: text("project_name").notNull(),
+    serviceName: text("service_name").notNull(),
+    source: text("source", { enum: ["image", "dependencies"] }).notNull(),
+    seq: integer("seq").notNull(),
+    surveyId: text("survey_id"),
+    actionId: text("action_id"),
+    imageId: text("image_id"),
+    databaseUpdatedAt: millis("database_updated_at"),
+    counts: text("counts", { mode: "json" }).$type<VulnerabilityCounts>().notNull(),
+    total: integer("total").notNull(),
+    newCount: integer("new_count").notNull(),
+    fixedCount: integer("fixed_count").notNull(),
+    unchangedCount: integer("unchanged_count").notNull(),
+    partial: integer("partial", { mode: "boolean" }).notNull().default(false),
+    fingerprint: text("fingerprint").notNull(),
+    createdAt: millis("created_at").notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: "security_results_service_fk",
+      columns: [table.projectName, table.serviceName],
+      foreignColumns: [services.projectName, services.name],
+    }).onDelete("cascade"),
+    uniqueIndex("security_results_seq_unique").on(
+      table.projectName,
+      table.serviceName,
+      table.source,
+      table.seq,
+    ),
+    index("security_results_action_idx").on(table.actionId),
+    index("security_results_survey_idx").on(table.surveyId),
+    index("security_results_created_idx").on(table.createdAt),
+  ],
+);
+
+/**
+ * One vulnerability of a service, from the result that found it (`first_seq`) to the first that no
+ * longer did (`gone_seq`). A survey that finds the same as the one before writes nothing here.
+ */
+export const securityFindings = sqliteTable(
+  "security_findings",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    projectName: text("project_name").notNull(),
+    serviceName: text("service_name").notNull(),
+    source: text("source", { enum: ["image", "dependencies"] }).notNull(),
+    key: text("key").notNull(),
+    advisory: text("advisory").notNull(),
+    packageName: text("package_name").notNull(),
+    installedVersion: text("installed_version").notNull(),
+    location: text("location").notNull(),
+    severity: text("severity").$type<VulnerabilitySeverity>().notNull(),
+    fixedVersion: text("fixed_version"),
+    title: text("title"),
+    url: text("url"),
+    firstSeq: integer("first_seq").notNull(),
+    firstSeenAt: millis("first_seen_at").notNull(),
+    goneSeq: integer("gone_seq"),
+    goneAt: millis("gone_at"),
+  },
+  (table) => [
+    foreignKey({
+      name: "security_findings_service_fk",
+      columns: [table.projectName, table.serviceName],
+      foreignColumns: [services.projectName, services.name],
+    }).onDelete("cascade"),
+    index("security_findings_open_idx").on(table.projectName, table.serviceName, table.source, table.goneSeq),
+    index("security_findings_key_idx").on(table.projectName, table.serviceName, table.key),
+  ],
+);
+
+/** A false positive or an accepted risk on one vulnerability of a service, until its end date. */
+export const securityExceptions = sqliteTable(
+  "security_exceptions",
+  {
+    id: text("id").primaryKey(),
+    projectName: text("project_name").notNull(),
+    serviceName: text("service_name").notNull(),
+    source: text("source", { enum: ["image", "dependencies"] }).notNull(),
+    key: text("key").notNull(),
+    advisory: text("advisory").notNull(),
+    packageName: text("package_name").notNull(),
+    installedVersion: text("installed_version").notNull(),
+    location: text("location").notNull(),
+    kind: text("kind", { enum: ["false_positive", "accepted_risk"] }).notNull(),
+    reason: text("reason").notNull(),
+    author: text("author"),
+    createdAt: millis("created_at").notNull(),
+    endsAt: millis("ends_at").notNull(),
+    /** When somebody ended it before its date. */
+    endedAt: millis("ended_at"),
+    /** When the end was announced, for a vulnerability still there. */
+    announcedAt: millis("announced_at"),
+  },
+  (table) => [
+    foreignKey({
+      name: "security_exceptions_service_fk",
+      columns: [table.projectName, table.serviceName],
+      foreignColumns: [services.projectName, services.name],
+    }).onDelete("cascade"),
+    index("security_exceptions_key_idx").on(table.projectName, table.serviceName, table.key),
   ],
 );

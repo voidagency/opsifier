@@ -1,0 +1,164 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type {
+  ProjectWatch,
+  SecurityOverview,
+  ServiceVulnerabilities,
+  WatchDiff,
+  WatchException,
+  WatchExceptionList,
+  WatchHistory,
+} from "@opsifier/contract";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { type LivePanel, startLivePanel } from "../../../apps/server/src/testing/live-panel";
+import { cliFor, jsonOf, type TestedCli } from "./testing";
+
+let panel: LivePanel;
+let folder: string;
+let cli: TestedCli;
+
+beforeAll(async () => {
+  panel = await startLivePanel();
+  const { token: key } = await panel.createKey({ name: "watch", level: "write" });
+  folder = await mkdtemp(join(tmpdir(), "opsifier-watch-"));
+  cli = cliFor({ url: panel.url, key }, folder, async () => undefined);
+  await panel.deploy("shop", "web");
+});
+
+afterAll(async () => {
+  await panel.close();
+  await rm(folder, { recursive: true, force: true });
+});
+
+/** A day as the panel takes it, some days from the panel's own today. */
+const dayIn = (days: number) =>
+  new Date(panel.context.deps.now() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+describe("the watch over a service, from the command line", () => {
+  it("says there is nothing yet before the first scan", async () => {
+    const result = await cli.run(["scan", "history", "shop/web", "--text"]);
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("opsifier scan run shop/web");
+    expect(jsonOf<WatchDiff>(await cli.run(["scan", "diff", "shop/web"])).to).toBeNull();
+  });
+
+  it("keeps each scan, and finds nothing new the second time", async () => {
+    expect((await cli.run(["scan", "run", "shop/web"])).code).toBe(0);
+    expect((await cli.run(["scan", "run", "shop/web"])).code).toBe(0);
+
+    const history = jsonOf<WatchHistory>(await cli.run(["scan", "history", "shop/web"]));
+    expect(history.items).toHaveLength(2);
+    const [second, first] = history.items;
+    expect(first).toMatchObject({ source: "image", new: first?.total, fixed: 0 });
+    expect(second).toMatchObject({ new: 0, fixed: 0, unchanged: first?.total });
+    expect(second?.fingerprint).toBe(first?.fingerprint);
+
+    const diff = await cli.run(["scan", "diff", "shop/web", "--text"]);
+    expect(diff.code).toBe(0);
+    expect(diff.stdout).toContain("Nothing changed since the result before.");
+    const document = jsonOf<WatchDiff>(await cli.run(["scan", "diff", "shop/web"]));
+    expect(document).toMatchObject({ new: [], fixed: [] });
+    expect(document.unchanged).toBe(first?.total);
+
+    const table = (await cli.run(["scan", "history", "shop/web", "--text"])).stdout;
+    expect(table).toContain(second?.id);
+    expect((await cli.run(["scan", "history", "shop/web", "--source", "everything"])).code).toBe(2);
+  });
+
+  it("compares the first result with nothing: everything in it is new", async () => {
+    const history = jsonOf<WatchHistory>(await cli.run(["scan", "history", "shop/web"]));
+    const first = history.items.at(-1);
+
+    const result = await cli.run(["scan", "diff", "shop/web", "--to", first?.id ?? "", "--text"]);
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("Everything it found counts as new.");
+  });
+
+  it("leaves a vulnerability out until a day, with a reason, and lists it", async () => {
+    const scan = jsonOf<ServiceVulnerabilities>(await cli.run(["scan", "shop/web"]));
+    const advisory = scan.latest?.findings[0]?.id ?? "";
+
+    expect((await cli.run(["scan", "accept", "shop/web", advisory, "--until", dayIn(30)])).code).toBe(2);
+    const refused = await cli.run([
+      "scan",
+      "accept",
+      "shop/web",
+      advisory,
+      "--reason",
+      "x",
+      "--until",
+      dayIn(400),
+    ]);
+    expect(refused.code).toBe(2);
+    expect(refused.stderr).toContain("365 days");
+
+    const accepted = await cli.run([
+      "scan",
+      "accept",
+      "shop/web",
+      advisory,
+      "--reason",
+      "Behind the proxy, never reached",
+      "--until",
+      dayIn(30),
+      "--text",
+    ]);
+    expect(accepted.code).toBe(0);
+    expect(accepted.stdout).toContain(dayIn(30));
+    expect(accepted.stdout).toContain(advisory);
+
+    const listed = jsonOf<WatchExceptionList>(await cli.run(["scan", "exceptions", "shop/web"]));
+    expect(listed.items).toEqual([
+      expect.objectContaining({
+        advisory,
+        kind: "accepted_risk",
+        active: true,
+        endsAt: `${dayIn(30)}T23:59:59.999Z`,
+      }),
+    ]);
+    expect(jsonOf<ProjectWatch>(await cli.run(["security", "survey", "shop", "--detach"]))).toBeDefined();
+  });
+
+  it("ends an exception early on request", async () => {
+    const [exception] = jsonOf<WatchExceptionList>(await cli.run(["scan", "exceptions", "shop/web"])).items;
+
+    const ended = await cli.run(["scan", "exceptions", "end", "shop/web", exception?.id ?? ""]);
+
+    expect(ended.code).toBe(0);
+    expect(jsonOf<WatchException>(ended)).toMatchObject({ id: exception?.id, active: false });
+    expect(jsonOf<WatchExceptionList>(await cli.run(["security", "exceptions"])).items).toEqual([]);
+    const all = jsonOf<WatchExceptionList>(await cli.run(["security", "exceptions", "--all"]));
+    expect(all.items.map((item) => item.id)).toEqual([exception?.id]);
+    expect((await cli.run(["scan", "exceptions", "end", "shop/web", "nothing-like-it"])).code).toBe(5);
+  });
+});
+
+describe("the watch over every project, from the command line", () => {
+  it("surveys a project now and waits for its end", async () => {
+    const result = await cli.run(["security", "survey", "shop", "--text"]);
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("shop: the survey is done");
+    expect(jsonOf<ProjectWatch>(await cli.run(["security", "survey", "shop"]))).toMatchObject({
+      projectName: "shop",
+      lastSurvey: { status: "done", trigger: "manual" },
+    });
+  });
+
+  it("shows every project, and which were never surveyed", async () => {
+    const overview = jsonOf<SecurityOverview>(await cli.run(["security"]));
+
+    expect(overview.settings).toMatchObject({ enabled: true, windowStart: 1, windowEnd: 5 });
+    expect(overview.projects.map((project) => [project.projectName, project.surveyedAt !== null])).toEqual([
+      ["secret", false],
+      ["shop", true],
+    ]);
+
+    const text = (await cli.run(["security", "--text"])).stdout;
+    expect(text).toContain("Every night between 01:00 and 05:00 UTC");
+    expect(text).toContain("Never surveyed: secret.");
+  });
+});

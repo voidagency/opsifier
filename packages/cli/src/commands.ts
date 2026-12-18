@@ -41,6 +41,7 @@ import type { MessageKey } from "./messages";
 import { OPERATE_COMMANDS } from "./operate";
 import { GIT_COMMAND } from "./repository";
 import { SCAN_COMMAND } from "./scan";
+import { SECURITY_COMMAND } from "./security";
 import { assertProjectFolder, packToSend } from "./sending";
 import {
   argument,
@@ -715,6 +716,7 @@ export const COMMANDS: readonly Command[] = [
   GIT_COMMAND,
   DEPS_COMMAND,
   SCAN_COMMAND,
+  SECURITY_COMMAND,
   TESTS_COMMAND,
   IMPORT_COMMAND,
   ...EPHEMERAL_COMMANDS,

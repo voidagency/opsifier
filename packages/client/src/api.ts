@@ -17,6 +17,7 @@ import type {
   CreateInvitationsRequest,
   CreateProjectRequest,
   CreateServiceRequest,
+  CreateWatchExceptionRequest,
   DatabaseCredentials,
   DatabaseNameList,
   DatabaseSecretName,
@@ -40,6 +41,7 @@ import type {
   PanelUser,
   ProjectList,
   ProjectSummary,
+  ProjectWatch,
   ReleaseList,
   RevealedSecret,
   RevealSecretRequest,
@@ -49,6 +51,7 @@ import type {
   ScriptList,
   ScriptRun,
   ScriptRunDetail,
+  SecurityOverview,
   ServiceDefinitionRequest,
   ServiceDetail,
   ServiceEnvironment,
@@ -59,6 +62,7 @@ import type {
   SetProjectExpiryRequest,
   SiteTestSettings,
   SourceSettings,
+  StartedWatchSurvey,
   StartScriptRunRequest,
   StartTestRunRequest,
   StorageProviderOptions,
@@ -69,6 +73,14 @@ import type {
   UploadFilesQuery,
   UploadSqlQuery,
   UserList,
+  WatchDiff,
+  WatchException,
+  WatchExceptionList,
+  WatchHistory,
+  WatchSettings,
+  WatchSource,
+  WatchSurvey,
+  WatchSurveyList,
   WorkspaceSuites,
 } from "@opsifier/contract";
 import { BOX_ROUTES, boxApi } from "./box-api";
@@ -132,6 +144,19 @@ export const ROUTES = {
   importFiles: { method: "POST", path: `${SERVICE}/import/files` },
   vulnerabilities: { method: "GET", path: `${SERVICE}/vulnerabilities` },
   scanImage: { method: "POST", path: `${SERVICE}/vulnerabilities` },
+  vulnerabilityHistory: { method: "GET", path: `${SERVICE}/vulnerabilities/history` },
+  vulnerabilityDiff: { method: "GET", path: `${SERVICE}/vulnerabilities/diff` },
+  vulnerabilityExceptions: { method: "GET", path: `${SERVICE}/vulnerabilities/exceptions` },
+  acceptVulnerability: { method: "POST", path: `${SERVICE}/vulnerabilities/exceptions` },
+  endVulnerabilityException: { method: "DELETE", path: `${SERVICE}/vulnerabilities/exceptions/{exception}` },
+  security: { method: "GET", path: "/api/v1/security" },
+  saveSecuritySettings: { method: "PUT", path: "/api/v1/security/settings" },
+  watchProject: { method: "PUT", path: "/api/v1/security/projects/{project}" },
+  securityExceptions: { method: "GET", path: "/api/v1/security/exceptions" },
+  projectSecurity: { method: "GET", path: "/api/v1/projects/{project}/security" },
+  startSurvey: { method: "POST", path: "/api/v1/projects/{project}/security/surveys" },
+  surveys: { method: "GET", path: "/api/v1/projects/{project}/security/surveys" },
+  survey: { method: "GET", path: "/api/v1/projects/{project}/security/surveys/{survey}" },
   tests: { method: "GET", path: `${SERVICE}/tests` },
   saveTestSettings: { method: "PUT", path: `${SERVICE}/tests/settings` },
   testSuites: { method: "GET", path: `${SERVICE}/tests/suites` },
@@ -335,6 +360,35 @@ export function panelApi(client: PanelClient) {
 
     vulnerabilities: (target: ServiceRef) => call<ServiceVulnerabilities>(ROUTES.vulnerabilities, target),
     scanImage: (target: ServiceRef) => call<ActionEntry>(ROUTES.scanImage, target),
+
+    /** The security watch: what each scan and check found over time, and the gap between two. */
+    watch: {
+      history: (target: ServiceRef, query: { source?: WatchSource; limit?: number; before?: string } = {}) =>
+        call<WatchHistory>(ROUTES.vulnerabilityHistory, target, { query }),
+      diff: (target: ServiceRef, query: { source?: WatchSource; from?: string; to?: string } = {}) =>
+        call<WatchDiff>(ROUTES.vulnerabilityDiff, target, { query }),
+      exceptions: (target: ServiceRef) => call<WatchExceptionList>(ROUTES.vulnerabilityExceptions, target),
+      /** One exception per vulnerability of the service that matches, each until its end date. */
+      accept: (target: ServiceRef, request: CreateWatchExceptionRequest) =>
+        call<WatchExceptionList>(ROUTES.acceptVulnerability, target, { body: request }),
+      endException: (target: ServiceRef, exception: string) =>
+        call<WatchException>(ROUTES.endVulnerabilityException, { ...target, exception }),
+      /** Every project, for an administrator. */
+      overview: () => call<SecurityOverview>(ROUTES.security),
+      saveSettings: (settings: WatchSettings) =>
+        call<SecurityOverview>(ROUTES.saveSecuritySettings, {}, { body: settings }),
+      setWatched: (project: string, watched: boolean) =>
+        call<ProjectWatch>(ROUTES.watchProject, { project }, { body: { watched } }),
+      allExceptions: (state: "active" | "all" = "active") =>
+        call<WatchExceptionList>(ROUTES.securityExceptions, {}, { query: { state } }),
+      project: (project: string) => call<ProjectWatch>(ROUTES.projectSecurity, { project }),
+      /** Surveys the project now; a survey of it already under way is returned instead. */
+      survey: (project: string) => call<StartedWatchSurvey>(ROUTES.startSurvey, { project }),
+      surveys: (project: string, query: { limit?: number; before?: string } = {}) =>
+        call<WatchSurveyList>(ROUTES.surveys, { project }, { query }),
+      surveyDetail: (project: string, survey: string) =>
+        call<WatchSurvey>(ROUTES.survey, { project, survey }),
+    },
 
     /** What a service's checks look at, and the runs that are kept, the newest in full. */
     tests: {

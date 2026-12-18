@@ -87,7 +87,8 @@
     "package": "Paquet",
     "installed": "Installée",
     "fixed": "Corrigée en",
-    "score": "Score"
+    "score": "Score",
+    "actions": "Actions"
   },
   "systemPackage": "Paquet du système",
   "systemPackageOf": "Paquet du système ({{type}})",

@@ -3,6 +3,7 @@ import {
   type ImageScanWithFindings,
   KEPT_IMAGE_SCANS,
   MAX_VULNERABILITY_FINDINGS,
+  type VulnerabilityFinding,
 } from "@opsifier/contract";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ScanSearch, ScrollText } from "lucide-react";
@@ -28,6 +29,7 @@ import {
   TR,
   toast,
 } from "../../../../ui";
+import { useServiceWatch } from "../../../security/ServiceWatch";
 import { useServiceParams } from "../../api";
 import { LiveActionPanel, useActionLog, useLiveAction } from "../../LiveAction";
 import {
@@ -135,16 +137,18 @@ function ScanView({
   scan,
   runningImageId,
   latest,
+  findingAction,
 }: {
   scan: ImageScanWithFindings;
   runningImageId: string | null;
   latest: boolean;
+  findingAction?: (finding: VulnerabilityFinding) => ReactNode;
 }) {
   return (
     <div className="grid gap-6">
       <ScanNotices scan={scan} runningImageId={runningImageId} latest={latest} />
       <ScanFacts scan={scan} />
-      <FindingsPanel key={scan.id} scan={scan} />
+      <FindingsPanel key={scan.id} scan={scan} action={findingAction} />
     </div>
   );
 }
@@ -231,10 +235,12 @@ export function VulnerabilitiesTab() {
   const queryClient = useQueryClient();
   const { data, isPending, isError, error, refetch } = useQuery(vulnerabilitiesQuery(project, service));
   const { data: system } = useQuery(systemInfoQuery);
-  const refresh = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: vulnerabilitiesKey(project, service) }),
-    [queryClient, project, service],
-  );
+  const watch = useServiceWatch(project, service);
+  const { refresh: refreshWatch } = watch;
+  const refresh = useCallback(async () => {
+    await queryClient.invalidateQueries({ queryKey: vulnerabilitiesKey(project, service) });
+    await refreshWatch();
+  }, [queryClient, project, service, refreshWatch]);
   const { live, run } = useLiveAction({ project, service, types: SCANS, onEnd: refresh });
   const { openLog, logDialog } = useActionLog();
   const [chosen, setChosen] = useState<string | null>(null);
@@ -308,7 +314,12 @@ export function VulnerabilitiesTab() {
   const shown = () => {
     if (chosen === null) {
       return data.latest === null ? null : (
-        <ScanView scan={data.latest} runningImageId={data.runningImageId} latest />
+        <ScanView
+          scan={data.latest}
+          runningImageId={data.runningImageId}
+          latest
+          findingAction={watch.findingAction}
+        />
       );
     }
     const back = (
@@ -350,6 +361,8 @@ export function VulnerabilitiesTab() {
 
       {live !== null && <LiveActionPanel live={live} title={t("running.title")} />}
 
+      {watch.panel}
+
       {data.latest === null && live === null ? (
         <EmptyState
           illustration="no-activity"
@@ -380,6 +393,7 @@ export function VulnerabilitiesTab() {
       )}
 
       {logDialog}
+      {watch.dialog}
     </div>
   );
 }

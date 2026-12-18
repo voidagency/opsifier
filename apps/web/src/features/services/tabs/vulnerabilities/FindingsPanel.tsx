@@ -5,7 +5,7 @@ import {
   type VulnerabilitySeverity,
 } from "@opsifier/contract";
 import { ExternalLink } from "lucide-react";
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, type ReactNode, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { cn } from "../../../../lib/cn";
 import { Button, Checkbox, Input, Lamp, Segmented, Table, TBody, TD, TH, THead, TR } from "../../../../ui";
@@ -115,7 +115,13 @@ function NoFix({ status }: { status: string | null }) {
   );
 }
 
-function FindingRow({ finding }: { finding: VulnerabilityFinding }) {
+function FindingRow({
+  finding,
+  action,
+}: {
+  finding: VulnerabilityFinding;
+  action?: (finding: VulnerabilityFinding) => ReactNode;
+}) {
   const { t } = useTranslation("service-vulnerabilities");
   const where =
     finding.kind === "os"
@@ -166,12 +172,22 @@ function FindingRow({ finding }: { finding: VulnerabilityFinding }) {
       <TD numeric className="py-2 align-top">
         {finding.score === null ? "--" : finding.score.toFixed(1)}
       </TD>
+      {action !== undefined && <TD className="py-2 text-right align-top">{action(finding)}</TD>}
     </TR>
   );
 }
 
-/** A scan's findings: how many of each severity, then the list, narrowed by the filters above it. */
-export function FindingsPanel({ scan }: { scan: ImageScanWithFindings }) {
+/**
+ * A scan's findings: how many of each severity, then the list, narrowed by the filters above it.
+ * `action` adds what can be done about each one, at the end of its row.
+ */
+export function FindingsPanel({
+  scan,
+  action,
+}: {
+  scan: ImageScanWithFindings;
+  action?: (finding: VulnerabilityFinding) => ReactNode;
+}) {
   const { t } = useTranslation("service-vulnerabilities");
   const [filters, setFilters] = useState<Filters>(NO_FILTER);
   const [shown, setShown] = useState(PAGE);
@@ -252,11 +268,16 @@ export function FindingsPanel({ scan }: { scan: ImageScanWithFindings }) {
                 <TH>{t("columns.installed")}</TH>
                 <TH>{t("columns.fixed")}</TH>
                 <TH numeric>{t("columns.score")}</TH>
+                {action !== undefined && (
+                  <TH className="text-right">
+                    <span className="sr-only">{t("columns.actions")}</span>
+                  </TH>
+                )}
               </TR>
             </THead>
             <TBody>
               {rows.map((finding) => (
-                <FindingRow key={findingKey(finding)} finding={finding} />
+                <FindingRow key={findingKey(finding)} finding={finding} action={action} />
               ))}
             </TBody>
           </Table>

@@ -7,6 +7,7 @@ import {
   type VulnerabilitySeverity,
 } from "@opsifier/contract";
 import { formatTime, renderTable } from "./format";
+import { WATCH_SCAN_FORMS, WATCH_SCAN_OPTIONS, WATCH_SCAN_USAGE } from "./security";
 import {
   type Command,
   type CommandContext,
@@ -145,19 +146,24 @@ const FORMS: Readonly<Record<string, Form>> = {
       return followed(context, action, target, () => report(context, target, wanted));
     },
   },
+  ...WATCH_SCAN_FORMS,
 };
 
 export const SCAN_COMMAND: Command = {
   name: "scan",
   group: "everyday",
-  verbs: ["run"],
+  verbs: ["run", "history", "diff", "accept", "exceptions"],
   args: "[<project>/<service>] [--severity high] [--fixable] [--limit 50]",
-  more: ["scan run [<project>/<service>] [--severity high] [--fixable] [--limit 50] [--detach]"],
+  more: [
+    "scan run [<project>/<service>] [--severity high] [--fixable] [--limit 50] [--detach]",
+    ...WATCH_SCAN_USAGE,
+  ],
   options: {
     severity: { type: "string", description: "flag.severity" },
     fixable: { type: "boolean", description: "flag.fixable" },
     limit: { type: "string", short: "n", description: "flag.limit" },
     ...detachOption,
+    ...WATCH_SCAN_OPTIONS,
   },
   run: (context) => runForm(context, "scan", FORMS),
 };

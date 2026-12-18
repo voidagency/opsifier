@@ -33,13 +33,14 @@ const primaryNav = [
   { to: "/", key: "overview", exact: true, pictogram: "node" },
   { to: "/activity", key: "activity", exact: false, pictogram: "activity" },
   { to: "/monitor", key: "monitor", exact: false, pictogram: "metrics" },
+  { to: "/security", key: "security", exact: false, pictogram: "vulnerability" },
   { to: "/domains", key: "domains", exact: false, pictogram: "domain" },
   { to: "/studio", key: "studio", exact: false, pictogram: "editor" },
   { to: "/settings", key: "settings", exact: false, pictogram: "settings" },
 ] as const satisfies ReadonlyArray<{ pictogram: PictogramName } & Record<string, unknown>>;
 
 /** What only the server's administrators see in the bar. The Studio also shows to whoever has a project in it. */
-const ADMIN_ONLY: ReadonlySet<string> = new Set(["monitor", "studio"]);
+const ADMIN_ONLY: ReadonlySet<string> = new Set(["monitor", "security", "studio"]);
 
 function PrimaryNav({ className }: { className?: string }) {
   const { t } = useTranslation("shell");
