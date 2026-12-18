@@ -18,7 +18,7 @@ import type { AppDeps } from "../../core/context";
 import { badRequest, notFound } from "../../core/errors";
 import { listProjects } from "../projects/repo";
 import { requireProject, requireService, type ServiceTarget } from "../services/service";
-import { classify, countBySeverity, watchId } from "./keys";
+import { classify, countBySeverity, exceptionKey, watchId } from "./keys";
 import {
   allOpenFindings,
   type ExceptionRow,
@@ -115,9 +115,6 @@ export function toException(row: ExceptionRow, now: number): WatchException {
     active: isActive(row, now),
   };
 }
-
-const exceptionKey = (projectName: string, serviceName: string, key: string) =>
-  JSON.stringify([projectName, serviceName, key]);
 
 function toFinding(row: FindingRow, exception: WatchException | undefined): WatchFinding {
   return {

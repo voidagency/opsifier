@@ -251,6 +251,7 @@ function overviewText(context: CommandContext, document: SecurityOverview): stri
     ...(running === null
       ? []
       : [t("security.running", { project: running.projectName, date: formatTime(running.startedAt) })]),
+    ...(running?.reason ? [t("security.heldBack", { reason: running.reason })] : []),
     ...(heldBack === null ? [] : [t("security.heldBack", { reason: heldBack })]),
   ];
   if (projects.length === 0) {

@@ -17,6 +17,9 @@ import { customAlphabet } from "nanoid";
  */
 export const watchId = customAlphabet("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", 21);
 
+export const exceptionKey = (projectName: string, serviceName: string, key: string) =>
+  JSON.stringify([projectName, serviceName, key]);
+
 export interface FoundVulnerability {
   key: string;
   source: WatchSource;

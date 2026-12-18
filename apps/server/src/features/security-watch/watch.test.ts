@@ -1,4 +1,5 @@
 import { writeFileSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
 import type {
   ActionEntry,
   ProjectWatch,
@@ -9,6 +10,7 @@ import type {
   WatchSurvey,
 } from "@opsifier/contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MAX_GLOBAL_CONCURRENCY } from "../../core/actions";
 import type { FakeTools, ToolRequest, ToolResult } from "../../core/tools";
 import {
   apiErrorOf,
@@ -22,11 +24,26 @@ import {
   type TestContext,
 } from "../../testing/harness";
 import type { PanelEvent } from "../notifications/service";
-import { noteCapacityReading } from "../project-expiry/capacity";
-import { findService } from "../services/repo";
+import {
+  noteCapacityReading,
+  READING_FRESH_MS,
+  readCapacityGate,
+  saveCapacityGate,
+} from "../project-expiry/capacity";
+import { listServiceRecords } from "../services/repo";
 import { announceEndedExceptions } from "./events";
-import { findSurveyById, insertSurvey, latestSurveys, runningSurveys } from "./repo";
+import { recordObservation } from "./record";
+import {
+  findSurveyById,
+  insertSurvey,
+  lastResult,
+  latestSurveys,
+  openFindings,
+  pruneWatch,
+  runningSurveys,
+} from "./repo";
 import { startWatchScheduler, stopWatchScheduler, type WatchScheduler } from "./scheduler";
+import { enqueueSurvey, ROOM_WAIT_MS } from "./survey";
 
 const sent = vi.hoisted(() => [] as { name: string; id: string; title: string; body: string }[]);
 
@@ -82,7 +99,7 @@ async function until(condition: () => boolean): Promise<void> {
     if (condition()) {
       return;
     }
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await delay(5);
   }
   throw new Error("The condition never held");
 }
@@ -127,8 +144,8 @@ function noteExport(request: ToolRequest): void {
   }
   const archive = (request.args.find((arg) => arg.startsWith("--output=")) ?? "").slice("--output=".length);
   const imageId = request.args.at(-1);
-  const project = [...images.keys()].find(
-    (name) => findService(context.deps.db, name, "web")?.deployed?.imageId === imageId,
+  const project = [...images.keys()].find((name) =>
+    listServiceRecords(context.deps.db, name).some((record) => record.deployed?.imageId === imageId),
   );
   if (project !== undefined) {
     archives.set(archive, project);
@@ -180,9 +197,14 @@ afterEach(async () => {
 async function deployedProject(name: string, vulns: Vuln[]): Promise<void> {
   images.set(name, vulns);
   expect((await api("/projects", "POST", { name })).status).toBe(201);
-  expect((await api(`/projects/${name}/services`, "POST", { name: "web" })).status).toBe(201);
-  await api(`/projects/${name}/services/web/source`, "PUT", { image: `example/${name}:1` });
-  const deploy = await api<ActionEntry>(`/projects/${name}/services/web/deploy`, "POST");
+  await deployImage(name, "web");
+}
+
+async function deployImage(name: string, service: string) {
+  expect((await api(`/projects/${name}/services`, "POST", { name: service })).status).toBe(201);
+  const path = `/projects/${name}/services/${service}`;
+  await api(`${path}/source`, "PUT", { image: `example/${name}-${service}:1` });
+  const deploy = await api<ActionEntry>(`${path}/deploy`, "POST");
   expect((await waitForAction(deploy.body.id)).status).toBe("succeeded");
 }
 
@@ -374,6 +396,130 @@ describe("the watch over a service's image", () => {
     expect((await projectWatch("shop")).open).toMatchObject({ total: 1, excepted: 0 });
   });
 
+  it.each(["overlap", "manual end", "renewal", "same end", "fixed"])(
+    "announces only the last exception ending on a key (%s)",
+    async (scenario) => {
+      await deployedProject("shop", [A]);
+      await scan("shop");
+      const path = "/projects/shop/services/web/vulnerabilities/exceptions";
+      const accept = async (days: number) => {
+        const created = await api<WatchExceptionList>(path, "POST", {
+          advisory: A.id,
+          kind: "accepted_risk",
+          reason: "Not exposed",
+          endsAt: new Date(context.deps.now() + days * DAY_MS).toISOString(),
+        });
+        expect(created.status).toBe(201);
+        return created.body.items[0]?.id;
+      };
+      const first = await accept(3);
+      if (scenario === "renewal") {
+        context.advance(2 * DAY_MS);
+        await signInAgain();
+      }
+      await accept(scenario === "same end" ? 3 : 7);
+      if (scenario === "manual end") {
+        expect((await api(`${path}/${first}`, "DELETE")).status).toBe(200);
+      } else if (scenario === "fixed") {
+        images.set("shop", []);
+        await scan("shop");
+      }
+      sent.length = 0;
+      const announce = () => {
+        for (let pass = 0; pass < 2; pass++) {
+          announceEndedExceptions(context.deps, new Date(context.deps.now()));
+        }
+        return sent.filter((event) => event.name === "vulnerabilityNew");
+      };
+      if (scenario !== "manual end") {
+        context.advance(4 * DAY_MS);
+        await signInAgain();
+      }
+      if (scenario !== "same end") {
+        if (scenario !== "fixed") {
+          expect((await projectWatch("shop")).open).toMatchObject({ total: 0, excepted: 1 });
+        }
+        expect(announce()).toHaveLength(0);
+        context.advance(8 * DAY_MS);
+        await signInAgain();
+      }
+      const expected = scenario === "fixed" ? 0 : 1;
+      expect(announce()).toHaveLength(expected);
+      expect((await projectWatch("shop")).open).toMatchObject({ total: expected, excepted: 0 });
+      expect((await api<WatchExceptionList>("/security/exceptions?state=all")).body.items).toHaveLength(2);
+    },
+  );
+
+  it.each(["still open", "new", "fixed"])(
+    "preserves the sequence after a full retention gap (%s)",
+    async (scenario) => {
+      await deployedProject("shop", []);
+      await scan("shop");
+      await scan("shop");
+      images.set("shop", [A]);
+      await scan("shop");
+      const target = { projectName: "shop", serviceName: "web" };
+      const { db } = context.deps;
+      expect(openFindings(db, target, "image")[0]?.firstSeq).toBe(3);
+      context.advance(31 * DAY_MS);
+      await signInAgain();
+      pruneWatch(db, new Date(context.deps.now() - 30 * DAY_MS));
+      sent.length = 0;
+      images.set("shop", scenario === "new" ? [A, B] : scenario === "fixed" ? [] : [A]);
+      await scan("shop");
+      const gap = await diff("shop");
+      if (scenario === "new") {
+        expect(sent.map((e) => e.name)).toEqual(["vulnerabilityNew"]);
+        expect(sent[0]?.body).toContain(B.id);
+        expect(sent[0]?.body).not.toContain(A.id);
+        expect(names(gap.new)).toEqual(["CVE-B zlib 1.2.11"]);
+      } else if (scenario === "fixed") {
+        expect(sent.map((e) => e.name)).toEqual(["vulnerabilityFixed"]);
+        expect(names(gap.fixed)).toEqual(["CVE-A openssl 3.0.1"]);
+      } else {
+        expect(sent).toEqual([]);
+        expect(gap.new).toEqual([]);
+      }
+      expect(gap.unchanged).toBe(scenario === "fixed" ? 0 : 1);
+      expect(lastResult(db, target, "image")?.seq).toBe(4);
+      expect(await history("shop")).toHaveLength(2);
+    },
+  );
+
+  it("keeps independent baselines across sources, projects and a service move", async () => {
+    await deployedProject("shop", []);
+    await deployedProject("blog", [B]);
+    await scan("shop");
+    await scan("shop");
+    await scan("blog");
+    const target = { projectName: "shop", serviceName: "web" };
+    const { db } = context.deps;
+    recordObservation(context.deps, {
+      target,
+      source: "dependencies",
+      actionId: null,
+      imageId: null,
+      databaseUpdatedAt: null,
+      found: [],
+      partial: false,
+      at: new Date(context.deps.now()),
+    });
+    const stop = await api<ActionEntry>("/projects/shop/services/web/stop", "POST");
+    expect((await waitForAction(stop.body.id)).status).toBe("succeeded");
+    const moved = { projectName: "blog", serviceName: "site" };
+    expect(
+      (await api("/projects/shop/services/web/rename", "POST", { projectName: "blog", name: "site" })).status,
+    ).toBe(200);
+    expect(lastResult(db, moved, "image")?.seq).toBe(2);
+    expect(lastResult(db, moved, "dependencies")?.seq).toBe(1);
+    expect(lastResult(db, target, "image")).toBeUndefined();
+    context.advance(401 * DAY_MS);
+    pruneWatch(db, new Date(context.deps.now() - 400 * DAY_MS));
+    expect(lastResult(db, moved, "image")?.seq).toBe(2);
+    expect(lastResult(db, moved, "dependencies")?.seq).toBe(1);
+    expect(lastResult(db, { ...target, projectName: "blog" }, "image")?.seq).toBe(1);
+  });
+
   it("follows a service to its new name", async () => {
     await deployedProject("shop", [A]);
     await scan("shop");
@@ -466,6 +612,85 @@ describe("surveys", () => {
     expect(blogDone.log).toContain("Another survey is under way");
   });
 
+  it("releases the schedule when a survey is cancelled behind another project", async () => {
+    await deployedProject("shop", [A]);
+    await deployedProject("blog", [B]);
+    await deployedProject("portal", []);
+    await advanceTo(1, 10);
+    held.set("shop", () => undefined);
+    const first = await api<StartedWatchSurvey>("/projects/shop/security/surveys", "POST");
+    await until(() => scansOf("shop").length === 1);
+    const next = await api<StartedWatchSurvey>("/projects/blog/security/surveys", "POST");
+    const { action, survey } = next.body;
+    try {
+      expect((await waitForActionStatus(action.id)).status).toBe("running");
+      await api(`/actions/${action.id}/cancel`, "POST");
+      expect((await waitForAction(action.id)).status).toBe("cancelled");
+      expect(scansOf("blog")).toHaveLength(0);
+      expect(findSurveyById(context.deps.db, survey.id)).toMatchObject({
+        status: "cancelled",
+        finishedAt: expect.any(Date),
+        reason: "Cancelled.",
+      });
+    } finally {
+      held.get("shop")?.();
+    }
+    expect((await waitForAction(first.body.action.id)).status).toBe("succeeded");
+    expect(runningSurveys(context.deps.db)).toEqual([]);
+    await startScheduler().tick();
+    const [scheduled] = runningSurveys(context.deps.db);
+    expect(scheduled?.projectName).toBe("portal");
+    expect((await waitForAction(scheduled?.actionId ?? "")).status).toBe("succeeded");
+    expect(scansOf("portal")).toHaveLength(1);
+  });
+
+  it("settles a survey cancelled in the engine queue before its run starts", async () => {
+    await deployedProject("shop", [A]);
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    for (let i = 0; i < MAX_GLOBAL_CONCURRENCY; i++) {
+      context.deps.actions.enqueue({ type: "test.hold", title: "Hold a slot", run: () => gate });
+    }
+    try {
+      const { action, survey } = (await api<StartedWatchSurvey>("/projects/shop/security/surveys", "POST"))
+        .body;
+      expect((await waitForActionStatus(action.id)).status).toBe("queued");
+      await api(`/actions/${action.id}/cancel`, "POST");
+      expect((await waitForAction(action.id)).status).toBe("cancelled");
+      expect(findSurveyById(context.deps.db, survey.id)?.status).toBe("cancelled");
+      expect(runningSurveys(context.deps.db)).toEqual([]);
+      expect(scansOf("shop")).toHaveLength(0);
+    } finally {
+      release();
+    }
+  });
+
+  it("recovers both a running and a waiting survey after shutdown", async () => {
+    await deployedProject("shop", [A]);
+    await deployedProject("blog", [B]);
+    noteCapacityReading(context.deps, {
+      at: context.deps.now(),
+      memoryPercent: 93,
+      cpuPercent: 10,
+      diskPercent: 40,
+    });
+    const first = await api<StartedWatchSurvey>("/projects/shop/security/surveys", "POST");
+    await until(() => !!findSurveyById(context.deps.db, first.body.survey.id)?.reason);
+    const next = await api<StartedWatchSurvey>("/projects/blog/security/surveys", "POST");
+    expect((await waitForActionStatus(next.body.action.id)).status).toBe("running");
+    await context.runtime.close();
+    const restarted = await context.restart();
+    expect(runningSurveys(restarted.deps.db)).toEqual([]);
+    for (const { body } of [first, next]) {
+      expect(findSurveyById(restarted.deps.db, body.survey.id)).toMatchObject({
+        status: "failed",
+        reason: "The panel stopped during the survey.",
+      });
+    }
+  });
+
   it("say what failed, and alert only on what nobody watched", async () => {
     await deployedProject("shop", [A]);
     failing.add("shop");
@@ -491,6 +716,109 @@ describe("surveys", () => {
 async function waitForActionStatus(id: string) {
   return (await api<ActionEntry>(`/actions/${id}`)).body;
 }
+
+describe("memory between targets", () => {
+  function memory(memoryPercent: number | null) {
+    noteCapacityReading(context.deps, {
+      at: context.deps.now(),
+      memoryPercent,
+      cpuPercent: 10,
+      diskPercent: 40,
+    });
+  }
+
+  it("checks a direct scan at the configured threshold, ignoring missing and stale readings", async () => {
+    await deployedProject("shop", [A]);
+    memory(79);
+    expect((await scan("shop")).status).toBe("succeeded");
+    for (const percent of [80, 81, 95]) {
+      memory(percent);
+      expect(await scan("shop")).toMatchObject({
+        status: "failed",
+        error: expect.stringContaining(`${percent}%`),
+      });
+    }
+    expect(scansOf("shop")).toHaveLength(1);
+    saveCapacityGate(context.deps, { ...readCapacityGate(context.deps), memoryPercent: 70 }, undefined);
+    memory(70);
+    expect((await scan("shop")).status).toBe("failed");
+    context.advance(READING_FRESH_MS + 1);
+    expect((await scan("shop")).status).toBe("succeeded");
+    memory(null);
+    expect((await scan("shop")).status).toBe("succeeded");
+  });
+
+  it("rechecks memory after waiting for the scanner", async () => {
+    await deployedProject("shop", [A]);
+    await deployedProject("blog", [B]);
+    held.set("shop", () => undefined);
+    const first = scan("shop");
+    await until(() => scansOf("shop").length === 1);
+    const next = await api<ActionEntry>("/projects/blog/services/web/vulnerabilities", "POST");
+    await vi.waitFor(async () => {
+      const detail = await api<{ log: string }>(`/actions/${next.body.id}`);
+      expect(detail.body.log).toContain("Waiting for another scan");
+    });
+    memory(93);
+    held.get("shop")?.();
+    expect((await first).status).toBe("succeeded");
+    expect((await waitForAction(next.body.id)).status).toBe("failed");
+    expect(scansOf("blog")).toHaveLength(0);
+  });
+
+  it.each(["manual", "schedule", "catch_up", "cancel", "timeout"] as const)(
+    "holds the next target without restarting the first (%s)",
+    async (mode) => {
+      await deployedProject("shop", [A]);
+      await deployImage("shop", "worker");
+      await deployImage("shop", "www");
+      await advanceTo(4, 59);
+      memory(65);
+      held.set("shop", () => undefined);
+      const trigger = mode === "cancel" || mode === "timeout" ? "manual" : mode;
+      const { survey, action } = enqueueSurvey(context.deps, "shop", trigger);
+      const row = () => findSurveyById(context.deps.db, survey.id);
+      await until(() => scansOf("shop").length === 1);
+      const high = mode === "manual" ? 80 : 93;
+      memory(high);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        held.get("shop")?.();
+        held.delete("shop");
+        await until(() => !!row()?.reason || scansOf("shop").length > 1 || row()?.status !== "running");
+        expect(row()?.reason).toContain(`${high}%`);
+        expect(scansOf("shop")).toHaveLength(1);
+        expect(row()?.targets[0]).toMatchObject({ serviceName: "web", status: "done" });
+        if (mode === "cancel") {
+          context.deps.actions.cancel(action.id);
+        } else {
+          context.advance(mode === "timeout" ? ROOM_WAIT_MS : 60_000);
+          memory(mode === "timeout" ? 93 : 70);
+          await vi.advanceTimersByTimeAsync(30_000);
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+      const finished = await waitForAction(action.id);
+      expect(row()?.counts.high).toBe(mode === "cancel" || mode === "timeout" ? 1 : 3);
+      if (mode === "cancel" || mode === "timeout") {
+        const status = mode === "cancel" ? "cancelled" : "failed";
+        expect(finished.status).toBe(status);
+        expect(row()?.status).toBe(status);
+        expect(scansOf("shop")).toHaveLength(1);
+        if (mode === "timeout") {
+          expect(row()?.reason).toContain("30 minutes");
+          expect(row()?.targets.map((t) => t.status)).toEqual(["done", "skipped", "skipped"]);
+        }
+      } else {
+        expect(finished.status).toBe("succeeded");
+        expect(row()?.reason).toBeNull();
+        expect(row()?.targets.map((t) => t.serviceName)).toEqual(["web", "worker", "www"]);
+        expect(scansOf("shop")).toHaveLength(3);
+      }
+    },
+  );
+});
 
 describe("the schedule", () => {
   it("surveys each watched project in the window, and leaves out the ephemeral and the unwatched", async () => {

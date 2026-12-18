@@ -3,12 +3,12 @@ import type { ActionContext, ActionRow } from "../../core/actions";
 import type { AppDeps } from "../../core/context";
 import { Lane } from "../../core/lane";
 import { findAction } from "../actions/repo";
-import { capacityGateState } from "../project-expiry/capacity";
 import { enqueueWatchCheck } from "../service-tabs/box-dependencies/service";
 import { enqueueScan } from "../service-tabs/vulnerabilities/service";
 import { reachesServer } from "../services/reach";
 import { listServiceRecords, type ServiceRecord } from "../services/repo";
 import { requireProject, type ServiceTarget } from "../services/service";
+import { memoryRefusal } from "./capacity";
 import { watchId } from "./keys";
 import {
   findResultByAction,
@@ -22,7 +22,7 @@ import {
 } from "./repo";
 
 export const SURVEY_ACTION_TYPE = "security.survey";
-/** A survey somebody asked for waits this long for the server's memory to ease, then gives up. */
+/** Maximum time to wait for memory before a target. */
 export const ROOM_WAIT_MS = 30 * 60_000;
 const PANEL_STOPPED = "The panel stopped during the survey.";
 const ROOM_POLL_MS = 30_000;
@@ -40,19 +40,6 @@ const laneOf = (deps: AppDeps): Lane => {
   }
   return lane;
 };
-
-/**
- * Why heavy work should wait now: the server's memory at or above the capacity limit. A figure that
- * nobody could read holds nothing back.
- */
-export function memoryRefusal(deps: AppDeps): string | null {
-  const { settings, readings } = capacityGateState(deps);
-  const percent = readings.memoryPercent;
-  if (percent === null || percent < settings.memoryPercent) {
-    return null;
-  }
-  return `The server's memory is at ${Math.round(percent)}% (limit ${settings.memoryPercent}%).`;
-}
 
 export interface PlannedTarget {
   serviceName: string;
@@ -97,6 +84,7 @@ export function plannedTargets(records: readonly ServiceRecord[]): PlannedTarget
 /** Resolves once the Action is over, however it ended. */
 function waitForAction(deps: AppDeps, id: string, signal: AbortSignal): Promise<ActionRow> {
   return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
     const settle = (row: ActionRow) => {
       unsubscribe();
       signal.removeEventListener("abort", abort);
@@ -132,6 +120,8 @@ const sleep = (ms: number, signal: AbortSignal) =>
     signal.addEventListener("abort", stop, { once: true });
   });
 
+class CapacityTimeout extends Error {}
+
 async function waitForRoom(
   deps: AppDeps,
   ctx: ActionContext,
@@ -140,17 +130,20 @@ async function waitForRoom(
   const until = deps.now() + ROOM_WAIT_MS;
   let said = false;
   for (;;) {
+    ctx.signal.throwIfAborted();
     const refusal = memoryRefusal(deps);
     if (refusal === null) {
       if (said) {
         waiting(null);
+        ctx.phase("survey");
       }
       return;
     }
     if (deps.now() >= until) {
-      throw new Error(`${refusal} The survey waited ${ROOM_WAIT_MS / 60_000} minutes and gave up.`);
+      throw new CapacityTimeout(`${refusal} The survey waited ${ROOM_WAIT_MS / 60_000} minutes and gave up.`);
     }
     if (!said) {
+      ctx.phase("survey-room");
       ctx.log(`${refusal} The survey waits until it eases.`);
       said = true;
     }
@@ -232,27 +225,11 @@ async function runSurvey(deps: AppDeps, surveyId: string, ctx: ActionContext): P
         throw new Error("This survey is no longer known.");
       }
       const targets: WatchSurveyTarget[] = [];
-      const counts = { ...ZERO };
-      let fresh = 0;
-      let fixed = 0;
-      try {
-        ctx.phase("survey-room");
-        if (survey.trigger === "manual") {
-          await waitForRoom(deps, ctx, (reason) => updateSurvey(deps.db, surveyId, { reason }));
-        }
-        ctx.phase("survey");
-        requireProject(deps, survey.projectName);
-        const planned = plannedTargets(listServiceRecords(deps.db, survey.projectName));
-        ctx.log(
-          planned.length === 0
-            ? `${survey.projectName} has no service to look at.`
-            : `${planned.length} ${planned.length === 1 ? "service" : "services"} to look at, one after the other.`,
-        );
-        for (const item of planned) {
-          const outcome = await surveyTarget(deps, ctx, survey, item);
-          targets.push(outcome);
-          updateSurvey(deps.db, surveyId, { targets });
-        }
+      let planned: PlannedTarget[] = [];
+      const totals = () => {
+        const counts = { ...ZERO };
+        let fresh = 0;
+        let fixed = 0;
         for (const result of resultsOfSurvey(deps.db, surveyId)) {
           for (const severity of Object.keys(counts) as (keyof VulnerabilityCounts)[]) {
             counts[severity] += result.counts[severity];
@@ -260,7 +237,39 @@ async function runSurvey(deps: AppDeps, surveyId: string, ctx: ActionContext): P
           fresh += result.newCount;
           fixed += result.fixedCount;
         }
+        return { counts, newCount: fresh, fixedCount: fixed };
+      };
+      try {
+        ctx.phase("survey");
+        requireProject(deps, survey.projectName);
+        planned = plannedTargets(listServiceRecords(deps.db, survey.projectName));
+        ctx.log(
+          planned.length === 0
+            ? `${survey.projectName} has no service to look at.`
+            : `${planned.length} ${planned.length === 1 ? "service" : "services"} to look at, one after the other.`,
+        );
+        for (const item of planned) {
+          ctx.signal.throwIfAborted();
+          if (item.skip === null) {
+            await waitForRoom(deps, ctx, (reason) => updateSurvey(deps.db, surveyId, { reason }));
+          }
+          const outcome = await surveyTarget(deps, ctx, survey, item);
+          targets.push(outcome);
+          updateSurvey(deps.db, surveyId, { targets });
+        }
       } catch (error) {
+        if (error instanceof CapacityTimeout) {
+          for (const { serviceName, source, skip } of planned.slice(targets.length)) {
+            targets.push({
+              serviceName,
+              source,
+              actionId: null,
+              resultId: null,
+              status: "skipped",
+              reason: skip ?? error.message,
+            });
+          }
+        }
         // A panel that stops ends its Actions as failed, not cancelled: nobody asked for it to stop.
         const stopped = ctx.signal.aborted && deps.actions.isStopping();
         const cancelled = ctx.signal.aborted && !stopped;
@@ -274,13 +283,12 @@ async function runSurvey(deps: AppDeps, surveyId: string, ctx: ActionContext): P
                 ? error.message
                 : String(error),
           targets,
-          counts,
-          newCount: fresh,
-          fixedCount: fixed,
+          ...totals(),
           finishedAt: new Date(deps.now()),
         });
         throw error;
       }
+      const summary = totals();
       const failed = targets.filter((item) => item.status === "failed");
       updateSurvey(deps.db, surveyId, {
         status: failed.length === 0 ? "done" : "failed",
@@ -289,13 +297,11 @@ async function runSurvey(deps: AppDeps, surveyId: string, ctx: ActionContext): P
             ? null
             : `${failed.map((item) => item.serviceName).join(", ")}: ${failed.length === 1 ? "it" : "they"} could not be looked at.`,
         targets,
-        counts,
-        newCount: fresh,
-        fixedCount: fixed,
+        ...summary,
         finishedAt: new Date(deps.now()),
       });
       ctx.log(
-        `Survey done: ${fresh} new, ${fixed} fixed, ${targets.filter((item) => item.status === "done").length} of ${targets.length} looked at.`,
+        `Survey done: ${summary.newCount} new, ${summary.fixedCount} fixed, ${targets.filter((item) => item.status === "done").length} of ${targets.length} looked at.`,
       );
       if (failed.length > 0) {
         throw new Error(`${failed.map((item) => item.serviceName).join(", ")} could not be looked at.`);
@@ -348,19 +354,27 @@ export function enqueueSurvey(
 }
 
 /**
- * Surveys left `running` by a panel that stopped: their Action ended with it, so they did too. Done at
- * boot, before anything new starts.
+ * Cancellation in the engine queue or while waiting for the lane never reaches the survey body.
+ * Only settle a still-running survey. At boot and before scheduling, also catch missed completions.
  */
-export function settleInterruptedSurveys(deps: AppDeps): void {
+export function settleInterruptedSurveys(deps: AppDeps, finished?: ActionRow): void {
   for (const survey of runningSurveys(deps.db)) {
-    const action = survey.actionId === null ? undefined : findAction(deps.db, survey.actionId);
-    if (action !== undefined && (action.status === "queued" || action.status === "running")) {
+    if (finished && survey.actionId !== finished.id) {
       continue;
     }
+    const action = finished ?? (survey.actionId === null ? undefined : findAction(deps.db, survey.actionId));
+    if (action && !FINISHED.has(action.status)) {
+      continue;
+    }
+    const cancelled = action?.status === "cancelled";
+    const reason =
+      !finished || deps.actions.isStopping()
+        ? PANEL_STOPPED
+        : (action?.error ?? "The Action ended without recording the survey outcome.");
     updateSurvey(deps.db, survey.id, {
-      status: "failed",
-      reason: PANEL_STOPPED,
-      finishedAt: new Date(deps.now()),
+      status: cancelled ? "cancelled" : "failed",
+      reason: cancelled ? "Cancelled." : reason,
+      finishedAt: action?.finishedAt ?? new Date(deps.now()),
     });
   }
 }

@@ -5,9 +5,10 @@ import { CHECK_ACTION_TYPE } from "../service-tabs/box-dependencies/service";
 import { listDueSchedules } from "../service-tabs/scripts/repo";
 import { SCRIPT_ACTION_TYPE } from "../service-tabs/scripts/run";
 import { SCAN_ACTION_TYPE } from "../service-tabs/vulnerabilities/service";
-import { atLeast, type FoundVulnerability } from "./keys";
+import { atLeast, exceptionKey, type FoundVulnerability } from "./keys";
 import type { Recorded } from "./record";
 import {
+  type ExceptionRow,
   exceptionsInForce,
   exceptionsToAnnounce,
   markAnnounced,
@@ -85,9 +86,33 @@ export function announceRecorded(deps: AppDeps, recorded: Recorded): void {
  * it is still there, it is announced as new, once.
  */
 export function announceEndedExceptions(deps: AppDeps, now: Date): void {
+  const due = exceptionsToAnnounce(deps.db, now);
+  if (due.length === 0) {
+    return;
+  }
   const settings = readWatchSettings(deps.db);
-  for (const exception of exceptionsToAnnounce(deps.db, now)) {
-    markAnnounced(deps.db, exception.id, now);
+  const keyOf = (row: ExceptionRow) => exceptionKey(row.projectName, row.serviceName, row.key);
+  const end = (row: ExceptionRow) => (row.endedAt ?? row.endsAt).getTime();
+  const covered = new Set(exceptionsInForce(deps.db, now).map(keyOf));
+  // A renewal can overlap the old exception. Consume every expiry, but announce only the last
+  // one per service and finding, with a stable choice when several ended together.
+  const latest = new Map<string, ExceptionRow>();
+  for (const row of due) {
+    const key = keyOf(row);
+    const last = latest.get(key);
+    if (!last || end(row) > end(last) || (end(row) === end(last) && row.id > last.id)) {
+      latest.set(key, row);
+    }
+  }
+  deps.db.transaction((tx) => {
+    for (const row of due) {
+      markAnnounced(tx, row.id, now);
+    }
+  });
+  for (const [key, exception] of latest) {
+    if (covered.has(key)) {
+      continue;
+    }
     const target = { projectName: exception.projectName, serviceName: exception.serviceName };
     const finding = openFindings(deps.db, target, exception.source).find((row) => row.key === exception.key);
     if (finding === undefined || !atLeast(finding.severity, settings.alertSeverity)) {

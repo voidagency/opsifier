@@ -16,6 +16,7 @@ import {
   TEST_ORIGIN,
   type TestContext,
 } from "../../../testing/harness";
+import { noteCapacityReading } from "../../project-expiry/capacity";
 import { findService, saveServiceSpec } from "../../services/repo";
 import { findProjects } from "./projects";
 
@@ -81,6 +82,17 @@ afterEach(async () => {
 });
 
 describe("checking the dependencies of a box", () => {
+  it("does not start a direct check under memory pressure", async () => {
+    await deploy();
+    noteCapacityReading(context.deps, {
+      at: context.deps.now(),
+      memoryPercent: 95,
+      cpuPercent: 10,
+      diskPercent: 40,
+    });
+    expect(await check()).toMatchObject({ status: "failed", error: expect.stringContaining("95%") });
+  });
+
   it("asks nothing of a box that does not run, and says why", async () => {
     expect(await state()).toEqual({ unavailable: "not_deployed", report: null, lastUpdate: null });
     const refused = await api(`${DEPENDENCIES}/check`, "POST");

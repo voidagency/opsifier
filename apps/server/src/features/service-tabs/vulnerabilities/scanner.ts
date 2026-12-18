@@ -8,6 +8,7 @@ import { bindMountOption } from "../../../core/docker/bind-mount";
 import { HELPER_LABEL } from "../../../core/docker/driver";
 import { Lane } from "../../../core/lane";
 import { type ToolResult, ToolTimeoutError } from "../../../core/tools";
+import { assertScanCapacity } from "../../security-watch/capacity";
 import { formatSize, helperImage, readPanelDisk } from "../../server/disk";
 import { dockerCliEnv } from "../source/build/environment";
 import { simulatedReport } from "./simulated";
@@ -538,6 +539,7 @@ export async function scanImage(deps: AppDeps, ctx: ActionContext, target: ScanT
     ctx.signal,
     () => ctx.log("Waiting for another scan on this panel to finish."),
     async () => {
+      assertScanCapacity(deps);
       const helper = (await helperImage(deps)) ?? (simulated ? SIMULATED_HELPER : null);
       if (helper === null) {
         throw new Error(

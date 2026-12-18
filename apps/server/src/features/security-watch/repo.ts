@@ -4,7 +4,8 @@ import {
   type WatchSource,
   watchSettings,
 } from "@opsifier/contract";
-import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, or, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gt, inArray, isNull, lt, lte, or, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import type { DbHandle } from "../../core/db";
 import {
   securityExceptions,
@@ -382,7 +383,23 @@ export function markAnnounced(db: DbHandle, id: string, at: Date): void {
  * exceptions that ended before then. What is still there now always stays.
  */
 export function pruneWatch(db: DbHandle, before: Date): void {
-  db.delete(securityResults).where(lt(securityResults.createdAt, before)).run();
+  // Even after a long pause, keep one baseline per target. The sequence numbers on open
+  // findings must still refer to the same history when the next observation arrives.
+  const newer = alias(securityResults, "newer");
+  const superseded = db
+    .select({ id: newer.id })
+    .from(newer)
+    .where(
+      and(
+        eq(newer.projectName, securityResults.projectName),
+        eq(newer.serviceName, securityResults.serviceName),
+        eq(newer.source, securityResults.source),
+        gt(newer.seq, securityResults.seq),
+      ),
+    );
+  db.delete(securityResults)
+    .where(and(lt(securityResults.createdAt, before), exists(superseded)))
+    .run();
   db.delete(securitySurveys).where(lt(securitySurveys.startedAt, before)).run();
   db.delete(securityFindings).where(lt(securityFindings.goneAt, before)).run();
   db.delete(securityExceptions)

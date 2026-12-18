@@ -13,6 +13,7 @@ import { holdToRequester, requireHostAccessNow } from "../../access/guard";
 import type { Access } from "../../access/rules";
 import { boxUnavailable, requireRunningBox } from "../../box/availability";
 import { requireBox } from "../../box/service";
+import { assertScanCapacity } from "../../security-watch/capacity";
 import { reachesServer } from "../../services/reach";
 import type { ServiceTarget } from "../../services/service";
 import { checkWorkspace } from "./check";
@@ -58,6 +59,7 @@ export async function enqueueCheck(
   const assertStillAllowed = holdToRequester(deps, access, target);
   const run: ActionRun = async (ctx) => {
     await assertStillAllowed();
+    assertScanCapacity(deps);
     await runCheck(deps, target, ctx);
   };
   return deps.actions.enqueue({
@@ -83,7 +85,10 @@ export async function enqueueWatchCheck(deps: AppDeps, target: ServiceTarget): P
     );
   }
   await requireRunningBox(deps, target, record);
-  const run: ActionRun = (ctx) => runCheck(deps, target, ctx);
+  const run: ActionRun = (ctx) => {
+    assertScanCapacity(deps);
+    return runCheck(deps, target, ctx);
+  };
   return deps.actions.enqueue({
     type: CHECK_ACTION_TYPE,
     title: `Check the dependencies of ${target.projectName}/${target.serviceName}`,

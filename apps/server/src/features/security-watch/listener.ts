@@ -8,6 +8,7 @@ import { SCAN_ACTION_TYPE } from "../service-tabs/vulnerabilities/service";
 import { announceRecorded, failureEventOf } from "./events";
 import { fromDependencyReport, fromImageFindings } from "./keys";
 import { type Observation, recordObservation } from "./record";
+import { SURVEY_ACTION_TYPE, settleInterruptedSurveys } from "./survey";
 
 /** What a finished scan or check left, as the watch reads it. Null when it left nothing to read. */
 export function observationOf(deps: Pick<AppDeps, "db">, row: ActionRow): Observation | null {
@@ -60,6 +61,10 @@ export function observationOf(deps: Pick<AppDeps, "db">, row: ActionRow): Observ
 export function watchFinishedActions(deps: AppDeps): () => void {
   return deps.actions.onFinished((row) => {
     try {
+      if (row.type === SURVEY_ACTION_TYPE) {
+        settleInterruptedSurveys(deps, row);
+        return;
+      }
       const failure = failureEventOf(row);
       if (failure !== null) {
         emitEvent(deps, failure);

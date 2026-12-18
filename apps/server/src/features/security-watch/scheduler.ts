@@ -1,6 +1,7 @@
 import type { WatchSettings } from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
 import { listProjects } from "../projects/repo";
+import { memoryRefusal } from "./capacity";
 import { announceEndedExceptions, announceMissedSurvey } from "./events";
 import {
   insertSurvey,
@@ -12,7 +13,7 @@ import {
   watchedFlags,
   watchSince,
 } from "./repo";
-import { enqueueSurvey, memoryRefusal } from "./survey";
+import { enqueueSurvey, settleInterruptedSurveys } from "./survey";
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -158,6 +159,7 @@ export class WatchScheduler {
     watchSince(db, new Date(this.bootedAt));
     this.prune(now, settings);
     announceEndedExceptions(this.deps, new Date(now));
+    settleInterruptedSurveys(this.deps);
     this.recordMissed(now, settings);
     if (!settings.enabled) {
       this.heldBack = null;
