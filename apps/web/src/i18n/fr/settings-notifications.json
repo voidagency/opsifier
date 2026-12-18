@@ -55,6 +55,7 @@
     "dockerCleanup": "Nettoyages Docker",
     "updateAvailable": "Mise à jour disponible",
     "projectExpiry": "Projet éphémère bientôt expiré ou supprimé",
+    "testsFailed": "Pages en erreur après un déploiement",
     "diskUsage": "Espace disque",
     "minPercent": "Au-delà de (%)",
     "cron": "Vérification",

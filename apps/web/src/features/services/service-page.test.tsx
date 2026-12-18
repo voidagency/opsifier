@@ -178,7 +178,7 @@ describe("what the header says about what is running", () => {
 });
 
 describe("the service page", () => {
-  it("reaches all thirteen tabs by URL, each with its own segment", async () => {
+  it("reaches all fourteen tabs by URL, each with its own segment", async () => {
     expect(serviceTabs.map((tab) => tab.key)).toEqual([
       "overview",
       "source",
@@ -189,6 +189,7 @@ describe("the service page", () => {
       "scripts",
       "security",
       "vulnerabilities",
+      "tests",
       "resources",
       "maintenance",
       "storage",
@@ -453,6 +454,7 @@ const tabLabels: Record<string, string> = {
   scripts: "Scripts",
   security: "Security",
   vulnerabilities: "Vulnerabilities",
+  tests: "Tests",
   resources: "Resources",
   maintenance: "Maintenance",
   storage: "Storage",

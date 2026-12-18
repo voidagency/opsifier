@@ -25,7 +25,14 @@ export function durationText(from: string | null, to: string | null): string {
   if (from === null || to === null) {
     return "-";
   }
-  const seconds = Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 1000));
+  return secondsText(Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 1000)));
+}
+
+/** The same for a length of time, which can be shorter than a second. */
+export const elapsedText = (ms: number): string =>
+  ms < 1000 ? `${Math.round(ms)}ms` : secondsText(Math.round(ms / 1000));
+
+function secondsText(seconds: number): string {
   const two = (value: number) => String(value).padStart(2, "0");
   if (seconds < 60) {
     return `${seconds}s`;
@@ -130,21 +137,21 @@ export const workText = (t: Translate, title: string, target: string): string =>
   title.split(/[\s,:]+/).includes(target) ? title : t("work.on", { title, target });
 
 /**
- * Follows an action until it ends, its output printed as it comes when a person is watching. A failure
- * ends the command with exit code 1. Interrupting stops the waiting only: the action goes on.
+ * Follows an action until it ends, whichever way it does, its output printed as it comes when a person is
+ * watching. Interrupting stops the waiting only: the action goes on.
  */
-export async function waitForAction(
+export async function followAction(
   context: CommandContext,
   started: ActionEntry,
   target: string,
-): Promise<CommandResult> {
+): Promise<ActionDetail> {
   const { t } = context;
   if (context.mode === "text") {
     const work = workText(t, started.title, target);
     context.print(context.styles.dim(t("wait.following", { work, action: started.id })));
   }
   let shown = "";
-  const detail: ActionDetail = await pollUntil(
+  const finished: ActionDetail = await pollUntil(
     context,
     started.id,
     (signal) => context.api.action(started.id, signal),
@@ -158,7 +165,12 @@ export async function waitForAction(
   if (shown !== "" && !shown.endsWith("\n")) {
     context.write("\n");
   }
-  const finished = detail;
+  return finished;
+}
+
+/** How an action that has ended ends the command: with exit code 1 unless it succeeded. */
+export function endedAction(context: CommandContext, finished: ActionDetail, target: string): CommandResult {
+  const { t } = context;
   const work = workText(t, finished.title, target);
   const duration = durationText(finished.startedAt, finished.finishedAt);
   if (finished.status === "succeeded") {
@@ -179,3 +191,10 @@ export async function waitForAction(
     }),
   );
 }
+
+/** Follows an action to its end. A failure ends the command with exit code 1. */
+export const waitForAction = async (
+  context: CommandContext,
+  started: ActionEntry,
+  target: string,
+): Promise<CommandResult> => endedAction(context, await followAction(context, started, target), target);

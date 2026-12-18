@@ -1,8 +1,10 @@
 import type { Locale } from "@opsifier/client";
+import { testsEn, testsFr } from "./messages-tests";
 import { workspaceEn, workspaceFr } from "./messages-workspace";
 
 const en = {
   ...workspaceEn,
+  ...testsEn,
   "help.title":
     "opsifier: the command line for an Opsifier panel. Every command is a call to the panel's API.",
   "help.usage": "Usage: opsifier <command> [arguments] [options]",
@@ -464,6 +466,7 @@ export type MessageKey = keyof typeof en;
 
 const fr: Record<MessageKey, string> = {
   ...workspaceFr,
+  ...testsFr,
   "help.title":
     "opsifier : la ligne de commande d'un panneau Opsifier. Chaque commande est un appel à l'API du panneau.",
   "help.usage": "Utilisation : opsifier <commande> [arguments] [options]",

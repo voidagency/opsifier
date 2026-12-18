@@ -7,8 +7,8 @@ import { assertCliFeature, assertEngineSupported } from "../../../../core/docker
 import { ToolNotFoundError, ToolTimeoutError } from "../../../../core/tools";
 import { getGithubToken } from "../../../github/service";
 import { knownHostLines } from "../../../known-hosts/service";
+import { rememberBuildCache, snapshotBuildCache } from "../../../server/build-cache";
 import { helperImage } from "../../../server/disk";
-import { rememberBuildCache, snapshotBuildCache } from "../../../server/docker-admin";
 import { resolveEnvPairs } from "../../../services/compile/env";
 import { builtImageName } from "../../../services/compile/names";
 import { BUILD_SECRET_CONTEXT, envNames, openEnv } from "../../../services/env-store";

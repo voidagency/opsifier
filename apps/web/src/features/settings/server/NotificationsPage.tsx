@@ -321,7 +321,9 @@ function ChannelDialog({
 
         <fieldset className="grid gap-2 border-t pt-4">
           <legend className="text-sm font-medium">{t("events.title")}</legend>
-          {(["deploy", "backup", "dockerCleanup", "updateAvailable", "projectExpiry"] as const).map((key) => (
+          {(
+            ["deploy", "backup", "dockerCleanup", "updateAvailable", "projectExpiry", "testsFailed"] as const
+          ).map((key) => (
             <Checkbox
               key={key}
               label={t(`events.${key}`)}

@@ -19,6 +19,7 @@ const tabPictograms: Readonly<Record<string, PictogramName>> = {
   scripts: "console",
   security: "access",
   vulnerabilities: "vulnerability",
+  tests: "test",
   resources: "cpu",
   maintenance: "maintenance",
   storage: "volume",

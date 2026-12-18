@@ -20,6 +20,7 @@
     "scripts": "Scripts",
     "security": "Security",
     "vulnerabilities": "Vulnerabilities",
+    "tests": "Tests",
     "resources": "Resources",
     "maintenance": "Maintenance",
     "storage": "Storage",

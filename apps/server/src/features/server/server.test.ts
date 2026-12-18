@@ -32,6 +32,7 @@ import {
   type TestContext,
 } from "../../testing/harness";
 import { saveAddress } from "../opsifier-address/repo";
+import { testImageName } from "../service-tabs/site-tests/image";
 import { putSetting, SERVICE_DOMAIN_KEY } from "../system/repo";
 import { SERVER_IP_KEY } from "../system/service";
 import { finishInterruptedReboots, REBOOT_SCRIPT } from "./host";
@@ -61,9 +62,9 @@ async function createService(project = "shop", service = "web") {
   await api("POST", `/api/v1/projects/${project}/services`, { name: service });
 }
 
-async function waitForAction(id: string): Promise<ActionEntry> {
+async function waitForAction(id: string): Promise<ActionEntry & { log: string }> {
   for (let attempt = 0; attempt < 200; attempt += 1) {
-    const result = await api<ActionEntry>("GET", `/api/v1/actions/${id}`);
+    const result = await api<ActionEntry & { log: string }>("GET", `/api/v1/actions/${id}`);
     if (result.body.status !== "queued" && result.body.status !== "running") {
       return result.body;
     }
@@ -743,6 +744,29 @@ describe("docker cleanups", () => {
     expect(preview.body.reclaimableBytes).toBe(1024 * 1024);
   });
 
+  it("keeps the newest test browser while some service has its pages checked after deployments", async () => {
+    await createService();
+    const settings = (afterDeploy: boolean) =>
+      api("PUT", "/api/v1/projects/shop/services/web/tests/settings", {
+        paths: ["/"],
+        suiteFolder: null,
+        afterDeploy,
+      });
+    const browser = (version: string) =>
+      image(`sha256:${version}`, [testImageName(version)], { "opsifier.tests": version });
+    context.docker.images.push(browser("1.60.0"), browser("1.66.0"), browser("1.9.0"));
+    const preview = async () =>
+      (await api<CleanupPreview>("GET", "/api/v1/server/docker/cleanup/images")).body;
+
+    expect((await settings(true)).status).toBe(200);
+    expect((await preview()).retained).toEqual([{ label: testImageName("1.66.0"), reason: "rollback" }]);
+    expect((await preview()).items.map(({ label }) => label)).toEqual(["1.60.0", "1.9.0"].map(testImageName));
+
+    await settings(false);
+    expect((await preview()).retained).toEqual([]);
+    expect((await preview()).items).toHaveLength(3);
+  });
+
   it("removes only what was selected and is still eligible", async () => {
     context.docker.images.push(
       image("sha256:a", ["opsifier/shop/web:latest"]),
@@ -779,12 +803,13 @@ describe("docker cleanups", () => {
     expect(preview.body.items.map((item) => item.id)).toEqual(["image:sha256:old"]);
   });
 
-  const cacheRecord = (id: string, sizeBytes = 1, inUse = false) => ({
+  const cacheRecord = (id: string, sizeBytes = 1, inUse = false, createdAt: string | null = null) => ({
     id,
     sizeBytes,
     inUse,
     shared: false,
     description: "layer",
+    createdAt,
     lastUsedAt: null,
   });
 
@@ -834,6 +859,48 @@ describe("docker cleanups", () => {
     });
     await waitForAction(run.body.id);
     expect(context.docker.disk.buildCache.map((record) => record.id)).toEqual(["foreign", "busy"]);
+  });
+
+  /** Cleans everything the panel offers of the build cache, in one go. */
+  async function cleanBuildCache() {
+    const { body } = await api<CleanupPreview>("GET", "/api/v1/server/docker/cleanup/builder");
+    return api<ActionEntry>("POST", "/api/v1/server/docker/cleanup/builder", {
+      confirm: "builder",
+      items: body.items.map(({ id }) => id),
+    });
+  }
+
+  it("removes layers built on each other in one go, whatever order Docker lists them in", async () => {
+    const at = (second: number) => `2026-12-16T18:41:5${second}.230000000Z`;
+    context.docker.builtOn.set("second", "first").set("third", "second");
+    await buildLeaving([
+      cacheRecord("first", 1, false, at(1)),
+      cacheRecord("third", 4, false, at(3)),
+      cacheRecord("second", 2, false, at(2)),
+    ]);
+
+    const run = await cleanBuildCache();
+    const { status, log } = await waitForAction(run.body.id);
+
+    expect(status).toBe("succeeded");
+    expect(log).toContain("Done: 3 of 3 items removed");
+    expect(context.docker.disk.buildCache).toEqual([]);
+  });
+
+  it("does not count as removed a layer that something else is built on", async () => {
+    await buildLeaving([cacheRecord("ours")]);
+    context.docker.disk = {
+      ...context.docker.disk,
+      buildCache: [...context.docker.disk.buildCache, cacheRecord("foreign")],
+    };
+    context.docker.builtOn.set("foreign", "ours");
+
+    const run = await cleanBuildCache();
+    const { log } = await waitForAction(run.body.id);
+
+    expect(log).toContain("Left layer in place: another layer is built on it");
+    expect(log).toContain("Done: 0 of 1 item removed");
+    expect(context.docker.disk.buildCache.map((record) => record.id)).toEqual(["ours", "foreign"]);
   });
 
   it("refuses to remove a build cache record the panel did not create, even if asked by name", async () => {

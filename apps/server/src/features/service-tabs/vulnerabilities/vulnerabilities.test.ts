@@ -258,6 +258,80 @@ describe("the vulnerabilities tab", () => {
     expect(downloads()).toHaveLength(2);
   });
 
+  it("tries the next source of the database whatever stopped the one before", async () => {
+    await deploy();
+    tools().handler = (request) => {
+      if (!(isTrivy(request) && request.args.includes("--download-db-only"))) {
+        return undefined;
+      }
+      if (valueAfter(request.args, "--db-repository") === "mirror.gcr.io/aquasec/trivy-db:2") {
+        return {
+          exitCode: 1,
+          tail: [
+            "2026-12-18T19:03:11Z\tFATAL\tFatal error\trun error: init error: DB error: failed to download vulnerability DB: OCI repository error: 1 error occurred:",
+            '\t* Get "https://mirror.gcr.io/v2/": dial tcp [2a00:1450:4001:c21::52]:443: connect: network is unreachable',
+          ],
+        };
+      }
+      const file = join(valueAfter(request.args, "--cache-dir"), "db", "metadata.json");
+      mkdirSync(dirname(file), { recursive: true });
+      const now = new Date(context.deps.now()).toISOString();
+      writeFileSync(file, JSON.stringify({ Version: 2, UpdatedAt: now, DownloadedAt: now }));
+      return { exitCode: 0, tail: [] };
+    };
+
+    const action = await scan();
+
+    expect(action.status).toBe("succeeded");
+    expect(downloads().map((request) => valueAfter(request.args, "--db-repository"))).toEqual([
+      "mirror.gcr.io/aquasec/trivy-db:2",
+      "ghcr.io/aquasecurity/trivy-db:2",
+    ]);
+    // One source per run: Trivy given both stops at the first that can't be reached.
+    for (const request of downloads()) {
+      expect(request.args.filter((arg) => arg === "--db-repository")).toHaveLength(1);
+    }
+    expect(action.log).toContain("network is unreachable). Trying ghcr.io/aquasecurity/trivy-db:2.");
+    expect((await state()).database.downloadedAt).not.toBeNull();
+  });
+
+  it("fetches the database on a network of the scanner's own, IPv4 only, made when it is missing", async () => {
+    await deploy();
+    let networks = 0;
+    tools().handler = (request) => {
+      if (request.command !== "docker" || request.args[0] !== "network") {
+        return undefined;
+      }
+      if (request.args[1] === "inspect") {
+        return { exitCode: networks > 0 ? 0 : 1, tail: [] };
+      }
+      networks += 1;
+      return { exitCode: 0, tail: [] };
+    };
+
+    await scan();
+
+    const created = tools()
+      .callsTo("docker")
+      .filter((request) => request.args[0] === "network" && request.args[1] === "create");
+    expect(created).toHaveLength(1);
+    expect(created[0]?.args).toEqual(
+      expect.arrayContaining([
+        "--driver=bridge",
+        "--ipv6=false",
+        "--label=opsifier.helper=true",
+        "opsifier-scanner",
+      ]),
+    );
+    const [fetching] = downloads();
+    expect(fetching?.args).toContain("--network=opsifier-scanner");
+
+    // The next refresh finds it there.
+    rmSync(join(context.dataDir, "scanner", "trivy", "db"), { recursive: true, force: true });
+    await scan();
+    expect(networks).toBe(1);
+  });
+
   it("goes on with the database it has when it can't fetch a newer one", async () => {
     await deploy();
     const file = join(context.dataDir, "scanner", "trivy", "db", "metadata.json");
@@ -282,7 +356,7 @@ describe("the vulnerabilities tab", () => {
 
     expect(action.status).toBe("succeeded");
     expect(action.log).toContain(
-      "The database could not be refreshed (run error: OCI repository error: 1 error occurred: * Get https://db.example/v2/: connection refused). This scan uses the one built on",
+      "The database could not be refreshed (mirror.gcr.io/aquasec/trivy-db:2: run error: OCI repository error: 1 error occurred: * Get https://db.example/v2/: connection refused; ghcr.io/aquasecurity/trivy-db:2: run error: OCI repository error: 1 error occurred: * Get https://db.example/v2/: connection refused). This scan uses the one built on",
     );
     expect((await state()).latest?.databaseUpdatedAt).toBe(old);
   });
@@ -400,7 +474,7 @@ describe("the vulnerabilities tab", () => {
 
       expect(action.status).toBe("failed");
       expect(action.error).toBe(
-        "Downloading the vulnerability database stopped with exit code 1. unexpected end of the archive",
+        "The vulnerability database could not be downloaded. mirror.gcr.io/aquasec/trivy-db:2: unexpected end of the archive. ghcr.io/aquasecurity/trivy-db:2: unexpected end of the archive.",
       );
       expect(scans()).toHaveLength(0);
       expect(existsSync(folder())).toBe(false);

@@ -1022,11 +1022,14 @@ export class FakeDriver implements DockerDriver {
     swarmManager: true,
     networkDrivers: ["bridge", "host", "ipvlan", "macvlan", "null", "overlay"],
     volumeDrivers: ["local"],
+    containerdImages: true,
   };
   readonly images: ImageInfo[] = [];
   /** The USER line of an image. Images not listed here run as root. */
   readonly imageUsers = new Map<string, string>();
   readonly containers: ContainerInfo[] = [];
+  /** A layer of the build cache to the one it is built on, which Docker keeps until the first is gone. */
+  readonly builtOn = new Map<string, string>();
   disk: EngineDiskUsage = {
     imagesBytes: 0,
     containersBytes: 0,
@@ -1223,7 +1226,11 @@ export class FakeDriver implements DockerDriver {
       labels: { ...container.spec.labels },
       binds: container.spec.binds.map((bind) => ({ ...bind })),
       ports: [...container.spec.ports],
-      networks: [...container.networks].map((name) => ({ name, id: this.networks.get(name)?.id ?? "" })),
+      networks: [...container.networks].map((name, index) => ({
+        name,
+        id: this.networks.get(name)?.id ?? "",
+        address: container.state === "running" ? `10.0.${index}.2` : null,
+      })),
     };
   }
 
@@ -1357,14 +1364,21 @@ export class FakeDriver implements DockerDriver {
     return undefined;
   }
 
-  async removeBuildCache(ids: readonly string[]): Promise<number> {
-    const removed = this.disk.buildCache.filter((record) => ids.includes(record.id));
-    this.disk = {
-      ...this.disk,
-      buildCache: this.disk.buildCache.filter((record) => !ids.includes(record.id)),
-      buildCacheBytes: this.disk.buildCacheBytes - removed.reduce((total, r) => total + r.sizeBytes, 0),
-    };
-    return removed.reduce((total, record) => total + record.sizeBytes, 0);
+  async removeBuildCache(ids: readonly string[]): Promise<string[]> {
+    const removed: string[] = [];
+    for (const id of ids) {
+      const { buildCache, buildCacheBytes } = this.disk;
+      const record = buildCache.find((entry) => entry.id === id);
+      if (record !== undefined && !buildCache.some((entry) => this.builtOn.get(entry.id) === id)) {
+        this.disk = {
+          ...this.disk,
+          buildCache: buildCache.filter((entry) => entry !== record),
+          buildCacheBytes: buildCacheBytes - record.sizeBytes,
+        };
+        removed.push(id);
+      }
+    }
+    return removed;
   }
 
   async runHelper(options: HelperOptions): Promise<HelperResult> {

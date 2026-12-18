@@ -64,6 +64,43 @@ export class PanelClient {
   }
 
   async request<T = unknown>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
+    const { response, url, content } = await this.exchange(
+      method,
+      path,
+      options,
+      "application/json",
+      (answer) => answer.text(),
+    );
+    const document = this.documentOf(response, url, content);
+    if (!response.ok) {
+      throw this.refusalOf(response, document);
+    }
+    return document as T;
+  }
+
+  /** A file the panel keeps, whole, as its bytes. A refusal is read as that of any other call. */
+  async download(path: string, options: Omit<RequestOptions, "body" | "raw"> = {}): Promise<Uint8Array> {
+    const { response, url, content } = await this.exchange<string | ArrayBuffer>(
+      "GET",
+      path,
+      options,
+      "*/*",
+      (answer) => (answer.ok ? answer.arrayBuffer() : answer.text()),
+    );
+    if (typeof content === "string") {
+      throw this.refusalOf(response, this.documentOf(response, url, content));
+    }
+    return new Uint8Array(content);
+  }
+
+  /** Sends one request and reads its whole answer, whatever the panel says in it. */
+  private async exchange<C>(
+    method: string,
+    path: string,
+    options: RequestOptions,
+    accept: string,
+    read: (response: Response) => Promise<C>,
+  ): Promise<{ response: Response; url: URL; content: C }> {
     // Every path starts with `/api/v1/` by now, so resolving it can only ever land on the panel.
     const url = new URL(checkedPath(path), this.connection.url);
     for (const [name, value] of Object.entries(options.query ?? {})) {
@@ -72,7 +109,7 @@ export class PanelClient {
       }
     }
 
-    const headers: Record<string, string> = { accept: "application/json" };
+    const headers: Record<string, string> = { accept };
     if (this.connection.apiKey !== "") {
       headers.authorization = `${this.connection.scheme ?? "Bearer"} ${this.connection.apiKey}`;
     }
@@ -83,7 +120,7 @@ export class PanelClient {
     }
 
     let response: Response;
-    let text: string;
+    let content: C;
     try {
       response = await this.send(url, {
         method,
@@ -103,7 +140,7 @@ export class PanelClient {
           ...(options.signal === undefined ? [] : [options.signal]),
         ]),
       });
-      text = await response.text();
+      content = await read(response);
     } catch (error) {
       if (options.signal?.aborted === true) {
         throw new ClientError("cancelled", "Interrupted.");
@@ -117,10 +154,12 @@ export class PanelClient {
     if (response.status >= 300 && response.status < 400) {
       throw this.refuseRedirect(url, response.headers.get("location"));
     }
+    return { response, url, content };
+  }
 
-    let document: unknown;
+  private documentOf(response: Response, url: URL, text: string): unknown {
     try {
-      document = text === "" ? undefined : JSON.parse(text);
+      return text === "" ? undefined : JSON.parse(text);
     } catch {
       throw new ClientError(
         "not_json",
@@ -128,19 +167,18 @@ export class PanelClient {
         response.status,
       );
     }
+  }
 
-    if (!response.ok) {
-      const refusal = (
-        document as { error?: { code?: string; message?: string; fields?: Record<string, string> } }
-      )?.error;
-      throw new ClientError(
-        refusal?.code ?? `http_${response.status}`,
-        refusal?.message ?? `The panel answered HTTP ${response.status}.`,
-        response.status,
-        refusal?.fields,
-      );
-    }
-    return document as T;
+  private refusalOf(response: Response, document: unknown): ClientError {
+    const refusal = (
+      document as { error?: { code?: string; message?: string; fields?: Record<string, string> } }
+    )?.error;
+    return new ClientError(
+      refusal?.code ?? `http_${response.status}`,
+      refusal?.message ?? `The panel answered HTTP ${response.status}.`,
+      response.status,
+      refusal?.fields,
+    );
   }
 
   private refuseRedirect(from: URL, location: string | null): ClientError {

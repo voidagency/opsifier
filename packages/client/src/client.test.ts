@@ -183,6 +183,38 @@ describe("what comes back", () => {
     expect(error.message).not.toContain(KEY);
   });
 
+  it("gives a file as the bytes it is made of, and never as text", async () => {
+    const bytes = Uint8Array.from({ length: 256 }, (_, value) => value);
+    const panel = await listen((request, response) => {
+      response.end(request.headers.authorization === `Bearer ${KEY}` ? bytes : "");
+    });
+
+    expect(await clientFor(panel).download("/api/v1/file")).toEqual(bytes);
+  });
+
+  it("reads why a file was refused, and follows no redirect to it", async () => {
+    const panel = await listen((request, response) => {
+      if (request.url === "/api/v1/gone") {
+        response.statusCode = 404;
+        response.end(JSON.stringify({ error: { code: "not_found", message: "No longer kept." } }));
+      } else if (request.url === "/api/v1/moved") {
+        response.writeHead(302, { location: "/api/v1/file" }).end();
+      } else {
+        response.statusCode = 502;
+        response.end("<html>a proxy</html>");
+      }
+    });
+    const refusalOf = (path: string) => failureOf(clientFor(panel).download(path));
+
+    expect(await refusalOf("/api/v1/gone")).toMatchObject({
+      code: "not_found",
+      message: "No longer kept.",
+      status: 404,
+    });
+    expect((await refusalOf("/api/v1/moved")).code).toBe("redirect_refused");
+    expect((await refusalOf("/api/v1/file")).code).toBe("not_json");
+  });
+
   it("gives up on a panel that never answers", async () => {
     const panel = await listen(() => {
       // Accepts the request and says nothing.

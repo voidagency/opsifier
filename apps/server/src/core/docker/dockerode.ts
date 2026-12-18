@@ -169,6 +169,7 @@ interface RawEngineInfo {
   DockerRootDir?: string;
   Swarm?: { LocalNodeState?: string; ControlAvailable?: boolean };
   Plugins?: { Network?: string[] | null; Volume?: string[] | null };
+  DriverStatus?: [name: string, value: string][] | null;
 }
 
 interface RawEngineEvent {
@@ -189,6 +190,7 @@ const toBuildCacheRecords = (raw: RawDiskUsage): BuildCacheRecord[] =>
     inUse: record.InUse === true,
     shared: record.Shared === true,
     description: record.Description ?? "",
+    createdAt: record.CreatedAt ?? null,
     lastUsedAt: record.LastUsedAt ?? null,
   }));
 
@@ -202,6 +204,7 @@ interface RawDiskUsage {
     InUse?: boolean;
     Shared?: boolean;
     Description?: string;
+    CreatedAt?: string;
     LastUsedAt?: string;
   }>;
 }
@@ -217,7 +220,7 @@ interface RawContainerDetail {
     Mounts?: Array<{ Type?: string; Source: string; Target: string }> | null;
     PortBindings?: Record<string, unknown> | null;
   };
-  NetworkSettings?: { Networks?: Record<string, { NetworkID?: string }> | null };
+  NetworkSettings?: { Networks?: Record<string, { NetworkID?: string; IPAddress?: string }> | null };
 }
 
 interface DockerApiError {
@@ -999,6 +1002,9 @@ export class DockerodeDriver implements DockerDriver {
       swarmManager: raw.Swarm?.ControlAvailable === true,
       networkDrivers: raw.Plugins?.Network ?? [],
       volumeDrivers: raw.Plugins?.Volume ?? [],
+      containerdImages: (raw.DriverStatus ?? []).some(
+        ([name, value]) => name === "driver-type" && value.startsWith("io.containerd."),
+      ),
     };
   }
 
@@ -1176,6 +1182,8 @@ export class DockerodeDriver implements DockerDriver {
         networks: Object.entries(raw.NetworkSettings?.Networks ?? {}).map(([name, network]) => ({
           name,
           id: network.NetworkID ?? "",
+          // Docker leaves it empty for a container that is not running.
+          address: network.IPAddress === undefined || network.IPAddress === "" ? null : network.IPAddress,
         })),
       };
     });
@@ -1254,8 +1262,8 @@ export class DockerodeDriver implements DockerDriver {
     return helpers.length;
   }
 
-  async removeBuildCache(ids: readonly string[]): Promise<number> {
-    let reclaimed = 0;
+  async removeBuildCache(ids: readonly string[]): Promise<string[]> {
+    const removed: string[] = [];
     // One call per record: Docker's filter takes one id at a time and a list would be ambiguous.
     for (const id of ids) {
       const result = (await this.call("prune build cache", () =>
@@ -1263,12 +1271,13 @@ export class DockerodeDriver implements DockerDriver {
           path: "/build/prune?",
           method: "POST",
           statusCodes: { 200: true, 500: "server error" },
-          options: { filters: JSON.stringify({ id: [id] }) },
+          // Without `all`, what an image has too is left in place, and so is everything under it.
+          options: { all: true, filters: JSON.stringify({ id: [id] }) },
         }),
-      )) as { SpaceReclaimed?: number } | undefined;
-      reclaimed += result?.SpaceReclaimed ?? 0;
+      )) as { CachesDeleted?: string[] | null } | undefined;
+      removed.push(...(result?.CachesDeleted ?? []));
     }
-    return reclaimed;
+    return removed;
   }
 
   async runHelper(options: HelperOptions): Promise<HelperResult> {

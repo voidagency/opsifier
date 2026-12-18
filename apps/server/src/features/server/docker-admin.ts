@@ -21,16 +21,17 @@ import {
 import { conflict } from "../../core/errors";
 import { listProjects } from "../projects/repo";
 import { listAllReleaseKeys } from "../releases/repo";
+import { newestTestImage } from "../service-tabs/site-tests/image";
+import { checksFollowDeployments } from "../service-tabs/site-tests/repo";
 import { dockerCliEnv } from "../service-tabs/source/build/environment";
 import { builtImageName, projectOfNetwork, releaseImageName } from "../services/compile/names";
 import { listServiceRecords } from "../services/repo";
 import { getSetting, putSetting } from "../system/repo";
+import { readOwnedBuildCache, removalOrder } from "./build-cache";
 import { formatSize, readDockerDisk } from "./disk";
 
 const OWNED_IMAGES_KEY = "owned_image_ids";
 const MAX_OWNED_IMAGES = 1024;
-const OWNED_BUILD_CACHE_KEY = "owned_build_cache_ids";
-const MAX_OWNED_BUILD_CACHE = 10_000;
 const OWN_IMAGE_PREFIX = "opsifier/";
 const CHECK_TIMEOUT_MS = 8000;
 
@@ -203,52 +204,6 @@ function ownedImageRefs(deps: Pick<AppDeps, "db">): Set<string> {
   return refs;
 }
 
-function readOwnedBuildCache(deps: Pick<AppDeps, "db">): string[] {
-  const stored = getSetting(deps.db, OWNED_BUILD_CACHE_KEY);
-  return Array.isArray(stored) ? stored.filter((id): id is string => typeof id === "string") : [];
-}
-
-/** What the builder holds before a build starts, or null if that can't be read. */
-export async function snapshotBuildCache(
-  deps: Pick<AppDeps, "docker">,
-  signal?: AbortSignal,
-): Promise<ReadonlySet<string> | null> {
-  try {
-    return new Set((await deps.docker.listBuildCache({ signal })).map((record) => record.id));
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Docker records no owner for build cache, so the panel notes what appeared while one of its own
- * builds ran. Anything it never saw appear stays someone else's, and no cleanup will offer it.
- */
-export async function rememberBuildCache(
-  deps: Pick<AppDeps, "db" | "docker" | "now">,
-  before: ReadonlySet<string> | null,
-): Promise<void> {
-  if (before === null) {
-    return;
-  }
-  try {
-    const created = (await deps.docker.listBuildCache())
-      .filter((record) => !before.has(record.id))
-      .map((record) => record.id);
-    if (created.length > 0) {
-      const known = new Set([...readOwnedBuildCache(deps), ...created]);
-      putSetting(
-        deps.db,
-        OWNED_BUILD_CACHE_KEY,
-        [...known].slice(-MAX_OWNED_BUILD_CACHE),
-        new Date(deps.now()),
-      );
-    }
-  } catch {
-    // It stays unattributed, which only means no cleanup will ever offer to remove it.
-  }
-}
-
 /** Something the panel can answer for: built by it, or the image one of its services names. */
 function isOwnedImage(image: ImageInfo, knownIds: ReadonlySet<string>, refs: ReadonlySet<string>): boolean {
   return (
@@ -297,6 +252,11 @@ async function planCleanup(deps: AppDeps, kind: DockerCleanupKind): Promise<Plan
 
   const knownIds = new Set(readOwnedImages(deps));
   const refs = ownedImageRefs(deps);
+  // Without it, the first deployment after each cleanup would have the browser downloaded again.
+  const browser = checksFollowDeployments(deps.db) ? newestTestImage(images) : null;
+  if (browser !== null) {
+    refs.add(browser.name);
+  }
   const usedImageIds = new Set(containers.map((container) => container.imageId));
   const items: PlannedItem[] = [];
   const retained: CleanupPreview["retained"] = [];
@@ -329,7 +289,7 @@ async function planCleanup(deps: AppDeps, kind: DockerCleanupKind): Promise<Plan
 
   if (kind === "builder" || kind === "system") {
     const ownedCache = new Set(readOwnedBuildCache(deps));
-    for (const record of buildCache) {
+    for (const record of removalOrder(buildCache)) {
       if (!ownedCache.has(record.id)) {
         foreignCount += 1;
       } else if (record.inUse || record.shared) {
@@ -423,7 +383,9 @@ async function removeSelected(
       } else if (type === "network") {
         await deps.docker.removeNetwork(id);
       } else if (type === "build-cache") {
-        await deps.docker.removeBuildCache([id]);
+        if ((await deps.docker.removeBuildCache([id])).length === 0) {
+          throw new Error("another layer is built on it");
+        }
       }
       removed += 1;
       ctx.log(`Removed ${item.label}`);

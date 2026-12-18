@@ -12,6 +12,7 @@ import { moveBackupRecords } from "../backups/repo";
 import { withoutRepositoryAccess } from "../box/spec";
 import { moveDependencyRecords } from "../service-tabs/box-dependencies/repo";
 import { moveScriptRecords } from "../service-tabs/scripts/repo";
+import { moveTestRecords } from "../service-tabs/site-tests/repo";
 import { moveScanRecords } from "../service-tabs/vulnerabilities/repo";
 import type { CopiedFrom } from "./compile/names";
 import { type AppServiceSpec, appServiceSpec } from "./spec";
@@ -237,6 +238,7 @@ export function moveServiceRow(db: Db, from: ServiceKey, to: ServiceKey, now: Da
     moveScriptRecords(tx, from, to);
     moveScanRecords(tx, from, to);
     moveDependencyRecords(tx, from, to);
+    moveTestRecords(tx, from, to);
     tx.delete(services)
       .where(and(eq(services.projectName, from.project), eq(services.name, from.name)))
       .run();

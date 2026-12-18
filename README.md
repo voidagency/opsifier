@@ -31,13 +31,14 @@ Opsifier is an open-source, self-hosted control panel that deploys apps and data
 - Scheduled backups of databases and volumes to local disk, SFTP, FTP, S3-compatible storage, Dropbox or Google Drive, with retention, and restores that take a safety copy first.
 - SQL files and archives made elsewhere, brought into a database or a volume after the same safety copy.
 - Known vulnerabilities in the image a service runs, with the version that fixes each one, read on the server by Trivy.
+- Tests of your sites, in a real browser on the server: their pages on a computer's screen and on a phone's, after each deployment if you like, and your project's own Playwright tests.
 - Compose stacks and ready-made templates.
 - Boxes to develop in: a web server, PHP, Node.js, Python or Ruby, with a browser IDE, package updates, a Git repository, and a database in the same step.
 - A command line that takes a folder to a running app with `opsifier push` and works with projects, boxes and imports, and an MCP server, both held to the same rights as the API.
 - A skill that teaches the command line to AI agents.
 - Sign-in with two-factor authentication and recovery codes, project roles and API keys.
 - Invitations, one or a hundred at a time. Each person gets a link that works once and expires after seven days, sent by e-mail or shown for you to pass on.
-- Notifications by e-mail, Slack, Discord, Telegram or webhook, for deployments, backups, cleanups, disk usage and new releases.
+- Notifications by e-mail, Slack, Discord, Telegram or webhook, for deployments, tests, backups, cleanups, disk usage and new releases.
 - Updates from the panel itself, from the published releases, with a way back to the previous version.
 - English and French, with light and dark themes.
 
@@ -141,7 +142,7 @@ Not yet. Opsifier is in early development: releases are published, but expect br
 
 ### Does it send data anywhere?
 
-There is no telemetry. A server only calls home if you ask for an `opsifier.dev` address: the request, then a daily heartbeat. The release feed, the Docker version check and the database of known vulnerabilities, which is fetched when you scan an image, are public documents that the server only reads, without saying anything about itself.
+There is no telemetry. A server only calls home if you ask for an `opsifier.dev` address: the request, then a daily heartbeat. The release feed, the Docker version check and the database of known vulnerabilities, which is fetched when you scan an image, are public documents that the server only reads, without saying anything about itself. The first time you run tests, the server also downloads a browser and what it needs, from Docker Hub, Debian, npm and Playwright.
 
 ## Security
 

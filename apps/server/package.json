@@ -1,11 +1,11 @@
 {
   "name": "@opsifier/server",
-  "version": "0.30.0",
+  "version": "0.31.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "OPSIFIER_DRIVER=${OPSIFIER_DRIVER:-fake} tsx watch src/main.ts",
-    "build": "tsup src/main.ts --format esm --platform node --target node22 --out-dir dist && rm -rf dist/templates && cp -R ../../templates dist/templates",
+    "build": "tsup src/main.ts --format esm --platform node --target node22 --out-dir dist && rm -rf dist/templates && cp -R ../../templates dist/templates && rm -rf dist/runner && cp -R src/features/service-tabs/site-tests/runner dist/runner",
     "start": "node dist/main.js",
     "typecheck": "tsc --noEmit -p .",
     "db:generate": "drizzle-kit generate"

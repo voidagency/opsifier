@@ -324,6 +324,8 @@ export interface PackOptions {
   signal?: AbortSignal;
   /** Absolute paths never packed, wherever they are: the command line's own key file, for one. */
   exclude?: readonly string[];
+  /** Names left out at any depth, whatever the ignore files say: installed packages, for one. */
+  leaveOut?: readonly string[];
   /** Where git's own configuration is looked for: HOME and XDG_CONFIG_HOME. */
   env?: Record<string, string | undefined>;
 }
@@ -333,6 +335,7 @@ const toPosix = (path: string) => path.split(sep).join("/");
 export async function packFolder(root: string, options: PackOptions = {}): Promise<Packed> {
   const top = resolve(root);
   const excluded = new Set((options.exclude ?? []).map((path) => resolve(path)));
+  const leftOut = new Set([...ALWAYS_LEFT_OUT, ...(options.leaveOut ?? [])]);
   const blocks: Buffer[] = [];
   const skipped: string[] = [];
   const secrets: string[] = [];
@@ -364,7 +367,7 @@ export async function packFolder(root: string, options: PackOptions = {}): Promi
       }
       const absolute = join(folder, name);
       const path = here === "" ? name : `${here}/${name}`;
-      if (ALWAYS_LEFT_OUT.has(name) || excluded.has(absolute)) {
+      if (leftOut.has(name) || excluded.has(absolute)) {
         continue;
       }
       const info = await lstat(absolute);

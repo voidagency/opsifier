@@ -39,6 +39,24 @@ export function formatDuration(from: string | null, to: string | null, now: numb
     : `${hours}h ${String(minutes % 60).padStart(2, "0")}m`;
 }
 
+/** A short time that was measured, in the interface's language: "640 ms", "1.2 s", then "2m 05s". */
+export function formatElapsed(milliseconds: number | null, language: string): string {
+  if (milliseconds === null || !Number.isFinite(milliseconds) || milliseconds < 0) {
+    return NO_VALUE;
+  }
+  if (milliseconds >= 60_000) {
+    const start = new Date(0).toISOString();
+    return formatDuration(start, new Date(milliseconds).toISOString());
+  }
+  const inSeconds = milliseconds >= 1000;
+  return new Intl.NumberFormat(language, {
+    style: "unit",
+    unit: inSeconds ? "second" : "millisecond",
+    unitDisplay: "short",
+    maximumFractionDigits: inSeconds ? 1 : 0,
+  }).format(inSeconds ? milliseconds / 1000 : milliseconds);
+}
+
 /** An exact moment, always with its date and time zone: the one way a date and time is shown. */
 export function formatDateTime(at: string | number, language: string): string {
   return new Intl.DateTimeFormat(language, {

@@ -1,0 +1,238 @@
+{
+  "title": "Tests",
+  "description": "Ouvre les pages du site de ce service dans un vrai navigateur, sur un écran d'ordinateur et sur un téléphone, et dit ce qui ne va pas. Un projet qui a ses propres tests Playwright peut aussi les lancer ici.",
+  "checkPages": "Vérifier les pages",
+  "runSuite": "Lancer les tests du projet",
+  "busy": "Des tests sont déjà en cours.",
+  "opensElsewhere": "(s'ouvre dans un nouvel onglet)",
+  "viewer": {
+    "title": "Votre rôle n'y a pas accès",
+    "reason": "Les tests sont réservés aux personnes qui peuvent déployer ce projet. Demandez le rôle d'opérateur à un administrateur."
+  },
+  "empty": {
+    "title": "Aucun test pour l'instant",
+    "description": "Vérifiez les pages pour les voir comme vos visiteurs. Le premier essai prépare aussi le navigateur, jusqu'à 1 Go sur le disque du serveur : il prend plus de temps."
+  },
+  "unavailable": {
+    "not_deployed": {
+      "title": "Rien à tester pour l'instant",
+      "description": "Les tests ouvrent le site de ce service : il lui faut un premier déploiement.",
+      "reason": "Déployez d'abord ce service."
+    },
+    "no_domain": {
+      "title": "Aucune adresse à ouvrir",
+      "description": "Le navigateur passe par le domaine du site, comme un visiteur. Ajoutez-en un dans l'onglet Domaines.",
+      "reason": "Ajoutez d'abord un domaine à ce service."
+    },
+    "locked": {
+      "title": "Tous les sites de ce serveur sont verrouillés",
+      "description": "Personne n'a encore de mot de passe pour ses sites : le navigateur ne peut pas entrer non plus. Un administrateur peut choisir le rôle du serveur, ou ajouter un utilisateur, dans Réglages, à la page Rôle.",
+      "reason": "Personne n'a encore de mot de passe pour les sites de ce serveur. Un administrateur en donne un dans Réglages, à la page Rôle."
+    },
+    "not_supported": {
+      "title": "Les tests ne peuvent pas tourner ici",
+      "description": "Une pile a plusieurs conteneurs : le panneau ne peut pas savoir à côté duquel lancer ses tests.",
+      "reason": "Les tests propres à une pile ne peuvent pas tourner ici."
+    },
+    "administrators_only": {
+      "title": "Seul un administrateur peut lancer des tests ici",
+      "description": "Ce service peut atteindre le serveur lui-même : seul un administrateur lance des programmes à côté de lui.",
+      "reason": "Ce service atteint le serveur : seul un administrateur peut lancer des programmes à côté de lui."
+    }
+  },
+  "running": {
+    "pages": "Vérification des pages",
+    "suite": "Tests du projet en cours",
+    "stop": "Arrêter les tests"
+  },
+  "ended": {
+    "pagesPassed": "Toutes les pages s'ouvrent sans erreur",
+    "pagesFailed": "Des pages ont des erreurs",
+    "suitePassed": "Tous les tests sont passés",
+    "suiteFailed": "Des tests ont échoué",
+    "stopped": "Les tests se sont arrêtés sur une erreur",
+    "error": "Les tests n'ont pas tourné"
+  },
+  "status": {
+    "passed": "Réussi",
+    "failed": "Échoué"
+  },
+  "headline": {
+    "stopped": "La vérification s'est arrêtée avant la fin",
+    "passed_one": "{{count}} page ouverte sans problème",
+    "passed_other": "{{count}} pages ouvertes sans problème",
+    "warned_one": "Toutes les pages s'ouvrent, avec {{count}} avertissement",
+    "warned_other": "Toutes les pages s'ouvrent, avec {{count}} avertissements",
+    "failed_one": "{{count}} page a des erreurs, sur {{total}} vérifiées",
+    "failed_other": "{{count}} pages ont des erreurs, sur {{total}} vérifiées"
+  },
+  "counts": {
+    "failed_one": "{{count}} échoué",
+    "failed_other": "{{count}} échoués",
+    "flaky_one": "{{count}} instable",
+    "flaky_other": "{{count}} instables",
+    "passed_one": "{{count}} réussi",
+    "passed_other": "{{count}} réussis",
+    "skipped_one": "{{count}} ignoré",
+    "skipped_other": "{{count}} ignorés",
+    "warnings_one": "{{count}} avertissement",
+    "warnings_other": "{{count}} avertissements",
+    "none": "Aucun test n'a tourné"
+  },
+  "run": {
+    "pages": "Vérification des pages",
+    "suite": "Tests du projet",
+    "log": "Voir le journal",
+    "of": "Essai du {{when}}"
+  },
+  "report": {
+    "download": "Télécharger le rapport ({{size}})",
+    "hint": "Décompressez le fichier, puis ouvrez-le avec : npx playwright show-report report/html"
+  },
+  "facts": {
+    "when": "Lancé",
+    "duration": "Durée",
+    "address": "Adresse",
+    "folder": "Dossier",
+    "sent": "Dossier envoyé",
+    "sentRoot": "Le dossier envoyé",
+    "workspace": "Tout l'espace de travail",
+    "browser": "Navigateur"
+  },
+  "notes": {
+    "simulated": "Ces résultats sont inventés : ce panneau tourne sans Docker, aucun navigateur n'a rien ouvert.",
+    "certificate": "Un navigateur ne fait pas confiance au certificat de ce site : {{detail}}. Les pages ont été ouvertes quand même.",
+    "out-of-time": "Le temps a manqué avant la fin. Ce qui est affiché a été testé, le reste non.",
+    "browser-missing": "Une partie des tests demande un navigateur que le panneau n'a pas, et a été laissée de côté : {{detail}}. Ici, les tests tournent dans Chromium.",
+    "password-unknown": "Ce site demande un mot de passe dont le panneau n'a pas de copie. Redéfinissez-le dans l'onglet Sécurité pour que les tests puissent entrer.",
+    "report-too-large": "Le rapport était trop gros pour être conservé. Les résultats ci-dessous sont complets."
+  },
+  "results": {
+    "pages": "Pages",
+    "tests": "Tests",
+    "errors": "Erreurs en dehors des tests",
+    "stopped": "Ce qui a arrêté la vérification",
+    "more_one": "En afficher {{count}} de plus",
+    "more_other": "En afficher {{count}} de plus",
+    "omitted_one": "{{count}} autre test a tourné : il est compté, mais pas décrit ici. Le rapport le contient.",
+    "omitted_other": "{{count}} autres tests ont tourné : ils sont comptés, mais pas décrits ici. Le rapport les contient."
+  },
+  "level": {
+    "error": "Erreur",
+    "warning": "Avertissement"
+  },
+  "page": {
+    "passed": "Aucun problème",
+    "warned": "À regarder",
+    "failed": "A des erreurs",
+    "nothing": "Rien à signaler, sur aucun des deux écrans.",
+    "problems": "Problèmes de {{path}}"
+  },
+  "only": {
+    "desktop": "sur ordinateur seulement",
+    "phone": "sur téléphone seulement"
+  },
+  "problems": {
+    "unreachable": "La page ne s'est pas ouverte",
+    "timeout": "Pas de réponse en {{detail}} secondes",
+    "crashed": "La page a fait planter l'onglet du navigateur",
+    "http-status": "La page répond avec l'erreur {{status}}",
+    "blank": "La page est vide : ni texte ni image",
+    "download": "Cette adresse envoie un fichier, pas une page",
+    "script-error": "Un script s'est arrêté sur une erreur",
+    "request-status": "Un fichier utile à la page répond avec l'erreur {{status}}",
+    "request-failed": "Un fichier utile à la page n'est pas arrivé",
+    "broken-image": "Une image ne s'affiche pas",
+    "console-error": "La page signale une erreur dans la console du navigateur",
+    "slow-load": "Toujours en chargement après {{detail}} secondes",
+    "wide-page": "Plus large que l'écran de {{detail}} pixels",
+    "left-site": "Cette adresse mène à un autre site",
+    "times_one": "({{count}} fois)",
+    "times_other": "({{count}} fois)"
+  },
+  "tests": {
+    "failed": "Échoué",
+    "flaky": "Instable : échoué, puis réussi",
+    "passed": "Réussi",
+    "skipped": "Ignoré",
+    "tries_one": "réussi à l'essai {{count}}",
+    "tries_other": "réussi à l'essai {{count}}"
+  },
+  "picture": {
+    "desktop": "{{path}} sur un ordinateur",
+    "phone": "{{path}} sur un téléphone",
+    "test": "Capture de « {{title}} »",
+    "open": "Agrandir : {{label}}",
+    "failed": "Cette image n'a pas pu être chargée."
+  },
+  "past": {
+    "notice": "Vous regardez l'essai du {{when}}.",
+    "back": "Revenir au dernier"
+  },
+  "history": {
+    "title": "Essais précédents",
+    "description_one": "Le dernier essai est conservé.",
+    "description_other": "Les {{count}} derniers essais sont conservés, avec leurs images et leurs rapports.",
+    "columns": {
+      "when": "Quand",
+      "what": "Ce qui a tourné",
+      "result": "Résultat",
+      "duration": "Durée",
+      "actions": "Actions"
+    },
+    "pages": "Pages",
+    "suite": "Tests du projet",
+    "show": "Afficher",
+    "shown": "Affiché",
+    "noLog": "Le journal de cet essai n'est plus conservé."
+  },
+  "settings": {
+    "title": "Ce qui est vérifié",
+    "description": "Les pages ouvertes à chaque vérification, et le moment où le panneau les vérifie de lui-même.",
+    "paths": "Pages",
+    "pathsHint_one": "Une par ligne, avec une barre oblique au début. {{count}} au plus.",
+    "pathsHint_other": "Une par ligne, avec une barre oblique au début. {{count}} au plus.",
+    "pathsError_one": "Commencez chaque page par une barre oblique, comme /contact, ne la nommez qu'une fois, et gardez-en {{count}} au plus.",
+    "pathsError_other": "Commencez chaque page par une barre oblique, comme /contact, ne la nommez qu'une fois, et gardez-en {{count}} au plus.",
+    "links": "Autres pages vers lesquelles votre site a des liens :",
+    "addLink": "Ajouter {{path}}",
+    "suiteFolder": "Dossier des tests du projet",
+    "suiteFolderHint": "Celui qui contient la configuration de Playwright. Il est utilisé quand aucun autre n'est précisé.",
+    "suiteFolderError": "Indiquez un dossier de l'espace de travail, comme tests/e2e.",
+    "afterDeploy": "Vérifier les pages après chaque déploiement",
+    "afterDeployHint": "La vérification part quand un déploiement a réussi. Si une page a des erreurs, le panneau envoie une notification aux canaux qui la demandent.",
+    "save": "Enregistrer",
+    "saved": "Réglages enregistrés"
+  },
+  "suite": {
+    "title": "Lancer les tests du projet",
+    "description": "Les tests tournent dans un conteneur à part, avec le navigateur que leur version de Playwright attend.",
+    "folder": "Tests",
+    "folderHint": "Les dossiers de l'espace de travail qui ont une configuration Playwright.",
+    "address": "Adresse ouverte par les tests",
+    "addresses": {
+      "internal": "Cette box, directement",
+      "public": "Son domaine, comme un visiteur"
+    },
+    "addressHint": {
+      "internal": "Rapide, sans certificat ni mot de passe. Les tests la reçoivent dans BASE_URL.",
+      "public": "Passe par le proxy, avec ses redirections et son certificat. Les tests la reçoivent dans BASE_URL."
+    },
+    "grep": "Seulement les tests dont le titre contient",
+    "grepHint": "Une expression régulière marche aussi.",
+    "trace": "Garder une trace de chaque échec",
+    "traceHint": "Montre la page étape par étape dans le rapport. Le rapport devient plus gros.",
+    "run": "Lancer les tests",
+    "none": {
+      "title": "Aucun test Playwright dans cet espace de travail",
+      "description": "Le panneau cherche un fichier playwright.config, jusqu'à six dossiers de profondeur. Ajoutez-en un à votre projet, ou envoyez un dossier de tests depuis votre ordinateur avec : opsifier tests run <projet>/<service> --from ./tests"
+    }
+  },
+  "send": {
+    "title": "Les tests du projet",
+    "description": "Les tests Playwright de votre dépôt peuvent tourner ici, à côté du service.",
+    "command": "Depuis le dossier de votre projet, avec l'outil en ligne de commande :",
+    "refused": "Ce service atteint le serveur : seul un administrateur peut lancer des programmes à côté de lui.",
+    "copy": "Copier la commande"
+  }
+}

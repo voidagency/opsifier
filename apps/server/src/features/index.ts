@@ -49,6 +49,7 @@ export { feature as serviceRedirects } from "./service-tabs/redirects/routes";
 export { feature as serviceResources } from "./service-tabs/resources/routes";
 export { feature as serviceScripts } from "./service-tabs/scripts/routes";
 export { feature as serviceSecurity } from "./service-tabs/security/routes";
+export { feature as serviceSiteTests } from "./service-tabs/site-tests/routes";
 export { feature as serviceSource } from "./service-tabs/source/routes";
 export { feature as serviceStorage } from "./service-tabs/storage/routes";
 export { feature as serviceVulnerabilities } from "./service-tabs/vulnerabilities/routes";

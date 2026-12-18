@@ -54,16 +54,22 @@ import type {
   ServiceEnvironment,
   ServiceMetrics,
   ServiceSource,
+  ServiceTests,
   ServiceVulnerabilities,
   SetProjectExpiryRequest,
+  SiteTestSettings,
   SourceSettings,
   StartScriptRunRequest,
+  StartTestRunRequest,
   StorageProviderOptions,
   SystemInfo,
+  TestRunDetail,
   UpdateUserRequest,
+  UploadedSuite,
   UploadFilesQuery,
   UploadSqlQuery,
   UserList,
+  WorkspaceSuites,
 } from "@opsifier/contract";
 import { BOX_ROUTES, boxApi } from "./box-api";
 import type { PanelClient } from "./http";
@@ -126,6 +132,13 @@ export const ROUTES = {
   importFiles: { method: "POST", path: `${SERVICE}/import/files` },
   vulnerabilities: { method: "GET", path: `${SERVICE}/vulnerabilities` },
   scanImage: { method: "POST", path: `${SERVICE}/vulnerabilities` },
+  tests: { method: "GET", path: `${SERVICE}/tests` },
+  saveTestSettings: { method: "PUT", path: `${SERVICE}/tests/settings` },
+  testSuites: { method: "GET", path: `${SERVICE}/tests/suites` },
+  uploadTestSuite: { method: "POST", path: `${SERVICE}/tests/uploads` },
+  startTestRun: { method: "POST", path: `${SERVICE}/tests/runs` },
+  testRun: { method: "GET", path: `${SERVICE}/tests/runs/{run}` },
+  testRunFile: { method: "GET", path: `${SERVICE}/tests/runs/{run}/files/{file}` },
   ...BOX_ROUTES,
   metrics: { method: "GET", path: `${SERVICE}/metrics` },
   releases: { method: "GET", path: `${SERVICE}/releases` },
@@ -322,6 +335,33 @@ export function panelApi(client: PanelClient) {
 
     vulnerabilities: (target: ServiceRef) => call<ServiceVulnerabilities>(ROUTES.vulnerabilities, target),
     scanImage: (target: ServiceRef) => call<ActionEntry>(ROUTES.scanImage, target),
+
+    /** What a service's checks look at, and the runs that are kept, the newest in full. */
+    tests: {
+      read: (target: ServiceRef) => call<ServiceTests>(ROUTES.tests, target),
+      saveSettings: (target: ServiceRef, settings: SiteTestSettings) =>
+        call<SiteTestSettings>(ROUTES.saveTestSettings, target, { body: settings }),
+      /** The folders of a running box's workspace with a Playwright configuration. */
+      suites: (target: ServiceRef) =>
+        call<WorkspaceSuites>(ROUTES.testSuites, target, { timeoutMs: 120_000 }),
+      /** The suite's folder, packed, for the one run that will name it. */
+      upload: (target: ServiceRef, archive: Uint8Array | Blob, signal?: AbortSignal) =>
+        call<UploadedSuite>(ROUTES.uploadTestSuite, target, {
+          raw: { body: archive, contentType: "application/octet-stream" },
+          timeoutMs: UPLOAD_TIMEOUT_MS,
+          signal,
+        }),
+      /** The run this leaves has the Action's id. */
+      start: (target: ServiceRef, request: StartTestRunRequest) =>
+        call<ActionEntry>(ROUTES.startTestRun, target, { body: request }),
+      run: (target: ServiceRef, run: string) => call<TestRunDetail>(ROUTES.testRun, { ...target, run }),
+      /** A picture of a run, or its report. */
+      file: (target: ServiceRef, run: string, file: string, signal?: AbortSignal) =>
+        client.download(fillPath(ROUTES.testRunFile.path, { ...target, run, file }), {
+          timeoutMs: UPLOAD_TIMEOUT_MS,
+          signal,
+        }),
+    },
 
     /** Everything about a box: what it contains, its packages, its repository and its editor. */
     box: boxApi(call, service),

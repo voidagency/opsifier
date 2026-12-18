@@ -4,9 +4,14 @@ import type {
   DeploymentRecord,
   ImageScanSummary,
   ProjectGrant,
+  SiteTestSettings,
   StudioRemarkElement,
   StudioRemarkPoint,
   StudioRemarkViewport,
+  TestCounts,
+  TestFindings,
+  TestKind,
+  TestRun,
   VulnerabilityFinding,
 } from "@opsifier/contract";
 import { sql } from "drizzle-orm";
@@ -852,6 +857,61 @@ export const boxDependencyReports = sqliteTable(
     primaryKey({ columns: [table.projectName, table.serviceName] }),
     foreignKey({
       name: "box_dependency_reports_service_fk",
+      columns: [table.projectName, table.serviceName],
+      foreignColumns: [services.projectName, services.name],
+    }).onDelete("cascade"),
+  ],
+);
+
+/**
+ * What a service's site was checked for, and its Playwright suites: the newest runs of each service. The
+ * pictures of a run and its report are files next to the database, in `tests/<id>`. Runs follow the
+ * service through a rename.
+ */
+export const testRuns = sqliteTable(
+  "test_runs",
+  {
+    id: text("id").primaryKey(),
+    projectName: text("project_name").notNull(),
+    serviceName: text("service_name").notNull(),
+    actionId: text("action_id"),
+    kind: text("kind").$type<TestKind>().notNull(),
+    status: text("status").$type<TestRun["status"]>().notNull(),
+    counts: text("counts", { mode: "json" }).$type<TestCounts>().notNull(),
+    warnings: integer("warnings").notNull().default(0),
+    address: text("address").notNull(),
+    folder: text("folder"),
+    /** The suite came with the request, and is in no workspace. */
+    sent: integer("sent", { mode: "boolean" }).notNull().default(false),
+    playwright: text("playwright").notNull(),
+    reportBytes: integer("report_bytes"),
+    simulated: integer("simulated", { mode: "boolean" }).notNull().default(false),
+    findings: text("findings", { mode: "json" }).$type<TestFindings>().notNull(),
+    startedAt: millis("started_at").notNull(),
+    durationMs: integer("duration_ms").notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: "test_runs_service_fk",
+      columns: [table.projectName, table.serviceName],
+      foreignColumns: [services.projectName, services.name],
+    }).onDelete("cascade"),
+    index("test_runs_service_idx").on(table.projectName, table.serviceName, table.startedAt),
+  ],
+);
+
+/** What a service's site is checked for when nothing else is asked. A service without a row has the defaults. */
+export const siteTestSettings = sqliteTable(
+  "site_test_settings",
+  {
+    projectName: text("project_name").notNull(),
+    serviceName: text("service_name").notNull(),
+    settings: text("settings", { mode: "json" }).$type<SiteTestSettings>().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectName, table.serviceName] }),
+    foreignKey({
+      name: "site_test_settings_service_fk",
       columns: [table.projectName, table.serviceName],
       foreignColumns: [services.projectName, services.name],
     }).onDelete("cascade"),

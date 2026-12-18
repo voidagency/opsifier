@@ -1,4 +1,4 @@
-import { BOX_WORKSPACE_PATH, boxModule, pinnedRelease } from "@opsifier/contract";
+import { BOX_WORKSPACE_PATH, boxModule, DEFAULT_PLAYWRIGHT_VERSION, pinnedRelease } from "@opsifier/contract";
 import type { ExecOptions, FakeExecReply, FakeExecResponder } from "../../core/docker";
 import { SimulatedCheckouts, type SimulatedGit } from "./simulated-git";
 import type { StoredBox } from "./spec";
@@ -36,6 +36,11 @@ const FILE_NAMES: Readonly<Record<Kind, readonly [manifest: string, lock: string
   composer: ["composer.json", "composer.lock"],
   npm: ["package.json", "package-lock.json"],
 };
+
+/** The browser tests a project with Node.js has. Nothing in a simulated box runs or reads them. */
+const SUITE_PATTERN = "playwright.config.*";
+const SUITE_FOLDER = "tests/e2e";
+const SUITE_FILE = "playwright.config.ts";
 
 const composerPackages = (): SimulatedPackage[] => [
   {
@@ -209,6 +214,12 @@ export class SimulatedWorkspace {
     const folder = directory.slice(BOX_WORKSPACE_PATH.length + 1) || ".";
     switch (program) {
       case "find": {
+        if (args.includes(SUITE_PATTERN)) {
+          return {
+            output: this.modules.node === null ? "" : `./${SUITE_FOLDER}/${SUITE_FILE}\0`,
+            exitCode: 0,
+          };
+        }
         const names = Object.values(FILE_NAMES).flat();
         const found = [...this.files.keys()].filter((path) => names.includes(path.split("/").at(-1) ?? ""));
         return { output: found.map((path) => `./${path}\0`).join(""), exitCode: 0 };
@@ -275,6 +286,9 @@ export class SimulatedWorkspace {
         this.files.set(within(folder, names[0] ?? ""), content);
         return said([]);
       };
+    }
+    if (script.includes("node_modules/@playwright/test")) {
+      return said(folder === SUITE_FOLDER ? [DEFAULT_PLAYWRIGHT_VERSION] : []);
     }
     return script === "[ -d node_modules ]"
       ? said([])

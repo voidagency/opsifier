@@ -4,10 +4,10 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next";
 import { errorMessage } from "../../lib/forms";
 import { useTopic } from "../../lib/realtime";
-import { Lamp, toast } from "../../ui";
+import { Button, Lamp, toast } from "../../ui";
 import { ActionLog } from "../activity/ActionLog";
 import { ActionLogDialog } from "../activity/ActionLogDialog";
-import { actionDetailQuery } from "../activity/api";
+import { actionDetailQuery, actionsApi } from "../activity/api";
 import { actionPhase } from "../activity/labels";
 import { serviceKey, serviceQuery } from "./api";
 
@@ -51,7 +51,7 @@ export function useLiveAction({ project, service, types, onEnd }: LiveActionOpti
   const [ended, setEnded] = useState<ReadonlySet<string>>(() => new Set());
   const onEndRef = useRef(onEnd);
   const waiting = useRef(new Map<string, (action: ActionEntry) => void>());
-  const ends = useRef(new Map<string, ActionEntry>());
+  const ends = useRef(new Map<string, Promise<ActionEntry>>());
   useEffect(() => {
     onEndRef.current = onEnd;
   }, [onEnd]);
@@ -59,15 +59,18 @@ export function useLiveAction({ project, service, types, onEnd }: LiveActionOpti
   const finish = useCallback(
     (action: ActionEntry) => {
       setEnded((current) => (current.has(action.id) ? current : new Set(current).add(action.id)));
-      const refreshed = Promise.resolve(onEndRef.current());
+      const told = Promise.resolve(onEndRef.current()).then(
+        () => action,
+        () => action,
+      );
       void queryClient.invalidateQueries({ queryKey: serviceKey(project, service), exact: true });
       const tell = waiting.current.get(action.id);
       if (tell !== undefined) {
         waiting.current.delete(action.id);
-        void refreshed.finally(() => tell(action));
+        void told.then(tell);
         return;
       }
-      ends.current.set(action.id, action);
+      ends.current.set(action.id, told);
       const [oldest] = ends.current.keys();
       if (ends.current.size > KEPT_ENDS && oldest !== undefined) {
         ends.current.delete(oldest);
@@ -156,10 +159,32 @@ export function useActionLog(): { openLog: (actionId: string) => Promise<void>; 
   return { openLog, logDialog: <ActionLogDialog action={action} onClose={() => setAction(null)} /> };
 }
 
-/** The work going on now: what it is, its step, and its output as it is written. */
-export function LiveActionPanel({ live, title }: { live: LiveAction; title: string }) {
-  const { t } = useTranslation(["activity", "services"]);
+/**
+ * The work going on now: what it is, its step, and its output as it is written. With words for it, a
+ * button stops that work, for what leaves nothing half done.
+ */
+export function LiveActionPanel({
+  live,
+  title,
+  stopLabel,
+}: {
+  live: LiveAction;
+  title: string;
+  stopLabel?: string;
+}) {
+  const { t } = useTranslation(["activity", "services", "common"]);
   const phase = actionPhase(live, t);
+  // Stays until the panel goes away with the Action: what is asked to stop may take a moment.
+  const [stopping, setStopping] = useState<string | null>(null);
+  const stop = async () => {
+    setStopping(live.id);
+    try {
+      await actionsApi.cancel(live.id);
+    } catch (failure) {
+      setStopping(null);
+      toast.error(errorMessage(failure, t));
+    }
+  };
   return (
     <section aria-label={title} className="grid gap-3 rounded-sm border p-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -170,9 +195,14 @@ export function LiveActionPanel({ live, title }: { live: LiveAction; title: stri
         ) : (
           phase !== null && <span className="text-sm text-muted">{phase}</span>
         )}
+        {stopLabel !== undefined && (
+          <Button size="sm" className="ml-auto" pending={stopping === live.id} onClick={stop}>
+            {stopLabel}
+          </Button>
+        )}
       </div>
       <div className="h-56 rounded-sm border bg-raised">
-        <ActionLog actionId={live.id} />
+        <ActionLog key={live.id} actionId={live.id} />
       </div>
     </section>
   );

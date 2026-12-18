@@ -9,6 +9,7 @@
     "domains": "Domains",
     "redirects": "Redirects",
     "security": "Security",
+    "tests": "Tests",
     "maintenance": "Maintenance"
   },
   "create": {

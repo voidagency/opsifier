@@ -240,6 +240,13 @@ export const conceptPictograms = {
       <circle cx="12" cy="16" r="1.25" {...amberFill} />
     </>
   ),
+  test: (
+    <>
+      <path d="M21 10.5V20H3V4H14" />
+      <path d="M3 9H11" />
+      <path d="M9 13 12.5 16.5 21 5.5" {...amber} />
+    </>
+  ),
   dependency: (
     <>
       <path d="M4 8H8.5A2.75 2.75 0 1 1 13.5 8H18V12.5A2.75 2.75 0 1 1 18 17.5V21H4Z" />

@@ -4,7 +4,9 @@ import { basename, join } from "node:path";
 import { z } from "zod";
 import type { ActionContext } from "../../../core/actions";
 import type { AppDeps } from "../../../core/context";
+import { bindMountOption } from "../../../core/docker/bind-mount";
 import { HELPER_LABEL } from "../../../core/docker/driver";
+import { Lane } from "../../../core/lane";
 import { type ToolResult, ToolTimeoutError } from "../../../core/tools";
 import { formatSize, helperImage, readPanelDisk } from "../../server/disk";
 import { dockerCliEnv } from "../source/build/environment";
@@ -92,49 +94,7 @@ export async function readDatabaseState(deps: Pick<AppDeps, "config">): Promise<
   }
 }
 
-/**
- * One scan at a time on a panel: each reads a whole image and the database, and a database being
- * refreshed must not be read halfway. A scan that is cancelled while it waits leaves its place at once.
- */
-class Lane {
-  private tail: Promise<void> = Promise.resolve();
-  private pending = 0;
-
-  async run<T>(signal: AbortSignal, onWait: () => void, work: () => Promise<T>): Promise<T> {
-    const previous = this.tail;
-    let release = (): void => undefined;
-    const mine = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    this.tail = previous.then(() => mine);
-    if (this.pending > 0) {
-      onWait();
-    }
-    this.pending += 1;
-    try {
-      await untilDone(previous, signal);
-      return await work();
-    } finally {
-      this.pending -= 1;
-      release();
-    }
-  }
-}
-
-function untilDone(previous: Promise<void>, signal: AbortSignal): Promise<void> {
-  if (signal.aborted) {
-    return Promise.reject(signal.reason);
-  }
-  return new Promise((resolve, reject) => {
-    const stop = (): void => reject(signal.reason);
-    signal.addEventListener("abort", stop, { once: true });
-    void previous.then(() => {
-      signal.removeEventListener("abort", stop);
-      resolve();
-    });
-  });
-}
-
+/** One scan at a time on a panel: each reads a whole image, and a database being refreshed must not be read halfway. */
 const lanes = new Map<string, Lane>();
 
 function laneFor(dir: string): Lane {
@@ -151,25 +111,8 @@ interface GivenFolder {
   readOnly?: boolean;
 }
 
-/** Docker reads `--mount` as one line of CSV: each field quoted, a comma in a path can't start another. */
-const csvField = (field: string): string => `"${field.replaceAll('"', '""')}"`;
-
-// biome-ignore lint/suspicious/noControlCharactersInRegex: these are the characters to refuse
-const CONTROL = /[\u0000-\u001f\u007f]/;
-
-function bindMount({ path, readOnly }: GivenFolder): string {
-  if (CONTROL.test(path)) {
-    throw new Error("A folder given to the scanner has a control character in its path.");
-  }
-  return `--mount=${[
-    "type=bind",
-    `source=${path}`,
-    `target=${path}`,
-    ...(readOnly === true ? ["readonly"] : []),
-  ]
-    .map(csvField)
-    .join(",")}`;
-}
+const bindMount = ({ path, readOnly }: GivenFolder): string =>
+  bindMountOption({ source: path, target: path, readOnly });
 
 /** What the scanner reads from its environment when it fetches its database: the panel's proxy. */
 const PROXY_NAMES = ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"];
@@ -183,7 +126,8 @@ const PROXY_NAMES = ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "htt
 function scannerRun(options: {
   container: string;
   image: string;
-  network: boolean;
+  /** The network fetching the database uses. Reading an image has none. */
+  network: string | null;
   folders: readonly GivenFolder[];
   workDir: string;
   tmpDir: string;
@@ -194,7 +138,7 @@ function scannerRun(options: {
     "--rm",
     `--name=${options.container}`,
     `--label=${HELPER_LABEL}=true`,
-    ...(options.network ? [] : ["--network=none"]),
+    `--network=${options.network ?? "none"}`,
     "--cap-drop=ALL",
     "--security-opt=no-new-privileges",
     "--no-healthcheck",
@@ -202,7 +146,7 @@ function scannerRun(options: {
     ...options.folders.map(bindMount),
     `--workdir=${options.workDir}`,
     `--env=TMPDIR=${options.tmpDir}`,
-    ...(options.network ? PROXY_NAMES.map((name) => `--env=${name}`) : []),
+    ...(options.network === null ? [] : PROXY_NAMES.map((name) => `--env=${name}`)),
     "--entrypoint=trivy",
     options.image,
     ...options.args,
@@ -261,12 +205,15 @@ function lastWords(tail: readonly string[]): string {
 /** The Docker CLI's code for a container whose program was not found. */
 const NOT_FOUND_EXIT = 127;
 
+/** No source of the database would do better: the panel itself lacks the program. */
+class MissingScannerError extends Error {}
+
 function failure(step: string, result: ToolResult): Error {
   if (
     result.exitCode === NOT_FOUND_EXIT ||
     result.tail.some((line) => /executable file not found/i.test(line))
   ) {
-    return new Error(
+    return new MissingScannerError(
       `The panel's image has no vulnerability scanner. Update the panel to a version that has one, then try again.`,
     );
   }
@@ -307,8 +254,99 @@ async function removeHalfDatabase(deps: AppDeps): Promise<void> {
 }
 
 /**
- * Fetches the database when this server has none, or one more than a day old. When that can't be done
- * and there is an older one, the scan goes on with it and says so.
+ * The network the database is fetched on: a bridge of the panel's own, IPv4 only. On Docker's default
+ * bridge a container asks the server's DNS servers itself, from behind the server's address, and some
+ * servers answer it badly: one in an office network got no IPv4 address for the registry, and an IPv6
+ * one it could not reach. On a network of its own, Docker answers for the container the way it answers
+ * for the server.
+ */
+export const SCANNER_NETWORK = "opsifier-scanner";
+
+async function ensureScannerNetwork(deps: AppDeps, ctx: ActionContext): Promise<void> {
+  const docker = (args: readonly string[]): Promise<ToolResult> =>
+    deps.tools.run({
+      command: "docker",
+      args,
+      env: dockerCliEnv(deps),
+      signal: ctx.signal,
+      timeoutMs: 60_000,
+    });
+  const inspect = () => docker(["network", "inspect", "--format={{.Id}}", SCANNER_NETWORK]);
+  if ((await inspect()).exitCode === 0) {
+    return;
+  }
+  const created = await docker([
+    "network",
+    "create",
+    "--driver=bridge",
+    "--ipv6=false",
+    `--label=${HELPER_LABEL}=true`,
+    SCANNER_NETWORK,
+  ]);
+  // Another scan may have made it a moment before.
+  if (created.exitCode !== 0 && (await inspect()).exitCode !== 0) {
+    throw new Error(
+      `The network the scanner fetches its database on could not be made. ${lastWords(created.tail)}`.trim(),
+    );
+  }
+}
+
+/** One source of the database: it fills the cache, or says why it did not. */
+async function downloadFrom(
+  deps: AppDeps,
+  ctx: ActionContext,
+  helper: string,
+  repository: string,
+): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const cacheDir = cacheDirOf(deps);
+  const container = `opsifier-scan-db-${randomBytes(4).toString("hex")}`;
+  const tmpDir = join(cacheDir, "tmp");
+  await mkdir(tmpDir, { recursive: true });
+  const args = scannerRun({
+    container,
+    image: helper,
+    network: SCANNER_NETWORK,
+    folders: [{ path: cacheDir }],
+    workDir: cacheDir,
+    tmpDir,
+    args: [
+      "image",
+      "--download-db-only",
+      "--no-progress",
+      "--cache-dir",
+      cacheDir,
+      "--db-repository",
+      repository,
+    ],
+  });
+  let result: ToolResult | null = null;
+  try {
+    result = await runDocker(deps, ctx, args, DATABASE_TIMEOUT_MS, container);
+  } catch (error) {
+    if (ctx.signal.aborted) {
+      throw error;
+    }
+    return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true });
+    if (result?.exitCode !== 0) {
+      await removeHalfDatabase(deps);
+    }
+  }
+  if (result.exitCode === 0) {
+    return { ok: true };
+  }
+  const problem = failure("Downloading the vulnerability database", result);
+  if (problem instanceof MissingScannerError) {
+    throw problem;
+  }
+  return { ok: false, reason: lastWords(result.tail) || `It stopped with exit code ${result.exitCode}.` };
+}
+
+/**
+ * Fetches the database when this server has none, or one more than a day old, from each source in turn
+ * until one gives it: whatever stops one, the next is tried. When none can and there is an older
+ * database, the scan goes on with it and says so.
  */
 async function ensureDatabase(
   deps: AppDeps,
@@ -328,63 +366,45 @@ async function ensureDatabase(
   const repositories = databaseRepositories(deps);
   ctx.log(
     current === null
-      ? `Downloading the vulnerability database from ${repositories.join(" or ")}. It is about 160 MB, takes 2 GB on the disk, and is kept for a day.`
+      ? "Downloading the vulnerability database. It is about 160 MB, takes 2 GB on the disk, and is kept for a day."
       : "Refreshing the vulnerability database, which is more than a day old.",
   );
-  const container = `opsifier-scan-db-${randomBytes(4).toString("hex")}`;
-  const tmpDir = join(cacheDir, "tmp");
-  await mkdir(tmpDir, { recursive: true });
-  const args = scannerRun({
-    container,
-    image: helper,
-    network: true,
-    folders: [{ path: cacheDir }],
-    workDir: cacheDir,
-    tmpDir,
-    args: [
-      "image",
-      "--download-db-only",
-      "--no-progress",
-      "--cache-dir",
-      cacheDir,
-      ...repositories.flatMap((repository) => ["--db-repository", repository]),
-    ],
-  });
-  let result: ToolResult | null = null;
-  let error: unknown = null;
+  const reasons: string[] = [];
   try {
     if (!simulated) {
       // A newer database is written over the one that is there.
       const replaced = await sizeOf(join(databaseDir(deps), "trivy.db"));
       await requireRoom(deps, DATABASE_ROOM_BYTES - replaced, "hold it");
     }
-    result = await runDocker(deps, ctx, args, DATABASE_TIMEOUT_MS, container);
-  } catch (caught) {
-    if (ctx.signal.aborted) {
-      throw caught;
+    await ensureScannerNetwork(deps, ctx);
+    for (const [index, repository] of repositories.entries()) {
+      ctx.log(`Fetching it from ${repository}.`);
+      const outcome = await downloadFrom(deps, ctx, helper, repository);
+      if (outcome.ok) {
+        return readDatabaseState(deps);
+      }
+      reasons.push(repositories.length === 1 ? outcome.reason : `${repository}: ${outcome.reason}`);
+      const next = repositories[index + 1];
+      if (next !== undefined) {
+        ctx.log(`${repository} did not give it (${outcome.reason}). Trying ${next}.`);
+      }
     }
-    error = caught;
-  } finally {
-    await rm(tmpDir, { recursive: true, force: true });
-    if (result?.exitCode !== 0) {
-      await removeHalfDatabase(deps);
+  } catch (error) {
+    if (ctx.signal.aborted || error instanceof MissingScannerError) {
+      throw error;
     }
+    reasons.push(error instanceof Error ? error.message : String(error));
   }
   const held = await readDatabaseState(deps);
-  if (result !== null && result.exitCode === 0) {
-    return held;
-  }
-  const reason = result === null ? String((error as Error | null)?.message ?? error) : lastWords(result.tail);
   if (held !== null) {
+    const why = reasons.map((line) => line.replace(/\.$/, "")).join("; ");
     ctx.log(
-      `The database could not be refreshed (${reason}). This scan uses the one built on ${describeDate(held.updatedAt)}.`,
+      `The database could not be refreshed (${why}). This scan uses the one built on ${describeDate(held.updatedAt)}.`,
     );
     return held;
   }
-  if (result !== null) {
-    throw failure("Downloading the vulnerability database", result);
-  }
-  throw new Error(`The vulnerability database could not be downloaded. ${reason}`);
+  const why = reasons.map((line) => (/[.!?]$/.test(line) ? line : `${line}.`)).join(" ");
+  throw new Error(`The vulnerability database could not be downloaded. ${why}`.trim());
 }
 
 export interface ScanTarget {
@@ -459,7 +479,7 @@ async function scanArchive(
       scannerRun({
         container,
         image: input.helper,
-        network: false,
+        network: null,
         folders: [{ path: input.workDir }, { path: cacheDir, readOnly: true }],
         workDir: input.workDir,
         tmpDir,

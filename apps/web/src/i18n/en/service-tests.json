@@ -1,0 +1,238 @@
+{
+  "title": "Tests",
+  "description": "Opens the pages of this service's site in a real browser, on a computer's screen and on a phone's, and says what is wrong with them. A project that has Playwright tests of its own can run them here too.",
+  "checkPages": "Check the pages",
+  "runSuite": "Run the project's tests",
+  "busy": "Tests are already running.",
+  "opensElsewhere": "(opens in a new tab)",
+  "viewer": {
+    "title": "Not open to your role",
+    "reason": "Tests are for people who can deploy this project. Ask an administrator for the operator role."
+  },
+  "empty": {
+    "title": "No test yet",
+    "description": "Check the pages to see them as your visitors do. The first run also prepares the browser, up to 1 GB on the server's disk, so it takes longer."
+  },
+  "unavailable": {
+    "not_deployed": {
+      "title": "Nothing to test yet",
+      "description": "Tests open the site this service runs, so it needs a first deployment.",
+      "reason": "Deploy this service first."
+    },
+    "no_domain": {
+      "title": "No address to open",
+      "description": "The browser reaches the site through its domain, as a visitor does. Add one in the Domains tab.",
+      "reason": "Add a domain to this service first."
+    },
+    "locked": {
+      "title": "Every site of this server is locked",
+      "description": "Nobody has a password for its sites yet, so the browser cannot get in either. An administrator can choose what the server is for, or add a user, in Settings, under Purpose.",
+      "reason": "Nobody has a password for this server's sites yet. An administrator gives one in Settings, under Purpose."
+    },
+    "not_supported": {
+      "title": "Tests cannot run here",
+      "description": "A stack has several containers, so the panel cannot tell which one its tests belong beside.",
+      "reason": "A stack's own tests cannot run here."
+    },
+    "administrators_only": {
+      "title": "Only an administrator can run tests here",
+      "description": "This service can reach the server itself, so only an administrator runs programs beside it.",
+      "reason": "This service reaches the server: only an administrator can run programs beside it."
+    }
+  },
+  "running": {
+    "pages": "Checking the pages",
+    "suite": "Running the project's tests",
+    "stop": "Stop the tests"
+  },
+  "ended": {
+    "pagesPassed": "Every page opened without an error",
+    "pagesFailed": "Some pages have errors",
+    "suitePassed": "Every test passed",
+    "suiteFailed": "Some tests failed",
+    "stopped": "The tests stopped on an error",
+    "error": "The tests did not run"
+  },
+  "status": {
+    "passed": "Passed",
+    "failed": "Failed"
+  },
+  "headline": {
+    "stopped": "The check stopped before its end",
+    "passed_one": "{{count}} page opened without a problem",
+    "passed_other": "{{count}} pages opened without a problem",
+    "warned_one": "Every page opened, with {{count}} warning",
+    "warned_other": "Every page opened, with {{count}} warnings",
+    "failed_one": "{{count}} page has errors, of {{total}} checked",
+    "failed_other": "{{count}} pages have errors, of {{total}} checked"
+  },
+  "counts": {
+    "failed_one": "{{count}} failed",
+    "failed_other": "{{count}} failed",
+    "flaky_one": "{{count}} unstable",
+    "flaky_other": "{{count}} unstable",
+    "passed_one": "{{count}} passed",
+    "passed_other": "{{count}} passed",
+    "skipped_one": "{{count}} skipped",
+    "skipped_other": "{{count}} skipped",
+    "warnings_one": "{{count}} warning",
+    "warnings_other": "{{count}} warnings",
+    "none": "No test ran"
+  },
+  "run": {
+    "pages": "Page check",
+    "suite": "Test run",
+    "log": "See the log",
+    "of": "Run of {{when}}"
+  },
+  "report": {
+    "download": "Download the report ({{size}})",
+    "hint": "Unpack the file, then open it with: npx playwright show-report report/html"
+  },
+  "facts": {
+    "when": "Started",
+    "duration": "Duration",
+    "address": "Address",
+    "folder": "Folder",
+    "sent": "Sent folder",
+    "sentRoot": "The folder that was sent",
+    "workspace": "The whole workspace",
+    "browser": "Browser"
+  },
+  "notes": {
+    "simulated": "These results are made up: this panel runs without Docker, so no browser opened anything.",
+    "certificate": "A browser does not trust this site's certificate: {{detail}}. The pages were opened all the same.",
+    "out-of-time": "Time ran out before the end. What is shown was tested, the rest was not.",
+    "browser-missing": "Part of the suite asks for a browser the panel does not have, and was left out: {{detail}}. Tests run here in Chromium.",
+    "password-unknown": "This site asks for a password, and the panel keeps no copy of it. Set it again in the Security tab so that tests can get in.",
+    "report-too-large": "The report was too large to keep. The results below are complete."
+  },
+  "results": {
+    "pages": "Pages",
+    "tests": "Tests",
+    "errors": "Errors outside the tests",
+    "stopped": "What stopped the check",
+    "more_one": "Show {{count}} more",
+    "more_other": "Show {{count}} more",
+    "omitted_one": "{{count}} more test ran and is counted, but is not described here. The report has it.",
+    "omitted_other": "{{count}} more tests ran and are counted, but are not described here. The report has them."
+  },
+  "level": {
+    "error": "Error",
+    "warning": "Warning"
+  },
+  "page": {
+    "passed": "No problem",
+    "warned": "Worth a look",
+    "failed": "Has errors",
+    "nothing": "Nothing wrong on either screen.",
+    "problems": "Problems of {{path}}"
+  },
+  "only": {
+    "desktop": "on a computer only",
+    "phone": "on a phone only"
+  },
+  "problems": {
+    "unreachable": "The page did not open",
+    "timeout": "No answer within {{detail}} seconds",
+    "crashed": "The page made the browser's tab crash",
+    "http-status": "The page answers with error {{status}}",
+    "blank": "The page is blank: no text and no picture",
+    "download": "This address sends a file, not a page",
+    "script-error": "A script stopped on an error",
+    "request-status": "A file the page needs answers with error {{status}}",
+    "request-failed": "A file the page needs did not come",
+    "broken-image": "A picture does not show",
+    "console-error": "The page reports an error in the browser's console",
+    "slow-load": "Still loading after {{detail}} seconds",
+    "wide-page": "Wider than the screen by {{detail}} pixels",
+    "left-site": "This address leads to another site",
+    "times_one": "({{count}} time)",
+    "times_other": "({{count}} times)"
+  },
+  "tests": {
+    "failed": "Failed",
+    "flaky": "Unstable: failed, then passed",
+    "passed": "Passed",
+    "skipped": "Skipped",
+    "tries_one": "passed on try {{count}}",
+    "tries_other": "passed on try {{count}}"
+  },
+  "picture": {
+    "desktop": "{{path}} on a computer",
+    "phone": "{{path}} on a phone",
+    "test": "Screenshot of “{{title}}”",
+    "open": "Enlarge: {{label}}",
+    "failed": "This picture could not be loaded."
+  },
+  "past": {
+    "notice": "You are looking at the run of {{when}}.",
+    "back": "Back to the latest"
+  },
+  "history": {
+    "title": "Past runs",
+    "description_one": "The latest run is kept.",
+    "description_other": "The {{count}} latest runs are kept, with their pictures and their reports.",
+    "columns": {
+      "when": "When",
+      "what": "What ran",
+      "result": "Result",
+      "duration": "Duration",
+      "actions": "Actions"
+    },
+    "pages": "Pages",
+    "suite": "Project's tests",
+    "show": "Show",
+    "shown": "Shown",
+    "noLog": "This run's log is no longer kept."
+  },
+  "settings": {
+    "title": "What to check",
+    "description": "The pages a check opens, and when the panel checks them by itself.",
+    "paths": "Pages",
+    "pathsHint_one": "One per line, starting with a slash. At most {{count}}.",
+    "pathsHint_other": "One per line, starting with a slash. At most {{count}}.",
+    "pathsError_one": "Start each page with a slash, such as /contact, name it once, and keep at most {{count}}.",
+    "pathsError_other": "Start each page with a slash, such as /contact, name it once, and keep at most {{count}}.",
+    "links": "Other pages your site links to:",
+    "addLink": "Add {{path}}",
+    "suiteFolder": "Folder of the project's tests",
+    "suiteFolderHint": "The one with the Playwright configuration in it. Runs when no other is named.",
+    "suiteFolderError": "Use a folder inside the workspace, such as tests/e2e.",
+    "afterDeploy": "Check the pages after each deployment",
+    "afterDeployHint": "Runs once a deployment has succeeded. If a page has errors, the panel sends a notification to the channels that ask for it.",
+    "save": "Save",
+    "saved": "Settings saved"
+  },
+  "suite": {
+    "title": "Run the project's tests",
+    "description": "The tests run in a container of their own, with the browser their version of Playwright expects.",
+    "folder": "Tests",
+    "folderHint": "Folders of the workspace with a Playwright configuration.",
+    "address": "Address the tests open",
+    "addresses": {
+      "internal": "This box, directly",
+      "public": "Its domain, as a visitor"
+    },
+    "addressHint": {
+      "internal": "Fast, and without a certificate or a password. The tests get it as BASE_URL.",
+      "public": "Goes through the proxy, with its redirects and its certificate. The tests get it as BASE_URL."
+    },
+    "grep": "Only tests whose title contains",
+    "grepHint": "A regular expression also works.",
+    "trace": "Keep a trace of each failure",
+    "traceHint": "Shows the page step by step in the report. The report gets larger.",
+    "run": "Run the tests",
+    "none": {
+      "title": "No Playwright test in this workspace",
+      "description": "The panel looks for a playwright.config file, up to six folders deep. Add one to your project, or send a folder of tests from your computer with: opsifier tests run <project>/<service> --from ./tests"
+    }
+  },
+  "send": {
+    "title": "The project's own tests",
+    "description": "Playwright tests that live in your repository can run here, next to the service.",
+    "command": "From the folder of your project, with the command line tool:",
+    "refused": "This service reaches the server: only an administrator can run programs beside it.",
+    "copy": "Copy the command"
+  }
+}

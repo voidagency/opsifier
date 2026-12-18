@@ -121,8 +121,11 @@ export interface DockerDriver {
   connectNetwork(network: string, container: string): Promise<void>;
   /** Takes a container off a network while it runs. Not on it is not an error. */
   disconnectNetwork(network: string, container: string): Promise<void>;
-  /** Removes these build cache records and returns how many bytes that freed. */
-  removeBuildCache(ids: readonly string[]): Promise<number>;
+  /**
+   * Removes these build cache records in this order, and returns the ones that went. Docker keeps a layer
+   * another is built on, which is not an error.
+   */
+  removeBuildCache(ids: readonly string[]): Promise<string[]>;
   /** Runs a one-off helper container to the end and returns what it printed. */
   runHelper(options: HelperOptions): Promise<HelperResult>;
   /** Starts a helper container with a terminal attached. Ending the session removes the container. */
@@ -447,6 +450,11 @@ export interface EngineInfo {
   /** The network and volume drivers the daemon says it has. Empty when it doesn't say. */
   networkDrivers: string[];
   volumeDrivers: string[];
+  /**
+   * Whether images are kept in containerd, as on a recent Docker. They are then kept apart from the cache
+   * they were built with, which is a second copy of them, when the older store has both in the same files.
+   */
+  containerdImages: boolean;
 }
 
 export interface EngineEventOptions {
@@ -471,6 +479,7 @@ export interface BuildCacheRecord {
   inUse: boolean;
   shared: boolean;
   description: string;
+  createdAt: string | null;
   lastUsedAt: string | null;
 }
 
@@ -541,8 +550,8 @@ export interface PlainContainerInfo {
   labels: Record<string, string>;
   binds: Array<{ source: string; target: string }>;
   ports: number[];
-  /** The networks it is on. */
-  networks: Array<{ id: string; name: string }>;
+  /** The networks it is on, and its address there while it runs. */
+  networks: Array<{ id: string; name: string; address: string | null }>;
 }
 
 /** A container Docker Compose started: what a stack's state is read from. */

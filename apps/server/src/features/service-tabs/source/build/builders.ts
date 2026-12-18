@@ -1,5 +1,6 @@
 import { type BuildConfig, splitPackages } from "@opsifier/contract";
 import { HELPER_LABEL } from "../../../../core/docker";
+import { bindMountOption } from "../../../../core/docker/bind-mount";
 
 export interface BuildVariable {
   key: string;
@@ -60,26 +61,8 @@ interface GivenFolder {
   readOnly?: boolean;
 }
 
-/** Docker reads `--mount` as one line of CSV: each field quoted, a comma in a path can't start another. */
-const csvField = (field: string): string => `"${field.replaceAll('"', '""')}"`;
-
-// biome-ignore lint/suspicious/noControlCharactersInRegex: these are the characters to refuse
-const CONTROL = /[\u0000-\u001f\u007f]/;
-
-/** A line break would not survive the CSV reader, which turns `\r\n` into `\n`: no such path is given. */
-function bindMount({ path, readOnly }: GivenFolder): string {
-  if (CONTROL.test(path)) {
-    throw new Error("A folder given to a build's tool has a control character in its path.");
-  }
-  return `--mount=${[
-    "type=bind",
-    `source=${path}`,
-    `target=${path}`,
-    ...(readOnly === true ? ["readonly"] : []),
-  ]
-    .map(csvField)
-    .join(",")}`;
-}
+const bindMount = ({ path, readOnly }: GivenFolder): string =>
+  bindMountOption({ source: path, target: path, readOnly });
 
 /** What a contained tool reads from its environment besides the build's variables: the panel's proxy. */
 const PROXY_NAMES = ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"];

@@ -1,6 +1,6 @@
 # The public API, one fact per line. Generated: see apps/server/src/api-surface.test.ts.
 # Operation, then its inputs and each field of its answers (`!` means required).
-# documented-changes: 81
+# documented-changes: 83
 GET /api/v1/actions
   200 items![].actorEmail!: null|string
   200 items![].createdAt!: string
@@ -759,6 +759,7 @@ GET /api/v1/notifications/channels
   200 channels![].events!.diskUsage!.minPercent!: integer
   200 channels![].events!.dockerCleanup!: boolean
   200 channels![].events!.projectExpiry: boolean
+  200 channels![].events!.testsFailed: boolean
   200 channels![].events!.updateAvailable!: boolean
   200 channels![].hasSecret!: boolean
   200 channels![].id!: string
@@ -780,6 +781,7 @@ POST /api/v1/notifications/channels
   201 events!.diskUsage!.minPercent!: integer
   201 events!.dockerCleanup!: boolean
   201 events!.projectExpiry: boolean
+  201 events!.testsFailed: boolean
   201 events!.updateAvailable!: boolean
   201 hasSecret!: boolean
   201 id!: string
@@ -814,6 +816,7 @@ POST /api/v1/notifications/channels
   body events!.diskUsage!.minPercent!: integer
   body events!.dockerCleanup!: boolean
   body events!.projectExpiry: boolean
+  body events!.testsFailed: boolean
   body events!.updateAvailable!: boolean
   body name!: string
 DELETE /api/v1/notifications/channels/{channel}
@@ -833,6 +836,7 @@ PUT /api/v1/notifications/channels/{channel}
   200 events!.diskUsage!.minPercent!: integer
   200 events!.dockerCleanup!: boolean
   200 events!.projectExpiry: boolean
+  200 events!.testsFailed: boolean
   200 events!.updateAvailable!: boolean
   200 hasSecret!: boolean
   200 id!: string
@@ -868,6 +872,7 @@ PUT /api/v1/notifications/channels/{channel}
   body events!.diskUsage!.minPercent!: integer
   body events!.dockerCleanup!: boolean
   body events!.projectExpiry: boolean
+  body events!.testsFailed: boolean
   body events!.updateAvailable!: boolean
   body name!: string
   path channel!: string
@@ -5194,6 +5199,203 @@ POST /api/v1/projects/{project}/services/{service}/studio/versions/{sha}/view
   path project!: string
   path service!: string
   path sha!: string
+GET /api/v1/projects/{project}/services/{service}/tests
+  200 address!: null|string
+  200 hasWorkspace!: boolean
+  200 latest!.actionId!: null|string
+  200 latest!.address!: string
+  200 latest!.counts!.failed!: integer
+  200 latest!.counts!.flaky!: integer
+  200 latest!.counts!.passed!: integer
+  200 latest!.counts!.skipped!: integer
+  200 latest!.durationMs!: integer
+  200 latest!.errors![]: string
+  200 latest!.folder!: null|string
+  200 latest!.id!: string
+  200 latest!.kind!: enum(pages|suite)
+  200 latest!.links![]: string
+  200 latest!.notes![].code!: enum(browser-missing|certificate|out-of-time|password-unknown|report-too-large)
+  200 latest!.notes![].detail!: null|string
+  200 latest!.omitted!: integer
+  200 latest!.playwright!: string
+  200 latest!.reportBytes!: integer|null
+  200 latest!.sent!: boolean
+  200 latest!.simulated!: boolean
+  200 latest!.startedAt!: string
+  200 latest!.status!: enum(failed|passed)
+  200 latest!.tests![].durationMs!: integer|null
+  200 latest!.tests![].errors![]: string
+  200 latest!.tests![].file!: null|string
+  200 latest!.tests![].line!: integer|null
+  200 latest!.tests![].page!.httpStatus!: integer|null
+  200 latest!.tests![].page!.title!: null|string
+  200 latest!.tests![].page!.url!: null|string
+  200 latest!.tests![].pictures![].file!: string
+  200 latest!.tests![].pictures![].name!: string
+  200 latest!.tests![].problems![].code!: enum(blank|broken-image|console-error|crashed|download|http-status|left-site|request-failed|request-status|script-error|slow-load|timeout|unreachable|wide-page)
+  200 latest!.tests![].problems![].count!: integer
+  200 latest!.tests![].problems![].detail!: null|string
+  200 latest!.tests![].problems![].level!: enum(error|warning)
+  200 latest!.tests![].problems![].status!: integer|null
+  200 latest!.tests![].problems![].url!: null|string
+  200 latest!.tests![].project!: string
+  200 latest!.tests![].retries!: integer
+  200 latest!.tests![].status!: enum(failed|flaky|passed|skipped)
+  200 latest!.tests![].title!: string
+  200 latest!.warnings!: integer
+  200 pagesUnavailable!: enum(locked|no_domain|not_deployed|null)
+  200 runs![].actionId!: null|string
+  200 runs![].address!: string
+  200 runs![].counts!.failed!: integer
+  200 runs![].counts!.flaky!: integer
+  200 runs![].counts!.passed!: integer
+  200 runs![].counts!.skipped!: integer
+  200 runs![].durationMs!: integer
+  200 runs![].folder!: null|string
+  200 runs![].id!: string
+  200 runs![].kind!: enum(pages|suite)
+  200 runs![].playwright!: string
+  200 runs![].reportBytes!: integer|null
+  200 runs![].sent!: boolean
+  200 runs![].simulated!: boolean
+  200 runs![].startedAt!: string
+  200 runs![].status!: enum(failed|passed)
+  200 runs![].warnings!: integer
+  200 settings!.afterDeploy!: boolean
+  200 settings!.paths![]: string
+  200 settings!.suiteFolder!: null|string
+  200 suiteUnavailable!: enum(administrators_only|not_deployed|not_supported|null)
+  400
+  401
+  404
+  path project!: string
+  path service!: string
+POST /api/v1/projects/{project}/services/{service}/tests/runs
+  202 actorEmail!: null|string
+  202 createdAt!: string
+  202 error!: null|string
+  202 finishedAt!: null|string
+  202 hasLog!: boolean
+  202 id!: string
+  202 origin: enum(api_key|session|system|trigger|webhook)
+  202 originDetail: null|string
+  202 phase: null|string
+  202 projectName!: null|string
+  202 serviceName!: null|string
+  202 startedAt!: null|string
+  202 status!: enum(cancelled|failed|queued|running|succeeded|uncertain)
+  202 title!: string
+  202 type!: string
+  400
+  401
+  403
+  404
+  409
+  body address: enum(internal|public)
+  body env: object
+  body files[]: string
+  body folder: string
+  body grep: string
+  body kind!: enum(pages)
+  body kind!: enum(suite)
+  body paths[]: string
+  body playwright: string
+  body projects[]: string
+  body trace: boolean
+  body upload: string
+  path project!: string
+  path service!: string
+GET /api/v1/projects/{project}/services/{service}/tests/runs/{run}
+  200 actionId!: null|string
+  200 address!: string
+  200 counts!.failed!: integer
+  200 counts!.flaky!: integer
+  200 counts!.passed!: integer
+  200 counts!.skipped!: integer
+  200 durationMs!: integer
+  200 errors![]: string
+  200 folder!: null|string
+  200 id!: string
+  200 kind!: enum(pages|suite)
+  200 links![]: string
+  200 notes![].code!: enum(browser-missing|certificate|out-of-time|password-unknown|report-too-large)
+  200 notes![].detail!: null|string
+  200 omitted!: integer
+  200 playwright!: string
+  200 reportBytes!: integer|null
+  200 sent!: boolean
+  200 simulated!: boolean
+  200 startedAt!: string
+  200 status!: enum(failed|passed)
+  200 tests![].durationMs!: integer|null
+  200 tests![].errors![]: string
+  200 tests![].file!: null|string
+  200 tests![].line!: integer|null
+  200 tests![].page!.httpStatus!: integer|null
+  200 tests![].page!.title!: null|string
+  200 tests![].page!.url!: null|string
+  200 tests![].pictures![].file!: string
+  200 tests![].pictures![].name!: string
+  200 tests![].problems![].code!: enum(blank|broken-image|console-error|crashed|download|http-status|left-site|request-failed|request-status|script-error|slow-load|timeout|unreachable|wide-page)
+  200 tests![].problems![].count!: integer
+  200 tests![].problems![].detail!: null|string
+  200 tests![].problems![].level!: enum(error|warning)
+  200 tests![].problems![].status!: integer|null
+  200 tests![].problems![].url!: null|string
+  200 tests![].project!: string
+  200 tests![].retries!: integer
+  200 tests![].status!: enum(failed|flaky|passed|skipped)
+  200 tests![].title!: string
+  200 warnings!: integer
+  400
+  401
+  404
+  path project!: string
+  path run!: string
+  path service!: string
+GET /api/v1/projects/{project}/services/{service}/tests/runs/{run}/files/{file}
+  200
+  400
+  401
+  404
+  path file!: string
+  path project!: string
+  path run!: string
+  path service!: string
+PUT /api/v1/projects/{project}/services/{service}/tests/settings
+  200 afterDeploy!: boolean
+  200 paths![]: string
+  200 suiteFolder!: null|string
+  400
+  401
+  404
+  body afterDeploy!: boolean
+  body paths![]: string
+  body suiteFolder!: null|string
+  path project!: string
+  path service!: string
+GET /api/v1/projects/{project}/services/{service}/tests/suites
+  200 suites![].config!: string
+  200 suites![].folder!: string
+  400
+  401
+  403
+  404
+  409
+  path project!: string
+  path service!: string
+POST /api/v1/projects/{project}/services/{service}/tests/uploads
+  201 expiresAt!: string
+  201 id!: string
+  201 sizeBytes!: integer
+  400
+  401
+  403
+  404
+  409
+  413
+  path project!: string
+  path service!: string
 GET /api/v1/projects/{project}/services/{service}/vulnerabilities
   200 database!.downloadedAt!: null|string
   200 database!.repository!: string

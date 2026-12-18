@@ -152,6 +152,13 @@ const CHANGES: Change[] = [
   },
   { what: "roll back", method: "POST", path: `${SERVICE}/releases/1/rollback`, body: { confirm: "web" } },
   {
+    what: "run tests beside it",
+    method: "POST",
+    path: `${SERVICE}/tests/runs`,
+    body: { kind: "suite", upload: "a-suite" },
+  },
+  { what: "send it tests", method: "POST", path: `${SERVICE}/tests/uploads`, body: {} },
+  {
     what: "restore a backup",
     method: "POST",
     path: `${SERVICE}/backups/b1/restore`,

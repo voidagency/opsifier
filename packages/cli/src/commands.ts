@@ -1,6 +1,5 @@
-import { readFile, stat } from "node:fs/promises";
-import { homedir } from "node:os";
-import { basename, dirname, parse, resolve, sep } from "node:path";
+import { readFile } from "node:fs/promises";
+import { basename, dirname, resolve } from "node:path";
 import type { ServiceRef } from "@opsifier/client";
 import {
   buildCatalogue,
@@ -36,13 +35,13 @@ import { IMPORT_COMMAND } from "./data-import";
 import { DEPS_COMMAND } from "./dependencies";
 import { ENV_NAME, readEnv, setEnv, unsetEnv } from "./env";
 import { EPHEMERAL_COMMANDS, expiryFlag, expiryOptions, expiryText } from "./ephemeral";
-import { bySeverity, formatTime, renderFields, renderTable, sizeText, WAKE_MARK } from "./format";
+import { bySeverity, formatTime, renderFields, renderTable, WAKE_MARK } from "./format";
 import { findLink, removeLink, writeLink } from "./link";
 import type { MessageKey } from "./messages";
 import { OPERATE_COMMANDS } from "./operate";
-import { packFolder } from "./pack";
 import { GIT_COMMAND } from "./repository";
 import { SCAN_COMMAND } from "./scan";
+import { assertProjectFolder, packToSend } from "./sending";
 import {
   argument,
   type Command,
@@ -69,6 +68,7 @@ import {
   usage,
   waitOption,
 } from "./shared";
+import { TESTS_COMMAND } from "./site-tests";
 import { sleep } from "./wait";
 
 export type { Command, CommandContext, CommandResult, OptionSpec } from "./shared";
@@ -715,6 +715,7 @@ export const COMMANDS: readonly Command[] = [
   GIT_COMMAND,
   DEPS_COMMAND,
   SCAN_COMMAND,
+  TESTS_COMMAND,
   IMPORT_COMMAND,
   ...EPHEMERAL_COMMANDS,
   {
@@ -1352,9 +1353,6 @@ function stillWanted(context: CommandContext): void {
   }
 }
 
-/** True when `folder` is `inner` itself or holds it. */
-const holds = (folder: string, inner: string) => inner === folder || inner.startsWith(`${folder}${sep}`);
-
 async function push(context: CommandContext): Promise<CommandResult> {
   const { t, flags } = context;
   const { target, next } = await serviceAt(context, 0);
@@ -1373,59 +1371,15 @@ async function push(context: CommandContext): Promise<CommandResult> {
     context.cwd,
     (flags.dir as string | undefined) ?? (linked ? dirname((found as { file: string }).file) : "."),
   );
-  const info = await stat(folder).catch(() => undefined);
-  if (info?.isDirectory() !== true) {
-    throw usage(t("usage.notAFolder", { folder }));
-  }
-  // A home folder, the root, or anything above this command line's own keys is never a project.
-  if (
-    folder === homedir() ||
-    folder === parse(folder).root ||
-    holds(folder, dirname(context.credentialsFile))
-  ) {
-    throw usage(t("push.notAProject", { folder }));
-  }
+  // Before the panel is asked anything: a wrong folder is wrong whatever the service has.
+  await assertProjectFolder(context, folder);
 
   const { source } = await context.api.source(target);
   if (source !== null && source.type !== "upload") {
     requireYes(context, t("confirm.pushReplaces", { target: label(target), source: sourceText(source) }));
   }
 
-  const packed = await packFolder(folder, {
-    signal: context.signal,
-    exclude: [context.credentialsFile],
-    env: context.env,
-  });
-  if (packed.files === 0) {
-    throw usage(t("push.empty", { folder }));
-  }
-  if (packed.secrets.length > 0) {
-    if (flags["include-secrets"] !== true) {
-      throw new ClientError(
-        "confirmation_required",
-        t("push.secretsRefused", { paths: packed.secrets.join(", ") }),
-      );
-    }
-    context.warn(t("push.secretsIncluded", { paths: packed.secrets.join(", ") }));
-  }
-  if (packed.archive.length > MAX_UPLOAD_BYTES) {
-    throw usage(
-      t("push.tooLarge", { size: sizeText(packed.archive.length), max: sizeText(MAX_UPLOAD_BYTES) }),
-    );
-  }
-  if (packed.skipped.length > 0) {
-    context.warn(t("push.skipped", { paths: packed.skipped.join(", ") }));
-  }
-  if (context.mode === "text") {
-    context.print(
-      t("push.packed", {
-        files: packed.files,
-        size: sizeText(packed.bytes),
-        compressed: sizeText(packed.archive.length),
-        folder,
-      }),
-    );
-  }
+  const packed = await packToSend(context, folder, { maxBytes: MAX_UPLOAD_BYTES });
 
   stillWanted(context);
   const uploaded = await context.api.uploadSource(

@@ -16,7 +16,7 @@ opsifier push --wait
 opsifier logs -f
 ```
 
-It also copies a whole project for a few days, works in boxes (PHP, Node.js, Python, Ruby), updates their packages and pushes their commits, scans images for known vulnerabilities, and loads SQL files and archives. `opsifier help` lists the commands.
+It also copies a whole project for a few days, works in boxes (PHP, Node.js, Python, Ruby), updates their packages and pushes their commits, scans images for known vulnerabilities, opens a site's pages in a real browser, runs a project's Playwright tests, and loads SQL files and archives. `opsifier help` lists the commands.
 
 An AI agent that runs commands can use it too: there is a [skill](https://github.com/voidagency/opsifier/blob/main/skills/opsifier-cli/SKILL.md) for that.
 

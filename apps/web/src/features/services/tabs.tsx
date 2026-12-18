@@ -11,6 +11,7 @@ import { ScriptsTab } from "./tabs/scripts/ScriptsTab";
 import { SecurityTab } from "./tabs/security/SecurityTab";
 import { SourceTab } from "./tabs/source/SourceTab";
 import { StorageTab } from "./tabs/storage/StorageTab";
+import { TestsTab } from "./tabs/tests/TestsTab";
 import { VulnerabilitiesTab } from "./tabs/vulnerabilities/VulnerabilitiesTab";
 
 export const SERVICE_BASE = "/projects/$project/app/$service" as const;
@@ -30,6 +31,7 @@ export const serviceTabs = [
   { key: "scripts", to: `${SERVICE_BASE}/scripts`, component: ScriptsTab },
   { key: "security", to: `${SERVICE_BASE}/security`, component: SecurityTab },
   { key: "vulnerabilities", to: `${SERVICE_BASE}/vulnerabilities`, component: VulnerabilitiesTab },
+  { key: "tests", to: `${SERVICE_BASE}/tests`, component: TestsTab },
   { key: "resources", to: `${SERVICE_BASE}/resources`, component: ResourcesTab },
   { key: "maintenance", to: `${SERVICE_BASE}/maintenance`, component: MaintenanceTab },
   { key: "storage", to: `${SERVICE_BASE}/storage`, component: StorageTab },

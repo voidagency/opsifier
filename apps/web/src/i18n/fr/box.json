@@ -8,6 +8,7 @@
     "ide": "IDE",
     "dependencies": "Dépendances",
     "repository": "Git",
+    "tests": "Tests",
     "deployments": "Déploiements",
     "environment": "Environnement",
     "domains": "Domaines",

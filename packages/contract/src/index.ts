@@ -52,6 +52,7 @@ export * from "./service-tabs/redirects";
 export * from "./service-tabs/resources";
 export * from "./service-tabs/scripts";
 export * from "./service-tabs/security";
+export * from "./service-tabs/site-tests";
 export * from "./service-tabs/source";
 export * from "./service-tabs/storage";
 export * from "./service-tabs/vulnerabilities";

@@ -81,7 +81,10 @@
       "ports": "Published ports changed",
       "trigger": "Deployment trigger changed",
       "env-reveal": "Variables shown",
-      "scan": "Image scan"
+      "scan": "Image scan",
+      "pages-check": "Page check",
+      "tests-run": "Project's tests",
+      "tests-settings": "Test settings changed"
     },
     "database": {
       "create": "Database created",
@@ -163,6 +166,9 @@
     "scan-database": "Fetching the vulnerability database",
     "scan-export": "Reading the image",
     "scan": "Looking for vulnerabilities",
+    "tests-image": "Preparing the browser",
+    "tests-pages": "Opening the pages",
+    "tests-suite": "Running the tests",
     "copy-volumes": "Copying the volumes",
     "copy-databases": "Copying the databases",
     "deploy-copy": "Deploying the copy",

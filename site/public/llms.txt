@@ -15,6 +15,7 @@ What works today:
 - Boxes to develop in: a web server, PHP, Node.js, Python or Ruby, with a browser editor, package updates, a Git repository, and a database in the same step.
 - A copy of a whole project with its variables, databases and volumes, and projects that the panel removes on the date you choose.
 - Known vulnerabilities in the image a service runs, with the version that fixes each one.
+- Tests of a site in a real browser on the server: its pages on a computer's screen and on a phone's, after each deployment if asked, and the project's own Playwright tests.
 - SQL files and archives made elsewhere, brought into a database or a volume after a safety copy.
 - Live logs with search, an in-browser console, per-service metrics, and scheduled scripts with a run history.
 - Development, staging and production server roles: until a server is in production, every site asks for a password and stays out of search engines.

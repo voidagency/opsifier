@@ -124,6 +124,68 @@ describe("removeVolume", () => {
   });
 });
 
+describe("the build cache", () => {
+  it("tells when each layer was made, which is how to know what is built on what", async () => {
+    respond = (_request, response) =>
+      json(response, 200, {
+        BuildCache: [
+          {
+            ID: "kz9m8ilgufz11jprf5n4kfq5r",
+            " Parents": ["yghvbkxvm4422luv3ubfyyig9"],
+            Type: "regular",
+            Description: "mount / from exec /bin/sh -c npm install",
+            InUse: false,
+            Shared: true,
+            Size: 4542,
+            CreatedAt: "2026-12-16T18:41:59.255812127Z",
+            LastUsedAt: "2026-12-16T18:45:14.254923297Z",
+            UsageCount: 3,
+          },
+          { ID: "bare" },
+        ],
+      });
+
+    expect(await driver.listBuildCache()).toEqual([
+      {
+        id: "kz9m8ilgufz11jprf5n4kfq5r",
+        sizeBytes: 4542,
+        inUse: false,
+        shared: true,
+        description: "mount / from exec /bin/sh -c npm install",
+        createdAt: "2026-12-16T18:41:59.255812127Z",
+        lastUsedAt: "2026-12-16T18:45:14.254923297Z",
+      },
+      {
+        id: "bare",
+        sizeBytes: 0,
+        inUse: false,
+        shared: false,
+        description: "",
+        createdAt: null,
+        lastUsedAt: null,
+      },
+    ]);
+    expect(requests).toEqual(["GET /system/df?type=build-cache"]);
+  });
+
+  it("says which layers went, as Docker keeps one that another is built on without an error", async () => {
+    respond = (request, response) =>
+      json(
+        response,
+        200,
+        decodeURIComponent(request.url ?? "").includes('"last"')
+          ? { CachesDeleted: ["last"], SpaceReclaimed: 12 }
+          : { CachesDeleted: null, SpaceReclaimed: 0 },
+      );
+
+    expect(await driver.removeBuildCache(["first", "last"])).toEqual(["last"]);
+    expect(requests.map((request) => decodeURIComponent(request))).toEqual([
+      'POST /build/prune?all=true&filters={"id":["first"]}',
+      'POST /build/prune?all=true&filters={"id":["last"]}',
+    ]);
+  });
+});
+
 describe("listTasks", () => {
   it("answers with nothing for a service Docker does not know, like FakeDriver", async () => {
     respond = (request, response) => {
@@ -393,7 +455,12 @@ describe("the proxy's plain container", () => {
           Mounts: [{ Type: "bind", Source: "/data/traefik", Target: "/data/traefik" }],
           PortBindings: { "80/tcp": [{ HostPort: "80" }], "443/tcp": [{ HostPort: "443" }] },
         },
-        NetworkSettings: { Networks: { opsifier: { NetworkID: "n1" }, shop_proxy: { NetworkID: "n2" } } },
+        NetworkSettings: {
+          Networks: {
+            opsifier: { NetworkID: "n1", IPAddress: "10.0.1.7" },
+            shop_proxy: { NetworkID: "n2", IPAddress: "" },
+          },
+        },
       });
 
     const info = await driver.inspectPlainContainer("opsifier-traefik");
@@ -411,8 +478,8 @@ describe("the proxy's plain container", () => {
       binds: [{ source: "/data/traefik", target: "/data/traefik" }],
       ports: [80, 443],
       networks: [
-        { name: "opsifier", id: "n1" },
-        { name: "shop_proxy", id: "n2" },
+        { name: "opsifier", id: "n1", address: "10.0.1.7" },
+        { name: "shop_proxy", id: "n2", address: null },
       ],
     });
   });

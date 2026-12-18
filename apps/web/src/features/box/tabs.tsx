@@ -14,6 +14,7 @@ import { ResourcesTab } from "../services/tabs/resources/ResourcesTab";
 import { ScriptsTab } from "../services/tabs/scripts/ScriptsTab";
 import { SecurityTab } from "../services/tabs/security/SecurityTab";
 import { StorageTab } from "../services/tabs/storage/StorageTab";
+import { TestsTab } from "../services/tabs/tests/TestsTab";
 import { BoxOverviewTab } from "./BoxOverviewTab";
 
 const BASE = "/projects/$project/box/$service" as const;
@@ -36,6 +37,7 @@ export const boxTabs = [
     component: BoxDependenciesTab,
   },
   { key: "repository", path: "repository", to: `${BASE}/repository`, component: BoxRepositoryTab },
+  { key: "tests", path: "tests", to: `${BASE}/tests`, component: TestsTab },
   { key: "deployments", path: "deployments", to: `${BASE}/deployments`, component: DeploymentsTab },
   { key: "environment", path: "environment", to: `${BASE}/environment`, component: EnvironmentTab },
   { key: "domains", path: "domains", to: `${BASE}/domains`, component: DomainsTab },

@@ -7,7 +7,7 @@ import { conflict } from "../../core/errors";
 import { Redactor } from "../../core/tools";
 import { assertProjectBoundaries } from "../projects/isolation";
 import { releaseProxyFromProjectNetwork } from "../projects/network";
-import { rememberBuildCache, snapshotBuildCache } from "../server/docker-admin";
+import { rememberBuildCache, snapshotBuildCache } from "../server/build-cache";
 import { effectiveOf, recordApplied } from "../services/applied";
 import { deployRun, joinDeployRun } from "../services/deploy-request";
 import { assertDeploySpace, stackDiskNeed } from "../services/disk-check";

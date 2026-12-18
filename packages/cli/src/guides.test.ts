@@ -26,6 +26,8 @@ beforeAll(async () => {
   const project = join(folder, "project");
   await mkdir(project);
   await Promise.all(FILES.map((file) => writeFile(join(project, file), "{}")));
+  await mkdir(join(project, "e2e"));
+  await writeFile(join(project, "e2e", "playwright.config.ts"), "export default {};");
   cli = cliFor({ url: PANEL, key: "opsifier_key" }, project, async () => undefined);
 });
 

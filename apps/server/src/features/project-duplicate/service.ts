@@ -20,6 +20,7 @@ import type { DomainRow } from "../service-tabs/domains/repo";
 import { assignDefaultDomain, type DomainTreatment, listDomainRows } from "../service-tabs/domains/service";
 import { saveSchedule } from "../service-tabs/scripts/repo";
 import { nextRunOf } from "../service-tabs/scripts/schedule";
+import { copyTestSettings } from "../service-tabs/site-tests/repo";
 import { formerNames, networkNames } from "../services/compile/names";
 import { enqueueDeploy } from "../services/lifecycle";
 import { assertNameFreeInDocker } from "../services/ownership";
@@ -200,6 +201,7 @@ function writeCopy(
       const target = targetOf(copy, record.name);
       const spec = copiedSpec(record, volumes.get(record.name) ?? null);
       insertService(tx, copy, record.name, record.type, spec, now);
+      copyTestSettings(tx, targetOf(sourceName, record.name), target);
       const domains = listDomainRows(tx, targetOf(sourceName, record.name));
       const primary = domains.find((domain) => domain.isPrimary) ?? domains[0];
       if (primary !== undefined) {

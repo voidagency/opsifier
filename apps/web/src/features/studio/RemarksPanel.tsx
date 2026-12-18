@@ -11,11 +11,12 @@ import {
   Tablet,
   Trash2,
 } from "lucide-react";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { cn } from "../../lib/cn";
 import { formatRelativeTime } from "../../lib/format";
 import { errorMessage } from "../../lib/forms";
+import { useSeen } from "../../lib/useSeen";
 import { Button, ConfirmDialog, Dialog, ErrorState, Segmented, Skeleton, Tooltip, toast } from "../../ui";
 import { studioApi, studioKey, studioRemarkScreenshotQuery } from "./api";
 import { deviceOfWidth, elementLabel } from "./selection";
@@ -45,33 +46,6 @@ export function RemarkBubble({ remark, className }: { remark: StudioRemark; clas
 }
 
 type Filter = "open" | "done";
-
-/**
- * Whether an element has come near the visible part of its list once: a project keeps hundreds of
- * remarks, whose screenshots are read only as they come into view. Without a way to tell, it has.
- */
-function useSeen<T extends Element>(): [RefObject<T | null>, boolean] {
-  const ref = useRef<T>(null);
-  const [seen, setSeen] = useState(typeof IntersectionObserver === "undefined");
-  useEffect(() => {
-    const node = ref.current;
-    if (seen || node === null) {
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setSeen(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: "200px" },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [seen]);
-  return [ref, seen];
-}
 
 /**
  * The screenshot a remark came with, small on its card: the window its writer saw, the element outlined

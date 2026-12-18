@@ -81,7 +81,10 @@
       "ports": "Ports publiés modifiés",
       "trigger": "Déclencheur de déploiement modifié",
       "env-reveal": "Variables affichées",
-      "scan": "Analyse de l'image"
+      "scan": "Analyse de l'image",
+      "pages-check": "Vérification des pages",
+      "tests-run": "Tests du projet",
+      "tests-settings": "Réglages des tests modifiés"
     },
     "database": {
       "create": "Base de données créée",
@@ -163,6 +166,9 @@
     "scan-database": "Récupération de la base des vulnérabilités",
     "scan-export": "Lecture de l'image",
     "scan": "Recherche des vulnérabilités",
+    "tests-image": "Préparation du navigateur",
+    "tests-pages": "Ouverture des pages",
+    "tests-suite": "Exécution des tests",
     "copy-volumes": "Copie des volumes",
     "copy-databases": "Copie des bases",
     "deploy-copy": "Déploiement de la copie",
