@@ -61,6 +61,42 @@ async function run(argv: string[], overrides: Partial<CliRuntime> = {}): Promise
   return { code, stdout, stderr };
 }
 
+describe("following a detached action", () => {
+  it("accepts the same ID when retrieving a detached site test", async () => {
+    const id = "-h" + "a".repeat(19);
+    const calls: string[] = [];
+    const request: typeof fetch = async (url) => {
+      calls.push(new URL(String(url)).pathname);
+      return Response.json({ id });
+    };
+    const result = await run(["tests", "shop/web", "--run", id, "--json"], { fetch: request });
+    expect(result.code).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual({ id });
+    expect(calls.at(-1)).toBe(WEB + "/tests/runs/" + id);
+    expect((await run(["tests", "shop/web", "--run", "--typo"], { fetch: request })).code).toBe(2);
+    expect(calls).toHaveLength(1);
+  });
+  it.each(["action", "cancel"])("accepts a Nano ID beginning with a dash for %s", async (command) => {
+    const calls: string[] = [];
+    const request: typeof fetch = async (url, init) => {
+      calls.push((init?.method ?? "GET") + " " + new URL(String(url)).pathname);
+      return Response.json({ status: "succeeded" });
+    };
+    for (const id of ["-h" + "a".repeat(19), "--" + "b".repeat(19), "-" + "c".repeat(20)]) {
+      const result = await run([command, id, "--json"], { fetch: request });
+      expect(result.code).toBe(0);
+      expect(JSON.parse(result.stdout)).toMatchObject({ status: "succeeded" });
+      expect(calls.at(-1)).toBe(
+        command === "action" ? "GET /api/v1/actions/" + id : "POST /api/v1/actions/" + id + "/cancel",
+      );
+    }
+    expect((await run([command, "--typo"], { fetch: request })).code).toBe(2);
+    expect((await run([command, "-" + "a".repeat(20), "--typo"], { fetch: request })).code).toBe(2);
+    expect((await run([command, "---", "--json"], { fetch: request })).code).toBe(2);
+    expect(calls).toHaveLength(3);
+  });
+});
+
 const jsonOf = <T = unknown>(result: CliResult): T => JSON.parse(result.stdout) as T;
 const errorOf = (result: CliResult) =>
   (JSON.parse(result.stderr) as { error: { code: string; message: string } }).error;

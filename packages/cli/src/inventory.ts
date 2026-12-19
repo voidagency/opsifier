@@ -1,4 +1,5 @@
 import { type TrackedBranch, trackBranchRequest } from "@opsifier/contract";
+import { asPerson } from "./accounts";
 import {
   argument,
   type Command,
@@ -70,7 +71,8 @@ const forms: Record<string, Form> = {
       }
       const input = trackBranchRequest.safeParse(parsed);
       if (!input.success) throw usage(c.t("inventory.invalid"));
-      const data = await c.api.inventory.add(project, input.data);
+      const { api } = await asPerson(c);
+      const data = await api.inventory.add(project, input.data);
       return { data, text: () => branchText(data) };
     },
   },
@@ -80,7 +82,8 @@ const forms: Record<string, Form> = {
       const project = argument(c, n, "project");
       const id = oneArgument(c, n + 1, "id");
       requireYes(c, c.t("inventory.confirm"));
-      await c.api.inventory.remove(project, id);
+      const { api } = await asPerson(c);
+      await api.inventory.remove(project, id);
       return { data: { id, removed: true }, text: () => c.t("inventory.removed") };
     },
   },

@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
@@ -11,8 +11,9 @@ import type {
   WatchHistory,
 } from "@opsifier/contract";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { TEST_PASSWORD } from "../../../apps/server/src/testing/harness";
 import { type LivePanel, startLivePanel } from "../../../apps/server/src/testing/live-panel";
-import { cliFor, jsonOf, type TestedCli } from "./testing";
+import { cliFor, errorOf, jsonOf, type TestedCli } from "./testing";
 
 let panel: LivePanel;
 let folder: string;
@@ -164,6 +165,41 @@ describe("the watch over every project, from the command line", () => {
 });
 
 describe("tracked dependency inventory", () => {
+  it("keeps key-based reads but uses a personal session to link and revoke a branch", async () => {
+    const key = (await panel.createKey({ level: "write", name: "tracking" })).token;
+    const both = cliFor({ url: panel.url, key }, await mkdtemp(join(folder, "tracking-")), (code) =>
+      panel.session("POST", "/api/v1/auth/cli/requests/" + code + "/approve", {
+        currentPassword: TEST_PASSWORD,
+      }),
+    );
+    const file = join(folder, "branch.json");
+    await writeFile(
+      file,
+      JSON.stringify({
+        provider: "github",
+        repository: "example/shop",
+        branch: "main",
+        role: "staging",
+        roots: [{ directory: ".", manager: "npm" }],
+        expiresAt: new Date(panel.context.deps.now() + 86400000).toISOString(),
+      }),
+    );
+    const link = () => both.run(["inventory", "add", "shop", file, "--json"]);
+    const list = async () => jsonOf(await both.run(["inventory", "list", "shop", "--json"]));
+    expect(await list()).toEqual({ items: [] });
+    expect(errorOf(await link()).code).toBe("session_required");
+    expect((await both.signIn()).code).toBe(0);
+    const result = await link();
+    expect(result.code).toBe(0);
+    const { id } = jsonOf<{ id: string }>(result);
+    const remove = ["inventory", "remove", "shop", id, "--json"];
+    expect((await both.run(remove)).code).not.toBe(0);
+    expect(await list()).toMatchObject({ items: [{ id }] });
+    expect(errorOf(await cli.run([...remove, "--yes"])).code).toBe("session_required");
+    expect((await both.run([...remove, "--yes"])).code).toBe(0);
+    expect(await list()).toEqual({ items: [] });
+  });
+
   it("accepts a Composer range and prints JSON and human output", async () => {
     expect(jsonOf(await cli.run(["inventory", "find", "drupal/core", "<10.6.24", "--json"]))).toEqual({
       items: [],

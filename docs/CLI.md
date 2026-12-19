@@ -337,7 +337,7 @@ A new peer conflict makes the update require review. Compare `lastUpdate.results
 
 ### Tracked dependencies
 
-Under project settings, an administrator can grant read access to a single repository branch for at most a year. Use a separate, read-only provider token scoped to that repository. Access to private repositories needs a bearer token. Supply it through the password field or the optional `token` property of a private local JSON file, never a command argument. Linking and revoking require an administrator session.
+Under project settings, an administrator can grant read access to a single repository branch for at most a year. Use a separate, read-only provider token scoped to that repository. Access to private repositories needs a bearer token. Supply it through the password field or the optional `token` property of a private local JSON file, never a command argument. Linking and revoking use the administrator session from `opsifier login --web` for the selected panel, even when an API key is configured. Listing and auditing branches still work with a suitably scoped key.
 
 ```json
 {

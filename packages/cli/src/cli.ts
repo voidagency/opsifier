@@ -111,9 +111,23 @@ function commandHelp(command: Command, t: Translate): string {
 /** Fails loudly on a mistyped flag: an agent or a script needs to find out at once, not silently. */
 function parseCommandArgs(command: Command, args: string[], t: Translate) {
   const options = { ...command.options, ...GLOBAL_OPTIONS };
+  // The server generates 21-character Nano IDs. Keep option parsing strict for everything else.
+  const dashedId = /^-[A-Za-z0-9_-]{20}$/;
+  let parsedArgs = args;
+  if ((command.name === "action" || command.name === "cancel") && !args.includes("--")) {
+    const index = args.findIndex((value) => dashedId.test(value));
+    const id = args[index];
+    if (id !== undefined) parsedArgs = [...args.slice(0, index), ...args.slice(index + 1), "--", id];
+  } else if (command.name === "tests") {
+    const index = args.indexOf("--run");
+    const id = args[index + 1];
+    if (index >= 0 && id !== undefined && dashedId.test(id) && !args.slice(0, index).includes("--")) {
+      parsedArgs = [...args.slice(0, index), "--run=" + id, ...args.slice(index + 2)];
+    }
+  }
   try {
     return parseArgs({
-      args,
+      args: parsedArgs,
       allowPositionals: true,
       strict: true,
       options: Object.fromEntries(
