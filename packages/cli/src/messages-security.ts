@@ -1,5 +1,11 @@
 /** The texts of the security watch: `opsifier scan history|diff|accept|exceptions` and `opsifier security`. */
 export const securityEn = {
+  "cmd.inventory": "Track branches, audit their lockfiles and find a package across projects",
+  "inventory.empty": "No matching packages or branches.",
+  "inventory.invalid": "Use a JSON file with a provider, repository, branch, role, roots and expiry.",
+  "inventory.confirm": "Use --yes to revoke access and remove this branch's audit history.",
+  "inventory.removed": "Tracking stopped.",
+  "inventory.stale": "stale",
   "cmd.security":
     "Show what the security watch found in every project, survey a project now, or list the exceptions",
 
@@ -95,6 +101,12 @@ export const securityEn = {
 };
 
 export const securityFr: Record<keyof typeof securityEn, string> = {
+  "cmd.inventory": "Suivre des branches, contrôler leurs verrous et chercher un paquet dans les projets",
+  "inventory.empty": "Aucun paquet ni aucune branche ne correspond.",
+  "inventory.invalid": "Indique un fichier JSON avec hébergeur, dépôt, branche, rôle, chemins et échéance.",
+  "inventory.confirm": "Utilise --yes pour révoquer cet accès et supprimer l’historique de la branche.",
+  "inventory.removed": "Suivi arrêté.",
+  "inventory.stale": "à actualiser",
   "cmd.security":
     "Afficher ce que la veille de sécurité a trouvé dans chaque projet, relever un projet maintenant, ou lister les exceptions",
 

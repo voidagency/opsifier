@@ -20,6 +20,7 @@ import {
   useDocumentTitle,
 } from "../../ui";
 import { useCurrentUser } from "../auth/session";
+import { TrackedDependencies } from "../dependency-watch/TrackedDependencies";
 import { DuplicateSection } from "../project-duplicate/DuplicateSection";
 import { ExpirySettings } from "../project-expiry/ExpirySettings";
 import { VariablesEditor } from "../services/tabs/environment/VariablesEditor";
@@ -206,6 +207,9 @@ export function ProjectSettingsPage() {
       />
       <EnvironmentSection project={project} />
       <ExpirySection project={project} administrator={administrator} />
+      <Section pictogram="vulnerability" title={t("tracked.title")} description={t("tracked.description")}>
+        <TrackedDependencies key={project} project={project} />
+      </Section>
       <SchemaSection project={project} />
       {administrator && (
         <Section

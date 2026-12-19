@@ -327,6 +327,37 @@ opsifier scan shop/web --severity high --fixable       # the last scan, the wors
 
 `opsifier scan` lists the known vulnerabilities of an app's or a database's image, the most severe first, with the version that fixes each one. The first scan of a server takes longer: it downloads the list of known vulnerabilities, which takes 2 GB of its disk. Boxes and Compose stacks can't be scanned yet. For the packages of a box, see [above](#the-packages-of-a-box).
 
+### Tracked dependencies
+
+Under project settings, an administrator can grant read access to a single repository branch for at most a year. Use a separate, read-only provider token scoped to that repository. Access to private repositories needs a bearer token. Supply it through the password field or the optional `token` property of a private local JSON file, never a command argument. Linking and revoking require an administrator session.
+
+```json
+{
+  "provider": "github",
+  "repository": "example/shop",
+  "branch": "main",
+  "role": "production",
+  "roots": [{ "directory": ".", "manager": "composer" }, { "directory": "web", "manager": "npm" }],
+  "expiresAt": "2027-03-01T00:00:00.000Z"
+}
+```
+
+Choose a future expiry. The roots name the directories containing both the manifest and its lockfile. The other providers and managers are `bitbucket`, `yarn` and `pnpm`.
+
+```sh
+opsifier inventory add shop branch.json
+opsifier inventory list shop --json
+opsifier inventory audit shop BRANCH_ID
+opsifier inventory find drupal/core '<10.6.24' --json
+opsifier inventory remove shop BRANCH_ID --yes
+```
+
+Use `opsifier inventory at <commit> <package> [range]` to search archived inventories by full commit SHA. An empty result means no matching package in the retained revisions. `find` searches the last successful audit of each branch, even after the archive expires.
+
+The server reads each pair at one commit. It runs Composer's locked audit with plugins and scripts disabled. The supported registries are Packagist and the public Drupal Composer repository. Unrecognised repositories stop the audit. JavaScript uses the image scanner's local Trivy database so the dependency tree stays on the server. It does not need an install or a query to the project's registry. Uncertain constraints require human review. These recommendations are candidates to test, not a dependency solver.
+
+Surveys audit tracked branches even at an unchanged commit. For watched projects containing Drupal, the first pass records a baseline of the core, contributed modules and public service announcement feeds. Hourly checks trigger re-audits when advisories appear. An incomplete registry response or a reported scanner failure stops the audit, even if the tool also returned an empty list of advisories. A failed audit leaves the last successful inventory in place with a warning. Search across projects requires an administrator. Removing a branch cancels active reads and deletes its history and exceptions.
+
 ### The security watch
 
 Every night the panel surveys each project: it scans each image and checks the packages of each box linked to its repository, one after the other, and keeps what each found. What alerts is what changed since the time before, never the total.

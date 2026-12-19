@@ -36,6 +36,7 @@ import { DEPS_COMMAND } from "./dependencies";
 import { ENV_NAME, readEnv, setEnv, unsetEnv } from "./env";
 import { EPHEMERAL_COMMANDS, expiryFlag, expiryOptions, expiryText } from "./ephemeral";
 import { bySeverity, formatTime, renderFields, renderTable, WAKE_MARK } from "./format";
+import { INVENTORY_COMMAND } from "./inventory";
 import { findLink, removeLink, writeLink } from "./link";
 import type { MessageKey } from "./messages";
 import { OPERATE_COMMANDS } from "./operate";
@@ -717,6 +718,7 @@ export const COMMANDS: readonly Command[] = [
   DEPS_COMMAND,
   SCAN_COMMAND,
   SECURITY_COMMAND,
+  INVENTORY_COMMAND,
   TESTS_COMMAND,
   IMPORT_COMMAND,
   ...EPHEMERAL_COMMANDS,

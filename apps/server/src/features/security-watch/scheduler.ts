@@ -1,5 +1,7 @@
 import type { WatchSettings } from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
+import { pollDrupal } from "../dependency-watch/feeds";
+import { maintainTracked } from "../dependency-watch/service";
 import { listProjects } from "../projects/repo";
 import { memoryRefusal } from "./capacity";
 import { announceEndedExceptions, announceMissedSurvey } from "./events";
@@ -104,6 +106,8 @@ interface Due {
  */
 export class WatchScheduler {
   private timer: NodeJS.Timeout | undefined;
+  private readonly controller = new AbortController();
+  private checkingFeeds = false;
   private stopped = false;
   private ticking = false;
   private readonly bootedAt: number;
@@ -131,6 +135,7 @@ export class WatchScheduler {
 
   stop(): void {
     this.stopped = true;
+    this.controller.abort();
     clearInterval(this.timer);
   }
 
@@ -157,6 +162,7 @@ export class WatchScheduler {
     const { db } = this.deps;
     const settings = readWatchSettings(db);
     watchSince(db, new Date(this.bootedAt));
+    maintainTracked(this.deps, this.prunedDay !== new Date(now).toISOString().slice(0, 10));
     this.prune(now, settings);
     announceEndedExceptions(this.deps, new Date(now));
     settleInterruptedSurveys(this.deps);
@@ -164,6 +170,20 @@ export class WatchScheduler {
     if (!settings.enabled) {
       this.heldBack = null;
       return;
+    }
+    if (!this.checkingFeeds && this.deps.tools.kind !== "fake") {
+      this.checkingFeeds = true;
+      void pollDrupal(
+        this.deps,
+        new Set(watchedProjects(this.deps).map((p) => p.name)),
+        this.controller.signal,
+      )
+        .catch(() => {
+          if (!this.stopped) this.deps.logger.warn("Could not process Drupal advisories.");
+        })
+        .finally(() => {
+          this.checkingFeeds = false;
+        });
     }
     // One survey at a time on a server, whoever started it.
     if (runningSurveys(db).length > 0) {

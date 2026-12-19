@@ -3,6 +3,7 @@ import type { ActionContext, ActionRow } from "../../core/actions";
 import type { AppDeps } from "../../core/context";
 import { Lane } from "../../core/lane";
 import { findAction } from "../actions/repo";
+import { auditBranch, sources } from "../dependency-watch/service";
 import { enqueueWatchCheck } from "../service-tabs/box-dependencies/service";
 import { enqueueScan } from "../service-tabs/vulnerabilities/service";
 import { reachesServer } from "../services/reach";
@@ -43,6 +44,7 @@ const laneOf = (deps: AppDeps): Lane => {
 
 export interface PlannedTarget {
   serviceName: string;
+  branchId?: string;
   source: WatchSource;
   /** Why it is left out, decided before anything runs. */
   skip: string | null;
@@ -225,11 +227,14 @@ async function runSurvey(deps: AppDeps, surveyId: string, ctx: ActionContext): P
         throw new Error("This survey is no longer known.");
       }
       const targets: WatchSurveyTarget[] = [];
+      const branchCounts = { ...ZERO };
+      let branchNew = 0;
+      let branchFixed = 0;
       let planned: PlannedTarget[] = [];
       const totals = () => {
-        const counts = { ...ZERO };
-        let fresh = 0;
-        let fixed = 0;
+        const counts = { ...branchCounts };
+        let fresh = branchNew;
+        let fixed = branchFixed;
         for (const result of resultsOfSurvey(deps.db, surveyId)) {
           for (const severity of Object.keys(counts) as (keyof VulnerabilityCounts)[]) {
             counts[severity] += result.counts[severity];
@@ -243,18 +248,41 @@ async function runSurvey(deps: AppDeps, surveyId: string, ctx: ActionContext): P
         ctx.phase("survey");
         requireProject(deps, survey.projectName);
         planned = plannedTargets(listServiceRecords(deps.db, survey.projectName));
+        for (const branch of sources(deps, survey.projectName)) {
+          planned.push({
+            branchId: branch.id,
+            serviceName: `${branch.spec.repository}@${branch.spec.branch}`,
+            source: "dependencies",
+            skip: null,
+          });
+        }
         ctx.log(
           planned.length === 0
             ? `${survey.projectName} has no service to look at.`
-            : `${planned.length} ${planned.length === 1 ? "service" : "services"} to look at, one after the other.`,
+            : `${planned.length} ${planned.length === 1 ? "target" : "targets"} to look at, one after the other.`,
         );
         for (const item of planned) {
           ctx.signal.throwIfAborted();
           if (item.skip === null) {
             await waitForRoom(deps, ctx, (reason) => updateSurvey(deps.db, surveyId, { reason }));
           }
-          const outcome = await surveyTarget(deps, ctx, survey, item);
-          targets.push(outcome);
+          if (item.branchId) {
+            const base = { serviceName: item.serviceName, source: item.source, actionId: ctx.id };
+            try {
+              const result = await auditBranch(deps, survey.projectName, item.branchId, ctx);
+              for (const finding of result.findings) branchCounts[finding.severity]++;
+              branchNew += result.added.length;
+              branchFixed += result.fixed.length;
+              targets.push({ ...base, status: "done", reason: null, resultId: result.id });
+            } catch (error) {
+              ctx.signal.throwIfAborted();
+              const reason = error instanceof Error ? error.message : "The branch audit failed.";
+              ctx.log(reason);
+              targets.push({ ...base, status: "failed", reason, resultId: null });
+            }
+          } else {
+            targets.push(await surveyTarget(deps, ctx, survey, item));
+          }
           updateSurvey(deps.db, surveyId, { targets });
         }
       } catch (error) {

@@ -1,8 +1,13 @@
 import type {
+  BranchAudit,
+  BranchException,
+  BranchSpec,
   DependencyReport,
   DependencyUpdate,
   DeploymentRecord,
   ImageScanSummary,
+  InventoryPackage,
+  PackageFinding,
   ProjectGrant,
   SiteTestSettings,
   StudioRemarkElement,
@@ -1264,4 +1269,68 @@ export const securityExceptions = sqliteTable(
     }).onDelete("cascade"),
     index("security_exceptions_key_idx").on(table.projectName, table.serviceName, table.key),
   ],
+);
+
+/** Repository reads belong to an exact project, provider and branch. No service or workspace is needed. */
+export const trackedSources = sqliteTable(
+  "tracked_sources",
+  {
+    id: text("id").primaryKey(),
+    projectName: text("project_name")
+      .notNull()
+      .references(() => projects.name, { onDelete: "cascade" }),
+    identity: text("identity").notNull(),
+    spec: text("spec", { mode: "json" }).$type<BranchSpec>().notNull(),
+    sealedToken: text("sealed_token"),
+    inventory: text("inventory", { mode: "json" }).$type<InventoryPackage[]>().notNull(),
+    findings: text("findings", { mode: "json" }).$type<PackageFinding[]>().notNull(),
+    commit: text("commit_sha"),
+    checkedAt: millis("checked_at"),
+    error: text("error"),
+  },
+  (t) => [uniqueIndex("tracked_sources_identity").on(t.projectName, t.identity)],
+);
+
+export const branchInventories = sqliteTable(
+  "branch_inventories",
+  {
+    sourceId: text("source_id")
+      .notNull()
+      .references(() => trackedSources.id, { onDelete: "cascade" }),
+    commit: text("commit_sha").notNull(),
+    checkedAt: millis("checked_at").notNull(),
+    inventory: text("inventory", { mode: "json" }).$type<InventoryPackage[]>().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.commit, t.sourceId] }),
+    index("branch_inventory_expiry").on(t.checkedAt),
+    index("branch_inventory_source").on(t.sourceId),
+  ],
+);
+
+export const branchAudits = sqliteTable(
+  "branch_audits",
+  {
+    id: text("id").primaryKey(),
+    sourceId: text("source_id")
+      .notNull()
+      .references(() => trackedSources.id, { onDelete: "cascade" }),
+    checkedAt: millis("checked_at").notNull(),
+    result: text("result", { mode: "json" }).$type<BranchAudit>().notNull(),
+  },
+  (t) => [index("branch_audits_by_date").on(t.sourceId, t.checkedAt)],
+);
+
+export const branchExclusions = sqliteTable(
+  "branch_exclusions",
+  {
+    id: text("id").primaryKey(),
+    sourceId: text("source_id")
+      .notNull()
+      .references(() => trackedSources.id, { onDelete: "cascade" }),
+    entry: text("entry", { mode: "json" }).$type<BranchException>().notNull(),
+    endsAt: millis("ends_at").notNull(),
+    announced: integer("announced", { mode: "boolean" }).notNull().default(false),
+  },
+  (t) => [index("branch_exclusions_by_source").on(t.sourceId)],
 );

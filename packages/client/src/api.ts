@@ -4,6 +4,7 @@ import type {
   ActionEntry,
   ActionPage,
   BackupsDocument,
+  BranchAudit,
   CallerIdentity,
   CapacityGateSettings,
   CapacityGateState,
@@ -32,6 +33,7 @@ import type {
   ImportFilesRequest,
   ImportOptions,
   ImportSqlRequest,
+  InventoryMatch,
   ListActionsQuery,
   ListDeploymentsQuery,
   LogSearchQuery,
@@ -68,6 +70,8 @@ import type {
   StorageProviderOptions,
   SystemInfo,
   TestRunDetail,
+  TrackBranchRequest,
+  TrackedBranch,
   UpdateUserRequest,
   UploadedSuite,
   UploadFilesQuery,
@@ -149,6 +153,12 @@ export const ROUTES = {
   vulnerabilityExceptions: { method: "GET", path: `${SERVICE}/vulnerabilities/exceptions` },
   acceptVulnerability: { method: "POST", path: `${SERVICE}/vulnerabilities/exceptions` },
   endVulnerabilityException: { method: "DELETE", path: `${SERVICE}/vulnerabilities/exceptions/{exception}` },
+  inventory: { method: "GET", path: "/api/v1/inventory" },
+  tracked: { method: "GET", path: "/api/v1/projects/{project}/tracked-branches" },
+  trackBranch: { method: "POST", path: "/api/v1/projects/{project}/tracked-branches" },
+  untrackBranch: { method: "DELETE", path: "/api/v1/projects/{project}/tracked-branches/{id}" },
+  auditBranch: { method: "POST", path: "/api/v1/projects/{project}/tracked-branches/{id}/audit" },
+  branchHistory: { method: "GET", path: "/api/v1/projects/{project}/tracked-branches/{id}/history" },
   security: { method: "GET", path: "/api/v1/security" },
   saveSecuritySettings: { method: "PUT", path: "/api/v1/security/settings" },
   watchProject: { method: "PUT", path: "/api/v1/security/projects/{project}" },
@@ -362,6 +372,17 @@ export function panelApi(client: PanelClient) {
     scanImage: (target: ServiceRef) => call<ActionEntry>(ROUTES.scanImage, target),
 
     /** The security watch: what each scan and check found over time, and the gap between two. */
+    inventory: {
+      find: (name: string, range?: string, commit?: string) =>
+        call<{ items: InventoryMatch[] }>(ROUTES.inventory, {}, { query: { name, range, commit } }),
+      list: (project: string) => call<{ items: TrackedBranch[] }>(ROUTES.tracked, { project }),
+      add: (project: string, request: TrackBranchRequest) =>
+        call<TrackedBranch>(ROUTES.trackBranch, { project }, { body: request }),
+      remove: (project: string, id: string) => call<void>(ROUTES.untrackBranch, { project, id }),
+      audit: (project: string, id: string) => call<ActionEntry>(ROUTES.auditBranch, { project, id }),
+      history: (project: string, id: string) =>
+        call<{ items: BranchAudit[] }>(ROUTES.branchHistory, { project, id }),
+    },
     watch: {
       history: (target: ServiceRef, query: { source?: WatchSource; limit?: number; before?: string } = {}) =>
         call<WatchHistory>(ROUTES.vulnerabilityHistory, target, { query }),

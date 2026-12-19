@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { access, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
+import type { Writable } from "node:stream";
 import { z } from "zod";
 import type { ActionContext } from "../../../core/actions";
 import type { AppDeps } from "../../../core/context";
@@ -166,12 +167,14 @@ async function removeContainer(deps: AppDeps, container: string): Promise<void> 
     .catch(() => undefined);
 }
 
-async function runDocker(
+export async function runDocker(
   deps: AppDeps,
   ctx: ActionContext,
   args: readonly string[],
   timeoutMs: number,
   container?: string,
+  stdout?: Writable,
+  onStderr?: (line: string) => void,
 ): Promise<ToolResult> {
   try {
     return await deps.tools.run({
@@ -180,7 +183,8 @@ async function runDocker(
       env: dockerCliEnv(deps),
       signal: ctx.signal,
       timeoutMs,
-      onLine: ctx.log,
+      stdout,
+      onLine: stdout ? onStderr : ctx.log,
     });
   } catch (error) {
     if (container !== undefined) {
@@ -406,6 +410,37 @@ async function ensureDatabase(
   }
   const why = reasons.map((line) => (/[.!?]$/.test(line) ? line : `${line}.`)).join(" ");
   throw new Error(`The vulnerability database could not be downloaded. ${why}`.trim());
+}
+
+/** Lockfile checks share the image scanner's lane and database. Stale data is an error for this audit. */
+export function withPackageScanner<T>(
+  deps: AppDeps,
+  ctx: ActionContext,
+  composer: boolean,
+  run: (trivy: { image: string; cache: string; updatedAt: Date } | null) => Promise<T>,
+): Promise<T> {
+  return laneFor(scannerDir(deps)).run(
+    ctx.signal,
+    () => ctx.log("Waiting for the scanner."),
+    async () => {
+      assertScanCapacity(deps);
+      if (composer) {
+        await ensureScannerNetwork(deps, ctx);
+        return run(null);
+      }
+      const image = await helperImage(deps);
+      if (!image) throw new Error("The scanner image is unavailable.");
+      const db = await ensureDatabase(deps, ctx, image, false);
+      if (
+        !db?.updatedAt ||
+        !db.downloadedAt ||
+        deps.now() - db.downloadedAt.getTime() >= DAY_MS ||
+        deps.now() - db.updatedAt.getTime() > 2 * DAY_MS
+      )
+        throw new Error("The advisory database is missing or stale.");
+      return run({ image, cache: cacheDirOf(deps), updatedAt: db.updatedAt });
+    },
+  );
 }
 
 export interface ScanTarget {

@@ -162,3 +162,13 @@ describe("the watch over every project, from the command line", () => {
     expect(text).toContain("Never surveyed: secret.");
   });
 });
+
+describe("tracked dependency inventory", () => {
+  it("accepts a Composer range and prints JSON and human output", async () => {
+    expect(jsonOf(await cli.run(["inventory", "find", "drupal/core", "<10.6.24", "--json"]))).toEqual({
+      items: [],
+    });
+    expect((await cli.run(["inventory", "list", "shop", "--text"])).stdout).toContain("No matching");
+    expect((await cli.run(["inventory", "remove", "shop", "missing"])).code).not.toBe(0);
+  });
+});

@@ -26,6 +26,12 @@ beforeAll(async () => {
   const project = join(folder, "project");
   await mkdir(project);
   await Promise.all(FILES.map((file) => writeFile(join(project, file), "{}")));
+  const branchExample = (await read("docs/CLI.md"))
+    .split("### Tracked dependencies")[1]
+    ?.split("```json")[1]
+    ?.split("```")[0];
+  if (!branchExample) throw new Error("Missing tracked branch example");
+  await writeFile(join(project, "branch.json"), branchExample);
   await mkdir(join(project, "e2e"));
   await writeFile(join(project, "e2e", "playwright.config.ts"), "export default {};");
   cli = cliFor({ url: PANEL, key: "opsifier_key" }, project, async () => undefined);

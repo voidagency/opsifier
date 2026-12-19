@@ -1,6 +1,6 @@
 # The public API, one fact per line. Generated: see apps/server/src/api-surface.test.ts.
 # Operation, then its inputs and each field of its answers (`!` means required).
-# documented-changes: 86
+# documented-changes: 88
 GET /api/v1/actions
   200 items![].actorEmail!: null|string
   200 items![].createdAt!: string
@@ -618,6 +618,27 @@ GET /api/v1/ide/{project}/{service}/tree
   path project!: string
   path service!: string
   query path: any
+GET /api/v1/inventory
+  200 items![].branch!: string
+  200 items![].checkedAt!: string
+  200 items![].commit!: string
+  200 items![].directory!: string
+  200 items![].kind!: enum(development|direct|indirect)
+  200 items![].manager!: enum(composer|npm|pnpm|yarn)
+  200 items![].name!: string
+  200 items![].projectName!: string
+  200 items![].provider!: enum(bitbucket|github)
+  200 items![].repository!: string
+  200 items![].stale!: boolean
+  200 items![].version!: string
+  400
+  401
+  403
+  404
+  409
+  query commit: string
+  query name!: string
+  query range: string
 GET /api/v1/me/api-keys
   200 keys![].createdAt!: string
   200 keys![].expiresAt!: string
@@ -6072,6 +6093,214 @@ POST /api/v1/projects/{project}/templates/{install}/secrets/reveal
   body name!: string
   body service!: string
   path install!: string
+  path project!: string
+GET /api/v1/projects/{project}/tracked-branches
+  200 items![].branch!: string
+  200 items![].checkedAt!: null|string
+  200 items![].commit!: null|string
+  200 items![].error!: null|string
+  200 items![].expiresAt!: string
+  200 items![].findings![].advisory!: string
+  200 items![].findings![].decision!: enum(compatible|major|review)
+  200 items![].findings![].directory!: string
+  200 items![].findings![].fix!: null|string
+  200 items![].findings![].kind!: enum(development|direct|indirect)
+  200 items![].findings![].manager!: enum(composer|npm|pnpm|yarn)
+  200 items![].findings![].name!: string
+  200 items![].findings![].severity!: enum(critical|high|low|medium|unknown)
+  200 items![].findings![].version!: string
+  200 items![].id!: string
+  200 items![].packageCount!: integer
+  200 items![].privateAccess!: boolean
+  200 items![].projectName!: string
+  200 items![].provider!: enum(bitbucket|github)
+  200 items![].repository!: string
+  200 items![].role!: enum(development|other|production|staging)
+  200 items![].roots![].directory!: string
+  200 items![].roots![].manager!: enum(composer|npm|pnpm|yarn)
+  400
+  401
+  403
+  404
+  409
+  path project!: string
+POST /api/v1/projects/{project}/tracked-branches
+  201 branch!: string
+  201 checkedAt!: null|string
+  201 commit!: null|string
+  201 error!: null|string
+  201 expiresAt!: string
+  201 findings![].advisory!: string
+  201 findings![].decision!: enum(compatible|major|review)
+  201 findings![].directory!: string
+  201 findings![].fix!: null|string
+  201 findings![].kind!: enum(development|direct|indirect)
+  201 findings![].manager!: enum(composer|npm|pnpm|yarn)
+  201 findings![].name!: string
+  201 findings![].severity!: enum(critical|high|low|medium|unknown)
+  201 findings![].version!: string
+  201 id!: string
+  201 packageCount!: integer
+  201 privateAccess!: boolean
+  201 projectName!: string
+  201 provider!: enum(bitbucket|github)
+  201 repository!: string
+  201 role!: enum(development|other|production|staging)
+  201 roots![].directory!: string
+  201 roots![].manager!: enum(composer|npm|pnpm|yarn)
+  400
+  401
+  403
+  404
+  409
+  body branch!: string
+  body expiresAt!: string
+  body provider!: enum(bitbucket|github)
+  body repository!: string
+  body role!: enum(development|other|production|staging)
+  body roots![].directory!: string
+  body roots![].manager!: enum(composer|npm|pnpm|yarn)
+  body token: string
+  path project!: string
+DELETE /api/v1/projects/{project}/tracked-branches/{id}
+  204
+  400
+  401
+  403
+  404
+  409
+  path id!: string
+  path project!: string
+POST /api/v1/projects/{project}/tracked-branches/{id}/audit
+  202 actorEmail!: null|string
+  202 createdAt!: string
+  202 error!: null|string
+  202 finishedAt!: null|string
+  202 hasLog!: boolean
+  202 id!: string
+  202 origin: enum(api_key|session|system|trigger|webhook)
+  202 originDetail: null|string
+  202 phase: null|string
+  202 projectName!: null|string
+  202 serviceName!: null|string
+  202 startedAt!: null|string
+  202 status!: enum(cancelled|failed|queued|running|succeeded|uncertain)
+  202 title!: string
+  202 type!: string
+  400
+  401
+  403
+  404
+  409
+  path id!: string
+  path project!: string
+GET /api/v1/projects/{project}/tracked-branches/{id}/exceptions
+  200 items![].createdAt!: string
+  200 items![].endedAt!: null|string
+  200 items![].endsAt!: string
+  200 items![].finding!.advisory!: string
+  200 items![].finding!.decision!: enum(compatible|major|review)
+  200 items![].finding!.directory!: string
+  200 items![].finding!.fix!: null|string
+  200 items![].finding!.kind!: enum(development|direct|indirect)
+  200 items![].finding!.manager!: enum(composer|npm|pnpm|yarn)
+  200 items![].finding!.name!: string
+  200 items![].finding!.severity!: enum(critical|high|low|medium|unknown)
+  200 items![].finding!.version!: string
+  200 items![].id!: string
+  200 items![].kind!: enum(accepted_risk|false_positive)
+  200 items![].reason!: string
+  400
+  401
+  403
+  404
+  409
+  path id!: string
+  path project!: string
+POST /api/v1/projects/{project}/tracked-branches/{id}/exceptions
+  201 items![].createdAt!: string
+  201 items![].endedAt!: null|string
+  201 items![].endsAt!: string
+  201 items![].finding!.advisory!: string
+  201 items![].finding!.decision!: enum(compatible|major|review)
+  201 items![].finding!.directory!: string
+  201 items![].finding!.fix!: null|string
+  201 items![].finding!.kind!: enum(development|direct|indirect)
+  201 items![].finding!.manager!: enum(composer|npm|pnpm|yarn)
+  201 items![].finding!.name!: string
+  201 items![].finding!.severity!: enum(critical|high|low|medium|unknown)
+  201 items![].finding!.version!: string
+  201 items![].id!: string
+  201 items![].kind!: enum(accepted_risk|false_positive)
+  201 items![].reason!: string
+  400
+  401
+  403
+  404
+  409
+  body advisory!: string
+  body endsAt!: string
+  body installedVersion: string
+  body kind!: enum(accepted_risk|false_positive)
+  body location: string
+  body packageName: string
+  body reason!: string
+  path id!: string
+  path project!: string
+DELETE /api/v1/projects/{project}/tracked-branches/{id}/exceptions/{exception}
+  200 createdAt!: string
+  200 endedAt!: null|string
+  200 endsAt!: string
+  200 finding!.advisory!: string
+  200 finding!.decision!: enum(compatible|major|review)
+  200 finding!.directory!: string
+  200 finding!.fix!: null|string
+  200 finding!.kind!: enum(development|direct|indirect)
+  200 finding!.manager!: enum(composer|npm|pnpm|yarn)
+  200 finding!.name!: string
+  200 finding!.severity!: enum(critical|high|low|medium|unknown)
+  200 finding!.version!: string
+  200 id!: string
+  200 kind!: enum(accepted_risk|false_positive)
+  200 reason!: string
+  400
+  401
+  403
+  404
+  409
+  path exception!: string
+  path id!: string
+  path project!: string
+GET /api/v1/projects/{project}/tracked-branches/{id}/history
+  200 items![].added![].advisory!: string
+  200 items![].added![].decision!: enum(compatible|major|review)
+  200 items![].added![].directory!: string
+  200 items![].added![].fix!: null|string
+  200 items![].added![].kind!: enum(development|direct|indirect)
+  200 items![].added![].manager!: enum(composer|npm|pnpm|yarn)
+  200 items![].added![].name!: string
+  200 items![].added![].severity!: enum(critical|high|low|medium|unknown)
+  200 items![].added![].version!: string
+  200 items![].checkedAt!: string
+  200 items![].commit!: string
+  200 items![].databaseAt!: string
+  200 items![].fixed![].advisory!: string
+  200 items![].fixed![].decision!: enum(compatible|major|review)
+  200 items![].fixed![].directory!: string
+  200 items![].fixed![].fix!: null|string
+  200 items![].fixed![].kind!: enum(development|direct|indirect)
+  200 items![].fixed![].manager!: enum(composer|npm|pnpm|yarn)
+  200 items![].fixed![].name!: string
+  200 items![].fixed![].severity!: enum(critical|high|low|medium|unknown)
+  200 items![].fixed![].version!: string
+  200 items![].id!: string
+  200 items![].unchanged!: integer
+  400
+  401
+  403
+  404
+  409
+  path id!: string
   path project!: string
 GET /api/v1/retained-volumes
   200 volumes![].kind!: enum(app|compose|database)

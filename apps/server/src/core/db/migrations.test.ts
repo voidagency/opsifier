@@ -27,6 +27,29 @@ function migrationsBefore(tag: string): string {
 }
 
 describe("upgrading the database", () => {
+  it("archives the last successful branch inventory and skips unaudited sources", () => {
+    scratch = mkdtempSync(join(tmpdir(), "opsifier-migrations-"));
+    const file = join(scratch, "panel.db");
+    const before = openDatabase(file, migrationsBefore("0038_revision_inventory"));
+    const sha = "a".repeat(40);
+    const packages = JSON.stringify([
+      { name: "drupal/core", version: "10.6.23", kind: "direct", directory: ".", manager: "composer" },
+    ]);
+    before.db.$client
+      .prepare("INSERT INTO projects (name, created_at, updated_at) VALUES ('shop',0,0)")
+      .run();
+    before.db.$client
+      .prepare(
+        "INSERT INTO tracked_sources (id, project_name, identity, spec, inventory, findings, commit_sha, checked_at, error) VALUES ('s1','shop','main','{}',?,'[]',?,123,'last read failed'),('s2','shop','dev','{}','[]','[]',NULL,NULL,NULL)",
+      )
+      .run(packages, sha);
+    before.close();
+    const after = openDatabase(file);
+    const rows = after.db.$client.prepare("SELECT * FROM branch_inventories").all();
+    after.close();
+    expect(rows).toEqual([{ source_id: "s1", commit_sha: sha, checked_at: 123, inventory: packages }]);
+  });
+
   it("signs everyone out when sessions gain their second secret", () => {
     scratch = mkdtempSync(join(tmpdir(), "opsifier-migrations-"));
     const file = join(scratch, "panel.db");

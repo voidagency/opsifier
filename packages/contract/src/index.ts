@@ -10,6 +10,7 @@ export * from "./compose";
 export * from "./cron";
 export * from "./data-import";
 export * from "./databases";
+export * from "./dependency-watch";
 export * from "./domains-overview";
 export * from "./env";
 export * from "./github";

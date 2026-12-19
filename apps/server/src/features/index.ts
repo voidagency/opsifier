@@ -9,6 +9,7 @@ export { feature as certificates } from "./certificates/routes";
 export { feature as compose } from "./compose/routes";
 export { feature as dataImport } from "./data-import/routes";
 export { feature as databases } from "./databases/routes";
+export { feature as dependencyWatch } from "./dependency-watch/routes";
 export { feature as domains } from "./domains/routes";
 export { feature as github } from "./github/routes";
 export { feature as invitations } from "./invitations/routes";
