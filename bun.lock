@@ -49,7 +49,7 @@
     },
     "apps/server": {
       "name": "@opsifier/server",
-      "version": "0.34.2",
+      "version": "0.35.0",
       "dependencies": {
         "@hono/node-server": "^2.1.6",
         "@hono/zod-openapi": "^1.6.3",
@@ -124,7 +124,7 @@
     },
     "packages/cli": {
       "name": "@opsifier/cli",
-      "version": "0.34.2",
+      "version": "0.35.0",
       "bin": {
         "opsifier": "dist/opsifier.mjs",
       },
@@ -144,6 +144,7 @@
       "name": "@opsifier/contract",
       "version": "0.1.0",
       "dependencies": {
+        "yaml": "2.9.1",
         "zod": "^4.6.7",
       },
     },

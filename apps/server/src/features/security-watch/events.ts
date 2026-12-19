@@ -1,5 +1,6 @@
 import type { ActionRow } from "../../core/actions";
 import type { AppDeps } from "../../core/context";
+import { emit } from "../events/outbox";
 import { emitEvent, type PanelEvent } from "../notifications/service";
 import { CHECK_ACTION_TYPE } from "../service-tabs/box-dependencies/service";
 import { listDueSchedules } from "../service-tabs/scripts/repo";
@@ -60,6 +61,25 @@ export function announceRecorded(deps: AppDeps, recorded: Recorded): void {
       .filter((row) => row.projectName === result.projectName && row.serviceName === result.serviceName)
       .map((row) => row.key),
   );
+  for (const f of added)
+    if (!excepted.has(f.key))
+      emit(
+        deps,
+        "vulnerability.new",
+        result.projectName,
+        result.serviceName,
+        { reference: result.id, advisory: f.advisory, package: f.packageName, version: f.installedVersion },
+        f.severity,
+      );
+  for (const f of removed)
+    emit(
+      deps,
+      "vulnerability.fixed",
+      result.projectName,
+      result.serviceName,
+      { reference: result.id, advisory: f.advisory, package: f.packageName, version: f.installedVersion },
+      f.severity,
+    );
   const fresh = worstFirst(
     added.filter((item) => !excepted.has(item.key) && atLeast(item.severity, settings.alertSeverity)),
   );
@@ -115,6 +135,20 @@ export function announceEndedExceptions(deps: AppDeps, now: Date): void {
     }
     const target = { projectName: exception.projectName, serviceName: exception.serviceName };
     const finding = openFindings(deps.db, target, exception.source).find((row) => row.key === exception.key);
+    if (finding)
+      emit(
+        deps,
+        "vulnerability.new",
+        target.projectName,
+        target.serviceName,
+        {
+          reference: exception.id,
+          advisory: finding.advisory,
+          package: finding.packageName,
+          version: finding.installedVersion,
+        },
+        finding.severity,
+      );
     if (finding === undefined || !atLeast(finding.severity, settings.alertSeverity)) {
       continue;
     }
@@ -157,6 +191,10 @@ export function announceMissedSchedules(deps: AppDeps, bootAt: number): void {
   for (const schedule of listDueSchedules(deps.db, new Date(bootAt - MISSED_AFTER_MS))) {
     const where = `${schedule.projectName}/${schedule.serviceName}`;
     const due = schedule.nextRunAt.toISOString();
+    emit(deps, "schedule.missed", schedule.projectName, schedule.serviceName, {
+      reference: due,
+      source: schedule.scriptName,
+    });
     emitEvent(deps, {
       id: `schedule-missed:${where}/${schedule.scriptName}:${due}`,
       name: "scheduleMissed",
@@ -167,6 +205,7 @@ export function announceMissedSchedules(deps: AppDeps, bootAt: number): void {
 }
 
 export function announceMissedSurvey(deps: AppDeps, project: string, day: string, reason: string): void {
+  emit(deps, "schedule.missed", project, null, { reference: day });
   emitEvent(deps, {
     id: `survey-missed:${project}:${day}`,
     name: "scheduleMissed",

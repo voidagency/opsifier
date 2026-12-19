@@ -1,6 +1,6 @@
 {
   "name": "@opsifier/cli",
-  "version": "0.34.2",
+  "version": "0.35.0",
   "license": "Apache-2.0",
   "description": "Command-line client for an Opsifier panel. Talks only to its API.",
   "keywords": [
@@ -30,7 +30,7 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "build": "esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/opsifier.mjs \"--banner:js=#!/usr/bin/env node\" && chmod +x dist/opsifier.mjs",
+    "build": "esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/opsifier.mjs \"--banner:js=#!/usr/bin/env node\nimport { createRequire as nodeRequire } from 'node:module'; const require = nodeRequire(import.meta.url);\" && chmod +x dist/opsifier.mjs",
     "typecheck": "tsc --noEmit -p ."
   },
   "devDependencies": {

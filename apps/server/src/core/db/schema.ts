@@ -2,13 +2,20 @@ import type {
   BranchAudit,
   BranchException,
   BranchSpec,
+  CheckReport,
   DependencyReport,
   DependencyUpdate,
   DeploymentRecord,
+  EventSubscription,
   ImageScanSummary,
   InventoryPackage,
+  MaintenanceEvent,
   PackageFinding,
+  PanelProfile,
   ProjectGrant,
+  PublicationGrant,
+  PullRecord,
+  ScenarioRun,
   SiteTestSettings,
   StudioRemarkElement,
   StudioRemarkPoint,
@@ -17,6 +24,7 @@ import type {
   TestFindings,
   TestKind,
   TestRun,
+  ValidatedManifest,
   VulnerabilityCounts,
   VulnerabilityFinding,
   VulnerabilitySeverity,
@@ -1291,6 +1299,93 @@ export const trackedSources = sqliteTable(
   (t) => [uniqueIndex("tracked_sources_identity").on(t.projectName, t.identity)],
 );
 
+export const eventSubscriptions = sqliteTable("event_subscriptions", {
+  id: text("id").primaryKey(),
+  projectName: text("project_name")
+    .notNull()
+    .references(() => projects.name, { onDelete: "cascade" }),
+  spec: text("spec", { mode: "json" }).$type<EventSubscription>().notNull(),
+  sealed: text("sealed").notNull(),
+});
+export const eventOutbox = sqliteTable(
+  "event_outbox",
+  {
+    id: text("id").primaryKey(),
+    subscriptionId: text("subscription_id")
+      .notNull()
+      .references(() => eventSubscriptions.id, { onDelete: "cascade" }),
+    eventId: text("event_id").notNull(),
+    event: text("event", { mode: "json" }).$type<MaintenanceEvent>().notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    next: millis("next"),
+    sentAt: millis("sent_at"),
+    createdAt: millis("created_at").notNull(),
+  },
+  (t) => [index("events_due").on(t.next), uniqueIndex("events_once").on(t.subscriptionId, t.eventId)],
+);
+export const dependencyEvidence = sqliteTable(
+  "dependency_evidence",
+  {
+    id: text("id").primaryKey(),
+    projectName: text("project_name")
+      .notNull()
+      .references(() => projects.name, { onDelete: "cascade" }),
+    serviceName: text("service_name").notNull(),
+    report: text("report", { mode: "json" }).$type<DependencyReport>().notNull(),
+    createdAt: millis("created_at").notNull(),
+  },
+  (t) => [index("dependency_retention").on(t.createdAt)],
+);
+export const siteChecks = sqliteTable(
+  "site_checks",
+  {
+    id: text("id").primaryKey(),
+    projectName: text("project_name")
+      .notNull()
+      .references(() => projects.name, { onDelete: "cascade" }),
+    identity: text("identity").notNull(),
+    baseline: integer("baseline", { mode: "boolean" }).notNull(),
+    createdAt: millis("created_at").notNull(),
+    report: text("report", { mode: "json" }).$type<CheckReport>().notNull(),
+  },
+  (t) => [index("checks_history").on(t.projectName, t.identity, t.baseline, t.createdAt)],
+);
+export const publicationGrants = sqliteTable("publication_grants", {
+  sourceId: text("source_id")
+    .primaryKey()
+    .references(() => trackedSources.id, { onDelete: "cascade" }),
+  spec: text("spec", { mode: "json" }).$type<PublicationGrant>().notNull(),
+  sealed: text("sealed").notNull(),
+  nonce: text("nonce").notNull(),
+});
+export const publicationPulls = sqliteTable(
+  "publication_pulls",
+  {
+    projectName: text("project_name")
+      .notNull()
+      .references(() => projects.name, { onDelete: "cascade" }),
+    advisory: text("advisory").notNull(),
+    record: text("record", { mode: "json" }).$type<PullRecord>().notNull(),
+  },
+  (t) => [uniqueIndex("publication_per_advisory").on(t.projectName, t.advisory)],
+);
+
+export const scenarioRuns = sqliteTable(
+  "scenario_runs",
+  {
+    id: text("id").primaryKey(),
+    projectName: text("project_name").notNull(),
+    requestKey: text("request_key").notNull(),
+    createdAt: millis("created_at").notNull(),
+    finishedAt: millis("finished_at"),
+    data: text("data", { mode: "json" }).$type<ScenarioRun>().notNull(),
+  },
+  (t) => [
+    uniqueIndex("scenario_request").on(t.projectName, t.requestKey),
+    index("scenario_retention").on(t.finishedAt),
+  ],
+);
+
 export const branchInventories = sqliteTable(
   "branch_inventories",
   {
@@ -1307,6 +1402,20 @@ export const branchInventories = sqliteTable(
     index("branch_inventory_source").on(t.sourceId),
   ],
 );
+
+export const projectProfiles = sqliteTable("project_profiles", {
+  projectName: text("project_name")
+    .primaryKey()
+    .references(() => projects.name, { onDelete: "cascade" }),
+  profile: text("profile", { mode: "json" }).$type<PanelProfile>().notNull(),
+  updatedAt: millis("updated_at").notNull(),
+});
+export const projectManifests = sqliteTable("project_manifests", {
+  sourceId: text("source_id")
+    .primaryKey()
+    .references(() => trackedSources.id, { onDelete: "cascade" }),
+  validated: text("validated", { mode: "json" }).$type<ValidatedManifest>().notNull(),
+});
 
 export const branchAudits = sqliteTable(
   "branch_audits",

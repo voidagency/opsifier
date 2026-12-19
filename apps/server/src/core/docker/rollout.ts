@@ -27,7 +27,7 @@ const FAILED_STATES: ReadonlySet<TaskState> = new Set<TaskState>([
   "orphaned",
   "complete",
 ]);
-const LIVE_STATES: ReadonlySet<TaskState> = new Set<TaskState>([
+export const LIVE_STATES: ReadonlySet<TaskState> = new Set<TaskState>([
   "new",
   "allocated",
   "pending",

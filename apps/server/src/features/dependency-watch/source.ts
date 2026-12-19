@@ -40,7 +40,7 @@ export async function readLimited(response: Response, limit: number): Promise<Bu
 }
 
 /** Only use the provider's own API. Resolve the head once so the manifest and lock cannot come from different commits. */
-export async function readBranch(
+async function reader(
   spec: BranchSpec,
   token: string | null,
   signal: AbortSignal,
@@ -70,11 +70,34 @@ export async function readBranch(
     await get(github ? `/branches/${branch}` : `/refs/branches/${branch}`, false, 1024 * 1024),
   );
   const commit = commitId.parse(github ? head?.commit?.sha : head?.target?.hash);
+  return {
+    commit,
+    file: (path: string, limit: number) =>
+      get(github ? `/contents/${path}?ref=${commit}` : `/src/${commit}/${path}`, true, limit),
+  };
+}
+export async function readManifest(
+  spec: BranchSpec,
+  token: string | null,
+  signal: AbortSignal,
+  request: typeof fetch = fetch,
+) {
+  const { commit, file } = await reader(spec, token, signal, request);
+  return { commit, raw: await file(".opsifier.yml", 128 * 1024) };
+}
+
+export async function readBranch(
+  spec: BranchSpec,
+  token: string | null,
+  signal: AbortSignal,
+  request: typeof fetch = fetch,
+) {
+  const { commit, file: read } = await reader(spec, token, signal, request);
   const pairs: LockPair[] = [];
   for (const root of spec.roots) {
     const file = (name: string, limit: number) => {
       const path = root.directory === "." ? name : `${root.directory}/${name}`;
-      return get(github ? `/contents/${path}?ref=${commit}` : `/src/${commit}/${path}`, true, limit);
+      return read(path, limit);
     };
     const [manifest, lock] = filesFor(root);
     pairs.push({

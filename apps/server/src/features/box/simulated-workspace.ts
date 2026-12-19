@@ -608,7 +608,9 @@ function npmAnswer(
     case "install":
     case "update": {
       const installs = verb === "install";
-      const chosen = packages.filter((entry) => (installs ? isWidened(entry) : names.includes(entry.name)));
+      const chosen = packages.filter((entry) =>
+        installs ? isWidened(entry) || entry.constraint === entry.compatible : names.includes(entry.name),
+      );
       const moved = chosen.filter((entry) => move(entry) !== null).length;
       return said([
         // Only an install runs the project's own scripts.

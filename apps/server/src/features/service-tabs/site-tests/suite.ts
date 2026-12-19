@@ -36,6 +36,7 @@ const FALLBACK_PORT = 80;
 const MAX_REASON_CHARS = 600;
 
 export interface SuiteRun {
+  pinnedConfig?: string;
   /** In the workspace, or in what was sent. */
   folder: string;
   sent: SentSuite | null;
@@ -287,8 +288,11 @@ export async function runSuite(
     );
   }
   const { sent } = run;
-  const { network, baseUrl, env } = await surroundings(deps, target, site, run.address, container, folder);
-  const own = record.spec.box === null ? {} : await boxVariables(deps, target, record, container);
+  const { network, baseUrl, env } = run.pinnedConfig
+    ? { network: ["--network=bridge"], baseUrl: run.env.BASE_URL ?? "", env: {} }
+    : await surroundings(deps, target, site, run.address, container, folder);
+  const own =
+    run.pinnedConfig || record.spec.box === null ? {} : await boxVariables(deps, target, record, container);
   const address = run.env.BASE_URL ?? baseUrl;
   const variables = { ...own, ...env, BASE_URL: address, PLAYWRIGHT_TEST_BASE_URL: address, ...run.env };
   const redactor = new Redactor([target.projectName, target.serviceName]);
@@ -323,6 +327,7 @@ export async function runSuite(
         projects: run.projects,
         grep: run.grep,
         files: run.files,
+        ...(run.pinnedConfig ? { config: run.pinnedConfig } : {}),
         trace: run.trace,
         workers: MAX_WORKERS,
         budgetMs: BUDGET_MS,
@@ -330,7 +335,11 @@ export async function runSuite(
       network,
       mounts: [
         sent === null
-          ? { source: boxWorkspaceDir(deps, target), target: BOX_WORKSPACE_PATH }
+          ? {
+              source: boxWorkspaceDir(deps, target),
+              target: BOX_WORKSPACE_PATH,
+              ...(run.pinnedConfig ? { readOnly: true } : {}),
+            }
           : { source: sent.file, target: "/suite.tar.gz", readOnly: true },
       ],
       // A suite may install packages and write next to itself, as it does anywhere else.

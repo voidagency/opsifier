@@ -8,6 +8,8 @@ import type {
   CallerIdentity,
   CapacityGateSettings,
   CapacityGateState,
+  CheckReport,
+  CheckRequest,
   CliLoginCollect,
   CliLoginKind,
   CliLoginSession,
@@ -30,6 +32,11 @@ import type {
   DuplicateProjectRequest,
   EnvDocument,
   EnvSummary,
+  EventState,
+  EvidenceCategory,
+  EvidencePage,
+  EvidenceRetention,
+  GrantRequest,
   ImportFilesRequest,
   ImportOptions,
   ImportSqlRequest,
@@ -40,16 +47,22 @@ import type {
   LogSearchResult,
   MaintenanceSettings,
   MaintenanceSettingsInput,
+  PanelProfile,
   PanelUser,
+  ProfileDocument,
   ProjectList,
   ProjectSummary,
   ProjectWatch,
+  PublicationState,
   ReleaseList,
   RevealedSecret,
   RevealSecretRequest,
   RollbackRequest,
   SaveDomainRequest,
   SaveSourceRequest,
+  ScenarioArchive,
+  ScenarioInput,
+  ScenarioRun,
   ScriptList,
   ScriptRun,
   ScriptRunDetail,
@@ -68,6 +81,7 @@ import type {
   StartScriptRunRequest,
   StartTestRunRequest,
   StorageProviderOptions,
+  SubscriptionInput,
   SystemInfo,
   TestRunDetail,
   TrackBranchRequest,
@@ -77,6 +91,7 @@ import type {
   UploadFilesQuery,
   UploadSqlQuery,
   UserList,
+  ValidatedManifest,
   WatchDiff,
   WatchException,
   WatchExceptionList,
@@ -154,6 +169,26 @@ export const ROUTES = {
   vulnerabilityExceptions: { method: "GET", path: `${SERVICE}/vulnerabilities/exceptions` },
   acceptVulnerability: { method: "POST", path: `${SERVICE}/vulnerabilities/exceptions` },
   endVulnerabilityException: { method: "DELETE", path: `${SERVICE}/vulnerabilities/exceptions/{exception}` },
+  executions: { method: "GET", path: "/api/v1/projects/{project}/executions" },
+  execute: { method: "POST", path: "/api/v1/projects/{project}/executions" },
+  execution: { method: "GET", path: "/api/v1/projects/{project}/executions/{id}" },
+  decision: { method: "POST", path: "/api/v1/projects/{project}/executions/{id}/decision" },
+  executionControl: { method: "POST", path: "/api/v1/projects/{project}/executions/{id}/control" },
+  archiveRun: { method: "GET", path: "/api/v1/projects/{project}/executions/{id}/evidence" },
+  publication: { method: "GET", path: "/api/v1/projects/{project}/publication" },
+  grantPublication: { method: "PUT", path: "/api/v1/projects/{project}/publication" },
+  revokePublication: { method: "DELETE", path: "/api/v1/projects/{project}/publication/{id}" },
+  checks: { method: "GET", path: "/api/v1/projects/{project}/checks" },
+  runChecks: { method: "POST", path: "/api/v1/projects/{project}/checks" },
+  eventState: { method: "GET", path: "/api/v1/projects/{project}/events" },
+  subscribe: { method: "POST", path: "/api/v1/projects/{project}/events" },
+  unsubscribe: { method: "DELETE", path: "/api/v1/projects/{project}/events/{id}" },
+  redeliver: { method: "POST", path: "/api/v1/projects/{project}/events/deliveries/{id}/resend" },
+  saveRetention: { method: "PUT", path: "/api/v1/projects/{project}/events/server-retention" },
+  exportEvidence: { method: "GET", path: "/api/v1/projects/{project}/events/evidence/{category}" },
+  profile: { method: "GET", path: "/api/v1/projects/{project}/profile" },
+  saveProfile: { method: "PUT", path: "/api/v1/projects/{project}/profile" },
+  manifest: { method: "POST", path: "/api/v1/projects/{project}/profile/manifests/{id}" },
   inventory: { method: "GET", path: "/api/v1/inventory" },
   tracked: { method: "GET", path: "/api/v1/projects/{project}/tracked-branches" },
   trackBranch: { method: "POST", path: "/api/v1/projects/{project}/tracked-branches" },
@@ -375,6 +410,47 @@ export function panelApi(client: PanelClient) {
     scanImage: (target: ServiceRef) => call<ActionEntry>(ROUTES.scanImage, target),
 
     /** The security watch: what each scan and check found over time, and the gap between two. */
+    executions: {
+      list: (project: string) => call<{ items: ScenarioRun[] }>(ROUTES.executions, { project }),
+      start: (project: string, body: ScenarioInput) =>
+        call<ScenarioRun>(ROUTES.execute, { project }, { body }),
+      get: (project: string, id: string) => call<ScenarioRun>(ROUTES.execution, { project, id }),
+      decide: (project: string, id: string, approve: boolean, comment: string) =>
+        call<ScenarioRun>(ROUTES.decision, { project, id }, { body: { approve, comment } }),
+      control: (project: string, id: string, mode: "resume" | "abandon") =>
+        call<ScenarioRun>(ROUTES.executionControl, { project, id }, { body: { mode } }),
+      archive: (project: string, id: string) => call<ScenarioArchive>(ROUTES.archiveRun, { project, id }),
+    },
+    publication: {
+      get: (project: string) => call<PublicationState>(ROUTES.publication, { project }),
+      grant: (project: string, body: GrantRequest) =>
+        call<PublicationState>(ROUTES.grantPublication, { project }, { body }),
+      revoke: (project: string, id: string) =>
+        call<PublicationState>(ROUTES.revokePublication, { project, id }),
+    },
+    checks: {
+      list: (project: string, reference?: string) =>
+        call<{ items: CheckReport[] }>(ROUTES.checks, { project }, { query: { reference } }),
+      run: (project: string, body: CheckRequest) =>
+        call<ActionEntry>(ROUTES.runChecks, { project }, { body }),
+    },
+    events: {
+      list: (project: string) => call<EventState>(ROUTES.eventState, { project }),
+      add: (project: string, body: SubscriptionInput) =>
+        call<EventState>(ROUTES.subscribe, { project }, { body }),
+      remove: (project: string, id: string) => call<EventState>(ROUTES.unsubscribe, { project, id }),
+      resend: (project: string, id: string) => call<EventState>(ROUTES.redeliver, { project, id }),
+      retain: (project: string, body: EvidenceRetention) =>
+        call<EventState>(ROUTES.saveRetention, { project }, { body }),
+      export: (project: string, category: EvidenceCategory, after: number) =>
+        call<EvidencePage>(ROUTES.exportEvidence, { project, category }, { query: { after } }),
+    },
+    profile: {
+      get: (project: string) => call<ProfileDocument>(ROUTES.profile, { project }),
+      set: (project: string, body: PanelProfile) =>
+        call<ProfileDocument>(ROUTES.saveProfile, { project }, { body }),
+      validate: (project: string, id: string) => call<ValidatedManifest>(ROUTES.manifest, { project, id }),
+    },
     inventory: {
       find: (name: string, range?: string, commit?: string) =>
         call<{ items: InventoryMatch[] }>(ROUTES.inventory, {}, { query: { name, range, commit } }),
@@ -383,8 +459,8 @@ export function panelApi(client: PanelClient) {
         call<TrackedBranch>(ROUTES.trackBranch, { project }, { body: request }),
       remove: (project: string, id: string) => call<void>(ROUTES.untrackBranch, { project, id }),
       audit: (project: string, id: string) => call<ActionEntry>(ROUTES.auditBranch, { project, id }),
-      history: (project: string, id: string) =>
-        call<{ items: BranchAudit[] }>(ROUTES.branchHistory, { project, id }),
+      history: (project: string, id: string, reference?: string) =>
+        call<{ items: BranchAudit[] }>(ROUTES.branchHistory, { project, id }, { query: { reference } }),
     },
     watch: {
       history: (target: ServiceRef, query: { source?: WatchSource; limit?: number; before?: string } = {}) =>

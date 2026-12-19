@@ -335,6 +335,64 @@ opsifier scan shop/web --severity high --fixable       # the last scan, the wors
 
 A new peer conflict makes the update require review. Compare `lastUpdate.results[].review` with the previous install. A named broken patch retains its own refusal and explicit override. In the check, `copies` identifies separately locked JavaScript versions and paths, including which ones the advisory affects. The Drupal core group moves together and requires a successful locked audit.
 
+### Maintenance executions
+
+An administrator starts a named plan with `opsifier executions start shop request.json`. Give each request a unique key. Submitting the same request with its key again returns the same execution. `opsifier executions list shop` and `opsifier executions show shop/ID` show its progress. Use `opsifier approve shop/ID --comment "Tests reviewed"` or add `--refuse`. The panel checks the current account, the approval deadline and the project profile again. Starting, resuming, abandoning or deciding an execution uses the session from `opsifier login --web` for the selected panel. A key with operator access can still read and export executions.
+
+`opsifier executions export shop/ID --text` writes the journal as JSON Lines. With `--json` the result also contains the execution as base64 encoded gzip and its SHA-256 checksum. `opsifier executions abandon shop/ID` stops the plan and schedules cleanup. `opsifier executions resume shop/ID` retries blocked cleanup. Each step keeps its own identifier and evidence beyond the action history.
+
+The three plans are `security-fix-composer`, `security-fix-node` and `post-deploy-checks`. The two fixes require a running, clean box at the validated commit, the advisory ID, and an exact package update. The panel checks the requested versions against the reported constraints before asking for approval. A check or publication step that cannot run blocks the plan.
+
+Only set `copyService` if the named service can run with an empty database and the project's environment settings. The disposable copy starts with all services stopped and expires after six hours. It inherits neither saved scripts nor automatic page checks. The plan starts just the named service. Cleanup requests immediate expiry and stops the verified box even if the copy needs manual review. Changing the expiry or volume deletion policy prevents the plan from starting or removing that copy.
+
+```json
+{
+  "key": "maintenance-1",
+  "kind": "security-fix-composer",
+  "service": "workbox",
+  "branchId": "BRANCH_ID",
+  "advisory": "EXAMPLE-1",
+  "update": {
+    "folder": ".",
+    "manager": "composer",
+    "packages": [{ "name": "drupal/core", "to": "exact", "version": "10.6.24" }]
+  }
+}
+```
+
+### Project profiles
+
+An administrator can open project settings, track the allowed branches and set the project profile. `opsifier project profile get shop --json` exports the panel profile, linked branches, validated manifests with their commit and missing fields. `opsifier project profile set shop profile.json` accepts the panel portion alone, with branch IDs from `inventory list`, from an administrator session. Use a reference to an access method. Never put credentials in a profile.
+
+Run `opsifier manifest validate .opsifier.yml` offline, or `opsifier manifest validate shop BRANCH_ID` to validate and record the file at a tracked head. Both remote validation and profile changes use the administrator session for the selected panel even if a key is also configured. A repository manifest cannot set permissions, change branch access or define external targets. The following file checks a project with a single package directory.
+
+```yaml
+version: 1
+roots:
+  - directory: "."
+    manager: npm
+tests: ["npm test"]
+playwright:
+  config: playwright.config.ts
+  readOnlySpecs: [tests/home.spec.ts]
+checks:
+  pages:
+    - path: /
+      includes: [Welcome]
+  headers: [strict-transport-security]
+  forbidden: [/.git/config]
+  outage: [Maintenance]
+  robots: true
+  sitemap: /sitemap.xml
+build:
+  kind: docker
+  dockerfile: Dockerfile
+  tag: "release-{sha}"
+minimum:
+  - name: next
+    version: "15.2.4"
+```
+
 ### Tracked dependencies
 
 Under project settings, an administrator can grant read access to a single repository branch for at most a year. Use a separate, read-only provider token scoped to that repository. Access to private repositories needs a bearer token. Supply it through the password field or the optional `token` property of a private local JSON file, never a command argument. Linking and revoking use the administrator session from `opsifier login --web` for the selected panel, even when an API key is configured. Listing and auditing branches still work with a suitably scoped key.
@@ -568,3 +626,25 @@ The [MCP server](MCP.md) is the other way to connect an agent, for one that runs
 - Do what the key could not do through the API. A read-only key cannot change anything, a key narrowed to some projects sees nothing outside them, and what takes a person (accounts, other keys, server settings, pushing from a box) is refused to any key.
 
 The command line follows your language (`LC_ALL`, `LC_MESSAGES`, `LANG`): English or French. What the panel itself answers stays as the panel wrote it.
+
+### Publication
+
+Use `opsifier publication get <project>`, `opsifier publication grant <project> <file>` or `opsifier publication revoke <project> <branch-id>` with an administrator session. Use a JSON file containing sourceId, account (a label), kind (github-installation, bitbucket-repository or bitbucket-account), expiresAt (UTC), optional prefixes and username for bitbucket-account. Keep the token out of this file. After checking your administrator session, the command reads the token without echoing it at a terminal or takes the first line from standard input. Supply a short-lived installation token for GitHub. Rotate it before expiry. Output including `--json` omits authentication data.
+
+Only tracked lock and manifest pairs in a linked root checkout can be proposed. Unknown branches, drift and ambiguous recovery stop publication. Automatic merge requires evidence for the exact candidate, declared tests and provider checks with a conditional merge on the tested commit. Bitbucket requests remain open for review.
+
+### Site checks
+
+Use `opsifier checks baseline <project> <service> <branch-id> [target] [tests]`, `opsifier checks diff <project> <service> <branch-id> [target] [tests]` or `opsifier checks run <project> <service> <branch-id> [target] [tests]`. The target is `service` or an HTTPS origin declared in the profile. HTTP checks are GET only, same origin, up to 150 requests including up to 50 sitemap entries, spaced by 500 ms. A complete comparison fails only for a new issue. An incomplete check fails and leaves the last complete baseline in place. It cannot mark previous issues as resolved. Use `--json` for the report, including `complete` and the baseline ID.
+
+For a service domain, HTTP checks connect to the panel proxy on its shared network and verify TLS for the domain. A missing proxy makes the check incomplete. An external target uses public DNS and receives no panel cookies or service credentials. Declare each origin only once to keep staging and production distinct.
+
+Tests default to `none` beyond HTTP. Select `suite`, `critical` or `all` only for reviewed code in a clean test box at the manifest commit. The suite receives BASE_URL and the configured spec filters. Screenshots supplied by Playwright are available in Tests. Comparisons identify failures by file, browser project and test title. A missing spec, skipped test or interrupted suite makes the check incomplete. The critical command runs without a shell in a temporary project expiring within 24 hours and must emit JSON on stdout. Only its canonical digest is retained.
+
+For a security fix, take the complete baseline on the same staging target and test box, at the tracked commit, with all tests declared in the manifest. Use a temporary copy expiring within 24 hours for critical checks. After approval the execution compares the reviewed dependency changes with this baseline. A different checkout, expired permission or missing baseline stops the comparison. A known Playwright failure still prevents automatic merge. An external HTTP target cannot certify the contents of a local box. Post-deployment runs perform HTTP checks only.
+
+### Signed events
+
+With an administrator session use `opsifier events list <project>`, `opsifier events subscribe <project> <file>`, `opsifier events unsubscribe <project> <id>` or `opsifier events resend <project> <id>`. Unsubscribing removes the delivery history. Use a private JSON file containing endpoint, types and an optional minimum. The command rejects files containing a secret. After checking your administrator access, it reads the signing secret without echoing it at a terminal or takes the first line from standard input. See [Events](EVENTS.md).
+
+`opsifier events retention <project> <file>` sets retention **for the whole server**. Reducing it deletes older evidence on the next purge. Use `opsifier events export <project> <category> --text` to stream JSON Lines or `--json` for an array. A repeated page cursor stops the export. Only keep the output if the command exits with code 0.

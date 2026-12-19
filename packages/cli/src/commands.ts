@@ -29,17 +29,22 @@ import type {
 } from "@opsifier/contract";
 import { asPerson, endKeptSession, loginWithBrowser, usersCommand } from "./accounts";
 import { BOX_COMMAND, boxRequest } from "./box";
+import { CHECKS_COMMAND } from "./checks";
 import { completionScript, SHELLS, type Shell } from "./completion";
 import { readCredentials, writeCredentials } from "./credentials";
 import { IMPORT_COMMAND } from "./data-import";
 import { DEPS_COMMAND } from "./dependencies";
 import { ENV_NAME, readEnv, setEnv, unsetEnv } from "./env";
 import { EPHEMERAL_COMMANDS, expiryFlag, expiryOptions, expiryText } from "./ephemeral";
+import { EVENTS_COMMAND } from "./events";
+import { APPROVE_COMMAND, EXECUTIONS_COMMAND } from "./executions";
 import { bySeverity, formatTime, renderFields, renderTable, WAKE_MARK } from "./format";
 import { INVENTORY_COMMAND } from "./inventory";
 import { findLink, removeLink, writeLink } from "./link";
 import type { MessageKey } from "./messages";
 import { OPERATE_COMMANDS } from "./operate";
+import { MANIFEST_COMMAND, PROFILE_COMMAND } from "./project-profile";
+import { PUBLICATION_COMMAND } from "./publication";
 import { GIT_COMMAND } from "./repository";
 import { SCAN_COMMAND } from "./scan";
 import { SECURITY_COMMAND } from "./security";
@@ -718,6 +723,13 @@ export const COMMANDS: readonly Command[] = [
   DEPS_COMMAND,
   SCAN_COMMAND,
   SECURITY_COMMAND,
+  APPROVE_COMMAND,
+  EXECUTIONS_COMMAND,
+  PUBLICATION_COMMAND,
+  CHECKS_COMMAND,
+  EVENTS_COMMAND,
+  PROFILE_COMMAND,
+  MANIFEST_COMMAND,
   INVENTORY_COMMAND,
   TESTS_COMMAND,
   IMPORT_COMMAND,

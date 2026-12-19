@@ -6,7 +6,7 @@ import {
 } from "@opsifier/contract";
 import { and, eq } from "drizzle-orm";
 import type { DbHandle } from "../../../core/db";
-import { boxDependencyReports } from "../../../core/db/schema";
+import { boxDependencyReports, dependencyEvidence } from "../../../core/db/schema";
 import type { ServiceTarget } from "../../services/service";
 
 export interface DependencyRecords {
@@ -38,6 +38,19 @@ export function saveDependencyRecords(
   { projectName, serviceName }: ServiceTarget,
   records: Partial<DependencyRecords>,
 ): void {
+  if (records.report) {
+    const report = records.report;
+    db.insert(dependencyEvidence)
+      .values({
+        id: report.actionId,
+        projectName,
+        serviceName,
+        createdAt: new Date(report.checkedAt),
+        report,
+      })
+      .onConflictDoNothing()
+      .run();
+  }
   db.insert(boxDependencyReports)
     .values({ projectName, serviceName, ...records })
     .onConflictDoUpdate({

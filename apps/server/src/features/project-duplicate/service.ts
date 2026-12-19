@@ -191,6 +191,7 @@ function writeCopy(
   copy: string,
   records: readonly ServiceRecord[],
   volumes: ReadonlyMap<string, string>,
+  unattended: boolean,
 ): void {
   const source = requireProject(deps, sourceName);
   const now = new Date(deps.now());
@@ -200,8 +201,13 @@ function writeCopy(
     for (const record of records) {
       const target = targetOf(copy, record.name);
       const spec = copiedSpec(record, volumes.get(record.name) ?? null);
+      // A scenario authorizes only the steps in its plan. Never inherit scheduled or deployment jobs.
+      if (unattended) {
+        spec.stopped = true;
+        spec.scripts = [];
+      }
       insertService(tx, copy, record.name, record.type, spec, now);
-      copyTestSettings(tx, targetOf(sourceName, record.name), target);
+      if (!unattended) copyTestSettings(tx, targetOf(sourceName, record.name), target);
       const domains = listDomainRows(tx, targetOf(sourceName, record.name));
       const primary = domains.find((domain) => domain.isPrimary) ?? domains[0];
       if (primary !== undefined) {
@@ -232,7 +238,7 @@ export async function duplicateProject(
   deps: AppDeps,
   sourceName: string,
   request: DuplicateProjectFields,
-  access: Access,
+  access: Access | null,
   actorEmail: string | undefined,
 ): Promise<ActionRow> {
   requireProject(deps, sourceName);
@@ -244,6 +250,7 @@ export async function duplicateProject(
   }
   const records = listServiceRecords(deps.db, sourceName).sort(byDependency);
   if (records.some(reachesServer)) {
+    if (!access) throw conflict("unsafe_copy", "Unattended copies cannot reach the server.");
     requireHostAccess(access);
   }
   await assertCopyPossible(deps, request.name, records, request.data);
@@ -272,7 +279,7 @@ export async function duplicateProject(
     actorEmail,
   );
   try {
-    writeCopy(deps, sourceName, created.name, records, volumes);
+    writeCopy(deps, sourceName, created.name, records, volumes, access === null);
     for (const record of records) {
       await mkdir(serviceDir(deps, created.name, record.name), { recursive: true, mode: 0o700 });
     }

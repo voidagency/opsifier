@@ -357,7 +357,9 @@ export async function runCli(argv: readonly string[], runtime: CliRuntime): Prom
 
     const cwd = runtime.cwd ?? process.cwd();
     const file = runtime.credentialsFile ?? credentialsFile(runtime.env);
-    if (command.offline !== true) {
+    const localManifest =
+      command.name === "manifest" && parsed.positionals[0] === "validate" && parsed.positionals.length === 2;
+    if (command.offline !== true && !localManifest) {
       const connection = await connectionFor(runtime, file, cwd, t);
       if (isExposedOnTheWire(connection.url) && mode === "text") {
         runtime.stderr(`${t("warn.plainHttp", { host: connection.url.host })}\n`);

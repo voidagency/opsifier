@@ -45,11 +45,12 @@ interface HttpResult {
 }
 
 /** One POST, to an address already checked, with no redirect followed and a bounded answer. */
-async function post(
+export async function post(
   url: string,
   body: string,
   headers: Record<string, string>,
   options: SenderOptions,
+  signal?: AbortSignal,
 ): Promise<HttpResult> {
   const target = new URL(url);
   let destination: Awaited<ReturnType<typeof resolveDestination>>;
@@ -87,6 +88,7 @@ async function post(
           ...headers,
         },
         timeout: REQUEST_TIMEOUT_MS,
+        signal,
         lookup,
       },
       (response) => {
@@ -97,7 +99,7 @@ async function post(
           if (received <= MAX_RESPONSE_BYTES) {
             chunks.push(chunk);
           } else {
-            response.destroy();
+            response.destroy(new DeliveryError("The response exceeded the size limit."));
           }
         });
         response.on("end", () =>

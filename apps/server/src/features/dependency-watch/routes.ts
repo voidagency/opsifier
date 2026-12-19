@@ -76,12 +76,18 @@ const check = createRoute({
   request: { params },
   responses: { 202: jsonResponse(actionEntry, "Audit queued."), ...errors },
 });
+const referenceQuery = z.object({
+  reference: z
+    .string()
+    .regex(/^[a-zA-Z0-9_-]{1,64}$/)
+    .optional(),
+});
 const results = createRoute({
   method: "get",
   path: `${detail}/history`,
   tags,
-  summary: "Latest 400 changes on this branch",
-  request: { params },
+  summary: "Latest 400 changes on this branch or a retained audit by reference",
+  request: { params, query: referenceQuery },
   responses: { 200: jsonResponse(branchHistory, "Audit differences."), ...errors },
 });
 const listEx = createRoute({
@@ -89,7 +95,7 @@ const listEx = createRoute({
   path: `${detail}/exceptions`,
   tags,
   summary: "Exceptions on branch findings",
-  request: { params },
+  request: { params, query: referenceQuery },
   responses: { 200: jsonResponse(branchExceptions, "Active and expired exceptions."), ...errors },
 });
 const addEx = createRoute({
@@ -149,12 +155,12 @@ export const feature: Feature = {
     app.openapi(results, (c) => {
       const { project, id } = c.req.valid("param");
       sourceOf(deps, project, id);
-      return c.json({ items: history(deps, id) }, 200);
+      return c.json({ items: history(deps, id, c.req.valid("query").reference) }, 200);
     });
     app.openapi(listEx, (c) => {
       const { project, id } = c.req.valid("param");
       sourceOf(deps, project, id);
-      return c.json({ items: exceptions(deps, id) }, 200);
+      return c.json({ items: exceptions(deps, id, c.req.valid("query").reference) }, 200);
     });
     app.openapi(addEx, (c) => {
       const { project, id } = c.req.valid("param");

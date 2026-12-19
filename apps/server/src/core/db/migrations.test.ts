@@ -50,6 +50,236 @@ describe("upgrading the database", () => {
     expect(rows).toEqual([{ source_id: "s1", commit_sha: sha, checked_at: 123, inventory: packages }]);
   });
 
+  it("adds profiles after the released inventory migration without dropping archived commits", () => {
+    scratch = mkdtempSync(join(tmpdir(), "opsifier-migrations-"));
+    const file = join(scratch, "panel.db");
+    const before = openDatabase(file, migrationsBefore("0039_project_profiles"));
+    const sha = "b".repeat(40);
+    before.db.$client.exec(`
+      INSERT INTO projects (name, created_at, updated_at) VALUES ('shop',0,0);
+      INSERT INTO tracked_sources (id, project_name, identity, spec, inventory, findings)
+      VALUES ('s1','shop','main','{}','[]','[]');
+    `);
+    before.db.$client
+      .prepare(
+        "INSERT INTO branch_inventories (source_id, commit_sha, checked_at, inventory) VALUES ('s1',?,12,'[]')",
+      )
+      .run(sha);
+    before.close();
+
+    const after = openDatabase(file);
+    const sql = after.db.$client;
+    try {
+      expect(sql.prepare("SELECT commit_sha FROM branch_inventories").all()).toEqual([{ commit_sha: sha }]);
+      sql.exec(`
+        INSERT INTO project_profiles (project_name, profile, updated_at) VALUES ('shop','{}',20);
+        INSERT INTO project_manifests (source_id,validated) VALUES ('s1','{}');
+        DELETE FROM tracked_sources WHERE id='s1';
+      `);
+      expect(sql.prepare("SELECT * FROM project_manifests").all()).toEqual([]);
+      expect(sql.prepare("SELECT project_name FROM project_profiles").all()).toEqual([
+        { project_name: "shop" },
+      ]);
+      expect(sql.pragma("foreign_key_check")).toEqual([]);
+    } finally {
+      after.close();
+    }
+  });
+
+  it("adds durable executions without replacing profiles or revision inventories", () => {
+    scratch = mkdtempSync(join(tmpdir(), "opsifier-migrations-"));
+    const file = join(scratch, "panel.db");
+    const before = openDatabase(file, migrationsBefore("0040_scenario_runs"));
+    before.db.$client.exec(`
+      INSERT INTO projects (name, created_at, updated_at) VALUES ('shop',0,0);
+      INSERT INTO tracked_sources (id, project_name, identity, spec, inventory, findings)
+      VALUES ('s1','shop','main','{}','[]','[]');
+      INSERT INTO branch_inventories (source_id, commit_sha, checked_at, inventory) VALUES ('s1','abc',12,'[]');
+      INSERT INTO project_profiles (project_name, profile, updated_at) VALUES ('shop','{}',20);
+      INSERT INTO project_manifests (source_id,validated) VALUES ('s1','{}');
+    `);
+    before.close();
+    const after = openDatabase(file);
+    const sql = after.db.$client;
+    try {
+      expect(
+        sql
+          .prepare(
+            "SELECT p.project_name, p.updated_at, m.source_id, b.commit_sha FROM project_profiles p JOIN tracked_sources t ON p.project_name=t.project_name JOIN project_manifests m ON t.id=m.source_id JOIN branch_inventories b ON b.source_id=m.source_id",
+          )
+          .all(),
+      ).toEqual([{ project_name: "shop", updated_at: 20, source_id: "s1", commit_sha: "abc" }]);
+      sql.exec(
+        "INSERT INTO scenario_runs (id,project_name,request_key,created_at,data) VALUES ('e1','shop','once',25,'{}')",
+      );
+      expect(() =>
+        sql.exec(
+          "INSERT INTO scenario_runs (id,project_name,request_key,created_at,data) VALUES ('e2','shop','once',26,'{}')",
+        ),
+      ).toThrow(/UNIQUE/);
+      expect(sql.pragma("foreign_key_check")).toEqual([]);
+    } finally {
+      after.close();
+    }
+  });
+
+  it("keeps pending executions while introducing revocable grants and a single pull per advisory", () => {
+    scratch = mkdtempSync(join(tmpdir(), "opsifier-migrations-"));
+    const file = join(scratch, "panel.db");
+    const before = openDatabase(file, migrationsBefore("0041_publication"));
+    before.db.$client.exec(`
+      INSERT INTO projects (name, created_at, updated_at) VALUES ('shop',0,0);
+      INSERT INTO tracked_sources (id, project_name, identity, spec, inventory, findings)
+      VALUES ('s1','shop','main','{}','[]','[]');
+      INSERT INTO scenario_runs (id,project_name,request_key,created_at,data)
+      VALUES ('e1','shop','once',25,'{"state":"waiting"}');
+    `);
+    before.close();
+    const after = openDatabase(file);
+    const sql = after.db.$client;
+    try {
+      sql.exec(`
+        INSERT INTO publication_grants (source_id,spec,sealed,nonce) VALUES ('s1','{}','fixture','n1');
+        INSERT INTO publication_pulls (project_name,advisory,record) VALUES ('shop','issue1','{}');
+        DELETE FROM tracked_sources WHERE id='s1';
+      `);
+      expect(sql.prepare("SELECT source_id FROM publication_grants").all()).toEqual([]);
+      expect(() =>
+        sql.exec(
+          "INSERT INTO publication_pulls (project_name,advisory,record) VALUES ('shop','issue1','{}')",
+        ),
+      ).toThrow(/UNIQUE/);
+      expect(sql.prepare("SELECT id,data,finished_at FROM scenario_runs").all()).toEqual([
+        { id: "e1", data: '{"state":"waiting"}', finished_at: null },
+      ]);
+      expect(sql.pragma("foreign_key_check")).toEqual([]);
+    } finally {
+      after.close();
+    }
+  });
+
+  it("adds site checks without changing grants and removes reports with their project", () => {
+    scratch = mkdtempSync(join(tmpdir(), "opsifier-migrations-"));
+    const file = join(scratch, "panel.db");
+    const before = openDatabase(file, migrationsBefore("0042_site_checks"));
+    before.db.$client.exec(`
+      INSERT INTO projects (name, created_at, updated_at) VALUES ('shop',0,0);
+      INSERT INTO tracked_sources (id,project_name,identity,spec,inventory,findings)
+      VALUES ('s1','shop','main','{}','[]','[]');
+      INSERT INTO publication_grants (source_id,spec,sealed,nonce) VALUES ('s1','{}','fixture','n1');
+      INSERT INTO publication_pulls (project_name,advisory,record) VALUES ('shop','issue1','{}');
+    `);
+    before.close();
+    const after = openDatabase(file);
+    const sql = after.db.$client;
+    try {
+      sql.exec(
+        "INSERT INTO site_checks (id,project_name,identity,baseline,created_at,report) VALUES ('c1','shop','case1',1,10,'{}')",
+      );
+      expect(sql.prepare("SELECT source_id,nonce FROM publication_grants").all()).toEqual([
+        { source_id: "s1", nonce: "n1" },
+      ]);
+      expect(sql.prepare("SELECT advisory FROM publication_pulls").all()).toEqual([{ advisory: "issue1" }]);
+      sql.exec("DELETE FROM projects WHERE name='shop'");
+      expect(sql.prepare("SELECT id FROM site_checks").all()).toEqual([]);
+      expect(sql.pragma("foreign_key_check")).toEqual([]);
+    } finally {
+      after.close();
+    }
+  });
+
+  it("archives the last box report at its original time and restores it with a panel snapshot", () => {
+    scratch = mkdtempSync(join(tmpdir(), "opsifier-migrations-"));
+    const file = join(scratch, "panel.db");
+    const snapshot = join(scratch, "snapshot.db");
+    const before = openDatabase(file, migrationsBefore("0043_event_outbox"));
+    const checkedAt = "2026-01-02T03:04:05.237Z";
+    const report = JSON.stringify({
+      actionId: "-existing",
+      checkedAt,
+      projects: [],
+      projectsOmitted: 0,
+      simulated: false,
+    });
+    const db = before.db.$client;
+    try {
+      db.exec("INSERT INTO projects (name,created_at,updated_at) VALUES ('shop',0,0)");
+      for (const [name, value] of [
+        ["box", report],
+        ["empty", null],
+        ["unreadable", "{"],
+        ["unknown", "{}"],
+      ]) {
+        db.prepare(
+          "INSERT INTO services (project_name,name,type,spec,created_at,updated_at) VALUES ('shop',?,'app','{}',0,0)",
+        ).run(name);
+        db.prepare(
+          "INSERT INTO box_dependency_reports (project_name,service_name,report) VALUES ('shop',?,?)",
+        ).run(name, value);
+      }
+    } finally {
+      before.close();
+    }
+    const after = openDatabase(file);
+    try {
+      after.db.$client.exec("UPDATE box_dependency_reports SET report = NULL WHERE service_name = 'box'");
+      after.db.$client.prepare("VACUUM INTO ?").run(snapshot);
+    } finally {
+      after.close();
+    }
+    const restored = openDatabase(snapshot);
+    try {
+      const sql = restored.db.$client;
+      expect(sql.pragma("integrity_check", { simple: true })).toBe("ok");
+      expect(sql.pragma("foreign_key_check")).toEqual([]);
+      expect(sql.prepare("SELECT * FROM dependency_evidence").all()).toEqual([
+        {
+          id: "-existing",
+          project_name: "shop",
+          service_name: "box",
+          created_at: Date.parse(checkedAt),
+          report,
+        },
+      ]);
+    } finally {
+      restored.close();
+    }
+  });
+
+  it("preserves baselines and inventories when adding project-owned webhook deliveries", () => {
+    scratch = mkdtempSync(join(tmpdir(), "opsifier-migrations-"));
+    const file = join(scratch, "panel.db");
+    const before = openDatabase(file, migrationsBefore("0043_event_outbox"));
+    before.db.$client.exec(`
+      INSERT INTO projects (name,created_at,updated_at) VALUES ('shop',0,0);
+      INSERT INTO tracked_sources (id,project_name,identity,spec,inventory,findings)
+        VALUES ('s1','shop','main','{}','[]','[]');
+      INSERT INTO branch_inventories (source_id,commit_sha,checked_at,inventory) VALUES ('s1','abc',12,'[]');
+      INSERT INTO site_checks (id,project_name,identity,baseline,created_at,report)
+        VALUES ('c1','shop','case1',1,10,'{}');
+    `);
+    before.close();
+    const after = openDatabase(file);
+    const sql = after.db.$client;
+    try {
+      expect(sql.prepare("SELECT id,baseline FROM site_checks").all()).toEqual([{ id: "c1", baseline: 1 }]);
+      expect(sql.prepare("SELECT commit_sha FROM branch_inventories").all()).toEqual([{ commit_sha: "abc" }]);
+      sql.exec(`
+        INSERT INTO event_subscriptions (id,project_name,spec,sealed) VALUES ('sub','shop','{}','fixture');
+        INSERT INTO event_outbox (id,subscription_id,event_id,event,created_at) VALUES ('q','sub','evt','{}',15);
+        INSERT INTO dependency_evidence (id,project_name,service_name,report,created_at)
+          VALUES ('r','shop','web','{}',15);
+        DELETE FROM projects WHERE name='shop';
+      `);
+      expect(sql.prepare("SELECT id FROM event_outbox").all()).toEqual([]);
+      expect(sql.prepare("SELECT id FROM event_subscriptions").all()).toEqual([]);
+      expect(sql.prepare("SELECT id FROM dependency_evidence").all()).toEqual([]);
+      expect(sql.pragma("foreign_key_check")).toEqual([]);
+    } finally {
+      after.close();
+    }
+  });
+
   it("signs everyone out when sessions gain their second secret", () => {
     scratch = mkdtempSync(join(tmpdir(), "opsifier-migrations-"));
     const file = join(scratch, "panel.db");

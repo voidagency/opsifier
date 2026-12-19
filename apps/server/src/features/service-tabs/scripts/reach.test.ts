@@ -18,6 +18,7 @@ import {
   TEST_PASSWORD,
   type TestContext,
 } from "../../../testing/harness";
+import { startScenarioScript } from "./run";
 import { ScriptScheduler } from "./schedule";
 
 /**
@@ -283,6 +284,25 @@ describe("a run an administrator asked for, behind other work on the service", (
     expect(run).toMatchObject({ status: "failed", note: { code: "reaches_server" } });
     expect(context.docker.execs).toHaveLength(0);
   });
+});
+
+it("does not execute a replacement command while a scenario script waits in the queue", async () => {
+  expect((await api(SCRIPTS, "POST", { name: "job", script: "echo reviewed" })).status).toBe(201);
+  const target = { projectName: "shop", serviceName: "web" };
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  context.deps.actions.enqueue({ type: "test.hold", title: "Hold the queue", ...target, run: () => gate });
+  const action = startScenarioScript(context.deps, target, "job", "execution.4");
+  try {
+    const edited = await api(`${SCRIPTS}/0`, "PUT", { name: "job", script: "echo replacement" });
+    expect(edited.status).toBe(200);
+  } finally {
+    release();
+  }
+  expect((await finished(action.id)).status).toBe("failed");
+  expect(context.docker.execs).toHaveLength(0);
 });
 
 describe("an administrator's script an operator edits", () => {

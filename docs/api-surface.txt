@@ -1,6 +1,6 @@
 # The public API, one fact per line. Generated: see apps/server/src/api-surface.test.ts.
 # Operation, then its inputs and each field of its answers (`!` means required).
-# documented-changes: 90
+# documented-changes: 98
 GET /api/v1/actions
   200 items![].actorEmail!: null|string
   200 items![].createdAt!: string
@@ -1110,6 +1110,68 @@ POST /api/v1/projects/{project}/box
   body name!: string
   body preset: enum(drupal|node-service|null|php-site|python-service|ruby-service|static-site)
   path project!: string
+GET /api/v1/projects/{project}/checks
+  200 items![].added![]: string
+  200 items![].at!: string
+  200 items![].baseline!: null|string
+  200 items![].commit!: string
+  200 items![].complete!: boolean
+  200 items![].criticalDigest!: null|string
+  200 items![].execution.files!: string
+  200 items![].execution.id!: string
+  200 items![].id!: string
+  200 items![].known![]: string
+  200 items![].observations![].days!: number
+  200 items![].observations![].digest!: string
+  200 items![].observations![].ms!: number
+  200 items![].observations![].path!: string
+  200 items![].observations![].status!: number
+  200 items![].origin!: string
+  200 items![].passed!: boolean
+  200 items![].project!: string
+  200 items![].request!.branchId!: string
+  200 items![].request!.critical: boolean
+  200 items![].request!.mode!: enum(baseline|diff|run)
+  200 items![].request!.service!: string
+  200 items![].request!.suite: boolean
+  200 items![].request!.target: string
+  200 items![].resolved![]: string
+  200 items![].suiteId!: null|string
+  400
+  401
+  403
+  404
+  409
+  path project!: string
+  query reference: string
+POST /api/v1/projects/{project}/checks
+  202 actorEmail!: null|string
+  202 createdAt!: string
+  202 error!: null|string
+  202 finishedAt!: null|string
+  202 hasLog!: boolean
+  202 id!: string
+  202 origin: enum(api_key|session|system|trigger|webhook)
+  202 originDetail: null|string
+  202 phase: null|string
+  202 projectName!: null|string
+  202 serviceName!: null|string
+  202 startedAt!: null|string
+  202 status!: enum(cancelled|failed|queued|running|succeeded|uncertain)
+  202 title!: string
+  202 type!: string
+  400
+  401
+  403
+  404
+  409
+  body branchId!: string
+  body critical: boolean
+  body mode!: enum(baseline|diff|run)
+  body service!: string
+  body suite: boolean
+  body target: string
+  path project!: string
 POST /api/v1/projects/{project}/compose
   201 activeAction!.id!: string
   201 activeAction!.type!: string
@@ -1249,6 +1311,467 @@ POST /api/v1/projects/{project}/env/reveal
   401
   404
   path project!: string
+GET /api/v1/projects/{project}/events
+  200 deliveries![].attempts!: number
+  200 deliveries![].event!.at!: string
+  200 deliveries![].event!.data!.advisory: string
+  200 deliveries![].event!.data!.mode: string
+  200 deliveries![].event!.data!.package: string
+  200 deliveries![].event!.data!.pull: string
+  200 deliveries![].event!.data!.reference!: string
+  200 deliveries![].event!.data!.run: string
+  200 deliveries![].event!.data!.source: string
+  200 deliveries![].event!.data!.status: string
+  200 deliveries![].event!.data!.version: string
+  200 deliveries![].event!.evidence!: string
+  200 deliveries![].event!.id!: string
+  200 deliveries![].event!.project!: string
+  200 deliveries![].event!.service!: null|string
+  200 deliveries![].event!.severity!: enum(critical|high|low|medium|null|unknown)
+  200 deliveries![].event!.type!: enum(checks.failed|checks.passed|deploy.finished|deps.check.failed|pr.merged|pr.opened|scan.failed|scenario.failed|scenario.succeeded|scenario.waiting_approval|schedule.missed|script.failed|vulnerability.fixed|vulnerability.new)
+  200 deliveries![].event!.version!: enum(1)
+  200 deliveries![].id!: string
+  200 deliveries![].next!: null|string
+  200 deliveries![].sentAt!: null|string
+  200 deliveries![].state!: enum(failed|pending|sent)
+  200 deliveries![].subscriptionId!: string
+  200 retention!.checks!: integer
+  200 retention!.deliveries!: integer
+  200 retention!.dependencies!: integer
+  200 retention!.executions!: integer
+  200 retention!.surveys!: integer
+  200 subscriptions![].host!: string
+  200 subscriptions![].id!: string
+  200 subscriptions![].minimum: enum(critical|high|low|medium|unknown)
+  200 subscriptions![].types![]: enum(checks.failed|checks.passed|deploy.finished|deps.check.failed|pr.merged|pr.opened|scan.failed|scenario.failed|scenario.succeeded|scenario.waiting_approval|schedule.missed|script.failed|vulnerability.fixed|vulnerability.new)
+  400
+  401
+  403
+  404
+  409
+  path project!: string
+POST /api/v1/projects/{project}/events
+  200 deliveries![].attempts!: number
+  200 deliveries![].event!.at!: string
+  200 deliveries![].event!.data!.advisory: string
+  200 deliveries![].event!.data!.mode: string
+  200 deliveries![].event!.data!.package: string
+  200 deliveries![].event!.data!.pull: string
+  200 deliveries![].event!.data!.reference!: string
+  200 deliveries![].event!.data!.run: string
+  200 deliveries![].event!.data!.source: string
+  200 deliveries![].event!.data!.status: string
+  200 deliveries![].event!.data!.version: string
+  200 deliveries![].event!.evidence!: string
+  200 deliveries![].event!.id!: string
+  200 deliveries![].event!.project!: string
+  200 deliveries![].event!.service!: null|string
+  200 deliveries![].event!.severity!: enum(critical|high|low|medium|null|unknown)
+  200 deliveries![].event!.type!: enum(checks.failed|checks.passed|deploy.finished|deps.check.failed|pr.merged|pr.opened|scan.failed|scenario.failed|scenario.succeeded|scenario.waiting_approval|schedule.missed|script.failed|vulnerability.fixed|vulnerability.new)
+  200 deliveries![].event!.version!: enum(1)
+  200 deliveries![].id!: string
+  200 deliveries![].next!: null|string
+  200 deliveries![].sentAt!: null|string
+  200 deliveries![].state!: enum(failed|pending|sent)
+  200 deliveries![].subscriptionId!: string
+  200 retention!.checks!: integer
+  200 retention!.deliveries!: integer
+  200 retention!.dependencies!: integer
+  200 retention!.executions!: integer
+  200 retention!.surveys!: integer
+  200 subscriptions![].host!: string
+  200 subscriptions![].id!: string
+  200 subscriptions![].minimum: enum(critical|high|low|medium|unknown)
+  200 subscriptions![].types![]: enum(checks.failed|checks.passed|deploy.finished|deps.check.failed|pr.merged|pr.opened|scan.failed|scenario.failed|scenario.succeeded|scenario.waiting_approval|schedule.missed|script.failed|vulnerability.fixed|vulnerability.new)
+  400
+  401
+  403
+  404
+  409
+  body endpoint!: string
+  body minimum: enum(critical|high|low|medium|unknown)
+  body secret!: string
+  body types![]: enum(checks.failed|checks.passed|deploy.finished|deps.check.failed|pr.merged|pr.opened|scan.failed|scenario.failed|scenario.succeeded|scenario.waiting_approval|schedule.missed|script.failed|vulnerability.fixed|vulnerability.new)
+  path project!: string
+POST /api/v1/projects/{project}/events/deliveries/{id}/resend
+  200 deliveries![].attempts!: number
+  200 deliveries![].event!.at!: string
+  200 deliveries![].event!.data!.advisory: string
+  200 deliveries![].event!.data!.mode: string
+  200 deliveries![].event!.data!.package: string
+  200 deliveries![].event!.data!.pull: string
+  200 deliveries![].event!.data!.reference!: string
+  200 deliveries![].event!.data!.run: string
+  200 deliveries![].event!.data!.source: string
+  200 deliveries![].event!.data!.status: string
+  200 deliveries![].event!.data!.version: string
+  200 deliveries![].event!.evidence!: string
+  200 deliveries![].event!.id!: string
+  200 deliveries![].event!.project!: string
+  200 deliveries![].event!.service!: null|string
+  200 deliveries![].event!.severity!: enum(critical|high|low|medium|null|unknown)
+  200 deliveries![].event!.type!: enum(checks.failed|checks.passed|deploy.finished|deps.check.failed|pr.merged|pr.opened|scan.failed|scenario.failed|scenario.succeeded|scenario.waiting_approval|schedule.missed|script.failed|vulnerability.fixed|vulnerability.new)
+  200 deliveries![].event!.version!: enum(1)
+  200 deliveries![].id!: string
+  200 deliveries![].next!: null|string
+  200 deliveries![].sentAt!: null|string
+  200 deliveries![].state!: enum(failed|pending|sent)
+  200 deliveries![].subscriptionId!: string
+  200 retention!.checks!: integer
+  200 retention!.deliveries!: integer
+  200 retention!.dependencies!: integer
+  200 retention!.executions!: integer
+  200 retention!.surveys!: integer
+  200 subscriptions![].host!: string
+  200 subscriptions![].id!: string
+  200 subscriptions![].minimum: enum(critical|high|low|medium|unknown)
+  200 subscriptions![].types![]: enum(checks.failed|checks.passed|deploy.finished|deps.check.failed|pr.merged|pr.opened|scan.failed|scenario.failed|scenario.succeeded|scenario.waiting_approval|schedule.missed|script.failed|vulnerability.fixed|vulnerability.new)
+  400
+  401
+  403
+  404
+  409
+  path id!: string
+  path project!: string
+GET /api/v1/projects/{project}/events/evidence/{category}
+  200 jsonl!: string
+  200 next!: null|number
+  400
+  401
+  403
+  404
+  409
+  path category!: enum(branches|checks|deliveries|dependencies|executions|inventory|results|surveys)
+  path project!: string
+  query after: integer|null
+PUT /api/v1/projects/{project}/events/server-retention
+  200 deliveries![].attempts!: number
+  200 deliveries![].event!.at!: string
+  200 deliveries![].event!.data!.advisory: string
+  200 deliveries![].event!.data!.mode: string
+  200 deliveries![].event!.data!.package: string
+  200 deliveries![].event!.data!.pull: string
+  200 deliveries![].event!.data!.reference!: string
+  200 deliveries![].event!.data!.run: string
+  200 deliveries![].event!.data!.source: string
+  200 deliveries![].event!.data!.status: string
+  200 deliveries![].event!.data!.version: string
+  200 deliveries![].event!.evidence!: string
+  200 deliveries![].event!.id!: string
+  200 deliveries![].event!.project!: string
+  200 deliveries![].event!.service!: null|string
+  200 deliveries![].event!.severity!: enum(critical|high|low|medium|null|unknown)
+  200 deliveries![].event!.type!: enum(checks.failed|checks.passed|deploy.finished|deps.check.failed|pr.merged|pr.opened|scan.failed|scenario.failed|scenario.succeeded|scenario.waiting_approval|schedule.missed|script.failed|vulnerability.fixed|vulnerability.new)
+  200 deliveries![].event!.version!: enum(1)
+  200 deliveries![].id!: string
+  200 deliveries![].next!: null|string
+  200 deliveries![].sentAt!: null|string
+  200 deliveries![].state!: enum(failed|pending|sent)
+  200 deliveries![].subscriptionId!: string
+  200 retention!.checks!: integer
+  200 retention!.deliveries!: integer
+  200 retention!.dependencies!: integer
+  200 retention!.executions!: integer
+  200 retention!.surveys!: integer
+  200 subscriptions![].host!: string
+  200 subscriptions![].id!: string
+  200 subscriptions![].minimum: enum(critical|high|low|medium|unknown)
+  200 subscriptions![].types![]: enum(checks.failed|checks.passed|deploy.finished|deps.check.failed|pr.merged|pr.opened|scan.failed|scenario.failed|scenario.succeeded|scenario.waiting_approval|schedule.missed|script.failed|vulnerability.fixed|vulnerability.new)
+  400
+  401
+  403
+  404
+  409
+  body checks!: integer
+  body deliveries!: integer
+  body dependencies!: integer
+  body executions!: integer
+  body surveys!: integer
+  path project!: string
+DELETE /api/v1/projects/{project}/events/{id}
+  200 deliveries![].attempts!: number
+  200 deliveries![].event!.at!: string
+  200 deliveries![].event!.data!.advisory: string
+  200 deliveries![].event!.data!.mode: string
+  200 deliveries![].event!.data!.package: string
+  200 deliveries![].event!.data!.pull: string
+  200 deliveries![].event!.data!.reference!: string
+  200 deliveries![].event!.data!.run: string
+  200 deliveries![].event!.data!.source: string
+  200 deliveries![].event!.data!.status: string
+  200 deliveries![].event!.data!.version: string
+  200 deliveries![].event!.evidence!: string
+  200 deliveries![].event!.id!: string
+  200 deliveries![].event!.project!: string
+  200 deliveries![].event!.service!: null|string
+  200 deliveries![].event!.severity!: enum(critical|high|low|medium|null|unknown)
+  200 deliveries![].event!.type!: enum(checks.failed|checks.passed|deploy.finished|deps.check.failed|pr.merged|pr.opened|scan.failed|scenario.failed|scenario.succeeded|scenario.waiting_approval|schedule.missed|script.failed|vulnerability.fixed|vulnerability.new)
+  200 deliveries![].event!.version!: enum(1)
+  200 deliveries![].id!: string
+  200 deliveries![].next!: null|string
+  200 deliveries![].sentAt!: null|string
+  200 deliveries![].state!: enum(failed|pending|sent)
+  200 deliveries![].subscriptionId!: string
+  200 retention!.checks!: integer
+  200 retention!.deliveries!: integer
+  200 retention!.dependencies!: integer
+  200 retention!.executions!: integer
+  200 retention!.surveys!: integer
+  200 subscriptions![].host!: string
+  200 subscriptions![].id!: string
+  200 subscriptions![].minimum: enum(critical|high|low|medium|unknown)
+  200 subscriptions![].types![]: enum(checks.failed|checks.passed|deploy.finished|deps.check.failed|pr.merged|pr.opened|scan.failed|scenario.failed|scenario.succeeded|scenario.waiting_approval|schedule.missed|script.failed|vulnerability.fixed|vulnerability.new)
+  400
+  401
+  403
+  404
+  409
+  path id!: string
+  path project!: string
+GET /api/v1/projects/{project}/executions
+  200 items![].commit!: string
+  200 items![].copy!: string
+  200 items![].finishedAt!: null|string
+  200 items![].id!: string
+  200 items![].input!.advisory: string
+  200 items![].input!.approvalHours: integer
+  200 items![].input!.branchId!: string
+  200 items![].input!.copyService: string
+  200 items![].input!.key!: string
+  200 items![].input!.kind!: enum(post-deploy-checks|security-fix-composer|security-fix-node)
+  200 items![].input!.publish: boolean
+  200 items![].input!.script: string
+  200 items![].input!.service!: string
+  200 items![].input!.update.allowBrokenPatches: boolean
+  200 items![].input!.update.folder!: string
+  200 items![].input!.update.manager!: enum(composer|npm|pnpm|yarn)
+  200 items![].input!.update.packages![].name!: string
+  200 items![].input!.update.packages![].to: enum(compatible|exact|latest)
+  200 items![].input!.update.packages![].version: string
+  200 items![].input!.waitSeconds: integer
+  200 items![].policyHash!: string
+  200 items![].project!: string
+  200 items![].reason!: null|string
+  200 items![].startedAt!: string
+  200 items![].state!: enum(abandoned|cleaning|failed|queued|review|running|succeeded|waiting)
+  200 items![].steps![].actionId!: null|string
+  200 items![].steps![].attempts!: integer
+  200 items![].steps![].deadline!: null|string
+  200 items![].steps![].evidence!: object
+  200 items![].steps![].finishedAt!: null|string
+  200 items![].steps![].key!: string
+  200 items![].steps![].startedAt!: null|string
+  200 items![].steps![].status!: enum(failed|pending|running|skipped|succeeded|waiting)
+  200 items![].steps![].type!: enum(approval|checks|cleanup|copy|dependencies|notify|publish|script|start|survey|update|wait)
+  200 items![].updatedAt!: string
+  400
+  401
+  403
+  404
+  409
+  path project!: string
+POST /api/v1/projects/{project}/executions
+  202 commit!: string
+  202 copy!: string
+  202 finishedAt!: null|string
+  202 id!: string
+  202 input!.advisory: string
+  202 input!.approvalHours: integer
+  202 input!.branchId!: string
+  202 input!.copyService: string
+  202 input!.key!: string
+  202 input!.kind!: enum(post-deploy-checks|security-fix-composer|security-fix-node)
+  202 input!.publish: boolean
+  202 input!.script: string
+  202 input!.service!: string
+  202 input!.update.allowBrokenPatches: boolean
+  202 input!.update.folder!: string
+  202 input!.update.manager!: enum(composer|npm|pnpm|yarn)
+  202 input!.update.packages![].name!: string
+  202 input!.update.packages![].to: enum(compatible|exact|latest)
+  202 input!.update.packages![].version: string
+  202 input!.waitSeconds: integer
+  202 policyHash!: string
+  202 project!: string
+  202 reason!: null|string
+  202 startedAt!: string
+  202 state!: enum(abandoned|cleaning|failed|queued|review|running|succeeded|waiting)
+  202 steps![].actionId!: null|string
+  202 steps![].attempts!: integer
+  202 steps![].deadline!: null|string
+  202 steps![].evidence!: object
+  202 steps![].finishedAt!: null|string
+  202 steps![].key!: string
+  202 steps![].startedAt!: null|string
+  202 steps![].status!: enum(failed|pending|running|skipped|succeeded|waiting)
+  202 steps![].type!: enum(approval|checks|cleanup|copy|dependencies|notify|publish|script|start|survey|update|wait)
+  202 updatedAt!: string
+  400
+  401
+  403
+  404
+  409
+  body advisory: string
+  body approvalHours: integer
+  body branchId!: string
+  body copyService: string
+  body key!: string
+  body kind!: enum(post-deploy-checks|security-fix-composer|security-fix-node)
+  body publish: boolean
+  body script: string
+  body service!: string
+  body update.allowBrokenPatches: boolean
+  body update.folder!: string
+  body update.manager!: enum(composer|npm|pnpm|yarn)
+  body update.packages![].name!: string
+  body update.packages![].to: enum(compatible|exact|latest)
+  body update.packages![].version: string
+  body waitSeconds: integer
+  path project!: string
+GET /api/v1/projects/{project}/executions/{id}
+  200 commit!: string
+  200 copy!: string
+  200 finishedAt!: null|string
+  200 id!: string
+  200 input!.advisory: string
+  200 input!.approvalHours: integer
+  200 input!.branchId!: string
+  200 input!.copyService: string
+  200 input!.key!: string
+  200 input!.kind!: enum(post-deploy-checks|security-fix-composer|security-fix-node)
+  200 input!.publish: boolean
+  200 input!.script: string
+  200 input!.service!: string
+  200 input!.update.allowBrokenPatches: boolean
+  200 input!.update.folder!: string
+  200 input!.update.manager!: enum(composer|npm|pnpm|yarn)
+  200 input!.update.packages![].name!: string
+  200 input!.update.packages![].to: enum(compatible|exact|latest)
+  200 input!.update.packages![].version: string
+  200 input!.waitSeconds: integer
+  200 policyHash!: string
+  200 project!: string
+  200 reason!: null|string
+  200 startedAt!: string
+  200 state!: enum(abandoned|cleaning|failed|queued|review|running|succeeded|waiting)
+  200 steps![].actionId!: null|string
+  200 steps![].attempts!: integer
+  200 steps![].deadline!: null|string
+  200 steps![].evidence!: object
+  200 steps![].finishedAt!: null|string
+  200 steps![].key!: string
+  200 steps![].startedAt!: null|string
+  200 steps![].status!: enum(failed|pending|running|skipped|succeeded|waiting)
+  200 steps![].type!: enum(approval|checks|cleanup|copy|dependencies|notify|publish|script|start|survey|update|wait)
+  200 updatedAt!: string
+  400
+  401
+  403
+  404
+  409
+  path id!: string
+  path project!: string
+POST /api/v1/projects/{project}/executions/{id}/control
+  200 commit!: string
+  200 copy!: string
+  200 finishedAt!: null|string
+  200 id!: string
+  200 input!.advisory: string
+  200 input!.approvalHours: integer
+  200 input!.branchId!: string
+  200 input!.copyService: string
+  200 input!.key!: string
+  200 input!.kind!: enum(post-deploy-checks|security-fix-composer|security-fix-node)
+  200 input!.publish: boolean
+  200 input!.script: string
+  200 input!.service!: string
+  200 input!.update.allowBrokenPatches: boolean
+  200 input!.update.folder!: string
+  200 input!.update.manager!: enum(composer|npm|pnpm|yarn)
+  200 input!.update.packages![].name!: string
+  200 input!.update.packages![].to: enum(compatible|exact|latest)
+  200 input!.update.packages![].version: string
+  200 input!.waitSeconds: integer
+  200 policyHash!: string
+  200 project!: string
+  200 reason!: null|string
+  200 startedAt!: string
+  200 state!: enum(abandoned|cleaning|failed|queued|review|running|succeeded|waiting)
+  200 steps![].actionId!: null|string
+  200 steps![].attempts!: integer
+  200 steps![].deadline!: null|string
+  200 steps![].evidence!: object
+  200 steps![].finishedAt!: null|string
+  200 steps![].key!: string
+  200 steps![].startedAt!: null|string
+  200 steps![].status!: enum(failed|pending|running|skipped|succeeded|waiting)
+  200 steps![].type!: enum(approval|checks|cleanup|copy|dependencies|notify|publish|script|start|survey|update|wait)
+  200 updatedAt!: string
+  400
+  401
+  403
+  404
+  409
+  body mode!: enum(abandon|resume)
+  path id!: string
+  path project!: string
+POST /api/v1/projects/{project}/executions/{id}/decision
+  200 commit!: string
+  200 copy!: string
+  200 finishedAt!: null|string
+  200 id!: string
+  200 input!.advisory: string
+  200 input!.approvalHours: integer
+  200 input!.branchId!: string
+  200 input!.copyService: string
+  200 input!.key!: string
+  200 input!.kind!: enum(post-deploy-checks|security-fix-composer|security-fix-node)
+  200 input!.publish: boolean
+  200 input!.script: string
+  200 input!.service!: string
+  200 input!.update.allowBrokenPatches: boolean
+  200 input!.update.folder!: string
+  200 input!.update.manager!: enum(composer|npm|pnpm|yarn)
+  200 input!.update.packages![].name!: string
+  200 input!.update.packages![].to: enum(compatible|exact|latest)
+  200 input!.update.packages![].version: string
+  200 input!.waitSeconds: integer
+  200 policyHash!: string
+  200 project!: string
+  200 reason!: null|string
+  200 startedAt!: string
+  200 state!: enum(abandoned|cleaning|failed|queued|review|running|succeeded|waiting)
+  200 steps![].actionId!: null|string
+  200 steps![].attempts!: integer
+  200 steps![].deadline!: null|string
+  200 steps![].evidence!: object
+  200 steps![].finishedAt!: null|string
+  200 steps![].key!: string
+  200 steps![].startedAt!: null|string
+  200 steps![].status!: enum(failed|pending|running|skipped|succeeded|waiting)
+  200 steps![].type!: enum(approval|checks|cleanup|copy|dependencies|notify|publish|script|start|survey|update|wait)
+  200 updatedAt!: string
+  400
+  401
+  403
+  404
+  409
+  body approve!: boolean
+  body comment!: string
+  path id!: string
+  path project!: string
+GET /api/v1/projects/{project}/executions/{id}/evidence
+  200 gzipBase64!: string
+  200 jsonl!: string
+  200 name!: string
+  200 sha256!: string
+  400
+  401
+  403
+  404
+  409
+  path id!: string
+  path project!: string
 DELETE /api/v1/projects/{project}/expiry
   200 createdAt!: string
   200 expiry.blocked!: null|string
@@ -1335,6 +1858,286 @@ PUT /api/v1/projects/{project}/members/{user}
   body role!: enum(maintainer|null|operator|viewer)
   path project!: string
   path user!: string
+GET /api/v1/projects/{project}/profile
+  200 branches![].branch!: string
+  200 branches![].expiresAt!: string
+  200 branches![].id!: string
+  200 branches![].provider!: enum(bitbucket|github)
+  200 branches![].repository!: string
+  200 branches![].role!: enum(development|other|production|staging)
+  200 branches![].roots![].directory!: string
+  200 branches![].roots![].manager!: enum(composer|npm|pnpm|yarn)
+  200 manifests![].commit!: string
+  200 manifests![].id!: string
+  200 manifests![].manifest!.build!.dockerfile!: string
+  200 manifests![].manifest!.build!.kind!: enum(capistrano)
+  200 manifests![].manifest!.build!.kind!: enum(docker)
+  200 manifests![].manifest!.build!.stages![]: string
+  200 manifests![].manifest!.build!.tag!: string
+  200 manifests![].manifest!.checks!.cache: enum(no-cache|none|query)
+  200 manifests![].manifest!.checks!.certificateDays: integer
+  200 manifests![].manifest!.checks!.forbidden[]: string
+  200 manifests![].manifest!.checks!.headers[]: string
+  200 manifests![].manifest!.checks!.outage[]: string
+  200 manifests![].manifest!.checks!.pages![].excludes[]: string
+  200 manifests![].manifest!.checks!.pages![].h1: boolean
+  200 manifests![].manifest!.checks!.pages![].includes[]: string
+  200 manifests![].manifest!.checks!.pages![].path!: string
+  200 manifests![].manifest!.checks!.pages![].redirects[]: string
+  200 manifests![].manifest!.checks!.pages![].status: integer
+  200 manifests![].manifest!.checks!.pages![].title: boolean
+  200 manifests![].manifest!.checks!.robots: boolean
+  200 manifests![].manifest!.checks!.sitemap: string
+  200 manifests![].manifest!.checks!.timeoutMs: integer
+  200 manifests![].manifest!.critical.command!: string
+  200 manifests![].manifest!.critical.file!: string
+  200 manifests![].manifest!.minimum![].name!: string
+  200 manifests![].manifest!.minimum![].version!: string
+  200 manifests![].manifest!.playwright.config!: string
+  200 manifests![].manifest!.playwright.readOnlySpecs![]: string
+  200 manifests![].manifest!.roots![].directory!: string
+  200 manifests![].manifest!.roots![].manager!: enum(composer|npm|pnpm|yarn)
+  200 manifests![].manifest!.tests![]: string
+  200 manifests![].manifest!.version!: enum(1)
+  200 missing![]: string
+  200 profile!.approvers!.role!: enum(admin|maintainer|operator)
+  200 profile!.approvers!.userIds![]: string
+  200 profile!.autonomy!: enum(approval|named_approval|no_production|on_site|paused|production)
+  200 profile!.blackouts![].days![]: integer
+  200 profile!.blackouts![].end!: string
+  200 profile!.blackouts![].start!: string
+  200 profile!.branches![]: string
+  200 profile!.cdn!: null|string
+  200 profile!.decidedOn!: string
+  200 profile!.decisionSource!: string
+  200 profile!.hazards![]: enum(aligned_packages|blocked_checks|branch_drift|cdn_cache|database_configuration|database_upgrade|executable_permissions|existing_findings|external_dns|human_closure|image_tag|interactive_login|local_build_tools|local_sso|locked_versions|manual_scanner|module_state|native_libraries|nginx_cache|no_environment_values|no_json_api|pr_evidence|private_notes|private_routes|public_reply|read_only_tests|redact_evidence|release_directory|reopened_ticket|restore_database|restore_php_handler|rollback_reinstalls|shared_opcache|short_lived_copy|single_deployment|sitemap_permissions|source_download|staging_overrides|start_first|time_window|utc_schedule|verify_backup|verify_provider|verify_served_image)
+  200 profile!.host!: string
+  200 profile!.merge: enum(approval|green|never)
+  200 profile!.supervisor!: string
+  200 profile!.targets![].accessRef!: string
+  200 profile!.targets![].hosting!: enum(control_panel|cpanel|customer|heroku|other)
+  200 profile!.targets![].origin!: string
+  200 profile!.targets![].role!: enum(production|staging)
+  200 profile!.trackerProjects![]: string
+  200 profile!.windows![].days![]: integer
+  200 profile!.windows![].end!: string
+  200 profile!.windows![].start!: string
+  200 projectName!: string
+  200 updatedAt!: null|string
+  400
+  401
+  403
+  404
+  path project!: string
+PUT /api/v1/projects/{project}/profile
+  200 branches![].branch!: string
+  200 branches![].expiresAt!: string
+  200 branches![].id!: string
+  200 branches![].provider!: enum(bitbucket|github)
+  200 branches![].repository!: string
+  200 branches![].role!: enum(development|other|production|staging)
+  200 branches![].roots![].directory!: string
+  200 branches![].roots![].manager!: enum(composer|npm|pnpm|yarn)
+  200 manifests![].commit!: string
+  200 manifests![].id!: string
+  200 manifests![].manifest!.build!.dockerfile!: string
+  200 manifests![].manifest!.build!.kind!: enum(capistrano)
+  200 manifests![].manifest!.build!.kind!: enum(docker)
+  200 manifests![].manifest!.build!.stages![]: string
+  200 manifests![].manifest!.build!.tag!: string
+  200 manifests![].manifest!.checks!.cache: enum(no-cache|none|query)
+  200 manifests![].manifest!.checks!.certificateDays: integer
+  200 manifests![].manifest!.checks!.forbidden[]: string
+  200 manifests![].manifest!.checks!.headers[]: string
+  200 manifests![].manifest!.checks!.outage[]: string
+  200 manifests![].manifest!.checks!.pages![].excludes[]: string
+  200 manifests![].manifest!.checks!.pages![].h1: boolean
+  200 manifests![].manifest!.checks!.pages![].includes[]: string
+  200 manifests![].manifest!.checks!.pages![].path!: string
+  200 manifests![].manifest!.checks!.pages![].redirects[]: string
+  200 manifests![].manifest!.checks!.pages![].status: integer
+  200 manifests![].manifest!.checks!.pages![].title: boolean
+  200 manifests![].manifest!.checks!.robots: boolean
+  200 manifests![].manifest!.checks!.sitemap: string
+  200 manifests![].manifest!.checks!.timeoutMs: integer
+  200 manifests![].manifest!.critical.command!: string
+  200 manifests![].manifest!.critical.file!: string
+  200 manifests![].manifest!.minimum![].name!: string
+  200 manifests![].manifest!.minimum![].version!: string
+  200 manifests![].manifest!.playwright.config!: string
+  200 manifests![].manifest!.playwright.readOnlySpecs![]: string
+  200 manifests![].manifest!.roots![].directory!: string
+  200 manifests![].manifest!.roots![].manager!: enum(composer|npm|pnpm|yarn)
+  200 manifests![].manifest!.tests![]: string
+  200 manifests![].manifest!.version!: enum(1)
+  200 missing![]: string
+  200 profile!.approvers!.role!: enum(admin|maintainer|operator)
+  200 profile!.approvers!.userIds![]: string
+  200 profile!.autonomy!: enum(approval|named_approval|no_production|on_site|paused|production)
+  200 profile!.blackouts![].days![]: integer
+  200 profile!.blackouts![].end!: string
+  200 profile!.blackouts![].start!: string
+  200 profile!.branches![]: string
+  200 profile!.cdn!: null|string
+  200 profile!.decidedOn!: string
+  200 profile!.decisionSource!: string
+  200 profile!.hazards![]: enum(aligned_packages|blocked_checks|branch_drift|cdn_cache|database_configuration|database_upgrade|executable_permissions|existing_findings|external_dns|human_closure|image_tag|interactive_login|local_build_tools|local_sso|locked_versions|manual_scanner|module_state|native_libraries|nginx_cache|no_environment_values|no_json_api|pr_evidence|private_notes|private_routes|public_reply|read_only_tests|redact_evidence|release_directory|reopened_ticket|restore_database|restore_php_handler|rollback_reinstalls|shared_opcache|short_lived_copy|single_deployment|sitemap_permissions|source_download|staging_overrides|start_first|time_window|utc_schedule|verify_backup|verify_provider|verify_served_image)
+  200 profile!.host!: string
+  200 profile!.merge: enum(approval|green|never)
+  200 profile!.supervisor!: string
+  200 profile!.targets![].accessRef!: string
+  200 profile!.targets![].hosting!: enum(control_panel|cpanel|customer|heroku|other)
+  200 profile!.targets![].origin!: string
+  200 profile!.targets![].role!: enum(production|staging)
+  200 profile!.trackerProjects![]: string
+  200 profile!.windows![].days![]: integer
+  200 profile!.windows![].end!: string
+  200 profile!.windows![].start!: string
+  200 projectName!: string
+  200 updatedAt!: null|string
+  400
+  401
+  403
+  404
+  body approvers!.role!: enum(admin|maintainer|operator)
+  body approvers!.userIds![]: string
+  body autonomy!: enum(approval|named_approval|no_production|on_site|paused|production)
+  body blackouts![].days![]: integer
+  body blackouts![].end!: string
+  body blackouts![].start!: string
+  body branches![]: string
+  body cdn!: null|string
+  body decidedOn!: string
+  body decisionSource!: string
+  body hazards![]: enum(aligned_packages|blocked_checks|branch_drift|cdn_cache|database_configuration|database_upgrade|executable_permissions|existing_findings|external_dns|human_closure|image_tag|interactive_login|local_build_tools|local_sso|locked_versions|manual_scanner|module_state|native_libraries|nginx_cache|no_environment_values|no_json_api|pr_evidence|private_notes|private_routes|public_reply|read_only_tests|redact_evidence|release_directory|reopened_ticket|restore_database|restore_php_handler|rollback_reinstalls|shared_opcache|short_lived_copy|single_deployment|sitemap_permissions|source_download|staging_overrides|start_first|time_window|utc_schedule|verify_backup|verify_provider|verify_served_image)
+  body host!: string
+  body merge: enum(approval|green|never)
+  body supervisor!: string
+  body targets![].accessRef!: string
+  body targets![].hosting!: enum(control_panel|cpanel|customer|heroku|other)
+  body targets![].origin!: string
+  body targets![].role!: enum(production|staging)
+  body trackerProjects![]: string
+  body windows![].days![]: integer
+  body windows![].end!: string
+  body windows![].start!: string
+  path project!: string
+POST /api/v1/projects/{project}/profile/manifests/{id}
+  200 commit!: string
+  200 id!: string
+  200 manifest!.build!.dockerfile!: string
+  200 manifest!.build!.kind!: enum(capistrano)
+  200 manifest!.build!.kind!: enum(docker)
+  200 manifest!.build!.stages![]: string
+  200 manifest!.build!.tag!: string
+  200 manifest!.checks!.cache: enum(no-cache|none|query)
+  200 manifest!.checks!.certificateDays: integer
+  200 manifest!.checks!.forbidden[]: string
+  200 manifest!.checks!.headers[]: string
+  200 manifest!.checks!.outage[]: string
+  200 manifest!.checks!.pages![].excludes[]: string
+  200 manifest!.checks!.pages![].h1: boolean
+  200 manifest!.checks!.pages![].includes[]: string
+  200 manifest!.checks!.pages![].path!: string
+  200 manifest!.checks!.pages![].redirects[]: string
+  200 manifest!.checks!.pages![].status: integer
+  200 manifest!.checks!.pages![].title: boolean
+  200 manifest!.checks!.robots: boolean
+  200 manifest!.checks!.sitemap: string
+  200 manifest!.checks!.timeoutMs: integer
+  200 manifest!.critical.command!: string
+  200 manifest!.critical.file!: string
+  200 manifest!.minimum![].name!: string
+  200 manifest!.minimum![].version!: string
+  200 manifest!.playwright.config!: string
+  200 manifest!.playwright.readOnlySpecs![]: string
+  200 manifest!.roots![].directory!: string
+  200 manifest!.roots![].manager!: enum(composer|npm|pnpm|yarn)
+  200 manifest!.tests![]: string
+  200 manifest!.version!: enum(1)
+  400
+  401
+  403
+  404
+  path id!: string
+  path project!: string
+GET /api/v1/projects/{project}/publication
+  200 grants![].account!: string
+  200 grants![].expiresAt!: string
+  200 grants![].kind!: enum(bitbucket-account|bitbucket-repository|github-installation)
+  200 grants![].prefixes[]: string
+  200 grants![].sourceId!: string
+  200 merge!: enum(approval|green|never|null)
+  200 pulls![].advisory!: string
+  200 pulls![].base!: string
+  200 pulls![].baseSha!: string
+  200 pulls![].branch!: string
+  200 pulls![].head!: string
+  200 pulls![].id!: integer
+  200 pulls![].provider!: enum(bitbucket|github)
+  200 pulls![].repository!: string
+  200 pulls![].runId!: string
+  200 pulls![].state!: enum(closed|merged|open)
+  200 pulls![].updatedAt!: string
+  400
+  401
+  403
+  404
+  path project!: string
+PUT /api/v1/projects/{project}/publication
+  200 grants![].account!: string
+  200 grants![].expiresAt!: string
+  200 grants![].kind!: enum(bitbucket-account|bitbucket-repository|github-installation)
+  200 grants![].prefixes[]: string
+  200 grants![].sourceId!: string
+  200 merge!: enum(approval|green|never|null)
+  200 pulls![].advisory!: string
+  200 pulls![].base!: string
+  200 pulls![].baseSha!: string
+  200 pulls![].branch!: string
+  200 pulls![].head!: string
+  200 pulls![].id!: integer
+  200 pulls![].provider!: enum(bitbucket|github)
+  200 pulls![].repository!: string
+  200 pulls![].runId!: string
+  200 pulls![].state!: enum(closed|merged|open)
+  200 pulls![].updatedAt!: string
+  400
+  401
+  403
+  404
+  body account!: string
+  body credential!: string
+  body expiresAt!: string
+  body kind!: enum(bitbucket-account|bitbucket-repository|github-installation)
+  body prefixes[]: string
+  body sourceId!: string
+  body username: string
+  path project!: string
+DELETE /api/v1/projects/{project}/publication/{id}
+  200 grants![].account!: string
+  200 grants![].expiresAt!: string
+  200 grants![].kind!: enum(bitbucket-account|bitbucket-repository|github-installation)
+  200 grants![].prefixes[]: string
+  200 grants![].sourceId!: string
+  200 merge!: enum(approval|green|never|null)
+  200 pulls![].advisory!: string
+  200 pulls![].base!: string
+  200 pulls![].baseSha!: string
+  200 pulls![].branch!: string
+  200 pulls![].head!: string
+  200 pulls![].id!: integer
+  200 pulls![].provider!: enum(bitbucket|github)
+  200 pulls![].repository!: string
+  200 pulls![].runId!: string
+  200 pulls![].state!: enum(closed|merged|open)
+  200 pulls![].updatedAt!: string
+  400
+  401
+  403
+  404
+  path id!: string
+  path project!: string
 GET /api/v1/projects/{project}/schema
   200 services![].data!.deploy!.command!: null|string
   200 services![].data!.deploy!.replicas!: integer
@@ -6267,6 +7070,7 @@ GET /api/v1/projects/{project}/tracked-branches/{id}/exceptions
   409
   path id!: string
   path project!: string
+  query reference: string
 POST /api/v1/projects/{project}/tracked-branches/{id}/exceptions
   201 items![].createdAt!: string
   201 items![].endedAt!: null|string
@@ -6352,6 +7156,7 @@ GET /api/v1/projects/{project}/tracked-branches/{id}/history
   409
   path id!: string
   path project!: string
+  query reference: string
 GET /api/v1/retained-volumes
   200 volumes![].kind!: enum(app|compose|database)
   200 volumes![].name!: string

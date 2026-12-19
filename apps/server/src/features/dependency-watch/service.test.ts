@@ -1,6 +1,7 @@
+import { randomBytes } from "node:crypto";
 import type { ActionEntry, TrackedBranch } from "@opsifier/contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { branchInventories } from "../../core/db/schema";
+import { branchAudits, branchInventories } from "../../core/db/schema";
 import {
   call,
   createTestContext,
@@ -9,11 +10,13 @@ import {
   TEST_ORIGIN,
   type TestContext,
 } from "../../testing/harness";
+import { deliveries, subscribe } from "../events/outbox";
+import { evidence, prune } from "../events/retention";
 import { emitEvent } from "../notifications/service";
 import { findSurveyById } from "../security-watch/repo";
 import { enqueueSurvey } from "../security-watch/survey";
 import { auditPair } from "./runner";
-import { history, inventory, maintainTracked, sources } from "./service";
+import { branchManifest, history, inventory, maintainTracked, sources, untrack } from "./service";
 import { readBranch } from "./source";
 
 vi.mock("./source", async (original) => ({
@@ -142,41 +145,154 @@ describe("tracked dependencies", () => {
     expect(await at(sha)).toMatchObject([{ version: "10.6.23", commit: sha, stale: true }]);
     expect(await at(second)).toMatchObject([{ version: "10.6.24", commit: second, stale: false }]);
     expect(inventory(c.deps, pkg.name, "<10.6.24")).toEqual([]);
-    const archived = () => c.deps.db.select().from(branchInventories).all();
-    expect(archived()).toHaveLength(2);
-    expect(JSON.stringify(archived())).not.toContain(input().token);
+    const archived = () => evidence(c.deps, "shop", "inventory").jsonl;
+    expect(c.deps.db.select().from(branchInventories).all()).toHaveLength(2);
+    expect(archived().trim().split("\n")).toHaveLength(2);
+    expect(archived()).not.toContain(input().token);
+    expect(JSON.parse(archived().split("\n")[0] ?? "")).toMatchObject({
+      project: "shop",
+      repository: "org/app",
+      branch: "main",
+      commit: sha,
+      sourceId: branch.id,
+      inventory: [pkg],
+    });
     c.advance(401 * 86400000);
-    maintainTracked(c.deps, true);
+    prune(c.deps);
     expect(inventory(c.deps, pkg.name, undefined, sha)).toEqual([]);
-    expect(archived()).toEqual([]);
+    expect(archived()).toBe("");
     expect(inventory(c.deps, pkg.name)).toMatchObject([{ commit: second, stale: true }]);
   });
   it("deletes archived inventories with a revoked branch", async () => {
     await check();
-    const archived = () => c.deps.db.select().from(branchInventories).all();
-    expect(archived()).toMatchObject([{ commit: sha }]);
+    const archived = () => evidence(c.deps, "shop", "inventory").jsonl;
+    expect(c.deps.db.select().from(branchInventories).all()).toMatchObject([{ commit: sha }]);
+    expect(archived()).toContain(sha);
     await api(`${path}/${branch.id}`, "DELETE");
-    expect(archived()).toEqual([]);
+    expect(archived()).toBe("");
   });
-  it("announces a branch finding once after overlapping exceptions", async () => {
+  const listen = () =>
+    subscribe(c.deps, "shop", {
+      endpoint: "https://receiver.example.org/events",
+      types: ["vulnerability.new", "vulnerability.fixed"],
+      secret: randomBytes(32).toString("hex"),
+      minimum: "unknown",
+    });
+  it("links a fixed advisory to one retained audit past the recent history limit", async () => {
+    listen();
     await check();
-    vi.mocked(emitEvent).mockClear();
-    for (const hours of [1, 2]) {
-      const response = await api(`${path}/${branch.id}/exceptions`, "POST", {
-        kind: "accepted_risk",
-        reason: "Testing",
-        advisory: finding.advisory,
-        endsAt: new Date(c.deps.now() + hours * 3600000).toISOString(),
+    c.advance(5);
+    vi.mocked(auditPair).mockResolvedValueOnce({
+      packages: [{ ...pkg, version: "10.6.24" }],
+      findings: [],
+      databaseAt: new Date(c.deps.now()).toISOString(),
+    });
+    await check();
+    const event = deliveries(c.deps, "shop")[0]?.event;
+    expect(event?.type).toBe("vulnerability.fixed");
+    if (!event) throw Error("Missing event");
+    const row = c.deps.db
+      .select()
+      .from(branchAudits)
+      .all()
+      .find((v) => v.id === event.data.reference);
+    if (!row) throw Error("Missing audit");
+    c.deps.db.transaction((tx) => {
+      for (let i = 0; i < 400; i++) {
+        const id = `later${i}`;
+        tx.insert(branchAudits)
+          .values({
+            ...row,
+            id,
+            checkedAt: new Date(c.deps.now() + i + 1),
+            result: { ...row.result, id, fixed: [] },
+          })
+          .run();
+      }
+    });
+    expect(history(c.deps, branch.id).some((a) => a.id === row.id)).toBe(false);
+    const get = () => call<{ items: { id: string }[] }>(c.app, event.evidence, { cookie: admin });
+    const response = await get();
+    expect(response.status).toBe(200);
+    expect(response.body.items.map((r) => r.id)).toEqual([row.id]);
+    expect(response.body.items[0]).toEqual(row.result);
+    c.advance(401 * 86400000);
+    prune(c.deps);
+    expect((await get()).status).toBe(401);
+    expect(history(c.deps, branch.id, event.data.reference)).toEqual([]);
+  });
+  it.each([true, false])(
+    "links the single branch alert to the last overlapping exception (intermediate sweep %s)",
+    async (intermediate) => {
+      listen();
+      await check();
+      vi.mocked(emitEvent).mockClear();
+      for (const hours of [1, 2]) {
+        const response = await api(`${path}/${branch.id}/exceptions`, "POST", {
+          kind: "accepted_risk",
+          reason: "Testing",
+          advisory: finding.advisory,
+          endsAt: new Date(c.deps.now() + hours * 3600000).toISOString(),
+        });
+        expect(response.status).toBe(201);
+      }
+      c.advance(3600000);
+      if (intermediate) maintainTracked(c.deps, false);
+      expect(emitEvent).not.toHaveBeenCalled();
+      c.advance(3600000);
+      maintainTracked(c.deps, false);
+      maintainTracked(c.deps, false);
+      expect(emitEvent).toHaveBeenCalledTimes(1);
+      const events = deliveries(c.deps, "shop");
+      expect(events).toHaveLength(1);
+      const event = events[0]?.event;
+      if (!event) throw Error("Missing exception event");
+      const response = await call<{ items: { id: string; endsAt: string }[] }>(c.app, event.evidence, {
+        cookie: admin,
       });
-      expect(response.status).toBe(201);
-    }
-    c.advance(3600000);
-    maintainTracked(c.deps, false);
+      expect(response.status).toBe(200);
+      expect(response.body.items.map((r) => r.id)).toEqual([event.data.reference]);
+      expect(response.body.items[0]?.endsAt).toBe(new Date(c.deps.now()).toISOString());
+    },
+  );
+  it("revokes every concurrent manifest read and audit before the next request", async () => {
+    let finish = () => {};
+    const pause = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const signals: AbortSignal[] = [];
+    const head = vi.fn(async (_url: Parameters<typeof fetch>[0], options?: RequestInit) => {
+      if (options?.signal) signals.push(options.signal);
+      await pause;
+      return Response.json({ commit: { sha } });
+    });
+    vi.mocked(readBranch).mockImplementationOnce(async (_spec, _token, signal) => {
+      signals.push(signal);
+      await pause;
+      return { commit: sha, pairs: [{ root, lock: "{}", manifest: "{}" }] };
+    });
+    const pending = check();
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+    const reads = Promise.allSettled([
+      branchManifest(c.deps, "shop", branch.id, head),
+      branchManifest(c.deps, "shop", branch.id, head),
+    ]);
+    untrack(c.deps, "shop", branch.id);
+    finish();
+    expect((await reads).map((r) => r.status)).toEqual(["rejected", "rejected"]);
+    expect((await pending).status).toBe("failed");
+    expect(signals.map((s) => s.aborted)).toEqual([true, true, true]);
+    expect(head).toHaveBeenCalledTimes(2);
+    expect(auditPair).not.toHaveBeenCalled();
     expect(emitEvent).not.toHaveBeenCalled();
-    c.advance(3600000);
-    maintainTracked(c.deps, false);
-    maintainTracked(c.deps, false);
-    expect(emitEvent).toHaveBeenCalledTimes(1);
+  });
+  it("checks the read expiry again between resolving a head and downloading its manifest", async () => {
+    const request = vi.fn(async () => {
+      c.advance(86400001);
+      return Response.json({ commit: { sha } });
+    });
+    await expect(branchManifest(c.deps, "shop", branch.id, request)).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(1);
   });
   it("never reads a branch after the grant expires", async () => {
     c.advance(86400001);

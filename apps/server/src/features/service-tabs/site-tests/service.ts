@@ -506,3 +506,33 @@ export function announceFailure(deps: AppDeps, action: ActionRow): void {
           }`.trim(),
   });
 }
+
+/** Profile checks reuse the isolated runner and its screenshots, without the box environment. */
+export async function checkedSuite(
+  deps: AppDeps,
+  ctx: ActionContext,
+  target: ServiceTarget,
+  origin: string,
+  config: string,
+  specs: string[],
+) {
+  if (!specs.length) throw Error();
+  const record = requireBox(deps, target);
+  await requireRunningBox(deps, target, record);
+  const run: SuiteRun = {
+    folder: ".",
+    sent: null,
+    playwright: null,
+    projects: [],
+    grep: null,
+    files: specs.map((f) => "(^|/)" + f.replace(/[.]/g, "\\.") + "$"),
+    address: "internal",
+    trace: false,
+    env: { BASE_URL: origin, PLAYWRIGHT_TEST_BASE_URL: origin },
+    pinnedConfig: config,
+  };
+  await conduct(deps, ctx, target, "suite", async (folder) => {
+    const found = await runSuite(deps, ctx, target, record, null, run, folder);
+    return { ...found, folder: run.folder, sent: false };
+  });
+}

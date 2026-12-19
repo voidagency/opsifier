@@ -18,6 +18,7 @@ import { assertScanCapacity } from "../../security-watch/capacity";
 import { reachesServer } from "../../services/reach";
 import type { ServiceTarget } from "../../services/service";
 import { checkWorkspace } from "./check";
+import { coreSet } from "./composer";
 import { findProjects, isManaged } from "./projects";
 import { findDependencyRecords, saveDependencyRecords } from "./repo";
 import { projectShell } from "./shell";
@@ -215,6 +216,72 @@ function summaryOf(results: readonly DependencyUpdateResult[]): string[] {
 
 const projectNameOf = (names: readonly string[]): string =>
   names.length === 1 ? (names[0] ?? "") : `${names.length} packages`;
+
+/** Only the Drupal core group can move together under a single core advisory. */
+export function coversUpdates(
+  project: Pick<DependencyProject, "advisories">,
+  request: ParsedRequest,
+  advisory: string,
+) {
+  const affected = new Set(project.advisories.filter((a) => a.id === advisory).map((a) => a.packageName));
+  return (
+    request.packages.length > 0 &&
+    request.packages.every(
+      (p) =>
+        affected.has(p.name) ||
+        (request.manager === "composer" && affected.has("drupal/core") && coreSet.has(p.name)),
+    )
+  );
+}
+
+/** The scenario has its own approval and may only install named fixes in an isolated box. */
+export async function scenarioUpdate(
+  deps: AppDeps,
+  target: ServiceTarget,
+  request: ParsedRequest,
+  advisory: string,
+  verify: () => Promise<void>,
+) {
+  const record = requireBox(deps, target);
+  if (reachesServer(record) || request.allowBrokenPatches || request.packages.some((p) => p.to !== "exact"))
+    throw new Error("This update cannot run unattended.");
+  await requireRunningBox(deps, target, record);
+  const report = findDependencyRecords(deps.db, target).report;
+  const project = report?.projects.find((p) => p.folder === request.folder && p.manager === request.manager);
+  if (
+    !project ||
+    project.problem ||
+    project.advisoriesProblem !== null ||
+    project.omitted ||
+    !coversUpdates(project, request, advisory)
+  )
+    throw new Error("The advisory does not match the last complete check.");
+  const plans = planUpdates(project, request);
+  return deps.actions.enqueue({
+    type: UPDATE_ACTION_TYPE,
+    title: `Apply approved fixes in ${target.projectName}/${target.serviceName}`,
+    ...target,
+    run: async (ctx) => {
+      assertScanCapacity(deps);
+      if (reachesServer(requireBox(deps, target))) throw new Error("This box reaches the host.");
+      await verify();
+      await runUpdate(deps, target, request, plans, ctx);
+      const followUp = findDependencyRecords(deps.db, target).report;
+      const after = followUp?.projects.find(
+        (p) => p.folder === request.folder && p.manager === request.manager,
+      );
+      if (
+        followUp?.actionId !== ctx.id ||
+        !after ||
+        after.problem ||
+        after.omitted ||
+        after.advisoriesProblem !== null ||
+        after.advisories.some((a) => a.id === advisory)
+      )
+        throw new Error("The follow-up audit did not establish that the vulnerability was fixed.");
+    },
+  });
+}
 
 /** Queues the update of the chosen packages, each on its own, and a new check after them. */
 export async function enqueueUpdate(

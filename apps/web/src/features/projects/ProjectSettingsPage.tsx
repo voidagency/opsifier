@@ -20,9 +20,14 @@ import {
   useDocumentTitle,
 } from "../../ui";
 import { useCurrentUser } from "../auth/session";
+import { Checks } from "../checks/Checks";
 import { TrackedDependencies } from "../dependency-watch/TrackedDependencies";
+import { Events } from "../events/Events";
 import { DuplicateSection } from "../project-duplicate/DuplicateSection";
 import { ExpirySettings } from "../project-expiry/ExpirySettings";
+import { ProjectProfile } from "../project-profile/ProjectProfile";
+import { Publication } from "../publication/Publication";
+import { Executions } from "../scenarios/Executions";
 import { VariablesEditor } from "../services/tabs/environment/VariablesEditor";
 import { projectEnvQuery, projectQuery, projectSchemaQuery, projectsApi, projectsKey } from "./api";
 import { ProjectAccess } from "./ProjectAccess";
@@ -209,6 +214,33 @@ export function ProjectSettingsPage() {
       <ExpirySection project={project} administrator={administrator} />
       <Section pictogram="vulnerability" title={t("tracked.title")} description={t("tracked.description")}>
         <TrackedDependencies key={project} project={project} />
+      </Section>
+      {administrator && (
+        <Section pictogram="settings" title={t("profile.title")} description={t("profile.description")}>
+          <ProjectProfile project={project} />
+        </Section>
+      )}
+      {administrator && (
+        <Section
+          pictogram="settings"
+          title={t("publication.title")}
+          description={t("publication.description")}
+        >
+          <Publication project={project} key={project} />
+        </Section>
+      )}
+      {administrator && (
+        <Section pictogram="settings" title={t("checks.title")} description={t("checks.description")}>
+          <Checks project={project} key={project} />
+        </Section>
+      )}
+      {administrator && (
+        <Section pictogram="settings" title={t("events.title")} description={t("events.description")}>
+          <Events project={project} key={project} />
+        </Section>
+      )}
+      <Section pictogram="activity" title={t("runs.title")} description={t("runs.description")}>
+        <Executions project={project} key={project} />
       </Section>
       <SchemaSection project={project} />
       {administrator && (

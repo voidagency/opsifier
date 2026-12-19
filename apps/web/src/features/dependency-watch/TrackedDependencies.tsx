@@ -9,7 +9,7 @@ import {
   trackedBranch,
   trackedBranches,
 } from "@opsifier/contract";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../../lib/api";
@@ -276,6 +276,8 @@ export function TrackedDependencies({ project }: { project: string }) {
   const path = `/projects/${project}/tracked-branches`;
   const role = useProjectRole(project);
   const admin = role === "admin";
+  const client = useQueryClient();
+  const profile = () => client.invalidateQueries({ queryKey: ["projects", project, "profile"] });
   const result = useQuery({
     queryKey: ["projects", project, "tracked"],
     queryFn: ({ signal }) => api.get(path, { schema: trackedBranches, signal }),
@@ -308,7 +310,7 @@ export function TrackedDependencies({ project }: { project: string }) {
       await api.post(path, { schema: trackedBranch, body: parsed.data });
       form.reset();
       setRoots([0]);
-      await result.refetch();
+      await Promise.all([result.refetch(), profile()]);
     } catch {
       toast.error(t("tracked.invalid"));
     } finally {
@@ -331,7 +333,7 @@ export function TrackedDependencies({ project }: { project: string }) {
             path={`${path}/${row.id}`}
             admin={admin}
             canAudit={!!role && role !== "viewer"}
-            refresh={result.refetch}
+            refresh={() => Promise.all([result.refetch(), profile()])}
           />
         ))
       )}

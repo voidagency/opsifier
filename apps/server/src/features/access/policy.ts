@@ -82,6 +82,15 @@ function projectRequirement(method: string, project: string, rest: readonly stri
   if (rest.length === 0 && method === "DELETE") {
     return { kind: "project", project, level: "admin", session: false };
   }
+  if (rest[0] === "executions") {
+    if (safe || rest[2] === "decision")
+      return { kind: "project", project, level: "operator", session: !safe };
+    return SERVER_ADMIN;
+  }
+  if (rest[0] === "events") return SERVER_ADMIN;
+  if (rest[0] === "checks") return SERVER_ADMIN;
+  if (rest[0] === "publication") return SERVER_ADMIN;
+  if (rest[0] === "profile") return safe ? ADMIN : SERVER_ADMIN;
   if (rest[0] === "tracked-branches") {
     if (!safe && (rest.length === 1 || (method === "DELETE" && rest.length === 2))) return SERVER_ADMIN;
     return { kind: "project", project, level: safe ? "viewer" : "operator", session: false };

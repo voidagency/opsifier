@@ -316,7 +316,12 @@ async function confirmEnded(
 }
 
 /** The work of a run's Action. Its row exists by now, and the Action's id is the run's. */
-async function performRun(deps: AppDeps, ctx: ActionContext, clearance: Clearance): Promise<void> {
+async function performRun(
+  deps: AppDeps,
+  ctx: ActionContext,
+  clearance: Clearance,
+  expected?: string,
+): Promise<void> {
   const run = findRunById(deps.db, ctx.id);
   if (run === undefined) {
     throw new Error("This run no longer exists.");
@@ -338,7 +343,7 @@ async function performRun(deps: AppDeps, ctx: ActionContext, clearance: Clearanc
   };
 
   const script = listServiceScripts(deps.db, targetOf(run)).find(({ name }) => name === run.scriptName);
-  if (script === undefined) {
+  if (script === undefined || (expected !== undefined && script.script !== expected)) {
     fail({ status: "failed", exitCode: null, note: SCRIPT_DELETED });
     return;
   }
@@ -528,13 +533,14 @@ function enqueueRun(
   script: StoredScript,
   source: RunSource,
   clearance: Clearance,
+  expected?: string,
 ): { action: ActionRow; run: ScriptRunRow } {
   const action = deps.actions.enqueue({
     type: SCRIPT_ACTION_TYPE,
     title: `Run ${script.name} on ${target.projectName}/${target.serviceName}`,
     ...target,
     actorEmail: source.actorEmail,
-    run: (ctx) => performRun(deps, ctx, clearance),
+    run: (ctx) => performRun(deps, ctx, clearance, expected),
   });
   const run = insertRun(deps.db, {
     id: action.id,
@@ -629,6 +635,19 @@ function recordSkip(
  * who saved it last, for as long as they have them. Otherwise it is skipped the same way, with no
  * Action, so that a schedule every minute does not fill the activity log or anyone's notifications.
  */
+export function startScenarioScript(
+  deps: AppDeps,
+  target: ServiceTarget,
+  name: string,
+  key: string,
+): ActionRow {
+  const script = lookUpScript(deps, target, name);
+  if (!script || reachesServer(requireService(deps, target)) || activeRunOf(deps.db, target, name))
+    throw new Error("The script cannot run unattended.");
+  return enqueueRun(deps, target, script, { origin: "api", originDetail: key }, () => false, script.script)
+    .action;
+}
+
 export function startAutomaticRun(
   deps: AppDeps,
   target: ServiceTarget,

@@ -150,7 +150,9 @@ async function main() {
     FORCE_COLOR: "0",
   };
   await mkdir(env.OPSIFIER_OUTPUT_DIR, { recursive: true });
+  const configArgs = input.config ? [`--config=${input.config}`] : [];
   const chosen = [
+    ...configArgs,
     ...(input.grep === null ? [] : [`--grep=${input.grep}`]),
     ...input.projects.map((name) => `--project=${name}`),
   ];
@@ -193,6 +195,7 @@ async function main() {
   await playwright(
     cli,
     [
+      ...configArgs,
       `--reporter=${reporter},html`,
       `--output=${join(outputDir, "artefacts")}`,
       `--workers=${Math.max(Math.min(list.workers, input.workers), 1)}`,

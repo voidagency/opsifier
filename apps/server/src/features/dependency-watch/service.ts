@@ -14,6 +14,8 @@ import type { AppDeps } from "../../core/context";
 import { branchAudits, branchExclusions, branchInventories, trackedSources } from "../../core/db/schema";
 import { badRequest, conflict, notFound } from "../../core/errors";
 import { Lane } from "../../core/lane";
+import { emit } from "../events/outbox";
+import { retention } from "../events/retention";
 import { emitEvent } from "../notifications/service";
 import { assertScanCapacity } from "../security-watch/capacity";
 import { atLeast, diffKeys, watchId, watchKey } from "../security-watch/keys";
@@ -21,12 +23,26 @@ import { readWatchSettings } from "../security-watch/repo";
 import { requireProject } from "../services/service";
 import { matches } from "./audit";
 import { auditPair } from "./runner";
-import { readBranch } from "./source";
+import { readBranch, readManifest } from "./source";
 
 type Source = typeof trackedSources.$inferSelect;
 const DAY = 86400000;
 const lanes = new WeakMap<AppDeps, Lane>();
-const active = new WeakMap<AppDeps, Map<string, AbortController>>();
+const active = new WeakMap<AppDeps, Map<string, Set<AbortController>>>();
+
+/** An audit, manifest reads and a publication may share the same source. */
+export function registerBranchUse(deps: AppDeps, id: string, controller: AbortController) {
+  const byId = active.get(deps) ?? new Map<string, Set<AbortController>>();
+  active.set(deps, byId);
+  const uses = byId.get(id) ?? new Set<AbortController>();
+  byId.set(id, uses);
+  uses.add(controller);
+  return () => {
+    uses.delete(controller);
+    if (!uses.size) byId.delete(id);
+  };
+}
+
 function checkedRead(deps: AppDeps, source: Source, request: typeof fetch): typeof fetch {
   return (url, options) => {
     options?.signal?.throwIfAborted();
@@ -63,6 +79,32 @@ export function sourceOf(deps: AppDeps, project: string, id: string) {
     .get();
   if (!row) throw notFound("This tracked branch does not exist.");
   return row;
+}
+export async function branchManifest(
+  deps: AppDeps,
+  project: string,
+  id: string,
+  request: typeof fetch = fetch,
+  controller = new AbortController(),
+) {
+  const source = sourceOf(deps, project, id);
+  const remaining = Date.parse(source.spec.expiresAt) - deps.now();
+  if (remaining <= 0 || (deps.tools.kind === "fake" && request === fetch))
+    throw badRequest("unavailable", "Cannot read this branch.");
+  const token = source.sealedToken
+    ? deps.secrets.unseal(source.sealedToken, purpose(id, project, source.identity))
+    : null;
+  const release = registerBranchUse(deps, id, controller);
+  try {
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(Math.min(60000, remaining))]);
+    const result = await readManifest(source.spec, token, signal, checkedRead(deps, source, request));
+    signal.throwIfAborted();
+    sourceOf(deps, project, id);
+    if (Date.parse(source.spec.expiresAt) <= deps.now()) throw badRequest("expired", "Read access expired.");
+    return result;
+  } finally {
+    release();
+  }
 }
 export function view(source: Source): TrackedBranch {
   return {
@@ -110,8 +152,8 @@ export function track(deps: AppDeps, project: string, request: TrackBranchReques
 }
 export function untrack(deps: AppDeps, project: string, id: string, actorEmail?: string) {
   const row = sourceOf(deps, project, id);
-  active.get(deps)?.get(id)?.abort();
   deps.db.delete(trackedSources).where(eq(trackedSources.id, id)).run();
+  for (const controller of active.get(deps)?.get(id) ?? []) controller.abort();
   deps.actions.record({
     type: "dependencies.untrack",
     projectName: project,
@@ -175,21 +217,31 @@ export function inventory(deps: AppDeps, name: string, range?: string, commit?: 
   }
   return items;
 }
-export function history(deps: AppDeps, id: string) {
+export function history(deps: AppDeps, id: string, reference?: string) {
   return deps.db
     .select()
     .from(branchAudits)
-    .where(eq(branchAudits.sourceId, id))
+    .where(
+      and(
+        eq(branchAudits.sourceId, id),
+        reference === undefined ? undefined : eq(branchAudits.id, reference),
+      ),
+    )
     .orderBy(desc(branchAudits.checkedAt))
     .limit(400)
     .all()
     .map((row) => row.result);
 }
-export function exceptions(deps: AppDeps, id: string) {
+export function exceptions(deps: AppDeps, id: string, reference?: string) {
   return deps.db
     .select()
     .from(branchExclusions)
-    .where(eq(branchExclusions.sourceId, id))
+    .where(
+      and(
+        eq(branchExclusions.sourceId, id),
+        reference === undefined ? undefined : eq(branchExclusions.id, reference),
+      ),
+    )
     .all()
     .map((row) => row.entry);
 }
@@ -255,12 +307,36 @@ export function endException(deps: AppDeps, source: Source, id: string, actorEma
   }
   return entry;
 }
-function announce(deps: AppDeps, source: Source, id: string, findings: PackageFinding[], fixed = false) {
+function announce(
+  deps: AppDeps,
+  source: Source,
+  id: string,
+  findings: PackageFinding[],
+  change: "new" | "fixed" | "exception_ended",
+) {
+  const fixed = change === "fixed";
   const excluded = covered(deps, source.id);
   const threshold = readWatchSettings(deps.db).alertSeverity;
   const shown = fixed
     ? findings
     : findings.filter((p) => atLeast(p.severity, threshold) && !excluded.has(key(p)));
+  for (const v of findings)
+    if (fixed || !excluded.has(key(v)))
+      emit(
+        deps,
+        fixed ? "vulnerability.fixed" : "vulnerability.new",
+        source.projectName,
+        null,
+        {
+          reference: id,
+          source: source.id,
+          advisory: v.advisory,
+          package: v.name,
+          version: v.version,
+          ...(change === "exception_ended" ? { status: change } : {}),
+        },
+        v.severity,
+      );
   if (shown.length)
     emitEvent(deps, {
       id: `tracked:${id}:${fixed ? "fixed" : "new"}`,
@@ -279,6 +355,8 @@ export function maintainTracked(deps: AppDeps, prune: boolean) {
     .select()
     .from(branchExclusions)
     .where(and(eq(branchExclusions.announced, false), lte(branchExclusions.endsAt, now)))
+    // A delayed sweep can cover several expiries. The latest one ended the effective coverage.
+    .orderBy(desc(branchExclusions.endsAt), desc(branchExclusions.id))
     .all();
   const seen = new Set<string>();
   for (const row of due) {
@@ -293,10 +371,11 @@ export function maintainTracked(deps: AppDeps, prune: boolean) {
         source,
         row.id,
         source.findings.filter((p) => key(p) === key(row.entry.finding)),
+        "exception_ended",
       );
   }
   if (prune) {
-    const before = new Date(deps.now() - readWatchSettings(deps.db).retentionDays * DAY);
+    const before = new Date(deps.now() - retention(deps).dependencies * DAY);
     deps.db.delete(branchInventories).where(lt(branchInventories.checkedAt, before)).run();
     deps.db.delete(branchAudits).where(lt(branchAudits.checkedAt, before)).run();
     deps.db.delete(branchExclusions).where(lt(branchExclusions.endsAt, before)).run();
@@ -339,8 +418,8 @@ function save(
     tx.insert(branchAudits).values({ id, sourceId: source.id, result, checkedAt }).run();
   });
   if (source.commit !== null) {
-    announce(deps, source, id, result.added);
-    announce(deps, source, id, result.fixed, true);
+    announce(deps, source, id, result.added, "new");
+    announce(deps, source, id, result.fixed, "fixed");
   }
   return result;
 }
@@ -354,9 +433,7 @@ export async function auditBranch(deps: AppDeps, project: string, id: string, ct
     async () => {
       const source = sourceOf(deps, project, id);
       const controller = new AbortController();
-      const byId = active.get(deps) ?? new Map<string, AbortController>();
-      active.set(deps, byId);
-      byId.set(id, controller);
+      const release = registerBranchUse(deps, id, controller);
       let reason = "The read grant for this branch expired.";
       try {
         const remaining = Date.parse(source.spec.expiresAt) - deps.now();
@@ -405,6 +482,7 @@ export async function auditBranch(deps: AppDeps, project: string, id: string, ct
       } catch {
         if (!ctx.signal.aborted && !controller.signal.aborted) {
           deps.db.update(trackedSources).set({ error: reason }).where(eq(trackedSources.id, id)).run();
+          emit(deps, "deps.check.failed", source.projectName, null, { reference: ctx.id, source: id });
           emitEvent(deps, {
             id: `tracked-error:${ctx.id}:${id}`,
             name: "depsCheckFailed",
@@ -414,7 +492,7 @@ export async function auditBranch(deps: AppDeps, project: string, id: string, ct
         }
         throw new Error(reason);
       } finally {
-        byId.delete(id);
+        release();
       }
     },
   );

@@ -41,6 +41,15 @@ const SHUT_DOWN = "The panel shut down while this action was running.";
 const SHUT_DOWN_QUEUED = "The panel shut down before this action could start.";
 const SIMULATED = "Simulated: this panel runs on its simulated Docker driver, so nothing here is real.";
 
+/** Only failures attributed to the panel lifecycle are eligible for an automatic read retry. */
+export function interruptedByRestart(row: ActionRow): boolean {
+  return (
+    row.status === "failed" &&
+    row.error !== null &&
+    [RESTARTED_WHILE_RUNNING, RESTARTED_WHILE_QUEUED, SHUT_DOWN, SHUT_DOWN_QUEUED].includes(row.error)
+  );
+}
+
 export interface ActionContext {
   readonly id: string;
   /** Appends to the action's log and streams to anyone watching. Never throws. */
