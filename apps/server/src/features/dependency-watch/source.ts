@@ -1,5 +1,5 @@
 import type { BranchSpec, DependencyRoot } from "@opsifier/contract";
-import { z } from "zod";
+import { readers } from "./providers";
 
 const locks = {
   composer: "composer.lock",
@@ -15,8 +15,6 @@ export interface LockPair {
   lock: string;
 }
 const MAX_INPUT = 32 * 1024 * 1024;
-const commitId = z.string().regex(/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/);
-
 export async function readLimited(response: Response, limit: number): Promise<Buffer> {
   if (!response.ok || !response.body || Number(response.headers.get("content-length")) > limit) {
     await response.body?.cancel();
@@ -46,10 +44,8 @@ async function reader(
   signal: AbortSignal,
   request: typeof fetch = fetch,
 ) {
-  const github = spec.provider === "github";
-  const base =
-    (github ? "https://api.github.com/repos/" : "https://api.bitbucket.org/2.0/repositories/") +
-    spec.repository;
+  const api = readers[spec.provider];
+  const base = api.base(spec.repository);
   const branch = encodeURIComponent(spec.branch);
   let remaining = MAX_INPUT;
   async function get(path: string, raw: boolean, limit: number) {
@@ -58,7 +54,7 @@ async function reader(
       redirect: "error",
       signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
       headers: {
-        accept: raw ? (github ? "application/vnd.github.raw+json" : "*/*") : "application/json",
+        accept: raw ? api.accept : "application/json",
         ...(token === null ? {} : { authorization: `Bearer ${token}` }),
       },
     });
@@ -66,14 +62,11 @@ async function reader(
     remaining -= bytes.length;
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   }
-  const head = JSON.parse(
-    await get(github ? `/branches/${branch}` : `/refs/branches/${branch}`, false, 1024 * 1024),
-  );
-  const commit = commitId.parse(github ? head?.commit?.sha : head?.target?.hash);
+  const head = JSON.parse(await get(api.head(branch), false, 1024 * 1024));
+  const commit = api.commit(head);
   return {
     commit,
-    file: (path: string, limit: number) =>
-      get(github ? `/contents/${path}?ref=${commit}` : `/src/${commit}/${path}`, true, limit),
+    file: (path: string, limit: number) => get(api.file(path, commit), true, limit),
   };
 }
 export async function readManifest(

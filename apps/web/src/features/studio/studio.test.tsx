@@ -14,7 +14,7 @@ import {
 
 afterEach(resetApp);
 
-const APP = "/projects/lovable/services/cd-studio-preview/studio";
+const APP = "/projects/lovable/services/sample-studio-preview/studio";
 const CONVERSATION = "c0ffee00-0000-4000-8000-000000000001";
 
 const conversation = {
@@ -28,9 +28,9 @@ const conversation = {
 
 const app = (overrides: Partial<StudioApp> = {}): StudioApp => ({
   project: "lovable",
-  service: "cd-studio-preview",
-  workspaceDir: "/projects/cd-studio",
-  previewUrl: "https://lovable-cd-studio-preview.app.example.com",
+  service: "sample-studio-preview",
+  workspaceDir: "/projects/sample-studio",
+  previewUrl: "https://lovable-sample-studio-preview.app.example.com",
   previewStatus: "running",
   agentMode: "shared",
   agentStatus: null,
@@ -163,15 +163,15 @@ describe("the Studio's list", () => {
     );
     renderApp("/studio");
 
-    fireEvent.click(await screen.findByRole("button", { name: "Put cd-studio on pause" }));
-    const dialog = await screen.findByRole("dialog", { name: "Put cd-studio on pause?" });
+    fireEvent.click(await screen.findByRole("button", { name: "Put sample-studio on pause" }));
+    const dialog = await screen.findByRole("dialog", { name: "Put sample-studio on pause?" });
     expect(within(dialog).getByText(/nothing starts them again, not even opening the project/)).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Put on pause" }));
 
     await waitFor(() =>
       expect(server.calls.some((call) => call.method === "POST" && call.path === `${APP}/pause`)).toBe(true),
     );
-    expect(await screen.findByText("cd-studio is on pause.")).toBeTruthy();
+    expect(await screen.findByText("sample-studio is on pause.")).toBeTruthy();
   });
 
   it("shows a project on pause, which anyone who works on it can resume", async () => {
@@ -192,24 +192,24 @@ describe("the Studio's list", () => {
 
     expect(await screen.findByText("On pause")).toBeTruthy();
     expect(screen.getByText(/by karim@example.com/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Put cd-studio on pause" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Resume cd-studio" }));
+    expect(screen.queryByRole("button", { name: "Put sample-studio on pause" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Resume sample-studio" }));
 
     await waitFor(() =>
       expect(server.calls.some((call) => call.method === "POST" && call.path === `${APP}/resume`)).toBe(true),
     );
-    expect(await screen.findByText("cd-studio resumes: its preview is starting.")).toBeTruthy();
+    expect(await screen.findByText("sample-studio resumes: its preview is starting.")).toBeTruthy();
   });
 
   it("shows the linked projects and opens one", async () => {
     installFakeServer(base());
     const rendered = renderApp("/studio");
 
-    const open = await screen.findByRole("link", { name: "Open cd-studio in the Studio" });
+    const open = await screen.findByRole("link", { name: "Open sample-studio in the Studio" });
     expect(screen.getByText(/Titre de la page d'accueil/)).toBeTruthy();
     fireEvent.click(open);
 
-    await waitFor(() => expect(rendered.location()).toBe("/studio/lovable/cd-studio-preview"));
+    await waitFor(() => expect(rendered.location()).toBe("/studio/lovable/sample-studio-preview"));
   });
 
   it("says how to turn it on while it is off", async () => {
@@ -234,8 +234,8 @@ describe("the Studio's list", () => {
 
   it("adds a GitHub project, then opens it", async () => {
     const added = detail({
-      service: "un-mot-par-jour-landing-preview",
-      workspaceDir: "/projects/un-mot-par-jour-landing",
+      service: "sample-landing-preview",
+      workspaceDir: "/projects/sample-landing",
       conversations: [],
       lastConversation: null,
     });
@@ -249,23 +249,23 @@ describe("the Studio's list", () => {
           apps: [app()],
         },
         "POST /studio/projects": added,
-        "GET /projects/lovable/services/un-mot-par-jour-landing-preview/studio": added,
+        "GET /projects/lovable/services/sample-landing-preview/studio": added,
       }),
     );
     const rendered = renderApp("/studio");
 
     fireEvent.click(await screen.findByRole("button", { name: "Add a project" }));
     fireEvent.change(await screen.findByLabelText("Repository"), {
-      target: { value: "https://github.com/mehdinajeddine/un-mot-par-jour-landing" },
+      target: { value: "https://github.com/sample-contributor/sample-landing" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
 
     await waitFor(() =>
       expect(server.calls.find((call) => call.path === "/studio/projects")?.body).toEqual({
-        repository: "https://github.com/mehdinajeddine/un-mot-par-jour-landing",
+        repository: "https://github.com/sample-contributor/sample-landing",
       }),
     );
-    await waitFor(() => expect(rendered.location()).toBe("/studio/lovable/un-mot-par-jour-landing-preview"));
+    await waitFor(() => expect(rendered.location()).toBe("/studio/lovable/sample-landing-preview"));
   });
 
   it("says what the agent server's token needs when it does not reach the repository", async () => {
@@ -340,7 +340,7 @@ describe("the Studio's list", () => {
     );
     renderApp("/studio");
 
-    expect(await screen.findByRole("link", { name: "Open cd-studio in the Studio" })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "Open sample-studio in the Studio" })).toBeTruthy();
     expect((await screen.findAllByRole("link", { name: "Studio" })).length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: "Link a project" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Add a project" })).toBeNull();
@@ -354,10 +354,10 @@ describe("taking a project out of the Studio", () => {
         [`POST ${APP}/remove`]: {
           id: "a1",
           type: "studio.remove",
-          title: "Take cd-studio out of the Studio",
+          title: "Take sample-studio out of the Studio",
           status: "queued",
           projectName: "lovable",
-          serviceName: "cd-studio-preview",
+          serviceName: "sample-studio-preview",
           actorEmail: "admin@example.com",
           origin: null,
           originDetail: null,
@@ -373,19 +373,19 @@ describe("taking a project out of the Studio", () => {
     );
     renderApp("/studio");
 
-    fireEvent.click(await screen.findByRole("button", { name: "Delete cd-studio" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete sample-studio" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(/Its folder stays on the server/)).toBeTruthy();
     const confirm = within(dialog).getByRole("button", { name: "Delete" });
     expect(confirm.hasAttribute("disabled")).toBe(true);
-    fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "cd-studio" } });
+    fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "sample-studio" } });
     fireEvent.click(confirm);
 
     await waitFor(() =>
       expect(
         server.calls.find((call) => call.method === "POST" && call.path === `${APP}/remove`)?.body,
       ).toEqual({
-        confirm: "cd-studio",
+        confirm: "sample-studio",
       }),
     );
   });
@@ -404,8 +404,8 @@ describe("taking a project out of the Studio", () => {
     );
     renderApp("/studio");
 
-    expect(await screen.findByRole("link", { name: "Open cd-studio in the Studio" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Delete cd-studio" })).toBeNull();
+    expect(await screen.findByRole("link", { name: "Open sample-studio in the Studio" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Delete sample-studio" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Open lovable in Opsifier" })).toBeNull();
   });
 });
@@ -428,7 +428,7 @@ describe("someone who only has the Studio", () => {
     const rendered = renderApp("/");
 
     await waitFor(() => expect(rendered.location()).toBe("/studio"));
-    expect(await screen.findByRole("link", { name: "Open cd-studio in the Studio" })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "Open sample-studio in the Studio" })).toBeTruthy();
     expect(screen.queryByRole("navigation", { name: "Primary" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Activity" })).toBeNull();
   });
@@ -446,11 +446,11 @@ const PANEL_KEY = "opsifier.studio.chat-panel";
 
 /** What the inspector in the preview's page says to the Studio. */
 function fromPreview(data: Record<string, unknown>) {
-  const frame = screen.getByTitle("Live preview of cd-studio-preview") as HTMLIFrameElement;
+  const frame = screen.getByTitle("Live preview of sample-studio-preview") as HTMLIFrameElement;
   window.dispatchEvent(
     new MessageEvent("message", {
       data: { source: "opsifier-studio-preview", ...data },
-      origin: "https://lovable-cd-studio-preview.app.example.com",
+      origin: "https://lovable-sample-studio-preview.app.example.com",
       source: frame.contentWindow,
     }),
   );
@@ -529,7 +529,7 @@ describe("the versions the agent saved", () => {
 
   it("shows under each answer the version it saved", async () => {
     versionsServer();
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
 
     const first = await card("Change le titre de l'accueil");
     expect(within(first).getByRole("button", { name: "Preview" })).toBeTruthy();
@@ -547,7 +547,7 @@ describe("the versions the agent saved", () => {
 
   it("shows an earlier version in the preview, holds messages meanwhile, and brings the current one back", async () => {
     const server = versionsServer();
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
     const first = await card("Change le titre de l'accueil");
 
     fireEvent.click(within(first).getByRole("button", { name: "Preview" }));
@@ -579,7 +579,7 @@ describe("the versions the agent saved", () => {
 
   it("asks the agent to bring an earlier version back as a new one, with nothing else waiting", async () => {
     const server = versionsServer();
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
     const first = await card("Change le titre de l'accueil");
     fireEvent.change(screen.getByRole("textbox", { name: "Message to the agent" }), {
       target: { value: "Un mot de plus" },
@@ -603,7 +603,7 @@ describe("the versions the agent saved", () => {
 
   it("brings the version shown back from the preview, once the current one is in its folder again", async () => {
     const server = versionsServer({}, shownFirst);
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
     const preview = await screen.findByRole("region", { name: "Live preview" });
     fireEvent.click(await within(preview).findByRole("button", { name: "Restore this version" }));
 
@@ -626,7 +626,7 @@ describe("the versions the agent saved", () => {
       },
       [`GET ${VERSIONS}`]: { ...saved, viewing: shownFirst },
     });
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
     const preview = await screen.findByRole("region", { name: "Live preview" });
     expect(
       await within(preview).findByText(/admin@example.com is showing|Previewing the version of/),
@@ -646,7 +646,7 @@ describe("the versions the agent saved", () => {
         });
       },
     });
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
     await card("Change le titre de l'accueil");
     fireEvent.change(screen.getByRole("textbox", { name: "Message to the agent" }), {
       target: { value: "Encore" },
@@ -674,7 +674,7 @@ describe("the versions the agent saved", () => {
       [`POST ${APP}/conversations`]: started,
       [`GET ${APP}/conversations/${started.id}/events`]: page({ items: [] }),
     });
-    renderApp(`/studio/lovable/cd-studio-preview?c=${CONVERSATION}`);
+    renderApp(`/studio/lovable/sample-studio-preview?c=${CONVERSATION}`);
     const preview = await screen.findByRole("region", { name: "Live preview" });
     fireEvent.click(await within(preview).findByRole("button", { name: "Restore this version" }));
 
@@ -693,7 +693,7 @@ describe("the versions the agent saved", () => {
     const server = versionsServer({
       [`GET ${APP}/conversations/${CONVERSATION}/events`]: twoAnswers("running"),
     });
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
     const first = await card("Change le titre de l'accueil");
     const view = within(first).getByRole("button", { name: "Preview" });
     expect(view.getAttribute("aria-disabled")).toBe("true");
@@ -707,7 +707,7 @@ describe("the versions the agent saved", () => {
 describe("the conversation beside the preview", () => {
   it("folds away for the preview to take the whole width, and comes back", async () => {
     installFakeServer(base());
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
     const conversationPane = await screen.findByRole("region", { name: "Conversation" });
 
     fireEvent.click(screen.getByRole("button", { name: "Hide the conversation" }));
@@ -723,7 +723,7 @@ describe("the conversation beside the preview", () => {
   it("comes back, folded away as it was left, for an element pointed at in the preview", async () => {
     localStorage.setItem(PANEL_KEY, JSON.stringify({ width: 500, collapsed: true }));
     installFakeServer(base());
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
     const conversationPane = await screen.findByRole("region", { name: "Conversation" });
     expect(conversationPane.className).toContain("lg:hidden");
 
@@ -749,7 +749,7 @@ describe("the conversation beside the preview", () => {
 
   it("gets wider or narrower from its border with the keyboard, and stays so", async () => {
     installFakeServer(base());
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
     const border = await screen.findByRole("separator", { name: "Width of the conversation" });
     const width = () => border.getAttribute("aria-valuenow");
     expect(width()).toBe("440");
@@ -772,7 +772,7 @@ describe("the conversation beside the preview", () => {
 
   it("keeps which conversation a message goes to beside the attachments", async () => {
     installFakeServer(base());
-    renderApp(`/studio/lovable/cd-studio-preview?c=${CONVERSATION}`);
+    renderApp(`/studio/lovable/sample-studio-preview?c=${CONVERSATION}`);
 
     const composer = (await screen.findByLabelText("Message to the agent")).closest(
       "form",
@@ -791,7 +791,7 @@ describe("the conversation beside the preview", () => {
     const server = installFakeServer(
       base({ [`POST ${APP}/conversations/${CONVERSATION}/messages`]: conversation }),
     );
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
     await screen.findByText("Change le titre");
     fromPreview({ type: "ready", path: "/" });
     const change = await screen.findByRole("button", { name: "Change a text of the page" });
@@ -836,7 +836,7 @@ describe("the conversation beside the preview", () => {
         }),
       }),
     );
-    renderApp(`/studio/lovable/cd-studio-preview?c=${CONVERSATION}`);
+    renderApp(`/studio/lovable/sample-studio-preview?c=${CONVERSATION}`);
 
     expect(await screen.findByText(/happened with the agent shared by every project/)).toBeTruthy();
     expect(screen.getByRole("combobox", { name: "Conversation shown" })).toBeTruthy();
@@ -846,14 +846,14 @@ describe("the conversation beside the preview", () => {
 describe("a Studio project", () => {
   it("shows the conversation next to the live preview", async () => {
     installFakeServer(base());
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
 
     expect(await screen.findByText("Change le titre")).toBeTruthy();
     expect(screen.getByText("Qwen3.6-27B")).toBeTruthy();
     expect(screen.getByText("· private network (100.89.0.1)")).toBeTruthy();
     expect(screen.getByText("fait")).toBeTruthy();
-    const frame = screen.getByTitle("Live preview of cd-studio-preview");
-    expect(frame.getAttribute("src")).toBe("https://lovable-cd-studio-preview.app.example.com");
+    const frame = screen.getByTitle("Live preview of sample-studio-preview");
+    expect(frame.getAttribute("src")).toBe("https://lovable-sample-studio-preview.app.example.com");
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
     // A Studio project takes the whole height: no activity bar under the conversation.
     expect(screen.queryByText("Nothing running")).toBeNull();
@@ -861,7 +861,7 @@ describe("a Studio project", () => {
 
   it("folds the steps behind an answer, and opens them on demand", async () => {
     installFakeServer(base());
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
 
     const steps = await screen.findByRole("button", { name: "1 step · 1 file changed" });
     expect(steps.getAttribute("aria-expanded")).toBe("false");
@@ -876,7 +876,7 @@ describe("a Studio project", () => {
 
   it("shows one pane at a time on a phone, and comes back to the conversation for an element", async () => {
     installFakeServer(base());
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
     const conversationPane = await screen.findByRole("region", { name: "Conversation" });
     const previewPane = screen.getByRole("region", { name: "Live preview" });
     expect(previewPane.className).toContain("hidden lg:flex");
@@ -885,12 +885,12 @@ describe("a Studio project", () => {
     expect(conversationPane.className).toContain("hidden lg:flex");
     expect(previewPane.className).not.toContain("hidden");
 
-    const frame = screen.getByTitle("Live preview of cd-studio-preview") as HTMLIFrameElement;
+    const frame = screen.getByTitle("Live preview of sample-studio-preview") as HTMLIFrameElement;
     const fromPreview = (data: Record<string, unknown>) =>
       window.dispatchEvent(
         new MessageEvent("message", {
           data: { source: "opsifier-studio-preview", ...data },
-          origin: "https://lovable-cd-studio-preview.app.example.com",
+          origin: "https://lovable-sample-studio-preview.app.example.com",
           source: frame.contentWindow,
         }),
       );
@@ -926,7 +926,7 @@ describe("a Studio project", () => {
         [`PUT ${APP}/members`]: { members: [] },
       }),
     );
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
 
     fireEvent.click(await screen.findByRole("button", { name: "Share this project" }));
     const accounts = await screen.findByRole("list", { name: "Member accounts" });
@@ -955,7 +955,7 @@ describe("a Studio project", () => {
           }),
       }),
     );
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
     await screen.findByText("Change le titre");
 
     fireEvent.change(screen.getByLabelText("Message to the agent"), { target: { value: "Plus grand" } });
@@ -993,7 +993,7 @@ describe("a Studio project", () => {
         }),
       }),
     );
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
 
     expect(await screen.findByText("Je planifie les modifications.")).toBeTruthy();
     const plan = screen.getByRole("list", { name: "The agent's plan" });
@@ -1005,7 +1005,7 @@ describe("a Studio project", () => {
     const server = installFakeServer(
       base({ [`POST ${APP}/conversations/${CONVERSATION}/messages`]: conversation }),
     );
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
 
     fireEvent.click(await screen.findByRole("button", { name: "Ajoute un mode sombre" }));
 
@@ -1021,13 +1021,13 @@ describe("a Studio project", () => {
     const server = installFakeServer(
       base({ [`POST ${APP}/conversations/${CONVERSATION}/messages`]: conversation }),
     );
-    renderApp("/studio/lovable/cd-studio-preview");
-    const frame = (await screen.findByTitle("Live preview of cd-studio-preview")) as HTMLIFrameElement;
+    renderApp("/studio/lovable/sample-studio-preview");
+    const frame = (await screen.findByTitle("Live preview of sample-studio-preview")) as HTMLIFrameElement;
     const fromPreview = (data: Record<string, unknown>) =>
       window.dispatchEvent(
         new MessageEvent("message", {
           data: { source: "opsifier-studio-preview", ...data },
-          origin: "https://lovable-cd-studio-preview.app.example.com",
+          origin: "https://lovable-sample-studio-preview.app.example.com",
           source: frame.contentWindow,
         }),
       );
@@ -1088,7 +1088,7 @@ describe("a Studio project", () => {
         }),
       }),
     );
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
 
     expect(await screen.findByText("Arrondis-le")).toBeTruthy();
     expect(screen.getByText("Toolbox <button> « Nous contacter »")).toBeTruthy();
@@ -1097,13 +1097,13 @@ describe("a Studio project", () => {
 
   it("shows the preview at a phone's width", async () => {
     installFakeServer(base());
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
 
     fireEvent.click(await screen.findByRole("button", { name: "Phone" }));
 
-    expect((screen.getByTitle("Live preview of cd-studio-preview") as HTMLIFrameElement).style.width).toBe(
-      "390px",
-    );
+    expect(
+      (screen.getByTitle("Live preview of sample-studio-preview") as HTMLIFrameElement).style.width,
+    ).toBe("390px");
     expect(screen.getByRole("button", { name: "Phone" }).getAttribute("aria-pressed")).toBe("true");
   });
 
@@ -1111,7 +1111,7 @@ describe("a Studio project", () => {
     const server = installFakeServer(
       base({ [`POST ${APP}/conversations/${CONVERSATION}/messages`]: conversation }),
     );
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
     await screen.findByText("Change le titre");
 
     fireEvent.change(screen.getByLabelText("Message to the agent"), {
@@ -1149,7 +1149,7 @@ describe("a Studio project", () => {
         [`POST ${APP}/conversations/${CONVERSATION}/messages`]: conversation,
       }),
     );
-    const rendered = renderApp("/studio/lovable/cd-studio-preview");
+    const rendered = renderApp("/studio/lovable/sample-studio-preview");
     await screen.findByText("Change le titre");
     const picker = rendered.container.querySelector('input[type="file"]') as HTMLInputElement;
     expect(picker.accept).toContain(".pdf");
@@ -1203,7 +1203,7 @@ describe("a Studio project", () => {
         },
       }),
     );
-    const rendered = renderApp("/studio/lovable/cd-studio-preview");
+    const rendered = renderApp("/studio/lovable/sample-studio-preview");
     await screen.findByText("Change le titre");
     const picker = rendered.container.querySelector('input[type="file"]') as HTMLInputElement;
     fireEvent.change(picker, {
@@ -1227,7 +1227,7 @@ describe("a Studio project", () => {
 
   it("says which files a message cannot carry", async () => {
     installFakeServer(base());
-    const rendered = renderApp("/studio/lovable/cd-studio-preview");
+    const rendered = renderApp("/studio/lovable/sample-studio-preview");
     await screen.findByText("Change le titre");
     const picker = rendered.container.querySelector('input[type="file"]') as HTMLInputElement;
 
@@ -1247,7 +1247,7 @@ describe("a Studio project", () => {
     );
     // A link that would turn the next message into a request to another route.
     renderApp(
-      "/studio/lovable/cd-studio-preview?c=..%2F..%2F..%2F..%2F..%2F..%2Fprojects%2Fprod%2Fservices%2Fdb%2Fstop%3F",
+      "/studio/lovable/sample-studio-preview?c=..%2F..%2F..%2F..%2F..%2F..%2Fprojects%2Fprod%2Fservices%2Fdb%2Fstop%3F",
     );
     await screen.findByText("Change le titre");
 
@@ -1275,7 +1275,7 @@ describe("a Studio project", () => {
         }),
       }),
     );
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
 
     fireEvent.click(await screen.findByRole("button", { name: "Make the site pleasant on a phone" }));
 
@@ -1299,7 +1299,7 @@ describe("a Studio project", () => {
         }),
       }),
     );
-    renderApp(`/studio/lovable/cd-studio-preview?c=${CONVERSATION}`);
+    renderApp(`/studio/lovable/sample-studio-preview?c=${CONVERSATION}`);
 
     expect(await screen.findByText(/happened with the agent shared by every project/)).toBeTruthy();
     expect(screen.queryByLabelText("Message to the agent")).toBeNull();
@@ -1319,7 +1319,7 @@ describe("a Studio project", () => {
         }),
       }),
     );
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
 
     fireEvent.change(await screen.findByLabelText("Message to the agent"), {
       target: { value: "Ajoute un bouton" },
@@ -1345,9 +1345,9 @@ describe("a Studio project", () => {
         }),
       }),
     );
-    const rendered = renderApp("/studio/lovable/cd-studio-preview");
+    const rendered = renderApp("/studio/lovable/sample-studio-preview");
 
-    expect(await screen.findByText("What should change in cd-studio?")).toBeTruthy();
+    expect(await screen.findByText("What should change in sample-studio?")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Message to the agent"), {
       target: { value: "Ajoute un bouton" },
     });
@@ -1366,7 +1366,7 @@ describe("a Studio project", () => {
 
   it("keeps the other conversations one choice away while a new one waits for its first message", async () => {
     installFakeServer(base());
-    const rendered = renderApp("/studio/lovable/cd-studio-preview?c=new");
+    const rendered = renderApp("/studio/lovable/sample-studio-preview?c=new");
 
     const picker = await screen.findByRole("combobox", { name: "Conversation shown" });
     expect(picker.textContent).toContain("New conversation");
@@ -1389,7 +1389,7 @@ describe("a Studio project", () => {
         }),
       }),
     );
-    renderApp(`/studio/lovable/cd-studio-preview?c=${CONVERSATION}`);
+    renderApp(`/studio/lovable/sample-studio-preview?c=${CONVERSATION}`);
 
     expect(await screen.findByText("Change le titre")).toBeTruthy();
     expect(
@@ -1411,7 +1411,7 @@ describe("a Studio project", () => {
         }),
       }),
     );
-    renderApp(`/studio/lovable/cd-studio-preview?c=${CONVERSATION}`);
+    renderApp(`/studio/lovable/sample-studio-preview?c=${CONVERSATION}`);
 
     expect(await screen.findByText("Change le titre")).toBeTruthy();
     expect(screen.queryByText(/The project's agent is resting/)).toBeNull();
@@ -1430,7 +1430,7 @@ describe("a Studio project", () => {
         }),
       }),
     );
-    renderApp(`/studio/lovable/cd-studio-preview?c=${CONVERSATION}`);
+    renderApp(`/studio/lovable/sample-studio-preview?c=${CONVERSATION}`);
 
     expect(
       await screen.findByText(
@@ -1449,7 +1449,7 @@ describe("a Studio project", () => {
         [`GET ${APP}/conversations/${started.id}/events`]: page({ items: [], cursor: null, model: CLOUD }),
       }),
     );
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
 
     expect(await screen.findByText("· private network (100.89.0.1)")).toBeTruthy();
     fireEvent.click(screen.getByRole("combobox", { name: "Model" }));
@@ -1476,7 +1476,7 @@ describe("a Studio project", () => {
         [`POST ${APP}/conversations/${CONVERSATION}/stop`]: conversation,
       }),
     );
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
 
     expect(await screen.findByText("The agent is working…")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
@@ -1499,7 +1499,7 @@ describe("a Studio project", () => {
         },
       }),
     );
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
 
     const preview = await screen.findByRole("region", { name: "Live preview" });
     expect(await within(preview).findByText("This project is on pause")).toBeTruthy();
@@ -1554,7 +1554,7 @@ describe("a Studio project", () => {
         }),
       }),
     );
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
 
     expect(await screen.findByText("The model took too long to answer")).toBeTruthy();
     expect(screen.getByText("The conversation is too long for the model")).toBeTruthy();
@@ -1563,7 +1563,7 @@ describe("a Studio project", () => {
     // Only the last stop offers a new conversation.
     const offers = screen.getAllByRole("link", { name: "Open a new conversation" });
     expect(offers).toHaveLength(1);
-    expect(offers[0]?.getAttribute("href")).toBe("/studio/lovable/cd-studio-preview?c=new");
+    expect(offers[0]?.getAttribute("href")).toBe("/studio/lovable/sample-studio-preview?c=new");
     expect(screen.queryByText(/The agent stopped: litellm/)).toBeNull();
   });
 
@@ -1584,7 +1584,7 @@ describe("a Studio project", () => {
         }),
       }),
     );
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
 
     expect(
       await screen.findByText("The agent stopped: litellm.APIConnectionError: Connection refused"),
@@ -1599,7 +1599,7 @@ describe("a Studio project", () => {
         [`POST ${APP}/preview/start`]: { started: true, agentStarted: false },
       }),
     );
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
 
     await waitFor(() =>
       expect(
@@ -1619,13 +1619,13 @@ describe("a Studio project", () => {
             error: {
               code: "studio_deploy_failed",
               message:
-                "lovable/cd-studio-preview could not be deployed: an administrator looks at its last deployment.",
+                "lovable/sample-studio-preview could not be deployed: an administrator looks at its last deployment.",
             },
           },
         },
       }),
     );
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
 
     expect((await screen.findAllByText(/could not be deployed/)).length).toBeGreaterThan(0);
     expect(await screen.findByRole("button", { name: "Start the preview" })).toBeTruthy();
@@ -1634,13 +1634,13 @@ describe("a Studio project", () => {
 
   it("keeps the address being typed while the page moves, and Escape puts the page's back", async () => {
     installFakeServer(base());
-    renderApp("/studio/lovable/cd-studio-preview");
-    const frame = (await screen.findByTitle("Live preview of cd-studio-preview")) as HTMLIFrameElement;
+    renderApp("/studio/lovable/sample-studio-preview");
+    const frame = (await screen.findByTitle("Live preview of sample-studio-preview")) as HTMLIFrameElement;
     const fromPreview = (data: Record<string, unknown>) =>
       window.dispatchEvent(
         new MessageEvent("message", {
           data: { source: "opsifier-studio-preview", ...data },
-          origin: "https://lovable-cd-studio-preview.app.example.com",
+          origin: "https://lovable-sample-studio-preview.app.example.com",
           source: frame.contentWindow,
         }),
       );
@@ -1665,7 +1665,7 @@ describe("a Studio project", () => {
         [`POST ${APP}/preview/start`]: { started: true, agentStarted: false },
       }),
     );
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
 
     // Through the Studio, which lets the accounts a project is shared with start its preview.
     await waitFor(() =>
@@ -1712,7 +1712,7 @@ describe("the Studio's settings", () => {
     const on = { ...settings, enabled: true, agentPerProject: true };
     const key = {
       id: "k1",
-      owner: "voidagency",
+      owner: "examplelabs",
       createdAt: "2026-11-16T20:00:00Z",
       updatedAt: "2026-11-16T20:00:00Z",
       login: null,
@@ -1733,9 +1733,9 @@ describe("the Studio's settings", () => {
     expect(await screen.findByText(/No key yet/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Add a key" }));
     const dialog = await screen.findByRole("dialog");
-    fireEvent.change(within(dialog).getByLabelText("Owner"), { target: { value: "voidagency" } });
+    fireEvent.change(within(dialog).getByLabelText("Owner"), { target: { value: "examplelabs" } });
     fireEvent.change(within(dialog).getByLabelText("Token"), {
-      target: { value: "github_pat_11AAAAAAA0voidagency0token" },
+      target: { value: "github_pat_11AAAAAAA0examplelabs0token" },
     });
     server.set({ "GET /settings/studio/github-keys": { keys: [key] } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
@@ -1745,11 +1745,11 @@ describe("the Studio's settings", () => {
         server.calls.find((call) => call.method === "POST" && call.path === "/settings/studio/github-keys")
           ?.body,
       ).toEqual({
-        owner: "voidagency",
-        token: "github_pat_11AAAAAAA0voidagency0token",
+        owner: "examplelabs",
+        token: "github_pat_11AAAAAAA0examplelabs0token",
       }),
     );
-    expect(await screen.findByText("voidagency")).toBeTruthy();
+    expect(await screen.findByText("examplelabs")).toBeTruthy();
     expect(screen.queryByText(/github_pat_/)).toBeNull();
   });
 
@@ -1906,7 +1906,9 @@ describe("the Studio's settings", () => {
         },
         "POST /studio/isolate": {
           isolated: [],
-          failed: [{ project: "lovable", service: "cd-studio-preview", message: "Its folder is elsewhere." }],
+          failed: [
+            { project: "lovable", service: "sample-studio-preview", message: "Its folder is elsewhere." },
+          ],
         },
       }),
     );
@@ -1915,7 +1917,7 @@ describe("the Studio's settings", () => {
     expect(await screen.findByText(/1 project still works with the shared agent/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Give each project its own agent" }));
 
-    expect(await screen.findByText("lovable/cd-studio-preview: Its folder is elsewhere.")).toBeTruthy();
+    expect(await screen.findByText("lovable/sample-studio-preview: Its folder is elsewhere.")).toBeTruthy();
     expect(server.calls.some((call) => call.method === "POST" && call.path === "/studio/isolate")).toBe(true);
   });
 
@@ -2027,7 +2029,7 @@ describe("remarks left on a Studio project's preview", () => {
         [`PATCH ${APP}/remarks/r2`]: remark({ status: "in_progress", conversationId: CONVERSATION }),
       }),
     );
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
     // What is being typed waits while the person looks at the remarks.
     fireEvent.change(await screen.findByLabelText("Message to the agent"), {
       target: { value: "Garde le même vert que le logo" },
@@ -2077,7 +2079,7 @@ describe("remarks left on a Studio project's preview", () => {
         [`PATCH ${APP}/remarks/r2`]: remark({ status: "in_progress", screenshot: true }),
       }),
     );
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
 
     await openRemarks();
     const thumbnail = await screen.findByRole("button", { name: "Show the screenshot of remark 2" });
@@ -2119,7 +2121,7 @@ describe("remarks left on a Studio project's preview", () => {
           new Response(JPEG, { status: 200, headers: { "content-type": "image/jpeg" } }),
       }),
     );
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
 
     await openRemarks();
     fireEvent.click(await screen.findByRole("button", { name: "Hand to the agent" }));
@@ -2132,7 +2134,7 @@ describe("remarks left on a Studio project's preview", () => {
 
   it("ask for no screenshot when they came without one", async () => {
     const server = installFakeServer(base({ [`GET ${APP}/remarks`]: { remarks: [remark()] } }));
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
 
     await openRemarks();
     expect(await screen.findByText("Le bouton devrait être vert, comme dans la charte.")).toBeTruthy();
@@ -2151,8 +2153,8 @@ describe("remarks left on a Studio project's preview", () => {
         [`PATCH ${APP}/remarks/r2`]: remark({ status: "done" }),
       }),
     );
-    renderApp("/studio/lovable/cd-studio-preview");
-    const frame = (await screen.findByTitle("Live preview of cd-studio-preview")) as HTMLIFrameElement;
+    renderApp("/studio/lovable/sample-studio-preview");
+    const frame = (await screen.findByTitle("Live preview of sample-studio-preview")) as HTMLIFrameElement;
     const told: unknown[] = [];
     const contentWindow = frame.contentWindow as Window;
     contentWindow.postMessage = ((message: unknown) =>
@@ -2160,7 +2162,7 @@ describe("remarks left on a Studio project's preview", () => {
     window.dispatchEvent(
       new MessageEvent("message", {
         data: { source: "opsifier-studio-preview", type: "ready", path: "/" },
-        origin: "https://lovable-cd-studio-preview.app.example.com",
+        origin: "https://lovable-sample-studio-preview.app.example.com",
         source: frame.contentWindow,
       }),
     );
@@ -2179,8 +2181,8 @@ describe("remarks left on a Studio project's preview", () => {
     // Its page is not the one shown: the preview goes there first.
     await waitFor(() =>
       expect(
-        (screen.getByTitle("Live preview of cd-studio-preview") as HTMLIFrameElement).getAttribute("src"),
-      ).toBe("https://lovable-cd-studio-preview.app.example.com/comptes"),
+        (screen.getByTitle("Live preview of sample-studio-preview") as HTMLIFrameElement).getAttribute("src"),
+      ).toBe("https://lovable-sample-studio-preview.app.example.com/comptes"),
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
@@ -2191,13 +2193,13 @@ describe("remarks left on a Studio project's preview", () => {
 
   it("follow a pin clicked on the preview back to the list", async () => {
     installFakeServer(base({ [`GET ${APP}/remarks`]: { remarks: [remark()] } }));
-    renderApp("/studio/lovable/cd-studio-preview");
-    const frame = (await screen.findByTitle("Live preview of cd-studio-preview")) as HTMLIFrameElement;
+    renderApp("/studio/lovable/sample-studio-preview");
+    const frame = (await screen.findByTitle("Live preview of sample-studio-preview")) as HTMLIFrameElement;
 
     window.dispatchEvent(
       new MessageEvent("message", {
         data: { source: "opsifier-studio-preview", type: "remark", id: "r2" },
-        origin: "https://lovable-cd-studio-preview.app.example.com",
+        origin: "https://lovable-sample-studio-preview.app.example.com",
         source: frame.contentWindow,
       }),
     );
@@ -2219,7 +2221,7 @@ describe("remarks left on a Studio project's preview", () => {
       expiresAt: "2026-12-15T12:00:00.000Z",
       lastUsedAt: null,
       expired: false,
-      url: "https://lovable-cd-studio-preview.app.example.com/__opsifier/studio/link/abcdefghijklmnopqrstuvwxyz012345",
+      url: "https://lovable-sample-studio-preview.app.example.com/__opsifier/studio/link/abcdefghijklmnopqrstuvwxyz012345",
     };
     const server = installFakeServer(
       base({
@@ -2228,7 +2230,7 @@ describe("remarks left on a Studio project's preview", () => {
         [`POST ${APP}/links`]: made,
       }),
     );
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
 
     await openRemarks();
     expect(await screen.findByText("No remark yet")).toBeTruthy();
@@ -2256,7 +2258,7 @@ describe("remarks left on a Studio project's preview", () => {
 
   it("come from a link a designer shares from the preview itself", async () => {
     installFakeServer(base({ [`GET ${APP}/remarks`]: { remarks: [] }, [`GET ${APP}/links`]: { links: [] } }));
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
 
     fireEvent.click(await screen.findByRole("button", { name: "Share with a client" }));
 
@@ -2286,7 +2288,7 @@ describe("remarks left on a Studio project's preview", () => {
         },
       }),
     );
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
 
     fireEvent.click(await screen.findByRole("button", { name: "Share with a client" }));
     const dialog = await screen.findByRole("dialog", { name: "Links for your clients" });
@@ -2321,7 +2323,7 @@ describe("remarks left on a Studio project's preview", () => {
         }),
       }),
     );
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
 
     expect(await screen.findByText("Remark 2 · /comptes · Phone")).toBeTruthy();
     expect(screen.getByText("Le bouton devrait être vert.")).toBeTruthy();
@@ -2345,7 +2347,7 @@ describe("a project brought up to date with GitHub when it opens", () => {
         },
       }),
     );
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
 
     expect(await screen.findByText("3 changes brought in from GitHub (main).")).toBeTruthy();
     expect(syncs(server)).toBe(1);
@@ -2365,7 +2367,7 @@ describe("a project brought up to date with GitHub when it opens", () => {
       const server = installFakeServer(
         own({ [`POST ${APP}/sync`]: synced({ state: "unavailable", reason: "agent_starting" }) }),
       );
-      renderApp("/studio/lovable/cd-studio-preview");
+      renderApp("/studio/lovable/sample-studio-preview");
 
       expect(
         await screen.findByText(
@@ -2395,7 +2397,7 @@ describe("a project brought up to date with GitHub when it opens", () => {
             }),
         }),
       );
-      const view = renderApp("/studio/lovable/cd-studio-preview");
+      const view = renderApp("/studio/lovable/sample-studio-preview");
       await waitFor(() => expect(syncs(server)).toBe(1));
 
       view.unmount();
@@ -2410,7 +2412,7 @@ describe("a project brought up to date with GitHub when it opens", () => {
 
   it("says when the agent is at work, and leaves its folder be", async () => {
     installFakeServer(own({ [`POST ${APP}/sync`]: synced({ state: "deferred", behind: 3 }) }));
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
 
     expect(
       await screen.findByText(
@@ -2421,7 +2423,7 @@ describe("a project brought up to date with GitHub when it opens", () => {
 
   it("says nothing when the folder is up to date", async () => {
     const server = installFakeServer(own());
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
 
     await waitFor(() => expect(syncs(server)).toBe(1));
     expect(await screen.findByLabelText("Message to the agent")).toBeTruthy();
@@ -2434,7 +2436,7 @@ describe("a project brought up to date with GitHub when it opens", () => {
         [`POST ${APP}/sync`]: synced({ state: "blocked", behind: 2, changed: 1, blocking: ["src/App.tsx"] }),
       }),
     );
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
 
     expect(
       await screen.findByText(
@@ -2449,7 +2451,7 @@ describe("a project brought up to date with GitHub when it opens", () => {
         [`POST ${APP}/sync`]: synced({ state: "updated", pulled: 1, previewRestarted: true }),
       }),
     );
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
 
     expect(
       await screen.findByText(
@@ -2460,7 +2462,7 @@ describe("a project brought up to date with GitHub when it opens", () => {
 
   it("says why GitHub could not be asked", async () => {
     installFakeServer(own({ [`POST ${APP}/sync`]: synced({ state: "unavailable", reason: "no_access" }) }));
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
 
     expect(
       await screen.findByText(
@@ -2471,7 +2473,7 @@ describe("a project brought up to date with GitHub when it opens", () => {
 
   it("asks nothing for a project on the shared agent server, and shows no button for it", async () => {
     const server = installFakeServer(base());
-    renderApp("/studio/lovable/cd-studio-preview");
+    renderApp("/studio/lovable/sample-studio-preview");
 
     expect(await screen.findByLabelText("Message to the agent")).toBeTruthy();
     expect(syncs(server)).toBe(0);

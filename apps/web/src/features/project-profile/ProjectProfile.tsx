@@ -134,7 +134,7 @@ function Editor({ doc, refresh }: { doc: ProfileDocument; refresh: () => Promise
                   value={b.id}
                   defaultChecked={branches.includes(b.id)}
                 />{" "}
-                {b.repository}@{b.branch}
+                {b.provider} · {b.repository}@{b.branch}
               </label>
               <Button
                 type="button"

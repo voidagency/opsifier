@@ -1,4 +1,4 @@
-import { grantRequest, profileDocument, publicationState } from "@opsifier/contract";
+import { grantRequest, profileDocument, publicationProvider, publicationState } from "@opsifier/contract";
 import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -52,10 +52,10 @@ export function Publication({ project }: { project: string }) {
       <Button onClick={() => Promise.all([q.refetch(), profile.refetch()])}>{t("tracked.retry")}</Button>
     );
   if (!q.data || !profile.data) return <Skeleton className="h-12" />;
-  const { branches } = profile.data;
+  const branches = profile.data.branches.filter((b) => publicationProvider.safeParse(b.provider).success);
   const sources = branches.map((b) => ({
     value: b.id,
-    label: b.repository + " · " + b.branch,
+    label: [b.provider, b.repository, b.branch].join(" · "),
     disabled: Date.parse(b.expiresAt) <= Date.now(),
   }));
   const current = branches.find((b) => b.id === sourceId);

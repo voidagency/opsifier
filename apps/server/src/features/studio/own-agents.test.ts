@@ -44,9 +44,9 @@ const MODEL = {
 };
 const IMAGE = "ghcr.io/openhands/agent-canvas:1.40.0";
 const GITHUB_TOKEN = "github_pat_kept_in_the_model_only";
-const REPOSITORY = "https://github.com/mehdinajeddine/un-mot-par-jour-landing";
-const ADDED = "/projects/studio-un-mot-par-jour-landing/services";
-const OWN_AGENT = "studio-un-mot-par-jour-landing_agent";
+const REPOSITORY = "https://github.com/sample-contributor/sample-landing";
+const ADDED = "/projects/studio-sample-landing/services";
+const OWN_AGENT = "studio-sample-landing_agent";
 
 type Raw = Record<string, unknown>;
 type Script = "folder" | "seed-read" | "seed-write" | "clone" | "sync" | "attach" | "versions" | "agent";
@@ -402,9 +402,9 @@ describe("an agent server for each project", () => {
     const added = await addOwnProject();
 
     expect(added).toMatchObject({
-      project: "studio-un-mot-par-jour-landing",
+      project: "studio-sample-landing",
       service: "preview",
-      workspaceDir: "/projects/un-mot-par-jour-landing",
+      workspaceDir: "/projects/sample-landing",
       agentMode: "own",
     });
     const source = await api<{ source: { type: string; image?: string } }>(`${ADDED}/agent/source`);
@@ -414,8 +414,8 @@ describe("an agent server for each project", () => {
       expect.objectContaining({ type: "volume", name: "state", mountPath: "/home/openhands/.openhands" }),
       expect.objectContaining({
         type: "bind",
-        hostPath: "/srv/studio/un-mot-par-jour-landing",
-        mountPath: "/projects/un-mot-par-jour-landing",
+        hostPath: "/srv/studio/sample-landing",
+        mountPath: "/projects/sample-landing",
       }),
     ]);
     // Talked to from inside its container only.
@@ -424,7 +424,7 @@ describe("an agent server for each project", () => {
     expect(previewStorage.body.mounts).toEqual([
       expect.objectContaining({
         type: "bind",
-        hostPath: "/srv/studio/un-mot-par-jour-landing",
+        hostPath: "/srv/studio/sample-landing",
         mountPath: "/app",
       }),
     ]);
@@ -437,7 +437,7 @@ describe("an agent server for each project", () => {
     expect(env).toMatch(
       /GIT_CONFIG_KEY_2=url\.https:\/\/panel\.example\.com\/api\/v1\/studio\/git\/[^\s]+\.git\.insteadOf/,
     );
-    expect(env).toContain("GIT_CONFIG_VALUE_2=https://github.com/mehdinajeddine/un-mot-par-jour-landing.git");
+    expect(env).toContain("GIT_CONFIG_VALUE_2=https://github.com/sample-contributor/sample-landing.git");
   });
 
   it("runs a conversation in the project's own agent server, with the model's settings and no secret", async () => {
@@ -694,7 +694,7 @@ describe("an agent server for each project", () => {
       (action) => action.type === "studio.version",
     );
     expect(recorded.map((action) => action.title)).toEqual([
-      expect.stringContaining("Show the current version of studio-un-mot-par-jour-landing/preview"),
+      expect.stringContaining("Show the current version of studio-sample-landing/preview"),
       expect.stringContaining("Show the version of 2026-11-18T11:06:40.000Z of"),
     ]);
 
@@ -979,7 +979,7 @@ describe("an agent server for each project", () => {
     }
 
     context.advance(AGENT_IDLE_MS + 1);
-    expect(await stopIdleAgents(context.deps)).toEqual(["studio-un-mot-par-jour-landing/agent"]);
+    expect(await stopIdleAgents(context.deps)).toEqual(["studio-sample-landing/agent"]);
     await settle();
 
     const asleep = await api<StudioEventPage>(events);
@@ -1014,20 +1014,20 @@ describe("an agent server for each project", () => {
 });
 
 describe("a project moved to an agent server of its own", () => {
-  const OLD = "/projects/lovable/services/cd-studio-preview";
-  const NEW = "/projects/studio-cd-studio/services/preview";
+  const OLD = "/projects/lovable/services/sample-studio-preview";
+  const NEW = "/projects/studio-sample-studio/services/preview";
 
   async function linkShared(): Promise<void> {
     await prepareModel();
     await saveSettings();
-    await api("/projects/lovable/services", "POST", { name: "cd-studio-preview" });
+    await api("/projects/lovable/services", "POST", { name: "sample-studio-preview" });
     await api(`${OLD}/source`, "PUT", { image: "node:22" });
     expect((await api(`${OLD}/deploy`, "POST")).status).toBe(202);
     await settle();
-    expect((await api(`${OLD}/studio`, "PUT", { workspaceDir: "/projects/cd-studio" })).status).toBe(200);
-    agents.folders.set("/projects/cd-studio", {
+    expect((await api(`${OLD}/studio`, "PUT", { workspaceDir: "/projects/sample-studio" })).status).toBe(200);
+    agents.folders.set("/projects/sample-studio", {
       exists: true,
-      origin: "https://github.com/mehdinajeddine/cd-studio.git",
+      origin: "https://github.com/sample-contributor/sample-studio.git",
       uid: 10001,
       gid: 10001,
       vite: true,
@@ -1053,9 +1053,9 @@ describe("a project moved to an agent server of its own", () => {
     const isolated = await api<StudioIsolated>(`${OLD}/studio/isolate`, "POST");
 
     expect(isolated.status).toBe(200);
-    expect(isolated.body).toEqual({ project: "studio-cd-studio", service: "preview" });
+    expect(isolated.body).toEqual({ project: "studio-sample-studio", service: "preview" });
     const app = await api<StudioAppDetail>(`${NEW}/studio`);
-    expect(app.body).toMatchObject({ workspaceDir: "/projects/cd-studio", agentMode: "own" });
+    expect(app.body).toMatchObject({ workspaceDir: "/projects/sample-studio", agentMode: "own" });
     expect(app.body.conversations).toEqual([expect.objectContaining({ id: before.body.id, readOnly: true })]);
     // The old preview stays where it was, out of the Studio, and stopped; the shared agent stops too.
     expect((await api(`${OLD}/studio`)).status).toBe(404);
@@ -1064,8 +1064,8 @@ describe("a project moved to an agent server of its own", () => {
     expect(agents.conversations.get(before.body.id)?.status).toBe("paused");
     const members = await api<{ members: { email: string }[] }>(`${NEW}/studio/members`);
     expect(members.body.members.map((member) => member.email)).toEqual(["designer@example.com"]);
-    const env = await agentEnv("/projects/studio-cd-studio/services/agent");
-    expect(env).toContain("https://github.com/mehdinajeddine/cd-studio.git");
+    const env = await agentEnv("/projects/studio-sample-studio/services/agent");
+    expect(env).toContain("https://github.com/sample-contributor/sample-studio.git");
 
     // The old conversation is read from the shared agent server, and cannot go on.
     expect((await api(`${NEW}/studio/conversations/${before.body.id}/events`)).status).toBe(200);
@@ -1078,7 +1078,7 @@ describe("a project moved to an agent server of its own", () => {
     // The designer finds it at its new place, and opening it brings both services up for the first time.
     const theirs = await api<StudioOverview>("/studio", "GET", undefined, designer);
     expect(theirs.body.apps.map((one) => `${one.project}/${one.service}`)).toEqual([
-      "studio-cd-studio/preview",
+      "studio-sample-studio/preview",
     ]);
     const opened = await api(`${NEW}/studio/preview/start`, "POST", undefined, designer);
     expect(opened.body).toEqual({ started: true, agentStarted: true });
@@ -1122,9 +1122,9 @@ describe("a project moved to an agent server of its own", () => {
 
   it("does not move a preview the Studio does not know how to make again", async () => {
     await linkShared();
-    agents.folders.set("/projects/cd-studio", {
+    agents.folders.set("/projects/sample-studio", {
       exists: true,
-      origin: "https://github.com/mehdinajeddine/cd-studio.git",
+      origin: "https://github.com/sample-contributor/sample-studio.git",
       uid: 10001,
       gid: 10001,
       vite: false,
@@ -1136,15 +1136,15 @@ describe("a project moved to an agent server of its own", () => {
 
     expect(refused.status).toBe(409);
     expect(apiErrorOf(refused).code).toBe("studio_preview_not_movable");
-    expect((await api("/projects/studio-cd-studio")).status).toBe(404);
+    expect((await api("/projects/studio-sample-studio")).status).toBe(404);
     expect((await api<{ stopped: boolean }>(OLD)).body.stopped).toBe(false);
   });
 
   it("refuses a folder whose git settings hold a credential, before making anything", async () => {
     await linkShared();
-    agents.folders.set("/projects/cd-studio", {
+    agents.folders.set("/projects/sample-studio", {
       exists: true,
-      origin: "https://github.com/mehdinajeddine/cd-studio.git",
+      origin: "https://github.com/sample-contributor/sample-studio.git",
       uid: 10001,
       gid: 10001,
       vite: true,
@@ -1157,7 +1157,7 @@ describe("a project moved to an agent server of its own", () => {
     expect(refused.status).toBe(409);
     expect(apiErrorOf(refused).code).toBe("studio_folder_credentials");
     expect(apiErrorOf(refused).message).toContain("remote.origin.url");
-    expect((await api("/projects/studio-cd-studio")).status).toBe(404);
+    expect((await api("/projects/studio-sample-studio")).status).toBe(404);
     expect((await api(`${OLD}/studio`)).status).toBe(200);
   });
 
@@ -1174,8 +1174,8 @@ describe("a project moved to an agent server of its own", () => {
     expect(moved.status).toBe(200);
     expect(moved.body.isolated).toEqual([
       {
-        from: { project: "lovable", service: "cd-studio-preview" },
-        to: { project: "studio-cd-studio", service: "preview" },
+        from: { project: "lovable", service: "sample-studio-preview" },
+        to: { project: "studio-sample-studio", service: "preview" },
       },
     ]);
     expect(moved.body.failed).toEqual([
@@ -1203,12 +1203,12 @@ describe("taking a project out of the Studio", () => {
   it("deletes what the Studio made for it, once its name is typed, and leaves its folder", async () => {
     await addOwnProject();
 
-    const wrong = await api(REMOVE, "POST", { confirm: "studio-un-mot-par-jour-landing" });
+    const wrong = await api(REMOVE, "POST", { confirm: "studio-sample-landing" });
     expect(wrong.status).toBe(409);
     expect(apiErrorOf(wrong).code).toBe("confirmation_mismatch");
 
     const execsBefore = context.docker.execs.length;
-    const removed = await api<{ type: string }>(REMOVE, "POST", { confirm: "un-mot-par-jour-landing" });
+    const removed = await api<{ type: string }>(REMOVE, "POST", { confirm: "sample-landing" });
     expect(removed.status).toBe(202);
     expect(removed.body.type).toBe("studio.remove");
     await settle();
@@ -1216,7 +1216,7 @@ describe("taking a project out of the Studio", () => {
     expect((await api<StudioOverview>("/studio")).body.apps).toEqual([]);
     expect((await api(`${ADDED}/preview`)).status).toBe(404);
     expect((await api(`${ADDED}/agent`)).status).toBe(404);
-    expect((await api("/projects/studio-un-mot-par-jour-landing")).status).toBe(404);
+    expect((await api("/projects/studio-sample-landing")).status).toBe(404);
     // The folder is not the panel's to delete: nothing ran in the model's container, which sees it.
     const ran = context.docker.execs.slice(execsBefore).map((exec) => exec.options.service);
     expect(ran).not.toContain("lovable_openhands");
@@ -1224,14 +1224,14 @@ describe("taking a project out of the Studio", () => {
     // Added again, it comes back under the same name.
     const again = await api<StudioAppDetail>("/studio/projects", "POST", { repository: REPOSITORY });
     expect(again.status).toBe(201);
-    expect(again.body.project).toBe("studio-un-mot-par-jour-landing");
+    expect(again.body.project).toBe("studio-sample-landing");
   });
 
   it("waits for work already running on the project, and changes nothing meanwhile", async () => {
     await addOwnProject();
     expect((await api(`${ADDED}/agent/deploy`, "POST")).status).toBe(202);
 
-    const refused = await api(REMOVE, "POST", { confirm: "un-mot-par-jour-landing" });
+    const refused = await api(REMOVE, "POST", { confirm: "sample-landing" });
 
     expect(refused.status).toBe(409);
     expect(apiErrorOf(refused).code).toBe("studio_project_busy");
@@ -1305,7 +1305,7 @@ describe("the git relay of a project's agent server", () => {
     expect(refs.headers.get("set-cookie")).toBeNull();
     const [url, init] = fetched.mock.calls[0] ?? [];
     expect(String(url)).toBe(
-      "https://github.com/mehdinajeddine/un-mot-par-jour-landing.git/info/refs?service=git-upload-pack",
+      "https://github.com/sample-contributor/sample-landing.git/info/refs?service=git-upload-pack",
     );
     const sent = new Headers(init?.headers);
     expect(sent.get("authorization")).toBe(
@@ -1318,7 +1318,7 @@ describe("the git relay of a project's agent server", () => {
   it("uses the Studio's GitHub key for the repository's owner, before the agent server's token", async () => {
     const keyToken = "github_pat_33CCCCCCC0the0owners0own0studio0key";
     expect(
-      (await api("/settings/studio/github-keys", "POST", { owner: "mehdinajeddine", token: keyToken }))
+      (await api("/settings/studio/github-keys", "POST", { owner: "sample-contributor", token: keyToken }))
         .status,
     ).toBe(201);
     const { path, token } = await relayOf();
@@ -1387,7 +1387,7 @@ describe("the git relay of a project's agent server", () => {
     expect(pushed.status).toBe(200);
     expect(await pushed.text()).toBe("received 0000PACK");
     expect(String(fetched.mock.calls[0]?.[0])).toBe(
-      "https://github.com/mehdinajeddine/un-mot-par-jour-landing.git/git-receive-pack",
+      "https://github.com/sample-contributor/sample-landing.git/git-receive-pack",
     );
     const actions = await api<ActionPage>("/actions?limit=50");
     expect(actions.body.items.some((action) => action.type === "studio.push")).toBe(true);
@@ -1398,14 +1398,14 @@ describe("the git relay of a project's agent server", () => {
     });
     expect(refused.status).toBe(403);
     expect(await refused.text()).toContain(
-      "add a GitHub key for mehdinajeddine in the Studio's settings, with access to this repository",
+      "add a GitHub key for sample-contributor in the Studio's settings, with access to this repository",
     );
   });
 
   it("falls back on the agent server's token when GitHub refuses the key, and keeps to it a while", async () => {
     const keyToken = "github_pat_44DDDDDDD0a0key0for0other0repositories";
     expect(
-      (await api("/settings/studio/github-keys", "POST", { owner: "mehdinajeddine", token: keyToken }))
+      (await api("/settings/studio/github-keys", "POST", { owner: "sample-contributor", token: keyToken }))
         .status,
     ).toBe(201);
     const { path, token } = await relayOf();
@@ -1447,7 +1447,7 @@ describe("the Studio's GitHub keys, when a project is copied", () => {
   const KEY = "github_pat_55EEEEEEE0the0owners0narrow0studio0key";
   const addKey = async () =>
     expect(
-      (await api("/settings/studio/github-keys", "POST", { owner: "mehdinajeddine", token: KEY })).status,
+      (await api("/settings/studio/github-keys", "POST", { owner: "sample-contributor", token: KEY })).status,
     ).toBe(201);
   const noAccess = (token: boolean): Raw => ({ ok: false, code: "no_access", token });
 
@@ -1475,7 +1475,7 @@ describe("the Studio's GitHub keys, when a project is copied", () => {
     expect(refused.status).toBe(422);
     expect(apiErrorOf(refused).code).toBe("studio_repository_unreachable");
     expect(apiErrorOf(refused).message).toContain(
-      "Neither the Studio's GitHub key for mehdinajeddine nor the agent server's token",
+      "Neither the Studio's GitHub key for sample-contributor nor the agent server's token",
     );
   });
 
@@ -1491,11 +1491,11 @@ describe("the Studio's GitHub keys, when a project is copied", () => {
 
     agents.clone = () => noAccess(true);
     const refused = await api("/studio/projects", "POST", {
-      repository: "https://github.com/mehdinajeddine/private-site",
+      repository: "https://github.com/sample-contributor/private-site",
     });
     expect(refused.status).toBe(422);
     expect(apiErrorOf(refused).message).toContain(
-      "The Studio's GitHub key for mehdinajeddine serves projects with an agent server of their own only.",
+      "The Studio's GitHub key for sample-contributor serves projects with an agent server of their own only.",
     );
   });
 });
@@ -1518,7 +1518,7 @@ describe("bringing a project with its own agent server up to date with GitHub", 
 
   it("runs in the project's own agent server, which reaches GitHub through the panel and holds no key", async () => {
     expect(
-      (await api("/settings/studio/github-keys", "POST", { owner: "mehdinajeddine", token: KEY })).status,
+      (await api("/settings/studio/github-keys", "POST", { owner: "sample-contributor", token: KEY })).status,
     ).toBe(201);
     await addOwnProject();
     agents.sync = () => current;
@@ -1533,8 +1533,8 @@ describe("bringing a project with its own agent server up to date with GitHub", 
         script: "sync",
         input: {
           relay: true,
-          dir: "/projects/un-mot-par-jour-landing",
-          url: "https://github.com/mehdinajeddine/un-mot-par-jour-landing.git",
+          dir: "/projects/sample-landing",
+          url: "https://github.com/sample-contributor/sample-landing.git",
         },
       },
     ]);
@@ -1672,7 +1672,7 @@ describe("an unused agent server", () => {
       conversation.status = "finished";
     }
     context.advance(AGENT_IDLE_MS + 1);
-    expect(await stopIdleAgents(context.deps)).toEqual(["studio-un-mot-par-jour-landing/agent"]);
+    expect(await stopIdleAgents(context.deps)).toEqual(["studio-sample-landing/agent"]);
     await settle();
     expect((await api<{ stopped: boolean }>(`${ADDED}/agent`)).body.stopped).toBe(true);
   });
@@ -1739,20 +1739,22 @@ describe("putting a project on pause", () => {
       .filter((action) => action.type === "studio.pause" || action.type === "studio.resume")
       .map((action) => action.title);
     expect(recorded).toEqual([
-      "Resume studio-un-mot-par-jour-landing/preview in the Studio",
-      "Put studio-un-mot-par-jour-landing/preview on pause in the Studio: stop its preview and its agent server",
+      "Resume studio-sample-landing/preview in the Studio",
+      "Put studio-sample-landing/preview on pause in the Studio: stop its preview and its agent server",
     ]);
   });
 
   it("stops only the preview of a project on the shared agent server, which goes on for the others", async () => {
     await prepareModel();
     await saveSettings();
-    const SHARED = "/projects/lovable/services/cd-studio-preview";
-    await api("/projects/lovable/services", "POST", { name: "cd-studio-preview" });
+    const SHARED = "/projects/lovable/services/sample-studio-preview";
+    await api("/projects/lovable/services", "POST", { name: "sample-studio-preview" });
     await api(`${SHARED}/source`, "PUT", { image: "node:22" });
     expect((await api(`${SHARED}/deploy`, "POST")).status).toBe(202);
     await settle();
-    expect((await api(`${SHARED}/studio`, "PUT", { workspaceDir: "/projects/cd-studio" })).status).toBe(200);
+    expect((await api(`${SHARED}/studio`, "PUT", { workspaceDir: "/projects/sample-studio" })).status).toBe(
+      200,
+    );
 
     expect((await api(`${SHARED}/studio/pause`, "POST")).status).toBe(200);
     await settle();
@@ -1765,7 +1767,7 @@ describe("putting a project on pause", () => {
       (action) => action.type === "service.stop",
     );
     expect(stops.map((action) => `${action.projectName}/${action.serviceName}`)).toEqual([
-      "lovable/cd-studio-preview",
+      "lovable/sample-studio-preview",
     ]);
     expect(apiErrorOf(await api(`${SHARED}/studio/conversations`, "POST", { text: "Bonjour" })).code).toBe(
       "studio_project_paused",

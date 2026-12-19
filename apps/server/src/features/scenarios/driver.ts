@@ -226,7 +226,7 @@ export const drive: Driver = async (d, run, s, recovering) => {
         d.actions.record({
           type: "scenario.notice",
           projectName: run.project,
-          title: `Execution ${run.id} completed its checks`,
+          title: `Execution ${run.id} completed its planned steps`,
         });
       return done();
     }

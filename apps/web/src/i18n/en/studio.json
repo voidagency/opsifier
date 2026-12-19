@@ -309,7 +309,7 @@
     "addTitle": "Add a GitHub key",
     "addDescription": "On GitHub, Settings, Developer settings, Fine-grained tokens: choose the owner as resource owner, the repositories, and Contents in read and write.",
     "owner": "Owner",
-    "ownerHint": "The account or organization, as in github.com/voidagency/mcp-checkmate.",
+    "ownerHint": "The account or organization, as in github.com/examplelabs/sample-app.",
     "ownerRequired": "Required",
     "token": "Token",
     "tokenHint": "Kept sealed on the server, and never shown again.",

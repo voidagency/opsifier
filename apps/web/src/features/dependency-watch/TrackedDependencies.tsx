@@ -8,6 +8,7 @@ import {
   trackBranchRequest,
   trackedBranch,
   trackedBranches,
+  trackedGitProviders,
 } from "@opsifier/contract";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
@@ -76,7 +77,7 @@ function Inventory() {
           {row.stale && t("tracked.stale")}
           <br />
           <code className="break-all">
-            {row.repository}@{row.branch} · {row.directory} · {row.commit}
+            {row.provider} · {row.repository}@{row.branch} · {row.directory} · {row.commit}
           </code>
         </p>
       ))}
@@ -130,7 +131,7 @@ function Branch({
     <article className={card}>
       <div className="break-words">
         <strong>
-          {row.repository} · {row.branch}
+          {row.provider} · {row.repository} · {row.branch}
         </strong>{" "}
         · {t(`tracked.${row.role}`)}
         <br />
@@ -344,7 +345,7 @@ export function TrackedDependencies({ project }: { project: string }) {
             <form onSubmit={add} className="mt-3 grid gap-3">
               <div className={fields}>
                 <Field label={t("tracked.provider")} hint={t("tracked.providerHint")}>
-                  <Select name="provider" defaultValue="github" options={options(["github", "bitbucket"])} />
+                  <Select name="provider" defaultValue="github" options={options(trackedGitProviders)} />
                 </Field>
                 <Field label={t("tracked.repository")} hint={t("tracked.repositoryHint")}>
                   <Input name="repository" mono placeholder="owner/repo" required />

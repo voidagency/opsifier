@@ -193,7 +193,7 @@ function AddKeyDialog({ onClose }: { onClose: () => void }) {
           <Input
             {...form.field("owner")}
             mono
-            placeholder="voidagency"
+            placeholder="examplelabs"
             autoComplete="off"
             spellCheck={false}
           />

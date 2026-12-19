@@ -309,7 +309,7 @@
     "addTitle": "Ajouter une clé GitHub",
     "addDescription": "Sur GitHub, Settings, Developer settings, Fine-grained tokens : choisissez le propriétaire comme « Resource owner », les dépôts, et Contents en lecture et écriture.",
     "owner": "Propriétaire",
-    "ownerHint": "Le compte ou l'organisation, comme dans github.com/voidagency/mcp-checkmate.",
+    "ownerHint": "Le compte ou l'organisation, comme dans github.com/examplelabs/sample-app.",
     "ownerRequired": "Requis",
     "token": "Jeton",
     "tokenHint": "Gardé chiffré sur le serveur, et jamais réaffiché.",

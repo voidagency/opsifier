@@ -3,7 +3,20 @@ import { projectName, resourceName } from "./common";
 import { isPackageName, updateBoxDependenciesRequest } from "./service-tabs/box-dependencies";
 
 const key = z.string().regex(/^[\w.-]{1,96}$/);
-export const scenarioKind = z.enum(["security-fix-composer", "security-fix-node", "post-deploy-checks"]);
+export const scenarioKind = z.enum([
+  "security-fix-composer",
+  "security-fix-node",
+  "post-deploy-checks",
+  "custom",
+]);
+const recipe = z.strictObject({
+  name: z.string().regex(/^[a-z][a-z0-9-]{0,30}$/),
+  steps: z
+    .array(z.enum(["survey", "approval", "wait", "checks"]))
+    .min(1)
+    .max(4),
+  target: z.enum(["production", "staging"]).optional(),
+});
 export const stepKind = z.enum([
   "survey",
   "dependencies",
@@ -23,6 +36,7 @@ export const startScenario = z
   .strictObject({
     key,
     kind: scenarioKind,
+    recipe: recipe.optional(),
     service: resourceName,
     branchId: key,
     advisory: key.optional(),
@@ -35,6 +49,24 @@ export const startScenario = z
   })
   .superRefine((v, ctx) => {
     const issue = () => ctx.addIssue({ code: "custom", message: "Invalid or unsafe scenario parameters." });
+    if (v.kind === "custom") {
+      const steps = v.recipe?.steps;
+      if (
+        !steps ||
+        v.update ||
+        v.script ||
+        v.copyService ||
+        v.publish ||
+        v.advisory ||
+        new Set(steps).size !== steps.length ||
+        !["survey", "checks"].includes(steps.at(-1) ?? "") ||
+        steps.includes("checks") !== !!v.recipe?.target ||
+        steps.includes("wait") !== v.waitSeconds > 0
+      )
+        issue();
+      return;
+    }
+    if (v.recipe) issue();
     if (v.kind === "post-deploy-checks") {
       if (v.update || v.script || v.copyService || v.publish || v.advisory) issue();
       return;

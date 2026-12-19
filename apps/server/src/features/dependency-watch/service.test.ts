@@ -1,4 +1,6 @@
 import { randomBytes } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { ActionEntry, TrackedBranch } from "@opsifier/contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { branchAudits, branchInventories } from "../../core/db/schema";
@@ -83,6 +85,46 @@ beforeEach(async () => {
 afterEach(async () => c.close());
 
 describe("tracked dependencies", () => {
+  it("supplements scheduled and manual audits and preserves evidence if a catalog fails", async () => {
+    c.deps.config.advisorySources = ["team", "public"];
+    const directory = join(c.dataDir, "advisories");
+    await mkdir(directory);
+    const file = join(directory, "team.json");
+    const catalog = JSON.stringify({
+      version: 1,
+      advisories: [
+        {
+          id: "SA-CORE-1",
+          package: pkg.name,
+          ecosystem: "composer",
+          affected: "<10.6.24",
+          severity: "critical",
+        },
+      ],
+    });
+    await writeFile(file, catalog);
+    expect((await check()).status).toBe("failed");
+    expect(history(c.deps, branch.id)).toHaveLength(0);
+    await writeFile(join(directory, "public.json"), catalog);
+    const survey = enqueueSurvey(c.deps, "shop", "schedule");
+    expect((await done(survey.action.id)).status).toBe("succeeded");
+    expect(findSurveyById(c.deps.db, survey.survey.id)).toMatchObject({ counts: { critical: 2, high: 1 } });
+    expect(sources(c.deps)[0]?.findings).toMatchObject([
+      finding,
+      { advisory: "local/team/SA-CORE-1", fix: null, decision: "review" },
+      { advisory: "local/public/SA-CORE-1", fix: null, decision: "review" },
+    ]);
+    await writeFile(file, "invalid fixture");
+    expect((await check()).status).toBe("failed");
+    expect(sources(c.deps)[0]?.findings).toHaveLength(3);
+    expect(sources(c.deps)[0]?.error).not.toContain("invalid fixture");
+    expect(inventory(c.deps, pkg.name)[0]?.stale).toBe(true);
+    expect(history(c.deps, branch.id)).toHaveLength(1);
+    await writeFile(file, catalog);
+    c.deps.config.advisorySources = ["team"];
+    expect((await check()).status).toBe("succeeded");
+    expect(history(c.deps, branch.id).some((r) => r.unchanged === 2 && r.fixed.length === 0)).toBe(true);
+  });
   it("binds the encrypted grant to one branch and limits cross-project access", async () => {
     expect(JSON.stringify(branch)).not.toContain(input().token);
     expect(sources(c.deps)[0]?.sealedToken).not.toContain(input().token);

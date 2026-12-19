@@ -1,6 +1,6 @@
 # The public API, one fact per line. Generated: see apps/server/src/api-surface.test.ts.
 # Operation, then its inputs and each field of its answers (`!` means required).
-# documented-changes: 98
+# documented-changes: 99
 GET /api/v1/actions
   200 items![].actorEmail!: null|string
   200 items![].createdAt!: string
@@ -627,7 +627,7 @@ GET /api/v1/inventory
   200 items![].manager!: enum(composer|npm|pnpm|yarn)
   200 items![].name!: string
   200 items![].projectName!: string
-  200 items![].provider!: enum(bitbucket|github)
+  200 items![].provider!: enum(bitbucket|github|gitlab)
   200 items![].repository!: string
   200 items![].stale!: boolean
   200 items![].version!: string
@@ -1538,8 +1538,11 @@ GET /api/v1/projects/{project}/executions
   200 items![].input!.branchId!: string
   200 items![].input!.copyService: string
   200 items![].input!.key!: string
-  200 items![].input!.kind!: enum(post-deploy-checks|security-fix-composer|security-fix-node)
+  200 items![].input!.kind!: enum(custom|post-deploy-checks|security-fix-composer|security-fix-node)
   200 items![].input!.publish: boolean
+  200 items![].input!.recipe.name!: string
+  200 items![].input!.recipe.steps![]: enum(approval|checks|survey|wait)
+  200 items![].input!.recipe.target: enum(production|staging)
   200 items![].input!.script: string
   200 items![].input!.service!: string
   200 items![].input!.update.allowBrokenPatches: boolean
@@ -1580,8 +1583,11 @@ POST /api/v1/projects/{project}/executions
   202 input!.branchId!: string
   202 input!.copyService: string
   202 input!.key!: string
-  202 input!.kind!: enum(post-deploy-checks|security-fix-composer|security-fix-node)
+  202 input!.kind!: enum(custom|post-deploy-checks|security-fix-composer|security-fix-node)
   202 input!.publish: boolean
+  202 input!.recipe.name!: string
+  202 input!.recipe.steps![]: enum(approval|checks|survey|wait)
+  202 input!.recipe.target: enum(production|staging)
   202 input!.script: string
   202 input!.service!: string
   202 input!.update.allowBrokenPatches: boolean
@@ -1616,8 +1622,11 @@ POST /api/v1/projects/{project}/executions
   body branchId!: string
   body copyService: string
   body key!: string
-  body kind!: enum(post-deploy-checks|security-fix-composer|security-fix-node)
+  body kind!: enum(custom|post-deploy-checks|security-fix-composer|security-fix-node)
   body publish: boolean
+  body recipe.name!: string
+  body recipe.steps![]: enum(approval|checks|survey|wait)
+  body recipe.target: enum(production|staging)
   body script: string
   body service!: string
   body update.allowBrokenPatches: boolean
@@ -1638,8 +1647,11 @@ GET /api/v1/projects/{project}/executions/{id}
   200 input!.branchId!: string
   200 input!.copyService: string
   200 input!.key!: string
-  200 input!.kind!: enum(post-deploy-checks|security-fix-composer|security-fix-node)
+  200 input!.kind!: enum(custom|post-deploy-checks|security-fix-composer|security-fix-node)
   200 input!.publish: boolean
+  200 input!.recipe.name!: string
+  200 input!.recipe.steps![]: enum(approval|checks|survey|wait)
+  200 input!.recipe.target: enum(production|staging)
   200 input!.script: string
   200 input!.service!: string
   200 input!.update.allowBrokenPatches: boolean
@@ -1681,8 +1693,11 @@ POST /api/v1/projects/{project}/executions/{id}/control
   200 input!.branchId!: string
   200 input!.copyService: string
   200 input!.key!: string
-  200 input!.kind!: enum(post-deploy-checks|security-fix-composer|security-fix-node)
+  200 input!.kind!: enum(custom|post-deploy-checks|security-fix-composer|security-fix-node)
   200 input!.publish: boolean
+  200 input!.recipe.name!: string
+  200 input!.recipe.steps![]: enum(approval|checks|survey|wait)
+  200 input!.recipe.target: enum(production|staging)
   200 input!.script: string
   200 input!.service!: string
   200 input!.update.allowBrokenPatches: boolean
@@ -1725,8 +1740,11 @@ POST /api/v1/projects/{project}/executions/{id}/decision
   200 input!.branchId!: string
   200 input!.copyService: string
   200 input!.key!: string
-  200 input!.kind!: enum(post-deploy-checks|security-fix-composer|security-fix-node)
+  200 input!.kind!: enum(custom|post-deploy-checks|security-fix-composer|security-fix-node)
   200 input!.publish: boolean
+  200 input!.recipe.name!: string
+  200 input!.recipe.steps![]: enum(approval|checks|survey|wait)
+  200 input!.recipe.target: enum(production|staging)
   200 input!.script: string
   200 input!.service!: string
   200 input!.update.allowBrokenPatches: boolean
@@ -1862,7 +1880,7 @@ GET /api/v1/projects/{project}/profile
   200 branches![].branch!: string
   200 branches![].expiresAt!: string
   200 branches![].id!: string
-  200 branches![].provider!: enum(bitbucket|github)
+  200 branches![].provider!: enum(bitbucket|github|gitlab)
   200 branches![].repository!: string
   200 branches![].role!: enum(development|other|production|staging)
   200 branches![].roots![].directory!: string
@@ -1933,7 +1951,7 @@ PUT /api/v1/projects/{project}/profile
   200 branches![].branch!: string
   200 branches![].expiresAt!: string
   200 branches![].id!: string
-  200 branches![].provider!: enum(bitbucket|github)
+  200 branches![].provider!: enum(bitbucket|github|gitlab)
   200 branches![].repository!: string
   200 branches![].role!: enum(development|other|production|staging)
   200 branches![].roots![].directory!: string
@@ -6966,7 +6984,7 @@ GET /api/v1/projects/{project}/tracked-branches
   200 items![].packageCount!: integer
   200 items![].privateAccess!: boolean
   200 items![].projectName!: string
-  200 items![].provider!: enum(bitbucket|github)
+  200 items![].provider!: enum(bitbucket|github|gitlab)
   200 items![].repository!: string
   200 items![].role!: enum(development|other|production|staging)
   200 items![].roots![].directory!: string
@@ -6996,7 +7014,7 @@ POST /api/v1/projects/{project}/tracked-branches
   201 packageCount!: integer
   201 privateAccess!: boolean
   201 projectName!: string
-  201 provider!: enum(bitbucket|github)
+  201 provider!: enum(bitbucket|github|gitlab)
   201 repository!: string
   201 role!: enum(development|other|production|staging)
   201 roots![].directory!: string
@@ -7008,7 +7026,7 @@ POST /api/v1/projects/{project}/tracked-branches
   409
   body branch!: string
   body expiresAt!: string
-  body provider!: enum(bitbucket|github)
+  body provider!: enum(bitbucket|github|gitlab)
   body repository!: string
   body role!: enum(development|other|production|staging)
   body roots![].directory!: string

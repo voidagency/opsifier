@@ -341,7 +341,7 @@ An administrator starts a named plan with `opsifier executions start shop reques
 
 `opsifier executions export shop/ID --text` writes the journal as JSON Lines. With `--json` the result also contains the execution as base64 encoded gzip and its SHA-256 checksum. `opsifier executions abandon shop/ID` stops the plan and schedules cleanup. `opsifier executions resume shop/ID` retries blocked cleanup. Each step keeps its own identifier and evidence beyond the action history.
 
-The three plans are `security-fix-composer`, `security-fix-node` and `post-deploy-checks`. The two fixes require a running, clean box at the validated commit, the advisory ID, and an exact package update. The panel checks the requested versions against the reported constraints before asking for approval. A check or publication step that cannot run blocks the plan.
+For custom, read-only plans see [Compose a scenario](COMMUNITY.md#4-compose-a-scenario). The three built-in plans are `security-fix-composer`, `security-fix-node` and `post-deploy-checks`. The two fixes require a running, clean box at the validated commit, the advisory ID, and an exact package update. The panel checks the requested versions against the reported constraints before asking for approval. A check or publication step that cannot run blocks the plan.
 
 Only set `copyService` if the named service can run with an empty database and the project's environment settings. The disposable copy starts with all services stopped and expires after six hours. It inherits neither saved scripts nor automatic page checks. The plan starts just the named service. Cleanup requests immediate expiry and stops the verified box even if the copy needs manual review. Changing the expiry or volume deletion policy prevents the plan from starting or removing that copy.
 
@@ -408,7 +408,7 @@ Under project settings, an administrator can grant read access to a single repos
 }
 ```
 
-Choose a future expiry. The roots name the directories containing both the manifest and its lockfile. The other providers and managers are `bitbucket`, `yarn` and `pnpm`.
+Choose a future expiry. The roots name the directories containing both the manifest and its lockfile. Providers are `github`, `bitbucket` and `gitlab` (GitLab.com, read only). Managers are `composer`, `npm`, `yarn` and `pnpm`. See [Community configuration](COMMUNITY.md) for provider limits and optional local advisory catalogs.
 
 ```sh
 opsifier inventory add shop branch.json

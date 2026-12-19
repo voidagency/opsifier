@@ -46,7 +46,7 @@ const decision = (cookie: string, approve = true) =>
     origin: TEST_ORIGIN,
     body: { approve, comment: "Reviewed the package changes" },
   });
-async function setupScenario(manager: "composer" | "npm", version = "5.2.1", copyService?: string) {
+async function setupProfile(manager: "composer" | "npm") {
   const node = manager === "npm";
   c = await createTestContext();
   await feature.shutdown?.(c.deps);
@@ -99,6 +99,11 @@ async function setupScenario(manager: "composer" | "npm", version = "5.2.1", cop
           },
     ),
   );
+  return branch;
+}
+async function setupScenario(manager: "composer" | "npm", version = "5.2.1", copyService?: string) {
+  const branch = await setupProfile(manager);
+  const node = manager === "npm";
   const input = startScenario.parse({
     key: "release-1",
     service: "box",
@@ -190,6 +195,38 @@ async function waitForApproval() {
   ).toEqual(["succeeded", "succeeded"]);
 }
 
+it("persists a custom plan once and enforces approval without a workspace", async () => {
+  const branch = await setupProfile("npm");
+  const input = {
+    kind: "custom",
+    key: "preview-1",
+    branchId: branch.id,
+    service: "web",
+    recipe: { name: "preview", steps: ["approval", "survey"] },
+  };
+  const start = (body: unknown) =>
+    call<ScenarioRun>(c.app, path, { cookie: admin, method: "POST", origin: TEST_ORIGIN, body });
+  const created = await start(input);
+  expect(created.status).toBe(202);
+  run = created.body;
+  expect(read().steps.map((s) => s.type)).toEqual(["approval", "survey", "notify", "cleanup"]);
+  await tick(c.deps, drive);
+  expect(read().state).toBe("waiting");
+  expect((await start(input)).body.id).toBe(run.id);
+  expect((await start({ ...input, recipe: { ...input.recipe, steps: ["survey"] } })).status).toBe(409);
+  expect((await decision(admin)).status).toBe(200);
+  await advance(4);
+  expect(read().state).toBe("succeeded");
+  expect(
+    (
+      await start({
+        ...input,
+        key: "public",
+        recipe: { ...input.recipe, steps: ["checks"], target: "production" },
+      })
+    ).status,
+  ).toBe(409);
+});
 describe("durable maintenance", () => {
   beforeEach(() => setupScenario("composer"));
   it.each(["survey", "dependencies"] as const)(

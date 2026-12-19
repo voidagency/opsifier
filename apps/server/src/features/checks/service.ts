@@ -351,10 +351,11 @@ export function checksDriver(get: Read): Driver {
     const doc = documentOf(d, r.project);
     const p = doc.profile;
     const manifest = doc.manifests.find((m) => m.id === r.input.branchId)?.manifest;
-    const fix = r.input.kind !== "post-deploy-checks";
+    const fix = r.input.kind === "security-fix-composer" || r.input.kind === "security-fix-node";
     const suite = fix && !!manifest?.playwright;
     const critical = fix && !!manifest?.critical;
-    const role = r.input.kind === "post-deploy-checks" ? "production" : "staging";
+    const role = r.input.kind === "custom" ? r.input.recipe?.target : fix ? "staging" : "production";
+    if (!role) return { state: "review" };
     const targets = p?.targets.filter((v) => v.role === role);
     if (targets?.length !== 1 || !targets[0]) return { state: "review" };
     const target = { projectName: r.project, serviceName: r.input.service };

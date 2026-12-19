@@ -13,8 +13,8 @@ import { getSetting, putSetting } from "../system/repo";
 import { githubKeyFor, lastPageOf, parseTokenExpiry } from "./github-keys";
 
 const KEYS = "/api/v1/settings/studio/github-keys";
-const TOKEN = "github_pat_11AAAAAAA0voidagency0token0kept0sealed";
-const OTHER = "github_pat_22BBBBBBB0a0new0token0for0voidagency";
+const TOKEN = "github_pat_11AAAAAAA0examplelabs0token0kept0sealed";
+const OTHER = "github_pat_22BBBBBBB0a0new0token0for0examplelabs";
 
 let context: TestContext;
 let cookie: string;
@@ -34,60 +34,60 @@ afterEach(async () => {
 
 describe("the Studio's GitHub keys", () => {
   it("keeps one token per owner, sealed, and never sends it back", async () => {
-    const added = await api<StudioGithubKey>(KEYS, "POST", { owner: "voidagency", token: TOKEN });
+    const added = await api<StudioGithubKey>(KEYS, "POST", { owner: "examplelabs", token: TOKEN });
     expect(added.status).toBe(201);
-    expect(added.body).toMatchObject({ owner: "voidagency", login: null, expiresAt: null });
+    expect(added.body).toMatchObject({ owner: "examplelabs", login: null, expiresAt: null });
     expect(JSON.stringify(added.body)).not.toContain(TOKEN);
     expect(JSON.stringify(getSetting(context.deps.db, "studio_github_keys"))).not.toContain(TOKEN);
 
-    const again = await api(KEYS, "POST", { owner: "VoidAgency", token: OTHER });
+    const again = await api(KEYS, "POST", { owner: "ExampleLabs", token: OTHER });
     expect(again.status).toBe(409);
     expect(apiErrorOf(again).code).toBe("studio_github_key_exists");
 
     const listed = await api<StudioGithubKeyList>(KEYS);
-    expect(listed.body.keys.map((key) => key.owner)).toEqual(["voidagency"]);
+    expect(listed.body.keys.map((key) => key.owner)).toEqual(["examplelabs"]);
     expect(JSON.stringify(listed.body)).not.toContain(TOKEN);
   });
 
   it("is chosen by the repository's owner, whatever its case", async () => {
-    await api(KEYS, "POST", { owner: "voidagency", token: TOKEN });
+    await api(KEYS, "POST", { owner: "examplelabs", token: TOKEN });
 
-    expect(githubKeyFor(context.deps, "VoidAgency/mcp-checkmate")).toBe(TOKEN);
-    expect(githubKeyFor(context.deps, "mehdinajeddine/cd-studio")).toBeNull();
+    expect(githubKeyFor(context.deps, "ExampleLabs/sample-app")).toBe(TOKEN);
+    expect(githubKeyFor(context.deps, "sample-contributor/sample-studio")).toBeNull();
   });
 
   it("takes a new token, and goes", async () => {
-    const { body: key } = await api<StudioGithubKey>(KEYS, "POST", { owner: "voidagency", token: TOKEN });
+    const { body: key } = await api<StudioGithubKey>(KEYS, "POST", { owner: "examplelabs", token: TOKEN });
 
     expect((await api(`${KEYS}/${key.id}`, "PUT", { token: OTHER })).status).toBe(200);
-    expect(githubKeyFor(context.deps, "voidagency/mcp-checkmate")).toBe(OTHER);
+    expect(githubKeyFor(context.deps, "examplelabs/sample-app")).toBe(OTHER);
 
     expect((await api(`${KEYS}/${key.id}`, "DELETE")).status).toBe(200);
-    expect(githubKeyFor(context.deps, "voidagency/mcp-checkmate")).toBeNull();
+    expect(githubKeyFor(context.deps, "examplelabs/sample-app")).toBeNull();
     expect((await api(`${KEYS}/${key.id}`, "DELETE")).status).toBe(404);
   });
 
   it("refuses what is not an owner's name or a token", async () => {
-    expect((await api(KEYS, "POST", { owner: "void agency", token: TOKEN })).status).toBe(400);
-    expect((await api(KEYS, "POST", { owner: "voidagency", token: "short" })).status).toBe(400);
-    expect((await api(KEYS, "POST", { owner: "voidagency", token: `${TOKEN} x` })).status).toBe(400);
+    expect((await api(KEYS, "POST", { owner: "example labs", token: TOKEN })).status).toBe(400);
+    expect((await api(KEYS, "POST", { owner: "examplelabs", token: "short" })).status).toBe(400);
+    expect((await api(KEYS, "POST", { owner: "examplelabs", token: `${TOKEN} x` })).status).toBe(400);
   });
 
   it("is for an administrator at a browser", async () => {
     const member = await signInMember(context.app, cookie, "designer@example.com", []);
     expect((await api(KEYS, "GET", undefined, member)).status).toBe(403);
-    expect((await api(KEYS, "POST", { owner: "voidagency", token: TOKEN }, member)).status).toBe(403);
+    expect((await api(KEYS, "POST", { owner: "examplelabs", token: TOKEN }, member)).status).toBe(403);
   });
 
   it("says what GitHub thinks of a token, and remembers it", async () => {
-    const { body: key } = await api<StudioGithubKey>(KEYS, "POST", { owner: "voidagency", token: TOKEN });
+    const { body: key } = await api<StudioGithubKey>(KEYS, "POST", { owner: "examplelabs", token: TOKEN });
     const fetched = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
       String(url).endsWith("/user")
-        ? new Response(JSON.stringify({ login: "mehdinajeddine" }), {
+        ? new Response(JSON.stringify({ login: "sample-contributor" }), {
             status: 200,
             headers: { "github-authentication-token-expiration": "2027-02-14 10:00:00 UTC" },
           })
-        : new Response(JSON.stringify([{ name: "mcp-checkmate" }]), {
+        : new Response(JSON.stringify([{ name: "sample-app" }]), {
             status: 200,
             headers: {
               link: '<https://api.github.com/organizations/1/repos?type=private&per_page=1&page=2>; rel="next", <https://api.github.com/organizations/1/repos?type=private&per_page=1&page=137>; rel="last"',
@@ -99,24 +99,24 @@ describe("the Studio's GitHub keys", () => {
 
     expect(checked.body).toEqual({
       ok: true,
-      login: "mehdinajeddine",
+      login: "sample-contributor",
       expiresAt: "2027-02-14T10:00:00.000Z",
       repositories: 137,
       message: null,
     });
-    expect(String(fetched.mock.calls[1]?.[0])).toContain("/orgs/voidagency/repos?type=private&per_page=1");
+    expect(String(fetched.mock.calls[1]?.[0])).toContain("/orgs/examplelabs/repos?type=private&per_page=1");
     const sent = new Headers(fetched.mock.calls[0]?.[1]?.headers);
     expect(sent.get("authorization")).toBe(`Bearer ${TOKEN}`);
     const listed = await api<StudioGithubKeyList>(KEYS);
     expect(listed.body.keys[0]).toMatchObject({
       valid: true,
-      login: "mehdinajeddine",
+      login: "sample-contributor",
       expiresAt: "2027-02-14T10:00:00.000Z",
     });
   });
 
   it("keeps what a check found off a token replaced meanwhile", async () => {
-    const { body: key } = await api<StudioGithubKey>(KEYS, "POST", { owner: "voidagency", token: TOKEN });
+    const { body: key } = await api<StudioGithubKey>(KEYS, "POST", { owner: "examplelabs", token: TOKEN });
     vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
       if (String(url).endsWith("/user")) {
         // An administrator gives the key a new token while GitHub answers about the old one.
@@ -133,7 +133,7 @@ describe("the Studio's GitHub keys", () => {
   });
 
   it("says GitHub refused a token", async () => {
-    const { body: key } = await api<StudioGithubKey>(KEYS, "POST", { owner: "voidagency", token: TOKEN });
+    const { body: key } = await api<StudioGithubKey>(KEYS, "POST", { owner: "examplelabs", token: TOKEN });
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 401 }));
 
     const checked = await api<StudioGithubKeyCheck>(`${KEYS}/${key.id}/check`, "POST");
@@ -147,12 +147,12 @@ describe("the Studio's GitHub keys", () => {
   });
 
   it("is not hidden or lost by an entry it cannot read", async () => {
-    await api(KEYS, "POST", { owner: "voidagency", token: TOKEN });
+    await api(KEYS, "POST", { owner: "examplelabs", token: TOKEN });
     const stored = getSetting(context.deps.db, "studio_github_keys") as unknown[];
     putSetting(context.deps.db, "studio_github_keys", [...stored, { broken: true }], new Date());
 
-    expect(githubKeyFor(context.deps, "voidagency/site")).toBe(TOKEN);
-    expect((await api(KEYS, "POST", { owner: "mehdinajeddine", token: OTHER })).status).toBe(201);
+    expect(githubKeyFor(context.deps, "examplelabs/site")).toBe(TOKEN);
+    expect((await api(KEYS, "POST", { owner: "sample-contributor", token: OTHER })).status).toBe(201);
     const after = getSetting(context.deps.db, "studio_github_keys") as unknown[];
     expect(after).toHaveLength(3);
     expect(after).toContainEqual({ broken: true });
@@ -161,7 +161,7 @@ describe("the Studio's GitHub keys", () => {
   it("changes nothing when what is stored is not a list of keys", async () => {
     putSetting(context.deps.db, "studio_github_keys", { not: "a list" }, new Date());
 
-    const refused = await api(KEYS, "POST", { owner: "voidagency", token: TOKEN });
+    const refused = await api(KEYS, "POST", { owner: "examplelabs", token: TOKEN });
 
     expect(refused.status).toBe(409);
     expect(apiErrorOf(refused).code).toBe("studio_github_keys_unreadable");

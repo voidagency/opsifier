@@ -17,8 +17,9 @@ export const dependencyRoot = z.strictObject({
 });
 export type DependencyRoot = z.infer<typeof dependencyRoot>;
 
+export const trackedGitProviders = ["github", "bitbucket", "gitlab"] as const;
 export const branchSpec = z.strictObject({
-  provider: z.enum(["github", "bitbucket"]),
+  provider: z.enum(trackedGitProviders),
   repository: z
     .string()
     .max(200)

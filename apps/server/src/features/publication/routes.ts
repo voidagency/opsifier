@@ -5,6 +5,7 @@ import {
   type PublicationState,
   projectPath,
   publicationGrant,
+  publicationProvider,
   publicationState,
 } from "@opsifier/contract";
 import { eq, inArray } from "drizzle-orm";
@@ -49,6 +50,7 @@ export function grant(d: AppDeps, project: string, body: GrantRequest, actorEmai
   const source = sourceOf(d, project, spec.sourceId);
   const end = Date.parse(spec.expiresAt);
   if (
+    !publicationProvider.safeParse(source.spec.provider).success ||
     (source.spec.provider === "github") !== (spec.kind === "github-installation") ||
     !!username !== (spec.kind === "bitbucket-account") ||
     end <= d.now() ||

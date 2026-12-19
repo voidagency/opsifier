@@ -188,6 +188,27 @@ const spec = branchSpec.parse({
   expiresAt: "2030-01-01T00:00:00.000Z",
 });
 describe("provider reads", () => {
+  it("encodes GitLab project, branch and file paths and refuses a malformed commit", async () => {
+    const source = branchSpec.parse({ ...spec, provider: "gitlab" });
+    const sha = "d".repeat(40);
+    const api = "https://gitlab.com/api/v4/projects/org%2Fsite/repository";
+    const urls: string[] = [];
+    await readBranch(source, null, new AbortController().signal, async (url, options) => {
+      expect(options?.redirect).toBe("error");
+      urls.push(String(url));
+      return urls.length === 1 ? Response.json({ commit: { id: sha } }) : new Response("{}");
+    });
+    expect(urls).toEqual([
+      api + "/branches/release%2Flive",
+      api + "/files/site%2Fcomposer.json/raw?ref=" + sha,
+      api + "/files/site%2Fcomposer.lock/raw?ref=" + sha,
+    ]);
+    await expect(
+      readBranch(source, null, new AbortController().signal, async () =>
+        Response.json({ commit: { id: "main" } }),
+      ),
+    ).rejects.toThrow();
+  });
   it.each(["github", "bitbucket"] as const)(
     "reads only the declared pair pinned to a single %s commit",
     async (provider) => {

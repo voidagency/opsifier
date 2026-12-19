@@ -32,9 +32,10 @@ export const grantRequest = publicationGrant.extend({
 });
 export type PublicationGrant = z.infer<typeof publicationGrant>;
 export type GrantRequest = z.infer<typeof grantRequest>;
+export const publicationProvider = z.enum(["github", "bitbucket"]);
 export const pullRecord = z.object({
   id: z.number().int().positive(),
-  provider: z.enum(["github", "bitbucket"]),
+  provider: publicationProvider,
   repository: z.string(),
   branch: z.string(),
   base: z.string(),

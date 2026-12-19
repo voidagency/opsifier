@@ -57,17 +57,17 @@ describe("toStudioEvents", () => {
           ...base("3"),
           kind: "ActionEvent",
           tool_name: "file_editor",
-          action: { command: "view", path: "/projects/cd-studio/src/components/Header.tsx" },
+          action: { command: "view", path: "/projects/sample-studio/src/components/Header.tsx" },
         },
         {
           ...base("4"),
           kind: "ActionEvent",
           tool_name: "browser_navigate",
-          action: { url: "http://cd-studio-preview" },
+          action: { url: "http://sample-studio-preview" },
         },
         { ...base("5"), kind: "ActionEvent", tool_name: "glob", action: {} },
       ],
-      "/projects/cd-studio",
+      "/projects/sample-studio",
     );
 
     expect(own).toMatchObject({ verb: "command", summary: "Builds the project", described: true });
@@ -80,7 +80,7 @@ describe("toStudioEvents", () => {
       detail: "ls src",
     });
     expect(read).toMatchObject({ verb: "read", described: false, detail: "src/components/Header.tsx" });
-    expect(browse).toMatchObject({ verb: "browse", detail: "http://cd-studio-preview" });
+    expect(browse).toMatchObject({ verb: "browse", detail: "http://sample-studio-preview" });
     expect(search).toMatchObject({ verb: "search", summary: "Searched the code", detail: null });
   });
 

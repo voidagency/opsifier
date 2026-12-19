@@ -15,12 +15,16 @@ const fix: StepKind[] = [
   "notify",
   "cleanup",
 ];
-const recipes: Record<ScenarioInput["kind"], StepKind[]> = {
+const recipes: Record<Exclude<ScenarioInput["kind"], "custom">, StepKind[]> = {
   "security-fix-composer": fix,
   "security-fix-node": fix,
   "post-deploy-checks": ["wait", "checks", "notify", "cleanup"],
 };
-export function plan(input: ScenarioInput) {
+export function plan(input: ScenarioInput): StepKind[] {
+  if (input.kind === "custom") {
+    if (!input.recipe) throw Error("Missing recipe.");
+    return [...input.recipe.steps, "notify", "cleanup"];
+  }
   return recipes[input.kind].filter((type) => {
     switch (type) {
       case "script":

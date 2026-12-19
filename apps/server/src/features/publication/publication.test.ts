@@ -299,6 +299,31 @@ describe("scoped publication", () => {
         roots: [{ directory: ".", manager: "npm" }],
         expiresAt,
       });
+      const readOnly = track(c.deps, "shop", {
+        provider: "gitlab",
+        repository,
+        branch: "main",
+        role: "production",
+        roots: [{ directory: ".", manager: "npm" }],
+        expiresAt,
+      });
+      for (const kind of ["github-installation", "bitbucket-repository", "bitbucket-account"]) {
+        const response = await call(c.app, path, {
+          cookie: admin,
+          method: "PUT",
+          origin: TEST_ORIGIN,
+          body: {
+            ...grant,
+            kind,
+            ...(kind === "bitbucket-account" ? { username: "sample" } : {}),
+            sourceId: readOnly.id,
+            credential: "fixture",
+            expiresAt,
+          },
+        });
+        expect(response.status).toBe(400);
+      }
+      expect(c.deps.db.select().from(publicationGrants).all()).toHaveLength(0);
       const give = (cookie: string) =>
         call(c.app, path, {
           cookie,

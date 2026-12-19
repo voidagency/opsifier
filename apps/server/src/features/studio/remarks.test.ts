@@ -34,7 +34,7 @@ const api = <T = unknown>(path: string, method = "GET", body?: unknown, as = coo
 
 const HOST = "preview.example.com";
 const OTHER_HOST = "other.example.com";
-const PREVIEW = "/projects/lovable/services/cd-studio-preview";
+const PREVIEW = "/projects/lovable/services/sample-studio-preview";
 const OTHER = "/projects/lovable/services/other-preview";
 const AGENT = {
   project: "lovable",
@@ -44,7 +44,7 @@ const AGENT = {
   projectsDir: null,
 };
 const ROUTES = () =>
-  readFileSync(join(context.deps.config.traefikDynamicDir, "lovable__cd-studio-preview.yaml"), "utf8");
+  readFileSync(join(context.deps.config.traefikDynamicDir, "lovable__sample-studio-preview.yaml"), "utf8");
 
 /** A request to the preview's own address, as the proxy passes it to the panel. */
 function onPreview<T = unknown>(
@@ -80,14 +80,16 @@ const remark = (text: string, path = "/comptes?remarks=1") => ({
 
 async function prepare(): Promise<void> {
   for (const [service, host] of [
-    ["cd-studio-preview", HOST],
+    ["sample-studio-preview", HOST],
     ["other-preview", OTHER_HOST],
   ] as const) {
     await api("/projects/lovable/services", "POST", { name: service });
     expect((await api(`/projects/lovable/services/${service}/domains`, "POST", { host })).status).toBe(201);
   }
   expect((await api("/settings/studio", "PUT", { enabled: true, agent: AGENT })).status).toBe(200);
-  expect((await api(`${PREVIEW}/studio`, "PUT", { workspaceDir: "/projects/cd-studio" })).status).toBe(200);
+  expect((await api(`${PREVIEW}/studio`, "PUT", { workspaceDir: "/projects/sample-studio" })).status).toBe(
+    200,
+  );
   expect((await api(`${OTHER}/studio`, "PUT", { workspaceDir: "/projects/other" })).status).toBe(200);
 }
 

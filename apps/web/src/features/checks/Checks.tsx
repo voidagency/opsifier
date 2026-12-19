@@ -85,7 +85,10 @@ export function Checks({ project }: { project: string }) {
               value={active?.id ?? ""}
               placeholder={t("publication.select")}
               onValueChange={setBranch}
-              options={sources.map((b) => ({ value: b.id, label: b.repository + " · " + b.branch }))}
+              options={sources.map((b) => ({
+                value: b.id,
+                label: [b.provider, b.repository, b.branch].join(" · "),
+              }))}
             />
           </Field>
           <Field label={t("checks.service")} hint={t("checks.serviceHint")}>

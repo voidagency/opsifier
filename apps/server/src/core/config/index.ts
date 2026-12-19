@@ -44,6 +44,18 @@ const list = z
 const envSchema = z.object({
   NODE_ENV: optional(z.enum(["development", "test", "production"]).default("development")),
   OPSIFIER_DATA_DIR: optional(z.string().optional()),
+  OPSIFIER_ADVISORY_SOURCES: optional(
+    z
+      .string()
+      .transform((v) => v.split(",").map((item) => item.trim()))
+      .pipe(
+        z
+          .array(z.string().regex(/^[a-z][a-z0-9-]{0,30}$/))
+          .max(8)
+          .refine((ids) => new Set(ids).size === ids.length, "Choose distinct advisory sources."),
+      )
+      .optional(),
+  ),
   OPSIFIER_HOST: optional(z.union([z.ipv4(), z.ipv6()]).optional()),
   OPSIFIER_PORT: optional(z.coerce.number().int().min(1).max(65535).optional()),
   OPSIFIER_DRIVER: optional(z.enum(["dockerode", "fake"]).optional()),
@@ -107,6 +119,7 @@ export interface Config {
   isProduction: boolean;
   version: string;
   dataDir: string;
+  advisorySources: readonly string[];
   databaseFile: string;
   secretKeyFile: string;
   /** Exists only while no user does. Holding its content is what proves a claim on the panel. */
@@ -267,6 +280,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     isProduction,
     version: values.OPSIFIER_VERSION ?? pkg.version,
     dataDir,
+    advisorySources: values.OPSIFIER_ADVISORY_SOURCES ?? [],
     databaseFile: join(dataDir, "opsifier.db"),
     secretKeyFile: join(dataDir, "secret.key"),
     setupTokenFile: join(dataDir, "setup-token"),

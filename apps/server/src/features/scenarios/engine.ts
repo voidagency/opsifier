@@ -49,6 +49,13 @@ export function policy(deps: AppDeps, project: string, input: ScenarioInput) {
     )
   )
     throw conflict("unknown_root", "Choose a declared package directory.");
+  const role = input.recipe?.target;
+  if (
+    role &&
+    (profile.targets.filter((t) => t.role === role).length !== 1 ||
+      (role === "production" && ["no_production", "on_site"].includes(profile.autonomy)))
+  )
+    throw conflict("invalid_target", "Choose a single permitted check target in the project profile.");
   const scope: unknown[] = [doc.profile, doc.updatedAt, manifest];
   if (input.publish) {
     const grant = deps.db

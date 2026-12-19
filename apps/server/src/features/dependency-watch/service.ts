@@ -22,6 +22,7 @@ import { atLeast, diffKeys, watchId, watchKey } from "../security-watch/keys";
 import { readWatchSettings } from "../security-watch/repo";
 import { requireProject } from "../services/service";
 import { matches } from "./audit";
+import { catalogFindings, sourceEnabled } from "./catalogs";
 import { auditPair } from "./runner";
 import { readBranch, readManifest } from "./source";
 
@@ -400,7 +401,9 @@ function save(
     checkedAt: checkedAt.toISOString(),
     databaseAt,
     added: changes.added.map((k) => current.get(k) as PackageFinding),
-    fixed: changes.removed.map((k) => old.get(k) as PackageFinding),
+    fixed: changes.removed
+      .map((k) => old.get(k) as PackageFinding)
+      .filter((f) => sourceEnabled(deps.config.advisorySources, f.advisory)),
     unchanged: changes.kept.length,
   };
   deps.db.transaction((tx) => {
@@ -471,6 +474,9 @@ export async function auditBranch(deps: AppDeps, project: string, id: string, ct
           inventory.push(...result.packages);
           findings.push(...result.findings);
         }
+        reason = "Could not evaluate the configured advisory catalogs. Check the files and version ranges.";
+        const extra = await catalogFindings(deps.config, inventory, signal);
+        for (const finding of extra) findings.push(finding);
         signal.throwIfAborted();
         if (Date.parse(source.spec.expiresAt) <= deps.now()) throw new Error("Expired");
         reason = "The audit could not be recorded.";

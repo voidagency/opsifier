@@ -85,6 +85,23 @@ export function Executions({ project }: { project: string }) {
               );
             }}
           >
+            <details>
+              <summary className="cursor-pointer">{t("runs.custom")}</summary>
+              <p className="my-2 text-muted">{t("runs.customHint")}</p>
+              <pre className="overflow-auto">
+                {JSON.stringify(
+                  {
+                    kind: "custom",
+                    key: "preview-1",
+                    service: "web",
+                    branchId: "replace-me",
+                    recipe: { name: "preview", steps: ["survey", "approval", "checks"], target: "staging" },
+                  },
+                  null,
+                  2,
+                )}
+              </pre>
+            </details>
             <Field label={t("runs.definition")} hint={t("runs.hint")}>
               <Textarea
                 mono
@@ -108,7 +125,8 @@ export function Executions({ project }: { project: string }) {
       {result.data.items.map((r) => (
         <details key={r.id} className="min-w-0 rounded-sm border p-3">
           <summary className="cursor-pointer break-words">
-            {t(`runs.${r.state}`)} · {r.input.kind} · {r.input.service} · {r.startedAt.slice(0, 16)}
+            {t(`runs.${r.state}`)} · {r.input.recipe?.name ?? r.input.kind} · {r.input.service} ·{" "}
+            {r.startedAt.slice(0, 16)}
           </summary>
           <div className="mt-3 grid gap-3">
             <code className="break-all">

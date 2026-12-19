@@ -7,18 +7,18 @@ import { folderName, parseRepository, previewName, readCloneResult } from "./pro
 describe("a GitHub repository given to the Studio", () => {
   it("is read from its address, its SSH address, or owner/name", () => {
     for (const input of [
-      "https://github.com/mehdinajeddine/un-mot-par-jour-landing",
-      "https://github.com/mehdinajeddine/un-mot-par-jour-landing.git",
-      "https://github.com/mehdinajeddine/un-mot-par-jour-landing/",
-      "git@github.com:mehdinajeddine/un-mot-par-jour-landing.git",
-      "github.com/mehdinajeddine/un-mot-par-jour-landing",
-      "  mehdinajeddine/un-mot-par-jour-landing ",
+      "https://github.com/sample-contributor/sample-landing",
+      "https://github.com/sample-contributor/sample-landing.git",
+      "https://github.com/sample-contributor/sample-landing/",
+      "git@github.com:sample-contributor/sample-landing.git",
+      "github.com/sample-contributor/sample-landing",
+      "  sample-contributor/sample-landing ",
     ]) {
       expect(parseRepository(input)).toEqual({
-        owner: "mehdinajeddine",
-        name: "un-mot-par-jour-landing",
-        slug: "mehdinajeddine/un-mot-par-jour-landing",
-        url: "https://github.com/mehdinajeddine/un-mot-par-jour-landing.git",
+        owner: "sample-contributor",
+        name: "sample-landing",
+        slug: "sample-contributor/sample-landing",
+        url: "https://github.com/sample-contributor/sample-landing.git",
       });
     }
   });
@@ -36,8 +36,8 @@ describe("a GitHub repository given to the Studio", () => {
   });
 
   it("gives its folder and its preview names that fit an address", () => {
-    expect(folderName(parseRepository("Owner/Un.Mot_Par--Jour"))).toBe("un-mot-par-jour");
-    expect(previewName("lovable", "un-mot-par-jour-landing")).toBe("un-mot-par-jour-landing-preview");
+    expect(folderName(parseRepository("Owner/One.New_App--Site"))).toBe("one-new-app-site");
+    expect(previewName("lovable", "sample-landing")).toBe("sample-landing-preview");
     const long = previewName("lovable", "a-very-long-repository-name-that-keeps-going-and-going-on");
     expect(`lovable-${long}`.length).toBeLessThanOrEqual(63);
     expect(long.endsWith("-preview")).toBe(true);

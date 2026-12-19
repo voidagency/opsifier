@@ -396,9 +396,14 @@ it("refuses ambiguous production and staging addresses for a service", async () 
   }
 });
 
-it.each([200, 503])(
-  "recovers post-deployment HTTP checks after a restart without replaying the request (%i)",
-  async (status) => {
+it.each([
+  { status: 200, custom: false },
+  { status: 503, custom: false },
+  { status: 200, custom: true },
+  { status: 503, custom: true },
+])(
+  "recovers HTTP checks without replay after restart (status $status, custom $custom)",
+  async ({ status, custom }) => {
     const c = await createTestContext();
     try {
       await scenarios.shutdown?.(c.deps);
@@ -420,7 +425,12 @@ it.each([200, 503])(
         c.deps,
         "shop",
         startScenario.parse({
-          kind: "post-deploy-checks",
+          ...(custom
+            ? {
+                kind: "custom",
+                recipe: { name: "public-site", steps: ["wait", "checks"], target: "production" },
+              }
+            : { kind: "post-deploy-checks" }),
           key: "after-deployment",
           service: input.service,
           branchId: input.branchId,

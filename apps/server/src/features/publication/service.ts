@@ -1,4 +1,4 @@
-import type { PublicationGrant, PullRecord } from "@opsifier/contract";
+import { type PublicationGrant, type PullRecord, publicationProvider } from "@opsifier/contract";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { AppDeps } from "../../core/context";
@@ -27,7 +27,10 @@ export const publish: Driver = async (d, r, step): Promise<Result> => {
   const row = find(),
     source = sourceOf(d, project, branchId);
   if (!row) return refuse;
-  const { provider, repository, branch: base } = source.spec;
+  const { repository, branch: base } = source.spec;
+  const host = publicationProvider.safeParse(source.spec.provider);
+  if (!host.success) return refuse;
+  const provider = host.data;
   const grant = row.spec;
   const branch =
     grant.prefixes[0]?.slice(0, -1) + "opsifier-" + hash(JSON.stringify([project, advisory])).slice(0, 20);

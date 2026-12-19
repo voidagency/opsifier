@@ -4,6 +4,10 @@ Opsifier is a self-hosted control panel. You install it on a Linux server with o
 
 This file is the contract every contributor builds against. Change it when a decision changes.
 
+## Community extensions
+
+[Community configuration](COMMUNITY.md) contains a tested organization setup. Tracked branches select a fixed-origin reader by the provider ID defined in the contract. Publication requires a separately supported provider and an explicit grant. Audit results include operator-supplied local catalogs only after native checks succeed. Each catalog is bounded and validated before committing the new inventory. Custom scenarios persist an ordered subset of read-only steps with the same profile, approval and recovery rules as built-in executions. Project data cannot register executable code or new network endpoints for these extensions.
+
 ## Principles
 
 1. **One container, one SQLite file.** No external database or queue.

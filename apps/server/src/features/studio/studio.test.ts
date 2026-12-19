@@ -30,7 +30,7 @@ let cookie: string;
 const api = <T = unknown>(path: string, method = "GET", body?: unknown, as = cookie) =>
   call<T>(context.app, `/api/v1${path}`, { method, body, cookie: as, origin: TEST_ORIGIN });
 
-const PREVIEW = "/projects/lovable/services/cd-studio-preview";
+const PREVIEW = "/projects/lovable/services/sample-studio-preview";
 const AGENT = {
   project: "lovable",
   service: "openhands",
@@ -242,7 +242,8 @@ async function deployAgent(): Promise<void> {
 
 const enable = (agent: typeof AGENT | null = AGENT, enabled = true) =>
   api<StudioSettings>("/settings/studio", "PUT", { enabled, agent });
-const link = () => api<StudioAppDetail>(`${PREVIEW}/studio`, "PUT", { workspaceDir: "/projects/cd-studio" });
+const link = () =>
+  api<StudioAppDetail>(`${PREVIEW}/studio`, "PUT", { workspaceDir: "/projects/sample-studio" });
 
 /** Waits until no Action is queued or running. */
 async function settle(): Promise<void> {
@@ -268,7 +269,7 @@ beforeEach(async () => {
   cookie = await setupAdmin(context.app);
   await api("/projects", "POST", { name: "lovable" });
   await api("/projects/lovable/services", "POST", { name: "openhands" });
-  await api("/projects/lovable/services", "POST", { name: "cd-studio-preview" });
+  await api("/projects/lovable/services", "POST", { name: "sample-studio-preview" });
 });
 
 afterEach(async () => {
@@ -340,8 +341,8 @@ describe("the Studio's projects", () => {
     expect(linked.status).toBe(200);
     expect(linked.body).toMatchObject({
       project: "lovable",
-      service: "cd-studio-preview",
-      workspaceDir: "/projects/cd-studio",
+      service: "sample-studio-preview",
+      workspaceDir: "/projects/sample-studio",
       lastConversation: null,
       conversations: [],
     });
@@ -349,7 +350,7 @@ describe("the Studio's projects", () => {
     expect(overview.body.enabled).toBe(true);
     expect(overview.body.agentConfigured).toBe(true);
     expect(overview.body.apps.map((app) => [app.service, app.previewStatus])).toEqual([
-      ["cd-studio-preview", "undeployed"],
+      ["sample-studio-preview", "undeployed"],
     ]);
   });
 
@@ -360,7 +361,7 @@ describe("the Studio's projects", () => {
     await link();
     await start("Bonjour");
 
-    await run(PREVIEW, "DELETE", { confirm: "cd-studio-preview" });
+    await run(PREVIEW, "DELETE", { confirm: "sample-studio-preview" });
 
     expect((await api<StudioOverview>("/studio")).body.apps).toEqual([]);
     expect((await api(`${PREVIEW}/studio`)).status).toBe(404);
@@ -371,7 +372,7 @@ describe("the Studio's projects", () => {
 
     expect((await api(`${PREVIEW}/studio`, "DELETE")).body).toEqual({
       project: "lovable",
-      service: "cd-studio-preview",
+      service: "sample-studio-preview",
     });
     expect((await api(`${PREVIEW}/studio`)).status).toBe(404);
     expect((await api(PREVIEW)).status).toBe(200);
@@ -392,8 +393,8 @@ describe("the Studio's projects", () => {
 });
 
 describe("adding a project to the Studio", () => {
-  const REPOSITORY = "https://github.com/mehdinajeddine/un-mot-par-jour-landing";
-  const ADDED = "/projects/lovable/services/un-mot-par-jour-landing-preview";
+  const REPOSITORY = "https://github.com/sample-contributor/sample-landing";
+  const ADDED = "/projects/lovable/services/sample-landing-preview";
   type Clone = Record<string, unknown>;
 
   /** Plays the copy script in the agent server's container: what it is sent, and what it answers. */
@@ -448,8 +449,8 @@ describe("adding a project to the Studio", () => {
     expect(added.status).toBe(201);
     expect(added.body).toMatchObject({
       project: "lovable",
-      service: "un-mot-par-jour-landing-preview",
-      workspaceDir: "/projects/un-mot-par-jour-landing",
+      service: "sample-landing-preview",
+      workspaceDir: "/projects/sample-landing",
       conversations: [],
     });
     // The token stays in the agent server: the panel names the secret and never sees its value.
@@ -458,8 +459,8 @@ describe("adding a project to the Studio", () => {
         agentUrl: AGENT.url,
         keyFile: AGENT.keyFile,
         secret: "GITHUB_TOKEN",
-        url: "https://github.com/mehdinajeddine/un-mot-par-jour-landing.git",
-        dir: "/projects/un-mot-par-jour-landing",
+        url: "https://github.com/sample-contributor/sample-landing.git",
+        dir: "/projects/sample-landing",
       },
     ]);
     const settings = await api<{ source: { type: string; dockerfile?: string } | null }>(`${ADDED}/source`);
@@ -470,12 +471,12 @@ describe("adding a project to the Studio", () => {
     expect(storage.body.mounts).toEqual([
       expect.objectContaining({
         type: "bind",
-        hostPath: "/srv/studio/un-mot-par-jour-landing",
+        hostPath: "/srv/studio/sample-landing",
         mountPath: "/app",
       }),
     ]);
     const overview = await api<StudioOverview>("/studio");
-    expect(overview.body.apps.map((app) => app.service)).toContain("un-mot-par-jour-landing-preview");
+    expect(overview.body.apps.map((app) => app.service)).toContain("sample-landing-preview");
     const actions = await api<ActionPage>("/actions?limit=30");
     expect(actions.body.items.some((action) => action.type === "studio.add-project")).toBe(true);
   });
@@ -484,10 +485,10 @@ describe("adding a project to the Studio", () => {
     await prepare();
     const inputs = installFakeClone(copied);
 
-    const added = await add({ repository: "mehdinajeddine/un-mot-par-jour-landing", branch: "design" });
+    const added = await add({ repository: "sample-contributor/sample-landing", branch: "design" });
 
     expect(added.status).toBe(201);
-    expect(inputs[0]).toMatchObject({ branch: "design", dir: "/projects/un-mot-par-jour-landing" });
+    expect(inputs[0]).toMatchObject({ branch: "design", dir: "/projects/sample-landing" });
   });
 
   it("says what to do when the agent server's GitHub token does not reach the repository", async () => {
@@ -503,7 +504,7 @@ describe("adding a project to the Studio", () => {
 
     expect(refused.status).toBe(422);
     expect(apiErrorOf(refused).code).toBe("studio_repository_unreachable");
-    expect(apiErrorOf(refused).message).toContain("mehdinajeddine/un-mot-par-jour-landing");
+    expect(apiErrorOf(refused).message).toContain("sample-contributor/sample-landing");
     expect((await api(ADDED)).status).toBe(404);
   });
 
@@ -538,7 +539,7 @@ describe("adding a project to the Studio", () => {
     expect(invalid.status).toBe(400);
     expect(apiErrorOf(invalid).code).toBe("studio_repository_invalid");
 
-    await api("/projects/lovable/services", "POST", { name: "un-mot-par-jour-landing-preview" });
+    await api("/projects/lovable/services", "POST", { name: "sample-landing-preview" });
     const taken = await add({ repository: REPOSITORY });
     expect(taken.status).toBe(409);
     expect(apiErrorOf(taken).code).toBe("studio_project_exists");
@@ -581,7 +582,7 @@ describe("a Studio project shared with a designer", () => {
     expect(shared.body.members.map((member) => member.email)).toEqual([DESIGNER]);
 
     const overview = await api<StudioOverview>("/studio", "GET", undefined, as);
-    expect(overview.body.apps.map((app) => app.service)).toEqual(["cd-studio-preview"]);
+    expect(overview.body.apps.map((app) => app.service)).toEqual(["sample-studio-preview"]);
     expect(overview.body.canAddProjects).toBe(false);
     expect((await api(`${PREVIEW}/studio`, "GET", undefined, as)).status).toBe(200);
     const started = await api<StudioConversation>(
@@ -649,7 +650,7 @@ describe("a Studio preview behind the panel's sign-in", () => {
   const HOST = "preview.example.com";
   const CHECK = "/api/proxy-pages/studio-signin";
   const ROUTES = () =>
-    readFileSync(join(context.deps.config.traefikDynamicDir, "lovable__cd-studio-preview.yaml"), "utf8");
+    readFileSync(join(context.deps.config.traefikDynamicDir, "lovable__sample-studio-preview.yaml"), "utf8");
 
   async function prepare(): Promise<{ designer: string; stranger: string }> {
     const domain = await api(`${PREVIEW}/domains`, "POST", { host: HOST });
@@ -766,7 +767,7 @@ describe("a Studio preview behind the panel's sign-in", () => {
       }
     };
 
-    const removed = await api(`${PREVIEW}/studio/remove`, "POST", { confirm: "cd-studio" });
+    const removed = await api(`${PREVIEW}/studio/remove`, "POST", { confirm: "sample-studio" });
     expect(removed.status).toBe(202);
     // Gone, or still behind the sign-in, which lets nobody in once the project is out of the Studio.
     const meanwhile = routesNow();
@@ -781,7 +782,7 @@ describe("a Studio preview behind the panel's sign-in", () => {
   it("gives a site the Studio did not make its routes back, without the sign-in", async () => {
     await prepare();
 
-    expect((await api(`${PREVIEW}/studio/remove`, "POST", { confirm: "cd-studio" })).status).toBe(202);
+    expect((await api(`${PREVIEW}/studio/remove`, "POST", { confirm: "sample-studio" })).status).toBe(202);
     await settle();
 
     expect((await api(PREVIEW)).status).toBe(200);
@@ -834,7 +835,7 @@ describe("a Studio conversation", () => {
     const conversation = agent.conversations.get(started.body.id);
     expect(conversation?.started).toMatchObject({
       agent_profile_id: "profile-1",
-      workspace: { working_dir: "/projects/cd-studio", kind: "LocalWorkspace" },
+      workspace: { working_dir: "/projects/sample-studio", kind: "LocalWorkspace" },
       initial_message: {
         role: "user",
         run: true,
@@ -855,9 +856,9 @@ describe("a Studio conversation", () => {
     const additions = conversation?.started.agent_launch_additions as Record<string, string> | undefined;
     const told = additions?.system_message_suffix_append ?? "";
     expect(told).toContain("Opsifier Studio");
-    expect(told).toContain("The project is your working directory, /projects/cd-studio.");
+    expect(told).toContain("The project is your working directory, /projects/sample-studio.");
     // The agent server is in the preview's project: it reaches the preview by the service's name.
-    expect(told).toContain("From your container, the preview answers at http://cd-studio-preview.");
+    expect(told).toContain("From your container, the preview answers at http://sample-studio-preview.");
     expect(told).toMatch(/The user sees it at https?:\/\/\S+/);
     expect(told).toContain("GITHUB_TOKEN=$GITHUB_TOKEN git push");
     const detail = await api<StudioAppDetail>(`${PREVIEW}/studio`);
@@ -946,7 +947,7 @@ describe("a Studio conversation", () => {
       actionEvent("file_editor", {
         kind: "FileEditorAction",
         command: "str_replace",
-        path: "/projects/cd-studio/src/routes/index.tsx",
+        path: "/projects/sample-studio/src/routes/index.tsx",
       }),
     );
     conversation.title = "Titre de la page d'accueil";

@@ -112,6 +112,7 @@ A server only calls home if you ask for an address. That is the request, then a 
 
 The guides below are also published, with search, at [opsifier.com/docs](https://opsifier.com/docs/).
 
+- [Configure maintenance for your organization](docs/COMMUNITY.md) with your own repository, policies, scenarios and advisories.
 - [Install on a server](docs/INSTALL.md): requirements, the installer and its options, and the first steps after it.
 - [Deploy your first app](docs/FIRST-APP.md): a project, an app from an image or a repository, its domain, and going back to an earlier version.
 - [Run a database](docs/DATABASES.md): Postgres, MySQL, MariaDB, MongoDB and Redis, their credentials, a public port and new versions.
