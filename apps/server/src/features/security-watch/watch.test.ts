@@ -691,7 +691,23 @@ describe("surveys", () => {
     }
   });
 
+  it("does not repeat a failed manual survey inside the same window", async () => {
+    await advanceTo(1, 5);
+    await deployedProject("shop", [A]);
+    failing.add("shop");
+    const manual = await api<StartedWatchSurvey>("/projects/shop/security/surveys", "POST");
+    expect((await waitForAction(manual.body.action.id)).status).toBe("failed");
+    await advanceTo(1, 30);
+    const scheduler = startScheduler();
+    await scheduler.tick();
+    expect(runningSurveys(context.deps.db)).toEqual([]);
+    expect(latestSurveys(context.deps.db).get("shop")?.id).toBe(manual.body.survey.id);
+    expect(sent.filter((event) => event.name === "scanFailed")).toEqual([]);
+  });
+
   it("say what failed, and alert only on what nobody watched", async () => {
+    // A manual run inside today's window would already count as the scheduled pass.
+    await advanceTo(0, 30);
     await deployedProject("shop", [A]);
     failing.add("shop");
     const manual = await api<StartedWatchSurvey>("/projects/shop/security/surveys", "POST");

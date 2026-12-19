@@ -426,7 +426,7 @@ describe("Drupal core", () => {
             "composer.lock",
             lock(mode === "misaligned" ? "10.6.23" : "10.6.24", mode === "unrelated" ? "1.0.1" : "1.0.0"),
           );
-          const next = JSON.parse(shell.files.get("composer.lock")!);
+          const next = JSON.parse(shell.files.get("composer.lock") ?? "null");
           next.packages[1].require = {
             "symfony/http-kernel": mode === "symfony mismatch" ? "~v7.1.0" : "~v6.4.2",
           };
