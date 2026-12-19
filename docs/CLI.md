@@ -654,3 +654,7 @@ With an administrator session use `opsifier events list <project>`, `opsifier ev
 Use `opsifier readiness preview shop --json` with an administrator session to examine operator metadata without extracting data. Missing or ambiguous metadata blocks the plan. A preview grants no permission to copy.
 
 See [Maintenance evidence](READINESS.md) for the trusted input files, runtime checks, evidence IDs and invalidation.
+
+A successful `preview` exits 0 even when `preparation.state` is `blocked`. Read `preparation.reason`, `prerequisite`, `role` and `nextAction`. A `review` state allows human review only. The preview always has `preparation.authorized=false`. For older servers inspect `preview.blockers` and never infer authorization from an empty list.
+
+`opsifier readiness evaluate shop missing --json` records a decision. Exit 1 preserves the JSON report on stdout for a failed, unknown or invalidated result. Exit 0 satisfies only the evaluated criterion. Inspect `decisions[0]`, including its expiry and latest invalidation. For log criteria use `values.events` and `values.requests` for the selected count and population. Older HTTP reports may have only `values.errors` for 5xx. See the [local examples and expected results](READINESS.md#reproduce-without-a-server).

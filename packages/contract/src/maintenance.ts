@@ -71,7 +71,18 @@ export const stagingRun = z.object({
   ),
 });
 export type StagingRun = z.infer<typeof stagingRun>;
+// Outside the signed-off plan so diagnostics never change its binding or enter connector messages.
+export const preparation = z.object({
+  state: z.enum(["blocked", "review"]),
+  authorized: z.literal(false),
+  reason: maintenanceRef,
+  prerequisite: maintenanceRef,
+  role: z.enum(["server_operator", "administrator"]),
+  nextAction: maintenanceRef,
+});
+export type Preparation = z.infer<typeof preparation>;
 export const maintenanceReport = z.object({
+  preparation: preparation.optional(),
   preview: copyPreview,
   copies: z.array(stagingRun),
   rules: z.array(maintenanceRef),

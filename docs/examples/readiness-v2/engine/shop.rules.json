@@ -1,0 +1,29 @@
+{
+  "projectCreatedAt": "2026-12-01T00:00:00.000Z",
+  "rules": [
+    {
+      "id": "stage-db",
+      "kind": "engine",
+      "ruleVersion": "v1",
+      "family": "mysql",
+      "minimum": "8.0.0",
+      "source": "stage-primary",
+      "target": "stage-web",
+      "environment": "staging",
+      "revision": "r1",
+      "maxAgeSeconds": 600
+    },
+    {
+      "id": "live-db",
+      "kind": "engine",
+      "ruleVersion": "v1",
+      "family": "mysql",
+      "minimum": "8.0.0",
+      "source": "primary",
+      "target": "live-web",
+      "environment": "production",
+      "revision": "r1",
+      "maxAgeSeconds": 600
+    }
+  ]
+}

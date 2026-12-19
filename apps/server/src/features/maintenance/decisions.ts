@@ -5,7 +5,7 @@ import type { AppDeps } from "../../core/context";
 import { maintenanceRecords as records } from "../../core/db/schema";
 import { conflict } from "../../core/errors";
 import { requireProject } from "../services/service";
-import { evaluateWindow, logRule, logSample } from "./logs";
+import { evaluateWindow, logRule, logSample, validLogRule, windowValues } from "./logs";
 import { attestation, digest, version } from "./preview";
 
 const binding = { source: ref, target: ref, environment: z.enum(["production", "staging"]), revision: ref };
@@ -13,11 +13,7 @@ const common = { ...binding, id: ref, ruleVersion: ref, maxAgeSeconds: z.number(
 const engineRule = z.strictObject({ ...common, kind: z.literal("engine"), family: ref, minimum: version });
 const ruleSchema = z
   .discriminatedUnion("kind", [engineRule, logRule.extend(common)])
-  .refine(
-    (r) =>
-      !["rules", "preview", "order"].includes(r.id) &&
-      (r.kind !== "logs" || (r.metric === "errorRate") === (r.thresholdBps !== undefined)),
-  );
+  .refine((r) => !["rules", "preview", "order"].includes(r.id) && (r.kind !== "logs" || validLogRule(r)));
 const config = z.strictObject({
   projectCreatedAt: z.iso.datetime(),
   rules: z
@@ -27,7 +23,12 @@ const config = z.strictObject({
 });
 const measured = { ...binding, observedAt: z.iso.datetime() };
 const logs = z.strictObject({ ...measured, ...logSample });
-const engine = z.strictObject({ ...measured, family: ref, version });
+const engine = z.strictObject({
+  ...measured,
+  family: ref,
+  version,
+  activeConnections: z.number().int().nonnegative().optional(),
+});
 export function rules(d: AppDeps, project: string) {
   const doc = attestation(d, project, "rules", config);
   return doc?.projectCreatedAt === requireProject(d, project).createdAt.toISOString() ? doc.rules : [];
@@ -57,7 +58,7 @@ export function assess(d: AppDeps, project: string, key: string): Decision {
   const expires = Math.min(time, end) + rule.maxAgeSeconds * 1000;
   let verdict: Decision["verdict"] = "unknown",
     reason = "missing_observation";
-  const values: Decision["values"] = {};
+  const values: Decision["values"] = rule.kind === "logs" ? windowValues(rule) : {};
   if (sample) {
     if (
       !Object.keys(binding).every(
@@ -80,6 +81,12 @@ export function assess(d: AppDeps, project: string, key: string): Decision {
         reason = result.reason;
         Object.assign(values, result.values);
       }
+    } else if (
+      "version" in sample &&
+      sample.activeConnections !== undefined &&
+      sample.activeConnections !== 1
+    ) {
+      reason = "ambiguous_source";
     } else if (rule.kind === "engine" && "version" in sample) {
       Object.assign(values, {
         family: sample.family,

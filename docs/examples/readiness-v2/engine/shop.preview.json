@@ -1,0 +1,36 @@
+{
+  "projectCreatedAt": "2026-12-01T00:00:00.000Z",
+  "revision": "r1",
+  "connection": "live-web",
+  "policy": "sample-v1",
+  "exclusions": ["sessions", "media"],
+  "observedAt": "2026-12-19T10:00:00.000Z",
+  "expiresAt": "2026-12-19T11:00:00.000Z",
+  "sources": [
+    {
+      "id": "primary",
+      "active": true,
+      "readOnly": true,
+      "family": "mysql",
+      "version": "5.7.39",
+      "estimatedBytes": 4096
+    },
+    {
+      "id": "archive",
+      "active": false,
+      "readOnly": true,
+      "family": "mysql",
+      "version": "8.0.35",
+      "estimatedBytes": 2048
+    }
+  ],
+  "target": {
+    "id": "new-staging",
+    "environment": "staging",
+    "fresh": true,
+    "isolated": true,
+    "availableBytes": 40960
+  },
+  "loadAcceptable": true,
+  "sanitizationAvailable": true
+}

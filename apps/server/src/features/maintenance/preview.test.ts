@@ -11,11 +11,19 @@ it("previews only operator metadata and never schedules work even on replay", as
     const first = await preview();
     expect(first).toMatchObject({ source: "primary", target: "new-staging", blockers: [] });
     expect(await preview()).toEqual(first);
+    expect(maintenanceReport.parse((await request({ op: "preview" })).body).preparation).toMatchObject({
+      state: "blocked",
+      authorized: false,
+      reason: "engine_rule_unavailable",
+    });
     expect((await request({ op: "preview", deploy: true })).status).toBe(400);
     const member = await signInMember(c.app, admin, "operator@example.org", [
       { project: "shop", role: "maintainer" },
     ]);
     expect((await request({ op: "preview" }, member)).status).toBe(403);
+    const denied = await request({ op: "evaluate", rule: "missing" }, member);
+    expect(denied.status).toBe(403);
+    expect(JSON.stringify(denied.body)).not.toContain("primary");
     write("preview", { ...meta, sources: meta.sources.map((s) => ({ ...s, active: true })) });
     expect(await preview()).toMatchObject({
       source: null,

@@ -166,7 +166,13 @@ it.each(["recover", "refuse", "egress", "cancel", "markers"])(
       };
       write("order", { ...order, actor: "wrong" });
       expect((await request(input)).status).toBe(409);
+      write("order", { ...order, requestedBy: preview.actor });
+      expect((await request(input)).status).toBe(409);
       write("order", order);
+      const reviewed = maintenanceReport.parse((await request({ op: "preview" })).body);
+      expect(reviewed.preparation).toMatchObject({ state: "review", authorized: false });
+      expect(reviewed.copies).toEqual([]);
+      expect((await request({ ...input, plan: "0".repeat(64) })).status).toBe(409);
       retire(c.deps);
       expect(opens).toBe(0);
       const run = async (body: unknown) => {

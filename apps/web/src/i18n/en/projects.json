@@ -36,8 +36,15 @@
   "maintenance": {
     "coverage": "Coverage {{covered}}/{{expected}} · Rejected {{rejected}}",
     "gap": "First gap at {{at}}",
-    "rate": "{{errors}} errors in {{requests}} requests ({{percent}}%)",
+    "rate": "{{matched}} of {{requests}} ({{percent}}%)",
+    "perDay": " per day",
+    "matches": "Matches {{matched}}/{{total}}",
+    "queryable": "Queryable {{available}}/{{total}}",
+    "unavailable": "First unavailable interval at {{at}}",
+    "receipts": "Receipts {{received}}/{{crossed}} crossings",
+    "peak": "Daily maximum {{peak}}",
     "reasons": {
+      "engine_rule_unavailable": "Ask the server operator to configure a matching production engine rule.",
       "metadata_unavailable": "Ask the operator for current project metadata.",
       "invalid_window": "Refresh the inventory and check its expiry.",
       "ambiguous_source": "Identify exactly one active database.",

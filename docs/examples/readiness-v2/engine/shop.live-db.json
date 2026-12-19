@@ -1,0 +1,10 @@
+{
+  "source": "primary",
+  "target": "live-web",
+  "environment": "production",
+  "revision": "r1",
+  "observedAt": "2026-12-19T10:00:00.000Z",
+  "family": "mysql",
+  "version": "5.7.39",
+  "activeConnections": 1
+}

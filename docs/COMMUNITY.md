@@ -178,3 +178,7 @@ The panel and CLI run independently of the mobile build. To distribute a fork of
 ## Contribute another provider
 
 Add a provider ID to `trackedGitProviders` in [the contract](../packages/contract/src/dependency-watch.ts) and implement its entry in [the reader registry](../apps/server/src/features/dependency-watch/providers.ts). Use a fixed API origin and validate the response commit. Keep redirects, time limits, read grants and byte limits in the shared reader. Test branch and file encoding, rejected commits, expired access and refusal of publication. The write allowlist is separate. Record the API change following [the API change process](API.md#changes) and update the provider table and both translations.
+
+## Configure maintenance evidence
+
+The [readiness guide](READINESS.md) includes separate synthetic examples for [log rules](examples/readiness-v2/shop.rules.json) and [active connections](examples/readiness-v2/engine/shop.rules.json). Each organization owns its source inventory, versioned predicates, collector and receiver evidence. Register only local, reviewed predicates. Keep executable code and credentials outside the panel inputs. A project profile can require decisions but cannot install its own producer.

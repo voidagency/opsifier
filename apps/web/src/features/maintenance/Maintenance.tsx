@@ -8,6 +8,11 @@ export function Maintenance({ project }: { project: string }) {
   const [report, setReport] = useState<MaintenanceReport>();
   const [order, setOrder] = useState("");
   const [busy, setBusy] = useState(false);
+  const blockers = report?.preview.blockers.length
+    ? report.preview.blockers
+    : report?.preparation?.state === "blocked"
+      ? [report.preparation.reason]
+      : [];
   async function send(body: MaintenanceRequest) {
     setBusy(true);
     try {
@@ -26,10 +31,10 @@ export function Maintenance({ project }: { project: string }) {
       </Button>
       {report && (
         <>
-          <p>{report.preview.blockers.length ? t("maintenance.blocked") : t("maintenance.review")}</p>
-          {report.preview.blockers.length > 0 && (
+          <p>{blockers.length ? t("maintenance.blocked") : t("maintenance.review")}</p>
+          {blockers.length > 0 && (
             <ul className="list-disc pl-5">
-              {report.preview.blockers.map((reason) => (
+              {blockers.map((reason) => (
                 <li key={reason}>{t("maintenance.reasons." + reason, { defaultValue: reason })}</li>
               ))}
             </ul>
@@ -41,7 +46,7 @@ export function Maintenance({ project }: { project: string }) {
               </Button>
             ))}
           </div>
-          {!report.preview.blockers.length && (
+          {!blockers.length && (
             <div className="grid gap-2">
               <label htmlFor="staging-order">
                 {t("maintenance.order")}
@@ -96,6 +101,23 @@ export function Maintenance({ project }: { project: string }) {
                 <summary className="cursor-pointer break-words">
                   {row.rule} · {row.target} · {t("maintenance.recorded")} {row.recordedAt} ·{" "}
                   {invalid ? t("maintenance.invalid") : row.verdict} · {row.reason}
+                  {row.kind === "logs" && row.values.zone && (
+                    <span className="block">
+                      {row.values.from} – {row.values.to} · {row.values.zone} · {row.values.metric} ·{" "}
+                      {row.values.filter}
+                      {row.values.event !== undefined && " · " + row.values.event}
+                      {row.values.threshold !== undefined &&
+                        " " +
+                          row.values.operator +
+                          " " +
+                          row.values.threshold +
+                          (row.values.unit === "percent"
+                            ? "%"
+                            : row.values.unit === "per_day"
+                              ? t("maintenance.perDay")
+                              : "")}
+                    </span>
+                  )}
                   {row.kind === "logs" && row.values.expected !== undefined && (
                     <span className="block">
                       {t("maintenance.coverage", {
@@ -104,10 +126,34 @@ export function Maintenance({ project }: { project: string }) {
                         rejected: row.values.rejected,
                       })}
                       {row.values.firstGap && " · " + t("maintenance.gap", { at: row.values.firstGap })}
+                      {row.values.events !== undefined &&
+                        !row.values.percent &&
+                        row.values.event !== undefined &&
+                        " · " +
+                          t("maintenance.matches", {
+                            matched: row.values.events,
+                            total: row.values.requests,
+                          })}
+                      {row.values.queryable !== undefined &&
+                        " · " +
+                          t("maintenance.queryable", {
+                            available: row.values.queryable,
+                            total: row.values.expected,
+                          })}
+                      {row.values.firstUnavailable &&
+                        " · " + t("maintenance.unavailable", { at: row.values.firstUnavailable })}
+                      {row.values.crossings !== undefined &&
+                        " · " +
+                          t("maintenance.receipts", {
+                            received: row.values.receipts,
+                            crossed: row.values.crossings,
+                          })}
+                      {row.values.maxDaily !== undefined &&
+                        " · " + t("maintenance.peak", { peak: row.values.maxDaily })}
                       {row.values.percent &&
                         " · " +
                           t("maintenance.rate", {
-                            errors: row.values.errors,
+                            matched: row.values.events ?? row.values.errors,
                             requests: row.values.requests,
                             percent: row.values.percent,
                           })}

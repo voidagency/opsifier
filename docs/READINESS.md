@@ -228,3 +228,96 @@ Use distinct rules for `absence` (zero matching hits over seven days) and `depth
 Run [aggregateBucket](../apps/server/src/features/maintenance/log-source.ts) on the source. Supply an immutable inventory of rotation IDs and half-open record positions for each bucket, a local iterable of records and a reviewed filter function matching the configured version. The producer is responsible for rotation inventory, continuity monitoring, time zone conversion, filter selection and atomic publication. Fail closed if a rotation may be missing. Do not delete logs. The panel has no access to the raw records.
 
 The bundled reader accepts JSON records with UTC `at` and integer HTTP `status`. It counts included 5xx responses and signature matches selected by the filter. Limit each bucket to 100,000 records and each file to 1,024 buckets within the size limit above. Retry by rereading the same immutable inventory. Identical positions with the same content count once. Distinct positions count separately even with identical text. Conflicting replays prevent certification. Export only the returned bucket and approved metadata. Never send line text, paths, raw signatures, client identifiers or rotation names to the panel.
+
+## Versioned log criteria
+
+The [synthetic configuration](examples/readiness-v2/shop.rules.json) uses UTC test dates. Run it in the local test harness. For a field deployment replace the dates, project creation time, source and target references and revision. Keep the interval within 1,024 buckets. Give each rule a distinct ID, version its predicates and increment `ruleVersion` whenever the population, event or policy changes.
+
+Use [collectWindow](../apps/server/src/features/maintenance/log-source.ts) inside the source perimeter. Give it one approved rule, a local registry of population and signature predicates for that source, certified intervals, the observation time and optionally the incident state. See the [runnable collector example](../apps/server/src/features/maintenance/criteria.test.ts). Each interval has the original rotation identities and ordinal ranges, local lines, and any required retention or delivery evidence. Never calculate completeness from the first and last lines. Certify an idle interval using an inventory span with equal first and end positions. If the inventory is unavailable, omit the interval or supply an empty inventory. Revoke the observation on collection failure. Never hot-load code from a rule file.
+
+- `filter` selects the admissible population. `event` selects an exact numeric status such as 404, 301 or 500, the string `"5xx"` or an object such as `{"signature":"timeout-v2"}`. The signature is a local predicate reference. Use `application-json-v1` for application records with an `at` timestamp and no HTTP requirement. Malformed or indeterminate records must cause the predicate to throw. Exclude a record only when it is known to be outside the population.
+- Publish only the result of `collectWindow` as `shop.<id>.json`. The sample echoes the existing binding, window and rule version plus `ruleId`, the selector and the applicable `thresholdBps` or `limit`. Each bucket counts included records as `requests`, HTTP 5xx responses as `errors` and selected matches as `hits`. Application records carry no invented status. Read `values.events` for the selected count in the decision. Legacy HTTP rate rules without a selector continue to use `errors`. Existing absence rules still use the original filter's `hits`.
+- Rates use the **sum of events divided by the sum of admissible records**. A strict limit compares integers before rounding. A zero total, missing interval, rejection or conflicting replay prevents a pass. An explicitly active incident blocks recovery even if the rate passes. An omitted incident state gives no evidence of resolution.
+- Use `absence` for zero occurrences over the entire window. Use `dailyCount` with `limit: 5` for strictly fewer than five matching events on **each** local calendar day. Supply whole local days and buckets that do not cross midnight. The report gives the maximum daily count and first offending date.
+- `depth` certifies continuous collection. `retention` also requires an independent read-only check that every interval is still accessible at observation time. Set `queryable` on each bucket. Missing evidence gives `unknown` and a confirmed shortfall gives `fail`. Never infer retention from the age of counters.
+- Use a separate `alert` rule for hourly rates at or above its configured threshold. For every crossing, the trusted producer must correlate a receiver acknowledgement to that source, rule version and closed UTC hour before providing `receivedAt`. A timestamp must fall between the end of the hour and observation. No crossing gives `unknown`. A crossing without confirmed receipt fails this criterion. The evaluator never sends a notification. Require both the recovery and receipt rules in the target profile if both are acceptance criteria.
+
+### Reproduce without a server
+
+From the repository root with dependencies installed, run the following command. Tests use local fixtures, an isolated panel and a synthetic stream. They do not contact a log provider.
+
+```sh
+bun run test apps/server/src/features/maintenance/criteria.test.ts packages/cli/src/readiness.test.ts
+```
+
+The 168-hour sample with 19 responses of 404 and 100 of 301 out of 1,000 passes `missing` and fails `redirects`. Its exact 500 absence check passes. A 720-hour inventory with only the last 120 hours queryable fails `accessible`. The alert rule with no crossing remains unknown. The CLI test evaluates 49 responses of 404 out of 855 with zero 5xx. Its redacted first decision contains these fields and the command exits with code 1.
+
+```json
+{
+  "verdict": "fail",
+  "reason": "threshold_reached",
+  "values": {
+    "zone": "UTC",
+    "event": 404,
+    "events": 49,
+    "requests": 855,
+    "errors": 0,
+    "threshold": 2,
+    "operator": "<",
+    "unit": "percent",
+    "percent": "5.73",
+    "covered": 1,
+    "expected": 1,
+    "gaps": 0,
+    "rejected": 0
+  }
+}
+```
+
+## Interpret preview and evidence separately
+
+A preview reads metadata, rules and existing history. It never evaluates a rule or opens a connection. It can succeed as a command while reporting a blocked inventory. With no operator files, `opsifier readiness preview shop --json` exits 0. The response includes the following redacted fields.
+
+```json
+{
+  "preview": { "blockers": ["metadata_unavailable"] },
+  "preparation": {
+    "state": "blocked",
+    "authorized": false,
+    "reason": "metadata_unavailable",
+    "prerequisite": "project_metadata",
+    "role": "server_operator",
+    "nextAction": "provide_metadata"
+  },
+  "rules": [],
+  "decisions": [],
+  "copies": []
+}
+```
+
+The operator controls the inventory and rules. With usable metadata but no matching production engine rule, expect `engine_rule_unavailable`. The `review` state only means an administrator can proceed to verify the engine and request independent review. The preparation section always describes the preview, even when a report also contains past runs. Only an explicit start with the matching unexpired order can create a run. Reconciliation also requires an explicit request. Do not schedule start or resume from a timer, webhook or ticket event.
+
+### Reproduce the engine and copy checks
+
+The [engine example](examples/readiness-v2/engine/shop.rules.json) has its own inventory and observations. Use this fixture separately from the log example. The harness replaces the static timestamps with its test clock. The production archive has a newer engine than the active database. A collector may supply `activeConnections` on an engine observation. Only 1 is unambiguous. For legacy observations without this field the producer must still guarantee uniqueness.
+
+```sh
+bun run test apps/server/src/features/maintenance apps/server/src/features/scenarios/engine.test.ts packages/cli/src/readiness.test.ts apps/web/src/features/maintenance/Maintenance.test.tsx
+```
+
+| Check                                     | Expected result in the fixture                                                     |
+| ----------------------------------------- | ---------------------------------------------------------------------------------- |
+| `readiness evaluate shop stage-db --json` | 8.0.35 passes the 8.0.0 requirement                                                |
+| `readiness evaluate shop live-db --json`  | Active 5.7.39 fails with `below_minimum` regardless of the 8.0.35 archive          |
+| Zero or multiple active connections       | `unknown` with `ambiguous_source`                                                  |
+| Stale observation or changed target       | Current evidence refused, earlier decision kept                                    |
+| Missing order or self-approval            | HTTP 409 before the source opens                                                   |
+| Lost import acknowledgement               | Explicit reconciliation confirms one import, then expiry removes only the new copy |
+
+To protect a scenario, put `requiredEvidence` on the profile target, include `evidenceIds` in the [execution request](COMMUNITY.md#4-compose-a-scenario) and retain the approval step. Use the tracked manifest commit and the target's access reference in the rule and sample. A matching lock file or closed ticket cannot substitute for the active connection. A successful evaluation never supplies approval.
+
+### Field validation after authorization
+
+1. Select a designated non-production pilot, define the target scope and obtain an approved read-only source. On a known dataset compare event totals against an independent count, including repeated rotations and a certified idle hour. Verify retention separately with a current read test and receipts against a receiver record. Do not trigger a test notification.
+2. Compare the engine observation to the active connection inventory. Confirm a changed deployment, expired sample and different target all require fresh evidence. Check that an approval cannot revive expired evidence.
+3. Begin with preview only. For a later, separately authorized copy, review the source and target adapters, outbound isolation, retention and independent cleanup. Verify the previous staging instance remains available. Do not accept a field result until the operator records the observed outcomes.

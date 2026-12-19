@@ -1,6 +1,6 @@
 # The public API, one fact per line. Generated: see apps/server/src/api-surface.test.ts.
 # Operation, then its inputs and each field of its answers (`!` means required).
-# documented-changes: 103
+# documented-changes: 104
 GET /api/v1/actions
   200 items![].actorEmail!: null|string
   200 items![].createdAt!: string
@@ -1899,6 +1899,12 @@ POST /api/v1/projects/{project}/maintenance
   200 decisions![].target!: string
   200 decisions![].values!: object
   200 decisions![].verdict!: enum(fail|pass|unknown)
+  200 preparation.authorized!: enum(false)
+  200 preparation.nextAction!: string
+  200 preparation.prerequisite!: string
+  200 preparation.reason!: string
+  200 preparation.role!: enum(administrator|server_operator)
+  200 preparation.state!: enum(blocked|review)
   200 preview!.actor!: string
   200 preview!.availableBytes!: null|number
   200 preview!.blockers![]: string

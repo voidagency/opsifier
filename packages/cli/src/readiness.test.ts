@@ -18,7 +18,23 @@ it("requires a session and preserves a non-passing readiness result in JSON", as
     const args = ["readiness", "preview", "shop", "--json"];
     expect((await cli.run(args)).code).toBe(3);
     expect((await cli.signIn()).code).toBe(0);
-    const preview = jsonOf<MaintenanceReport>(await cli.run(args)).preview;
+    const response = await cli.run(args);
+    expect(response.code).toBe(0);
+    const report = jsonOf<MaintenanceReport>(response);
+    expect(report).toMatchObject({
+      rules: [],
+      decisions: [],
+      copies: [],
+      preparation: {
+        state: "blocked",
+        authorized: false,
+        reason: "metadata_unavailable",
+        prerequisite: "project_metadata",
+        role: "server_operator",
+        nextAction: "provide_metadata",
+      },
+    });
+    const preview = report.preview;
     expect(preview.blockers).toEqual(["metadata_unavailable"]);
     const dir = join(panel.context.dataDir, "maintenance");
     await mkdir(dir, { recursive: true });
@@ -56,6 +72,59 @@ it("requires a session and preserves a non-passing readiness result in JSON", as
     expect((await cli.run(["readiness", "invalidate", "shop", id])).code).toBe(0);
     expect((await evaluate()).code).toBe(1);
     expect((await cli.run(["readiness", "start", "shop", "no-order", preview.id])).code).not.toBe(0);
+    const to = new Date(panel.context.deps.now()).toISOString();
+    const from = new Date(panel.context.deps.now() - 3600000).toISOString();
+    const scope = {
+      source: "gateway",
+      target: "app",
+      environment: "production",
+      revision: "r1",
+      ruleVersion: "v2",
+      from,
+      to,
+      zone: "UTC",
+      filter: "public-v2",
+      format: "http-json-v1",
+      bucketSeconds: 3600,
+      event: 404,
+      metric: "errorRate",
+      thresholdBps: 200,
+    };
+    await writeFile(
+      join(dir, "shop.rules.json"),
+      JSON.stringify({
+        projectCreatedAt: preview.projectCreatedAt,
+        rules: [{ ...scope, id: "missing", kind: "logs", maxAgeSeconds: 600 }],
+      }),
+    );
+    await writeFile(
+      join(dir, "shop.missing.json"),
+      JSON.stringify({
+        ...scope,
+        ruleId: "missing",
+        observedAt: to,
+        buckets: [{ from, to, complete: true, requests: 855, errors: 0, hits: 49, rejected: 0 }],
+      }),
+    );
+    const measured = await cli.run(["readiness", "evaluate", "shop", "missing", "--json"]);
+    expect(measured.code).toBe(1);
+    expect(jsonOf<MaintenanceReport>(measured).decisions[0]).toMatchObject({
+      verdict: "fail",
+      reason: "threshold_reached",
+      values: {
+        zone: "UTC",
+        from,
+        to,
+        events: 49,
+        requests: 855,
+        threshold: 2,
+        operator: "<",
+        percent: "5.73",
+        covered: 1,
+        gaps: 0,
+        rejected: 0,
+      },
+    });
   } finally {
     await panel.close();
     await rm(folder, { recursive: true, force: true });

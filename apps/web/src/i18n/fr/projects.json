@@ -36,8 +36,15 @@
   "maintenance": {
     "coverage": "Couverture {{covered}}/{{expected}} · Rejets {{rejected}}",
     "gap": "Première lacune à {{at}}",
-    "rate": "{{errors}} erreurs sur {{requests}} requêtes ({{percent}} %)",
+    "rate": "{{matched}} sur {{requests}} ({{percent}} %)",
+    "perDay": " par jour",
+    "matches": "Occurrences {{matched}}/{{total}}",
+    "queryable": "Consultables {{available}}/{{total}}",
+    "unavailable": "Premier intervalle indisponible à {{at}}",
+    "receipts": "Réceptions {{received}}/{{crossed}} franchissements",
+    "peak": "Maximum quotidien {{peak}}",
     "reasons": {
+      "engine_rule_unavailable": "Demande à l’opérateur du serveur de configurer une règle pour le moteur actif de production.",
       "metadata_unavailable": "Demande à l’opérateur les métadonnées actuelles du projet.",
       "invalid_window": "Actualise l’inventaire et vérifie sa date de validité.",
       "ambiguous_source": "Identifie une seule base de données active.",

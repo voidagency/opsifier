@@ -22,9 +22,10 @@ import { deliveries, subscribe } from "../events/outbox";
 import { evidence } from "../maintenance/decisions";
 import { saveExpiry } from "../project-expiry/repo";
 import { sweepExpiries } from "../project-expiry/service";
-import { refreshManifest, saveProfile } from "../project-profile/routes";
+import { documentOf, refreshManifest, saveProfile } from "../project-profile/routes";
 import { findProject } from "../projects/repo";
 import { grant } from "../publication/routes";
+import { npmVersion, readNpmLock } from "../service-tabs/box-dependencies/npm";
 import { findDependencyRecords, saveDependencyRecords } from "../service-tabs/box-dependencies/repo";
 import { coversUpdates } from "../service-tabs/box-dependencies/service";
 import { listSchedulesOf } from "../service-tabs/scripts/repo";
@@ -866,4 +867,71 @@ it("rechecks bound evidence after a wait and before continuing a custom scenario
   await advance(4);
   expect(read().steps.find((s) => s.type === "survey")?.status).toBe("skipped");
   expect(read().state).not.toBe("succeeded");
+});
+
+it("blocks a migration on an old active engine even with matching revision and packages, then checks evidence again at approval", async () => {
+  const branch = await setupProfile("npm", [{ rule: "db", ruleVersion: "v1" }]);
+  const dir = join(c.dataDir, "maintenance");
+  mkdirSync(dir);
+  const revision = "a".repeat(40);
+  const installed = { revision, packages: { "example-app": "2.0.0" } };
+  const lock = readNpmLock(
+    JSON.stringify({ lockfileVersion: 3, packages: { "node_modules/example-app": { version: "2.0.0" } } }),
+  );
+  const manifest = documentOf(c.deps, "shop").manifests.find((item) => item.id === branch.id);
+  expect(manifest?.commit).toBe(installed.revision);
+  expect(npmVersion(lock, "example-app", true)).toBe(installed.packages["example-app"]);
+  const measure = (version: string, target = "staging", commit = installed.revision) => {
+    const binding = { target, revision: commit, environment: "staging", source: "primary", family: "mysql" };
+    writeFileSync(
+      join(dir, "shop.rules.json"),
+      JSON.stringify({
+        projectCreatedAt: requireProject(c.deps, "shop").createdAt.toISOString(),
+        rules: [
+          { ...binding, kind: "engine", id: "db", ruleVersion: "v1", minimum: "8.0.0", maxAgeSeconds: 60 },
+        ],
+      }),
+    );
+    writeFileSync(
+      join(dir, "shop.db.json"),
+      JSON.stringify({
+        ...binding,
+        activeConnections: 1,
+        observedAt: new Date(c.deps.now()).toISOString(),
+        version,
+      }),
+    );
+    return evidence(c.deps, "shop", "admin", { op: "evaluate", rule: "db" })[0];
+  };
+  const start = (id: string | undefined) =>
+    call<ScenarioRun>(c.app, path, {
+      cookie: admin,
+      method: "POST",
+      origin: TEST_ORIGIN,
+      body: {
+        kind: "custom",
+        key: "migration-precheck",
+        service: "web",
+        branchId: branch.id,
+        recipe: { name: "precheck", steps: ["approval", "survey"] },
+        evidenceIds: [id],
+      },
+    });
+  const old = measure("5.7.39");
+  expect(old?.reason).toBe("below_minimum");
+  expect((await start(old?.id)).status).toBe(409);
+  const other = measure("8.0.35", "another");
+  expect(other?.verdict).toBe("pass");
+  expect((await start(other?.id)).status).toBe(409);
+  expect((await start(measure("8.0.35", "staging", "b".repeat(40))?.id)).status).toBe(409);
+  const compatible = measure("8.0.35");
+  const accepted = await start(compatible?.id);
+  expect(accepted.status).toBe(202);
+  run = accepted.body;
+  expect(run.input.evidenceIds).toEqual([compatible?.id]);
+  await advance(1);
+  expect(read().state).toBe("waiting");
+  c.advance(60001);
+  expect((await decision(admin)).status).toBe(409);
+  expect(read().steps.find((step) => step.type === "survey")?.actionId).toBeNull();
 });
