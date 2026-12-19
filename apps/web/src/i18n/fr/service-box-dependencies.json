@@ -1,6 +1,10 @@
 {
   "title": "Dépendances",
   "description": "Les paquets des projets de l'espace de travail de cette box : ceux qui ont une version plus récente et ceux qui ont une faille connue. C'est le gestionnaire de paquets de chaque projet qui répond, dans la box : Composer, npm, pnpm ou Yarn 1.",
+  "exact": "Paquet et version exacte",
+  "exactHint": "Choisis un paquet direct du rapport. La version doit respecter sa contrainte. Pour JavaScript, elle sera fixée dans package.json.",
+  "exactApply": "Installer cette version",
+  "review": "À vérifier",
   "check": "Vérifier",
   "checkAgain": "Vérifier à nouveau",
   "checked": "Vérification terminée",

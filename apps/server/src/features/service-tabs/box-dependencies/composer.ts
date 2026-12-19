@@ -1,6 +1,9 @@
+import { isDeepStrictEqual } from "node:util";
 import { type DependencyAdvisory, type DependencyPackage, isPackageName } from "@opsifier/contract";
 import { z } from "zod";
 import type { WorkspaceRun } from "../../box/workspace-run";
+import { matches } from "../../dependency-watch/audit";
+import { readToolOutput } from "./audit-output";
 import { asksForPatches, PATCHES_PLUGIN, skippedPatches } from "./composer-patches";
 import { type Attempt, attemptOf, INSTALLING_FIRST, type Manager, type UpdateRequest } from "./manager";
 import type { Wanted } from "./manifest";
@@ -212,6 +215,93 @@ function installedBy(run: Pick<WorkspaceRun, "exitCode" | "tail">): Attempt {
     : { ok: false, reason: `The network failed: ${cut}`, unsettled: true };
 }
 
+export const coreSet = new Set([
+  "drupal/core-recommended",
+  "drupal/core-composer-scaffold",
+  "drupal/core",
+  "drupal/core-dev",
+]);
+const symfony = (name: string) => name.startsWith("symfony/");
+// A partial list is useful for a check, but cannot prove that a solver left unrelated packages alone.
+const coreEntry = z.looseObject({
+  name: z.string().refine((name) => isPackageName("composer", name)),
+  version: z.string(),
+  require: z.record(z.string(), z.string()).optional(),
+});
+const coreLock = z.object({
+  packages: z.array(coreEntry),
+  "packages-dev": z.array(coreEntry).optional(),
+});
+
+function corePackages(raw: string) {
+  const lock = coreLock.parse(JSON.parse(raw));
+  const packages = new Map<string, { entry: z.infer<typeof coreEntry>; development: boolean }>();
+  for (const key of ["packages", "packages-dev"] as const) {
+    for (const entry of lock[key] ?? []) {
+      const name = entry.name.toLowerCase();
+      if (packages.has(name)) throw new Error("Duplicate package in composer.lock.");
+      packages.set(name, { entry, development: key === "packages-dev" });
+    }
+  }
+  return packages;
+}
+
+async function updateCore(
+  shell: ProjectShell,
+  requests: readonly UpdateRequest[],
+  before: ReturnType<typeof corePackages>,
+) {
+  const target = requests[0]?.wanted;
+  const refuse = (reason: string) => ({ ok: false, reason, unsettled: true });
+  if (!target || requests.some((r) => !coreSet.has(r.name) || r.wanted !== target))
+    return refuse("Choose one Drupal core version for the whole group.");
+  const present = [...coreSet].filter((name) => before.has(name));
+  if (!present.length || requests.some((r) => !present.includes(r.name)))
+    return refuse("Check the locked Drupal packages again.");
+  const result = installedBy(
+    await shell.run([
+      "composer",
+      "update",
+      ...present.map((name) => `${name}:${target}`),
+      "--with-all-dependencies",
+      "--minimal-changes",
+      ...CHANGE,
+    ]),
+  );
+  if (!result.ok) return result;
+  const after = corePackages(await textOf(shell, "composer.lock"));
+  for (const name of new Set([...before.keys(), ...after.keys()])) {
+    if (coreSet.has(name)) {
+      const entry = after.get(name)?.entry;
+      if (entry?.version !== target) return refuse(`${name} did not reach ${target}.`);
+      for (const [dependency, range] of Object.entries(entry.require ?? {})) {
+        if (!symfony(dependency)) continue;
+        const installed = after.get(dependency)?.entry.version;
+        if (!installed || matches("composer", range, installed) !== true)
+          return refuse(`Check the Symfony requirements of ${name} in composer.lock.`);
+      }
+    } else if (!symfony(name) && !isDeepStrictEqual(before.get(name), after.get(name))) {
+      return refuse(`The solver also changed ${name}. Review this separately.`);
+    }
+  }
+  const audit = await shell.ask([
+    "composer",
+    "audit",
+    "--locked",
+    "--format=json",
+    "--abandoned=report",
+    ...QUIET,
+  ]);
+  try {
+    if (audit.truncated || audit.exitCode !== 0) return refuse("The locked audit failed.");
+    const data = readToolOutput(audit.exitCode, audit.tail, audit.stdout.toString("utf8"), false);
+    z.object({ advisories: z.union([z.strictObject({}), z.array(z.never())]) }).parse(data);
+  } catch {
+    return refuse("The locked audit failed or still reports vulnerabilities.");
+  }
+  return result;
+}
+
 export const composer: Manager = {
   id: "composer",
   label: "Composer",
@@ -308,6 +398,8 @@ export const composer: Manager = {
   },
 
   async update(shell, requests) {
+    const group = requests.some((p) => coreSet.has(p.name));
+    const before = group ? corePackages(await textOf(shell, "composer.lock")) : null;
     for (const development of [false, true]) {
       const widened = requests.filter(
         (request): request is UpdateRequest & { range: string } =>
@@ -328,7 +420,8 @@ export const composer: Manager = {
         }
       }
     }
-    const names = requests.map(({ name }) => name);
+    if (before) return updateCore(shell, requests, before);
+    const names = requests.map(({ name, exact, wanted }) => (exact ? `${name}:${wanted}` : name));
     return installedBy(
       await shell.run(["composer", "update", ...names, "--with-all-dependencies", ...CHANGE]),
     );

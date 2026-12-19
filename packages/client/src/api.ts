@@ -134,6 +134,7 @@ export const ROUTES = {
   revealCredential: { method: "POST", path: `${SERVICE}/credentials/reveal` },
   scripts: { method: "GET", path: `${SERVICE}/scripts` },
   addScript: { method: "POST", path: `${SERVICE}/scripts` },
+  replaceScript: { method: "PUT", path: `${SERVICE}/scripts` },
   removeScript: { method: "DELETE", path: `${SERVICE}/scripts/{index}` },
   runScript: { method: "POST", path: `${SERVICE}/script-runs` },
   scriptRun: { method: "GET", path: `${SERVICE}/script-runs/{id}` },
@@ -325,6 +326,8 @@ export function panelApi(client: PanelClient) {
         schedule?: { cron: string; timeZone: string };
       },
     ) => call<ScriptList>(ROUTES.addScript, target, { body: script }),
+    replaceScript: (target: ServiceRef, name: string, script: string) =>
+      call<ScriptList>(ROUTES.replaceScript, target, { body: { name, script } }),
     removeScript: (target: ServiceRef, index: number) =>
       call<ScriptList>(ROUTES.removeScript, { ...target, index: String(index) }),
     runScript: (target: ServiceRef, script: string) =>

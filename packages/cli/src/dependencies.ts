@@ -32,11 +32,25 @@ const placeOf = ({ folder, manager }: Pick<DependencyProject, "folder" | "manage
 
 /** The packages of a project with a known vulnerability, at the version it has. */
 const vulnerableIn = ({ packages, advisories }: DependencyProject): DependencyPackage[] =>
-  packages.filter(({ name }) => advisories.some(({ packageName }) => packageName === name));
+  packages.filter(({ name, direct, copies }) =>
+    advisories.some(
+      (issue) =>
+        issue.packageName === name &&
+        (!direct ||
+          !copies?.some((c) => c.advisories.includes(issue.id)) ||
+          copies.some((c) => c.direct && c.advisories.includes(issue.id))),
+    ),
+  );
 
 /** What there is to know about a package besides its versions: advisories first, then who stands behind it. */
 function noteOf({ t }: CommandContext, project: DependencyProject, found: DependencyPackage): string {
-  const advisories = project.advisories.filter(({ packageName }) => packageName === found.name);
+  const advisories = project.advisories.filter(
+    (issue) =>
+      issue.packageName === found.name &&
+      (!found.direct ||
+        !found.copies?.some((c) => c.advisories.includes(issue.id)) ||
+        found.copies.some((c) => c.direct && c.advisories.includes(issue.id))),
+  );
   const worst = VULNERABILITY_SEVERITIES.find((level) =>
     advisories.some(({ severity }) => severity === level),
   );
@@ -52,6 +66,9 @@ function noteOf({ t }: CommandContext, project: DependencyProject, found: Depend
             : t("deps.replacedBy", { name: found.deprecated.replacement }),
         ]),
     ...(found.direct ? [] : [t("deps.indirect")]),
+    ...(found.copies ?? [])
+      .filter((c) => !c.direct)
+      .map((c) => `${c.path} ${c.version} ${c.advisories.join(" ")}`.trim()),
     ...(found.development ? [t("deps.development")] : []),
   ].join(", ");
 }
@@ -327,8 +344,17 @@ async function withPatchesRemedy(
 
 async function update(context: CommandContext, next: number): Promise<CommandResult> {
   const { t, api } = context;
-  const names = [...new Set(namesFlag(context, "package"))];
+  const exact = new Map<string, string>();
   const latest = context.flags.latest === true;
+  const names = [...new Set(namesFlag(context, "package"))].map((input) => {
+    const at = input.lastIndexOf("@");
+    if (at <= 0) return input;
+    const version = input.slice(at + 1);
+    if (latest || !/^\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(version)) throw usage(t("deps.exactUsage"));
+    exact.set(input.slice(0, at), version);
+    return input.slice(0, at);
+  });
+  if (new Set(names).size !== names.length) throw usage(t("deps.exactUsage"));
   const choose = choiceFrom(context, names, latest);
   const target = await onlyService(context, next);
   const before = await api.box.dependencies(target);
@@ -355,7 +381,17 @@ async function update(context: CommandContext, next: number): Promise<CommandRes
   }
   const { project, packages } = chosen;
   if (names.length > 0) {
-    assertAllCanMove(context, names, packages, latest);
+    assertAllCanMove(
+      context,
+      names.filter((n) => !exact.has(n)),
+      packages.filter((p) => !exact.has(p.name)),
+      latest,
+    );
+    if (names.some((n) => !packages.some((p) => p.name === n)))
+      throw unknownPackages(
+        context,
+        names.filter((n) => !packages.some((p) => p.name === n)),
+      );
   }
   const now = packages.slice(0, MAX_DEPENDENCY_UPDATES);
   if (now.length < packages.length) {
@@ -364,7 +400,11 @@ async function update(context: CommandContext, next: number): Promise<CommandRes
   const action = await api.box.updateDependencies(target, {
     folder: project.folder,
     manager: project.manager,
-    packages: now.map(({ name }) => ({ name, to: latest ? "latest" : "compatible" })),
+    packages: now.map(({ name }) =>
+      exact.has(name)
+        ? { name, to: "exact", version: exact.get(name) }
+        : { name, to: latest ? "latest" : "compatible" },
+    ),
     // Said only when it is meant: an older panel refuses a request with something it doesn't know in it.
     ...(context.flags["allow-broken-patches"] === true ? { allowBrokenPatches: true } : {}),
   });
@@ -401,7 +441,7 @@ export const DEPS_COMMAND: Command = {
   args: "[<project>/<service>]",
   more: [
     "deps check [<project>/<service>] [--detach]",
-    "deps update [<project>/<service>] (--package <name>,… | --vulnerable | --all) [--latest] [--allow-broken-patches] [--folder <path>] [--manager composer] [--detach]",
+    "deps update [<project>/<service>] (--package <name>[@version],… | --vulnerable | --all) [--latest] [--allow-broken-patches] [--folder <path>] [--manager composer] [--detach]",
   ],
   options: {
     package: { type: "string", multiple: true, description: "flag.package" },

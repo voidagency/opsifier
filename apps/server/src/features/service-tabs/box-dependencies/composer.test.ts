@@ -389,3 +389,68 @@ ${usage}
     expect([...shell.commands, ...log]).toEqual([]);
   });
 });
+
+describe("Drupal core", () => {
+  const names = [
+    "drupal/core",
+    "drupal/core-recommended",
+    "drupal/core-composer-scaffold",
+    "drupal/core-dev",
+  ];
+  const lock = (version: string, extra = "1.0.0") =>
+    JSON.stringify({
+      packages: [
+        ...names.map((name) => ({ name, version })),
+        { name: "symfony/http-kernel", version: version === "10.6.24" ? "6.4.2" : "6.4.1" },
+        { name: "other/module", version: extra },
+      ],
+    });
+  it.each([
+    "ok",
+    "misaligned",
+    "unrelated",
+    "unavailable",
+    "repository error",
+    "ignored advisory",
+    "malformed",
+    "symfony mismatch",
+    "symfony missing",
+    "reference changed",
+  ])("checks locked versions and the locked audit (%s)", async (mode) => {
+    const shell: RecordedProject = new RecordedProject(
+      "composer.lock",
+      { "composer.lock": lock("10.6.23") },
+      (cmd): Recorded => {
+        if (cmd.startsWith("composer update ")) {
+          shell.files.set(
+            "composer.lock",
+            lock(mode === "misaligned" ? "10.6.23" : "10.6.24", mode === "unrelated" ? "1.0.1" : "1.0.0"),
+          );
+          const next = JSON.parse(shell.files.get("composer.lock")!);
+          next.packages[1].require = {
+            "symfony/http-kernel": mode === "symfony mismatch" ? "~v7.1.0" : "~v6.4.2",
+          };
+          if (mode === "symfony missing") next.packages.splice(4, 1);
+          if (mode === "reference changed") next.packages[5].source = { reference: "b".repeat(40) };
+          shell.files.set("composer.lock", JSON.stringify(next));
+          return {};
+        }
+        if (cmd.startsWith("composer audit --locked")) {
+          if (mode === "ignored advisory")
+            return { stdout: '{"advisories":[],"ignored-advisories":{"other/module":[{}]}}' };
+          if (mode === "malformed") return { stdout: '{"advisories":[{}]}' };
+          if (mode === "repository error")
+            return { stdout: '{"advisories":[],"errors":["registry unavailable"]}' };
+          return { stdout: '{"advisories":[]}', exitCode: mode === "unavailable" ? 2 : 0 };
+        }
+        throw Error("Unexpected command");
+      },
+    );
+    const result = await composer.update(shell, [
+      { name: "drupal/core-recommended", wanted: "10.6.24", range: null, development: false },
+    ]);
+    for (const name of names) expect(shell.commands[0]).toContain(`${name}:10.6.24`);
+    expect(result.ok).toBe(mode === "ok");
+    if (mode === "ok") expect(shell.commands[1]).toContain("audit --locked");
+  });
+});

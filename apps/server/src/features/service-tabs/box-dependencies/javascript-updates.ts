@@ -4,9 +4,11 @@ import { PACKAGE_JSON, readPackageJson } from "./manifest";
 import { adviceOn, nodeMismatch } from "./node-version";
 import { brokenPatches, stoppedByPatches, unappliedIn } from "./patches";
 import { allowVersions, PNPM_WORKSPACE, pinsOn } from "./pins";
+import { allows } from "./ranges";
 import { type ProjectShell, textOf } from "./shell";
 import { clip } from "./text";
 import { isNewer } from "./versions";
+import { rewritten, textsInJson } from "./written";
 
 /**
  * What npm, pnpm and Yarn have in common. Each has a command that updates one package, and each of those
@@ -121,6 +123,28 @@ export function updatesWith(tool: JavaScriptTool): Updates {
 
     async update(shell, requests) {
       let last: Attempt = { ok: true, reason: null };
+      const exact = requests.filter((p) => p.exact);
+      if (exact.length) {
+        if (exact.length !== requests.length)
+          return { ok: false, reason: "Apply exact and floating requests separately." };
+        const raw = await textOf(shell, PACKAGE_JSON);
+        const fields = textsInJson(raw);
+        const changes = [];
+        for (const p of exact) {
+          const entries = fields.filter(
+            (e) =>
+              e.path.length === 2 &&
+              ["dependencies", "devDependencies", "optionalDependencies"].includes(e.path[0] ?? "") &&
+              e.path[1] === p.name,
+          );
+          if (!entries.length || entries.some((e) => allows(e.value, p.wanted) !== true))
+            return { ok: false, reason: `Check ${p.name} against the current manifest before updating.` };
+          for (const text of entries) changes.push({ text, value: p.wanted });
+        }
+        // Keep the exact declaration so that the next frozen install agrees with the new lockfile.
+        await shell.write(PACKAGE_JSON, Buffer.from(rewritten(raw, changes)));
+        return installWith(shell, tool.install);
+      }
       const widened = requests.filter(({ range }) => range !== null);
       if (widened.length > 0) {
         const refusal = await allowVersions(shell, tool.id, widened);

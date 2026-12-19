@@ -21,6 +21,7 @@ export interface ProjectFindings {
 }
 
 export interface UpdateRequest {
+  exact?: boolean;
   name: string;
   /** The version it has to reach. */
   wanted: string;
@@ -31,6 +32,7 @@ export interface UpdateRequest {
 
 /** How one command ended. `reason` is the manager's own, and only there when it failed. */
 export interface Attempt {
+  review?: string[];
   ok: boolean;
   reason: string | null;
   /** The whole of what the reason is the start of. */

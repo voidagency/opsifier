@@ -31,7 +31,7 @@ function api<T = unknown>(path: string, method = "GET", body?: unknown) {
 
 describe("the scripts tab", () => {
   it("adds, edits and deletes scripts", async () => {
-    expect((await api<ScriptList>(PATH)).body).toEqual({ scripts: [] });
+    expect((await api<ScriptList>(PATH)).body).toEqual({ scripts: [], limit: 64, remaining: 64 });
 
     const added = await api<ScriptList>(PATH, "POST", { name: "Clear cache", script: "rm -rf /tmp/cache" });
     expect(added.status).toBe(201);

@@ -66,9 +66,8 @@ export function readOutdatedTable(output: string): Map<string, Row> {
   return rows;
 }
 
-/** The version each `name@range` is locked to, from a `yarn.lock` of Yarn 1. */
-export function readYarnLock(raw: string): Map<string, string> {
-  const versions = new Map<string, string>();
+/** A Yarn 1 entry may resolve several selectors to the same copy. */
+export function* yarnResolutions(raw: string) {
   let patterns: string[] = [];
   for (const line of raw.split(/\r?\n/)) {
     if (/^\S.*:$/.test(line) && !line.startsWith("#")) {
@@ -80,10 +79,16 @@ export function readYarnLock(raw: string): Map<string, string> {
     }
     const version = /^ {2}version "?([^"\s]+)"?$/.exec(line)?.[1];
     if (version !== undefined) {
-      for (const pattern of patterns) {
-        versions.set(pattern, version.slice(0, MAX_VERSION));
-      }
+      yield { patterns, version: version.slice(0, MAX_VERSION) };
+      patterns = [];
     }
+  }
+}
+
+export function readYarnLock(raw: string): Map<string, string> {
+  const versions = new Map<string, string>();
+  for (const { patterns, version } of yarnResolutions(raw)) {
+    for (const pattern of patterns) versions.set(pattern, version);
   }
   return versions;
 }

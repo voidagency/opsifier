@@ -17,6 +17,7 @@ import {
   Badge,
   Button,
   Checkbox,
+  Field,
   FormBanner,
   Input,
   Lamp,
@@ -211,6 +212,16 @@ function PackageRow({
               .join(" ")}
           </p>
         )}
+        {found.copies
+          ?.filter((c) => !c.direct)
+          .map((c) => (
+            <div key={c.path} className="my-1 break-all border-l pl-2 text-xs">
+              <code>
+                {c.path} · {c.version}
+              </code>{" "}
+              {c.advisories.join(", ")}
+            </div>
+          ))}
         {advisories.length > 0 && <PackageAdvisories name={found.name} advisories={advisories} />}
       </TD>
       <TD mono className="py-2 align-top whitespace-nowrap max-sm:hidden">
@@ -304,6 +315,7 @@ export interface ProjectPanelProps {
 export function ProjectPanel({ project, disabledReason, onUpdate }: ProjectPanelProps) {
   const { t } = useTranslation("service-box-dependencies");
   const { folder, manager, packages, problem } = project;
+  const [exact, setExact] = useState("");
   const [choices, setChoices] = useState<Choices>(NOTHING_CHOSEN);
   const [everything, setEverything] = useState(false);
   const [search, setSearch] = useState("");
@@ -354,7 +366,14 @@ export function ProjectPanel({ project, disabledReason, onUpdate }: ProjectPanel
   const unread = problem?.code === "tool_missing" || problem?.code === "unsupported";
   const widening = [...choices.values()].filter((target) => target === "latest").length;
   const allowed = listed.filter(({ compatible }) => compatible !== null);
-  const vulnerable = allowed.filter(({ name }) => advisories.has(name));
+  const concernsCurrent = (p: DependencyPackage) =>
+    (advisories.get(p.name) ?? []).filter(
+      (issue) =>
+        !p.direct ||
+        !p.copies?.some((c) => c.advisories.includes(issue.id)) ||
+        p.copies.some((c) => c.direct && c.advisories.includes(issue.id)),
+    );
+  const vulnerable = allowed.filter((p) => concernsCurrent(p).length > 0);
 
   return (
     <section aria-labelledby={titleId} className="grid gap-4">
@@ -376,6 +395,41 @@ export function ProjectPanel({ project, disabledReason, onUpdate }: ProjectPanel
       </div>
 
       <ProjectNotices project={project} />
+      {packages.length > 0 && !unread && (
+        <form
+          className="flex flex-wrap items-end gap-3"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            if (disabledReason || pending) return;
+            const at = exact.lastIndexOf("@");
+            if (at <= 0) return;
+            setPending(true);
+            try {
+              await onUpdate({
+                folder,
+                manager,
+                packages: [{ name: exact.slice(0, at), to: "exact", version: exact.slice(at + 1) }],
+              });
+            } finally {
+              setPending(false);
+            }
+          }}
+        >
+          <Field className="grow" label={t("exact")} hint={t("exactHint")}>
+            <Input
+              mono
+              required
+              pattern=".+@[0-9]+[.][0-9]+[.][0-9]+"
+              placeholder="package@1.2.3"
+              value={exact}
+              onChange={(e) => setExact(e.target.value.trim())}
+            />
+          </Field>
+          <Button type="submit" disabled={!!disabledReason || pending || !exact}>
+            {t("exactApply")}
+          </Button>
+        </form>
+      )}
 
       {packages.length === 0 && problem === null && (
         <div className="flex items-start gap-3 rounded-sm border p-4">
@@ -436,7 +490,7 @@ export function ProjectPanel({ project, disabledReason, onUpdate }: ProjectPanel
                   <PackageRow
                     key={found.name}
                     package={found}
-                    advisories={advisories.get(found.name) ?? []}
+                    advisories={concernsCurrent(found)}
                     chosen={choices.get(found.name)}
                     onChoose={(target) => choose(found.name, target)}
                   />
@@ -496,7 +550,7 @@ export function ProjectPanel({ project, disabledReason, onUpdate }: ProjectPanel
                     <Button
                       size="sm"
                       variant="ghost"
-                      onClick={() => chooseAllowed(({ name }) => advisories.has(name))}
+                      onClick={() => chooseAllowed((p) => concernsCurrent(p).length > 0)}
                     >
                       {t("select.vulnerable")}
                     </Button>

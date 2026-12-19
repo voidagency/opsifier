@@ -111,21 +111,27 @@ export function fromDependencyReport(report: DependencyReport): {
     if (project.advisoriesProblem !== null || project.omitted > 0) {
       partial = true;
     }
-    const location = `${project.manager}:${project.folder}`;
+    const base = `${project.manager}:${project.folder}`;
     for (const advisory of project.advisories) {
-      const installed = project.packages.find(({ name }) => name === advisory.packageName)?.current ?? "";
-      found.push({
-        key: watchKey("dependencies", advisory.id, advisory.packageName, installed, location),
-        source: "dependencies",
-        advisory: advisory.id,
-        packageName: advisory.packageName,
-        installedVersion: installed,
-        location,
-        severity: advisory.severity,
-        fixedVersion: null,
-        title: advisory.title,
-        url: advisory.url,
-      });
+      const pkg = project.packages.find(({ name }) => name === advisory.packageName);
+      const matched = pkg?.copies?.filter((c) => c.advisories.includes(advisory.id)) ?? [];
+      for (const copy of matched.length ? matched : [null]) {
+        const installed =
+          copy?.version ?? (pkg?.copies?.length && pkg.copies.length > 1 ? "" : (pkg?.current ?? ""));
+        const location = copy && !copy.direct ? `${base}:${copy.path}` : base;
+        found.push({
+          key: watchKey("dependencies", advisory.id, advisory.packageName, installed, location),
+          source: "dependencies",
+          advisory: advisory.id,
+          packageName: advisory.packageName,
+          installedVersion: installed,
+          location,
+          severity: advisory.severity,
+          fixedVersion: null,
+          title: advisory.title,
+          url: advisory.url,
+        });
+      }
     }
   }
   return { found: byKey(found), partial };

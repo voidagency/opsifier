@@ -57,6 +57,16 @@ export function versionJump(from: string, to: string): VersionJump | null {
 
 /** A package with something to say: a newer version, a known vulnerability, or nobody behind it any more. */
 export const dependencyPackage = z.object({
+  copies: z
+    .array(
+      z.object({
+        version: z.string(),
+        path: z.string(),
+        direct: z.boolean(),
+        advisories: z.array(z.string()),
+      }),
+    )
+    .optional(),
   name: z.string(),
   /** Asked for by the project itself. Otherwise another package brought it in. */
   direct: z.boolean(),
@@ -165,6 +175,7 @@ export const dependencyUpdateResult = z.object({
   /** The version it is at now. */
   to: z.string(),
   outcome: dependencyOutcome,
+  review: z.array(z.string()).optional(),
   /**
    * Why it did not get there, in the manager's own words. Refused over `brokenPatches`, its first line only
    * says that, and those after it why some of them could not be tried.
@@ -203,19 +214,28 @@ export const dependencyTarget = z.enum(dependencyTargets);
 export type DependencyTarget = z.infer<typeof dependencyTarget>;
 
 /**
- * POST .../box/dependencies/update: the packages to update, each on its own. Versions are not sent: they
- * are the ones the last check reported, which is what the person asking was shown.
+ * POST .../box/dependencies/update: the packages to update, each on its own. An exact version must
+ * fit the current manifest. Older servers reject the unfamiliar target rather than updating further.
  */
 export const updateBoxDependenciesRequest = z.object({
   folder: workspaceFolder,
   manager: dependencyManager,
   packages: z
     .array(
-      z.object({
-        name: z.string().min(1, "Required").max(MAX_PACKAGE_NAME_CHARS, "This is too long"),
-        /** `latest` widens what the project's manifest allows, which can need changes to its code. */
-        to: dependencyTarget.default("compatible"),
-      }),
+      z
+        .object({
+          name: z.string().min(1, "Required").max(MAX_PACKAGE_NAME_CHARS, "This is too long"),
+          /** `latest` widens what the project's manifest allows, which can need changes to its code. */
+          to: z.enum(["compatible", "latest", "exact"]).default("compatible"),
+          version: z
+            .string()
+            .regex(/^\d{1,9}\.\d{1,9}\.\d{1,9}$/)
+            .optional(),
+        })
+        .refine(
+          (p) => (p.to === "exact") === (p.version !== undefined),
+          "Exact updates require a release number.",
+        ),
     )
     .min(1, "Choose at least one package")
     .max(MAX_DEPENDENCY_UPDATES, `Update at most ${MAX_DEPENDENCY_UPDATES} packages at once`)

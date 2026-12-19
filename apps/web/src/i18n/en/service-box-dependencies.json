@@ -1,6 +1,10 @@
 {
   "title": "Dependencies",
   "description": "The packages of the projects in this box's workspace: which ones have a newer version, and which ones have a known vulnerability. Each project's own package manager is asked, in the box: Composer, npm, pnpm or Yarn 1.",
+  "exact": "Package and exact version",
+  "exactHint": "Choose a direct package from this report within its allowed range. JavaScript versions are pinned in package.json.",
+  "exactApply": "Install this version",
+  "review": "Needs review",
   "check": "Check",
   "checkAgain": "Check again",
   "checked": "Check finished",

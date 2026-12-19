@@ -102,6 +102,12 @@ describe("choosing what to update", () => {
 });
 
 describe("updating packages", () => {
+  it("refuses an exact release outside the manifest and incompatible flags", async () => {
+    expect((await update("--package", "example/framework@20.1.1", "--latest")).code).toBe(2);
+    const out = await update("--package", "example/framework@20.1.1");
+    expect(errorOf(out).code).toBe("version_out_of_range");
+    expect(errorOf(out).message).toContain("20.1.1");
+  });
   it("takes the vulnerable ones of one project, named as the box or as the shell writes it", async () => {
     const result = await update("--vulnerable", "--folder", "/workspace");
 
@@ -123,6 +129,16 @@ describe("updating packages", () => {
     expect(await updates()).toBe(before);
   });
 
+  it("installs the exact in-range release through the CLI and keeps the next compatible update available", async () => {
+    const out = await update("--package", "example/framework@10.2.2");
+    expect(out.code).toBe(0);
+    const { lastUpdate, report } = jsonOf<BoxDependencies>(out);
+    expect(lastUpdate?.results).toMatchObject([
+      { name: "example/framework", from: "10.2.1", to: "10.2.2", outcome: "updated" },
+    ]);
+    const entry = report?.projects.flatMap((p) => p.packages).find((p) => p.name === "example/framework");
+    expect(entry).toMatchObject({ current: "10.2.2", compatible: "10.3.0", constraint: "^10.2" });
+  });
   it("goes past what the project allows only when told to", async () => {
     const result = await update("--package", "example/testing", "--latest");
 

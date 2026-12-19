@@ -1,6 +1,9 @@
 import { createRoute } from "@hono/zod-openapi";
 import {
   listScriptRunsQuery,
+  MAX_SCRIPTS,
+  replaceScriptRequest,
+  type ScriptEntry,
   scriptItemPath,
   scriptList,
   scriptRun,
@@ -22,7 +25,7 @@ import type { ServiceTarget } from "../../services/service";
 import { findRun, listRuns } from "./repo";
 import { cancelRun, claimRunActions, settleAfterRestart, startRun, toScriptRun } from "./run";
 import { startScriptScheduler, stopScriptScheduler } from "./schedule";
-import { addScript, listScripts, removeScript, updateScript } from "./service";
+import { addScript, listScripts, removeScript, replaceScript, updateScript } from "./service";
 
 const PATH = "/api/v1/projects/{project}/services/{service}/scripts";
 const RUNS_PATH = "/api/v1/projects/{project}/services/{service}/script-runs";
@@ -37,6 +40,11 @@ const reachRefused = errorResponse(
 );
 const list = jsonResponse(scriptList, "The service's scripts.");
 
+const withCapacity = (scripts: ScriptEntry[]) => ({
+  scripts,
+  limit: MAX_SCRIPTS,
+  remaining: Math.max(0, MAX_SCRIPTS - scripts.length),
+});
 const getRoute = createRoute({
   method: "get",
   path: PATH,
@@ -51,6 +59,15 @@ const addRoute = createRoute({
   tags,
   request: { params: servicePath, body: jsonBody(scriptSpec) },
   responses: { 201: list, 400: invalid, 401: denied, 403: reachRefused, 404: missing, 409: taken },
+});
+
+const replaceRoute = createRoute({
+  method: "put",
+  path: PATH,
+  tags,
+  summary: "Replace the body of a saved script by name",
+  request: { params: servicePath, body: jsonBody(replaceScriptRequest) },
+  responses: { 200: list, 400: invalid, 401: denied, 403: reachRefused, 404: missing },
 });
 
 const updateRoute = createRoute({
@@ -168,15 +185,22 @@ export const feature: Feature = {
   register(app, deps) {
     claimRunActions(deps);
 
-    app.openapi(getRoute, (c) => c.json({ scripts: listScripts(deps, target(c.req.valid("param"))) }, 200));
+    app.openapi(getRoute, (c) => c.json(withCapacity(listScripts(deps, target(c.req.valid("param")))), 200));
 
     app.openapi(addRoute, (c) => {
       const serviceTarget = target(c.req.valid("param"));
       const scripts = addScript(deps, serviceTarget, c.req.valid("json"), requestAccess(deps, c));
       recordChange(deps, serviceTarget, actorEmailOf(requirePrincipal(c)));
-      return c.json({ scripts }, 201);
+      return c.json(withCapacity(scripts), 201);
     });
 
+    app.openapi(replaceRoute, (c) => {
+      const serviceTarget = target(c.req.valid("param"));
+      const { name, script } = c.req.valid("json");
+      const scripts = replaceScript(deps, serviceTarget, name, script, requestAccess(deps, c));
+      recordChange(deps, serviceTarget, actorEmailOf(requirePrincipal(c)));
+      return c.json(withCapacity(scripts), 200);
+    });
     app.openapi(updateRoute, (c) => {
       const params = c.req.valid("param");
       const serviceTarget = target(params);
@@ -188,7 +212,7 @@ export const feature: Feature = {
         requestAccess(deps, c),
       );
       recordChange(deps, serviceTarget, actorEmailOf(requirePrincipal(c)));
-      return c.json({ scripts }, 200);
+      return c.json(withCapacity(scripts), 200);
     });
 
     app.openapi(removeRoute, (c) => {
@@ -196,7 +220,7 @@ export const feature: Feature = {
       const serviceTarget = target(params);
       const scripts = removeScript(deps, serviceTarget, params.index, requestAccess(deps, c));
       recordChange(deps, serviceTarget, actorEmailOf(requirePrincipal(c)));
-      return c.json({ scripts }, 200);
+      return c.json(withCapacity(scripts), 200);
     });
 
     app.openapi(startRunRoute, (c) => {

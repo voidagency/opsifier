@@ -13,6 +13,7 @@ import { holdToRequester, requireHostAccessNow } from "../../access/guard";
 import type { Access } from "../../access/rules";
 import { boxUnavailable, requireRunningBox } from "../../box/availability";
 import { requireBox } from "../../box/service";
+import { matches } from "../../dependency-watch/audit";
 import { assertScanCapacity } from "../../security-watch/capacity";
 import { reachesServer } from "../../services/reach";
 import type { ServiceTarget } from "../../services/service";
@@ -21,7 +22,7 @@ import { findProjects, isManaged } from "./projects";
 import { findDependencyRecords, saveDependencyRecords } from "./repo";
 import { projectShell } from "./shell";
 import { type PlannedUpdate, updatePackages } from "./update";
-import { widened } from "./versions";
+import { isNewer, widened } from "./versions";
 
 export const CHECK_ACTION_TYPE = "box.dependencies-check";
 export const UPDATE_ACTION_TYPE = "box.dependencies-update";
@@ -101,9 +102,29 @@ export async function enqueueWatchCheck(deps: AppDeps, target: ServiceTarget): P
 type ParsedRequest = z.output<typeof updateBoxDependenciesRequest>;
 
 /** What was asked for, in the versions the last check reported: those are the ones the person was shown. */
-function planUpdates(project: DependencyProject, { manager, packages }: ParsedRequest): PlannedUpdate[] {
-  return packages.map(({ name, to }, index) => {
+export function planUpdates(
+  project: DependencyProject,
+  { manager, packages }: ParsedRequest,
+): PlannedUpdate[] {
+  return packages.map(({ name, to, version }, index) => {
     const found = project.packages.find((candidate) => candidate.name === name);
+    if (to === "exact" && found && version) {
+      if (!found.constraint || matches(manager, found.constraint, version) !== true)
+        throw badRequest(
+          "version_out_of_range",
+          `${name} ${version} is not allowed by ${found.constraint ?? "an unknown indirect constraint"}.`,
+        );
+      if (!isNewer(version, found.current))
+        throw badRequest("not_newer", `Choose a release newer than ${found.current}.`);
+      return {
+        name,
+        current: found.current,
+        wanted: version,
+        range: null,
+        development: found.development,
+        exact: true,
+      };
+    }
     const wanted = to === "latest" ? found?.latest : found?.compatible;
     const range = to === "latest" ? widened(found?.constraint ?? "", wanted ?? "", manager) : null;
     if (found === undefined || wanted == null || (to === "latest" && range === null)) {
@@ -160,6 +181,10 @@ async function runUpdate(
     ctx.log(`The packages could not be checked again: ${(error as Error).message}`);
   }
 
+  if (results.some((r) => r.review?.length))
+    throw new Error("Review the new installation warnings before proceeding.");
+  if (plans.some((p) => p.exact && results.some((r) => r.name === p.name && r.to !== p.wanted)))
+    throw new Error("An exact version could not be installed. Check the update report.");
   const failed = results.filter(({ outcome }) => outcome === "failed");
   if (failed.length > 0 && !results.some(({ outcome }) => outcome === "updated")) {
     throw new Error(

@@ -209,13 +209,21 @@ export function ScriptsTab() {
   };
 
   const add = (
-    <Button
-      variant="primary"
-      icon={<Plus aria-hidden="true" className="size-4" />}
-      onClick={() => setPending({ kind: "create" })}
-    >
-      {t("add")}
-    </Button>
+    <div className="grid justify-items-start gap-2">
+      {data?.limit !== undefined && (
+        <p className="text-sm text-muted">
+          {t("capacity", { remaining: data.remaining, limit: data.limit })}
+        </p>
+      )}
+      <Button
+        variant="primary"
+        icon={<Plus aria-hidden="true" className="size-4" />}
+        disabled={data?.remaining === 0}
+        onClick={() => setPending({ kind: "create" })}
+      >
+        {t("add")}
+      </Button>
+    </div>
   );
 
   const scriptsBody = () => {

@@ -1,6 +1,6 @@
 # The public API, one fact per line. Generated: see apps/server/src/api-surface.test.ts.
 # Operation, then its inputs and each field of its answers (`!` means required).
-# documented-changes: 88
+# documented-changes: 90
 GET /api/v1/actions
   200 items![].actorEmail!: null|string
   200 items![].createdAt!: string
@@ -2299,6 +2299,7 @@ GET /api/v1/projects/{project}/services/{service}/box/dependencies
   200 lastUpdate!.results![].name!: string
   200 lastUpdate!.results![].outcome!: enum(failed|skipped|unchanged|updated)
   200 lastUpdate!.results![].reason!: null|string
+  200 lastUpdate!.results![].review[]: string
   200 lastUpdate!.results![].to!: string
   200 lastUpdate!.results![].wanted!: string
   200 report!.actionId!: string
@@ -2319,6 +2320,10 @@ GET /api/v1/projects/{project}/services/{service}/box/dependencies
   200 report!.projects![].omitted!: integer
   200 report!.projects![].packages![].compatible!: null|string
   200 report!.projects![].packages![].constraint!: null|string
+  200 report!.projects![].packages![].copies[].advisories![]: string
+  200 report!.projects![].packages![].copies[].direct!: boolean
+  200 report!.projects![].packages![].copies[].path!: string
+  200 report!.projects![].packages![].copies[].version!: string
   200 report!.projects![].packages![].current!: string
   200 report!.projects![].packages![].deprecated!.message!: null|string
   200 report!.projects![].packages![].deprecated!.replacement!: null|string
@@ -2384,7 +2389,8 @@ POST /api/v1/projects/{project}/services/{service}/box/dependencies/update
   body folder!: string
   body manager!: enum(composer|npm|pnpm|yarn)
   body packages![].name!: string
-  body packages![].to: enum(compatible|latest)
+  body packages![].to: enum(compatible|exact|latest)
+  body packages![].version: string
   path project!: string
   path service!: string
 PUT /api/v1/projects/{project}/services/{service}/box/hooks
@@ -4377,6 +4383,8 @@ POST /api/v1/projects/{project}/services/{service}/script-runs/{id}/cancel
   path project!: string
   path service!: string
 GET /api/v1/projects/{project}/services/{service}/scripts
+  200 limit: integer
+  200 remaining: integer
   200 scripts![].lastRun.actorEmail!: null|string
   200 scripts![].lastRun.createdAt!: string
   200 scripts![].lastRun.dueAt!: null|string
@@ -4408,6 +4416,8 @@ GET /api/v1/projects/{project}/services/{service}/scripts
   path project!: string
   path service!: string
 POST /api/v1/projects/{project}/services/{service}/scripts
+  201 limit: integer
+  201 remaining: integer
   201 scripts![].lastRun.actorEmail!: null|string
   201 scripts![].lastRun.createdAt!: string
   201 scripts![].lastRun.dueAt!: null|string
@@ -4446,7 +4456,45 @@ POST /api/v1/projects/{project}/services/{service}/scripts
   body script: string
   path project!: string
   path service!: string
+PUT /api/v1/projects/{project}/services/{service}/scripts
+  200 limit: integer
+  200 remaining: integer
+  200 scripts![].lastRun.actorEmail!: null|string
+  200 scripts![].lastRun.createdAt!: string
+  200 scripts![].lastRun.dueAt!: null|string
+  200 scripts![].lastRun.exitCode!: integer|null
+  200 scripts![].lastRun.finishedAt!: null|string
+  200 scripts![].lastRun.id!: string
+  200 scripts![].lastRun.maxDurationSeconds!: integer
+  200 scripts![].lastRun.note!.code!: enum(connection_lost|console_closed|console_output|end_unconfirmed|no_running_task|not_started|panel_restarted|panel_restarted_finished|panel_restarted_running|panel_restarted_unknown|reaches_server|script_deleted|skipped_overlap|skipped_refused|start_failed|time_limit)
+  200 scripts![].lastRun.note!.message!: string
+  200 scripts![].lastRun.origin!: enum(api|console|hook|manual|schedule)
+  200 scripts![].lastRun.originDetail!: null|string
+  200 scripts![].lastRun.outputComplete!: boolean
+  200 scripts![].lastRun.outputTruncated!: boolean
+  200 scripts![].lastRun.scriptName!: string
+  200 scripts![].lastRun.startedAt!: null|string
+  200 scripts![].lastRun.status!: enum(cancelled|failed|queued|running|skipped|succeeded|timed_out|unknown)
+  200 scripts![].lastRun.task!.id!: string
+  200 scripts![].lastRun.task!.slot!: integer|null
+  200 scripts![].maxDurationSeconds: integer
+  200 scripts![].name!: string
+  200 scripts![].nextRunAt: null|string
+  200 scripts![].runAfterDeploy: boolean
+  200 scripts![].schedule.cron!: string
+  200 scripts![].schedule.timeZone!: string
+  200 scripts![].script: string
+  400
+  401
+  403
+  404
+  body name!: string
+  body script!: string
+  path project!: string
+  path service!: string
 DELETE /api/v1/projects/{project}/services/{service}/scripts/{index}
+  200 limit: integer
+  200 remaining: integer
   200 scripts![].lastRun.actorEmail!: null|string
   200 scripts![].lastRun.createdAt!: string
   200 scripts![].lastRun.dueAt!: null|string
@@ -4480,6 +4528,8 @@ DELETE /api/v1/projects/{project}/services/{service}/scripts/{index}
   path project!: string
   path service!: string
 PUT /api/v1/projects/{project}/services/{service}/scripts/{index}
+  200 limit: integer
+  200 remaining: integer
   200 scripts![].lastRun.actorEmail!: null|string
   200 scripts![].lastRun.createdAt!: string
   200 scripts![].lastRun.dueAt!: null|string

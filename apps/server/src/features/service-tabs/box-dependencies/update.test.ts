@@ -3,7 +3,7 @@ import { conflict } from "../../../core/errors";
 import type { Attempt, Manager, UpdateRequest } from "./manager";
 import type { ProjectShell } from "./shell";
 import { RecordedProject } from "./testing";
-import { type PlannedUpdate, updatePackages } from "./update";
+import { installationWarning, type PlannedUpdate, updatePackages } from "./update";
 
 type Versions = Record<string, string>;
 
@@ -12,6 +12,7 @@ interface Behaviour {
   update: (names: string[], versions: Versions) => Attempt & { lock?: Versions };
   /** Installs the project before its first update. */
   prepare?: () => Attempt;
+  warnings?: { before: string; after: string; restored?: string; grouped?: string };
   reinstall?: () => Attempt;
   explain?: (name: string) => string | null;
   /** Called as each update starts. */
@@ -20,17 +21,15 @@ interface Behaviour {
 
 /** A manager whose lock file is the list of versions, so each test can say exactly what it does. */
 function lab(versions: Versions, behaviour: Behaviour) {
-  const shell = new RecordedProject(
-    "lock",
-    { manifest: "first", lock: JSON.stringify(versions) },
-    () => ({}),
-  );
+  const shell = new RecordedProject("lock", { manifest: "first", lock: JSON.stringify(versions) }, (cmd) => ({
+    stderr: behaviour.warnings?.[cmd as "before" | "after" | "restored" | "grouped"],
+  }));
   const locked = (): Versions => JSON.parse(shell.files.get("lock") ?? "{}") as Versions;
   const steps: string[] = [];
   const log: string[] = [];
   const controller = new AbortController();
   const manager: Manager = {
-    id: "npm",
+    id: behaviour.warnings?.restored === undefined ? "npm" : "yarn",
     label: "Lab",
     program: "lab",
     manifest: "manifest",
@@ -39,8 +38,15 @@ function lab(versions: Versions, behaviour: Behaviour) {
     check: async () => {
       throw new Error("Not part of an update.");
     },
-    prepare: async () => behaviour.prepare?.() ?? { ok: true, reason: null },
+    prepare: async (shell) => {
+      if (behaviour.warnings) await shell.run(["before"]);
+      return behaviour.prepare?.() ?? { ok: true, reason: null };
+    },
     update: async (_shell: ProjectShell, requests: readonly UpdateRequest[]) => {
+      if (behaviour.warnings)
+        await _shell.run([
+          requests.length > 1 && behaviour.warnings.grouped !== undefined ? "grouped" : "after",
+        ]);
       const names = requests.map(({ name }) => name);
       steps.push(`update ${names.join(" ")}`);
       behaviour.started?.(names);
@@ -56,7 +62,8 @@ function lab(versions: Versions, behaviour: Behaviour) {
     },
     versions: async (_shell, names) =>
       new Map(Object.entries(locked()).filter(([name]) => names.includes(name))),
-    reinstall: async () => {
+    reinstall: async (project) => {
+      if (behaviour.warnings?.restored !== undefined) await project.run(["restored"]);
       steps.push("reinstall");
       return behaviour.reinstall?.() ?? { ok: true, reason: null };
     },
@@ -87,6 +94,82 @@ const refused = (reason: string, rest: Partial<Attempt & { lock: Versions }> = {
   reason,
   said: reason,
   ...rest,
+});
+
+describe("exact versions and peer requirements", () => {
+  it("ignores old warnings but records and restores on new incorrect peers", async () => {
+    const before = 'warning "core" has incorrect peer dependency "react@18".';
+    const added = 'warning "core" has incorrect peer dependency "axios@1.20.0".';
+    for (const after of [before, [before, added].join("\n")]) {
+      const { run, locked } = lab(
+        { one: "1.0.0" },
+        { update: () => moved({ one: "1.2.0" }), warnings: { before, after } },
+      );
+      const { results } = await run([{ ...plan("one", "1.0.0", "1.2.0"), exact: true }]);
+      expect(locked().one).toBe(after === before ? "1.2.0" : "1.0.0");
+      expect(results[0]?.review).toEqual(after === before ? undefined : [added]);
+    }
+  });
+  it.each([true, false])(
+    "compares a skipped Yarn install with the restored lock before capping warnings (new peer: %s)",
+    async (hasNewPeer) => {
+      const restored = Array.from(
+        { length: 80 },
+        (_, i) => `warning "old${i}" has unmet peer dependency "other@1".`,
+      ).join("\n");
+      const extra = 'warning "core" has incorrect peer dependency "one@1.0.0".';
+      const { run, locked, steps } = lab(
+        { one: "1.0.0" },
+        {
+          update: () => moved({ one: "1.2.0" }),
+          warnings: {
+            before: "success Already up-to-date.",
+            after: hasNewPeer ? restored + "\n" + extra : restored,
+            restored,
+          },
+        },
+      );
+      const { results, stopped } = await run([{ ...plan("one", "1.0.0", "1.2.0"), exact: true }]);
+      expect(stopped).toBeNull();
+      expect(results[0]?.review).toEqual(hasNewPeer ? [extra] : undefined);
+      expect(locked().one).toBe(hasNewPeer ? "1.0.0" : "1.2.0");
+      expect(steps).toEqual(
+        hasNewPeer ? ["update one", "reinstall"] : ["update one", "reinstall", "update one"],
+      );
+    },
+  );
+  it("clears provisional warnings when exact peers move together without conflicts", async () => {
+    const { run } = lab(
+      { one: "1.0.0", two: "1.0.0" },
+      {
+        update: (names) => moved(Object.fromEntries(names.map((name) => [name, "1.2.0"]))),
+        warnings: {
+          before: "",
+          after: 'warning "core" has incorrect peer dependency "one@1.0.0".',
+          grouped: "",
+        },
+      },
+    );
+    const { results } = await run(["one", "two"].map((n) => ({ ...plan(n, "1.0.0", "1.2.0"), exact: true })));
+    expect(results.map((r) => [r.outcome, r.review])).toEqual([
+      ["updated", undefined],
+      ["updated", undefined],
+    ]);
+  });
+  it("restores the last lock when an exact upgrade overshoots", async () => {
+    const { run, locked } = lab({ one: "1.0.0" }, { update: () => moved({ one: "1.4.0" }) });
+    const { results } = await run([{ ...plan("one", "1.0.0", "1.2.0"), exact: true }]);
+    expect(locked()).toEqual({ one: "1.0.0" });
+    expect(results[0]).toMatchObject({ outcome: "failed", reason: expect.stringContaining("1.2.0") });
+  });
+  it("notices changed peers and unapplied patches but not unrelated warnings", () => {
+    expect(installationWarning('warning "core" has incorrect peer dependency "axios@1.2.0".')).toContain(
+      "axios",
+    );
+    expect(installationWarning("unmet peer react@18")).toBeTruthy();
+    expect(installationWarning("failed to apply patch fix.patch")).toBeTruthy();
+    expect(installationWarning("deprecated module")).toBeNull();
+  });
 });
 
 describe("updating packages one by one", () => {

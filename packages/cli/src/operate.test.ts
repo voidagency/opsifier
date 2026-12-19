@@ -234,6 +234,21 @@ describe("scripts", () => {
     expect(jsonOf<ScriptRunDetail>(result)).toMatchObject({ scriptName: "hello", status: "succeeded" });
   }, 20_000);
 
+  it("replaces a script in place and preserves its run and schedule", async () => {
+    const replace = (name: string) =>
+      run(["scripts", "replace", "shop/web", name, "--command", "echo changed"]);
+    const before = jsonOf<ScriptList>(await run(["scripts", "shop/web"]));
+    expect(before).toMatchObject({ limit: 64, remaining: 62 });
+    const lastRun = before.scripts.find((s) => s.name === "hello")?.lastRun;
+    expect(lastRun?.status).toBe("succeeded");
+    const after = jsonOf<ScriptList>(await replace("hello"));
+    expect(after.scripts.find((s) => s.name === "hello")).toMatchObject({ script: "echo changed", lastRun });
+    expect(
+      jsonOf<ScriptList>(await replace("nightly")).scripts.find((s) => s.name === "nightly"),
+    ).toMatchObject({ script: "echo changed", schedule: { cron: "0 3 * * *", timeZone: "Europe/Paris" } });
+    expect((await replace("unknown")).code).toBe(5);
+  });
+
   it("starts one and returns at once with --detach", async () => {
     const result = await run(["run", "shop/web", "hello", "--detach"]);
 

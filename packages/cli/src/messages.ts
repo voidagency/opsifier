@@ -361,6 +361,9 @@ const en = {
   "db.rotationUnresolved": "a password change did not finish: see the service in the panel",
   "db.notExposed": "not reachable from outside",
 
+  "scripts.capacity": "{remaining} of {limit} script slots available.",
+  "scripts.bodyOnly": "Replace changes the script body only. Keep the existing schedule and hook.",
+  "scripts.replaced": "Replaced script {name} on {target}.",
   "scripts.yes": "yes",
   "scripts.added": "Saved script {name} on {target}.",
   "scripts.runHint": "Run it: opsifier run {name}",
@@ -835,6 +838,10 @@ const fr: Record<MessageKey, string> = {
   "db.rotationUnresolved": "un changement de mot de passe n'a pas abouti : voir le service dans le panneau",
   "db.notExposed": "pas joignable depuis l'extérieur",
 
+  "scripts.capacity": "{remaining} places disponibles sur {limit} scripts.",
+  "scripts.bodyOnly":
+    "Le remplacement ne change que la commande. La planification et le lancement après déploiement sont conservés.",
+  "scripts.replaced": "Script {name} remplacé sur {target}.",
   "scripts.yes": "oui",
   "scripts.added": "Script {name} enregistré sur {target}.",
   "scripts.runHint": "Pour le lancer : opsifier run {name}",

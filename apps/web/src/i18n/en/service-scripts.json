@@ -1,6 +1,7 @@
 {
   "title": "Scripts",
   "description": "Commands saved on this service. Run them by hand, on a schedule, through the API or after each deployment.",
+  "capacity": "{{remaining}} of {{limit}} script slots available.",
   "add": "Add a script",
   "edit": "Edit this script",
   "delete": "Delete this script",

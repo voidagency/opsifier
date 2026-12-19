@@ -146,6 +146,21 @@ export function updateScript(
   );
 }
 
+/** Change only the body under the same name. Preserve hooks, schedule, timeout and runs. */
+export function replaceScript(
+  deps: AppDeps,
+  target: ServiceTarget,
+  name: string,
+  script: string,
+  access: Access,
+) {
+  const scripts = editableScripts(deps, target, access);
+  const index = scripts.findIndex((row) => row.name === name);
+  const previous = scripts[index];
+  if (!previous) throw notFound("This script does not exist.");
+  return updateScript(deps, target, index, { ...previous, script }, access);
+}
+
 export function removeScript(
   deps: AppDeps,
   target: ServiceTarget,

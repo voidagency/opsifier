@@ -8,11 +8,12 @@ import {
 import type { AppDeps } from "../../../core/context";
 import { AppError } from "../../../core/errors";
 import type { ServiceTarget } from "../../services/service";
+import { withCopies } from "./copies";
 import type { ProjectFindings } from "./manager";
 import { PACKAGE_JSON } from "./manifest";
 import { adviceOn, nodeMismatch } from "./node-version";
 import { type FoundProject, findProjects } from "./projects";
-import { projectShell, type ShellOptions } from "./shell";
+import { projectShell, type ShellOptions, textOf } from "./shell";
 import { reasonOf } from "./text";
 
 const RANK: Readonly<Record<VulnerabilitySeverity, number>> = {
@@ -132,7 +133,10 @@ async function checkProject(
   try {
     const findings = await project.manager.check(shell);
     return project.manager.manifest === PACKAGE_JSON
-      ? { ...findings, nodeMismatch: await nodeMismatch(shell) }
+      ? {
+          ...withCopies(project.manager.id, await textOf(shell, shell.lock), findings),
+          nodeMismatch: await nodeMismatch(shell),
+        }
       : findings;
   } catch (error) {
     // Without a box to ask there is nothing more to check. Anything else is this project's own trouble.

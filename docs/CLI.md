@@ -197,6 +197,8 @@ Changes apply at the next deployment. `--deploy` deploys the service as soon as 
 
 ### Databases, scripts and backups
 
+`opsifier scripts` shows the remaining capacity and the limit for the service. `opsifier scripts replace <name> --file build.sh` replaces the command in one operation. The script keeps its run history, schedule, timeout and deployment hook. Use `--command` instead of `--file` to supply a command directly.
+
 `opsifier db` shows a database's credentials with the password masked. `opsifier db url --yes` prints its address, `--external` the one from outside the server when it is exposed, and `opsifier db password --yes` its password, `--root` the administrator's where the engine has one. Each secret printed goes in the panel's activity log.
 
 `opsifier scripts add <name> --command "<script>"`, or `--file` with a file on this machine, saves a script the service runs with `sh` in its container: on demand, on a schedule with `--cron "0 3 * * *"` and `--tz`, or after every deployment with `--after-deploy`. `opsifier run <name>` runs it, prints its output as it comes, and fails when it fails; `--detach` only starts it. A command only ever runs as a saved script, so whatever a key runs stays listed in the panel, with each run in its activity.
@@ -326,6 +328,12 @@ opsifier scan shop/web --severity high --fixable       # the last scan, the wors
 ```
 
 `opsifier scan` lists the known vulnerabilities of an app's or a database's image, the most severe first, with the version that fixes each one. The first scan of a server takes longer: it downloads the list of known vulnerabilities, which takes 2 GB of its disk. Boxes and Compose stacks can't be scanned yet. For the packages of a box, see [above](#the-packages-of-a-box).
+
+### Exact dependency updates
+
+`opsifier deps update shop/web --package axios@1.20.0` requests one stable release. For a scoped package, put the version after the full name, for example `@scope/package@1.2.3`. Use a package in the latest check. Its current constraint must allow the release. An exact JavaScript request pins that dependency in the manifest. Composer uses a temporary constraint. The updater reads the installed version back and restores the previous files on a mismatch.
+
+A new peer conflict makes the update require review. Compare `lastUpdate.results[].review` with the previous install. A named broken patch retains its own refusal and explicit override. In the check, `copies` identifies separately locked JavaScript versions and paths, including which ones the advisory affects. The Drupal core group moves together and requires a successful locked audit.
 
 ### Tracked dependencies
 

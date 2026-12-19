@@ -231,6 +231,7 @@ export const workspaceEn = {
   "deps.unknownProject": "No such project in the workspace. The last check found {places}.",
   "deps.unknownPackage":
     "Not in the last check: {names}. It only lists packages with something to say, and opsifier deps check runs it again.",
+  "deps.exactUsage": "Use each package once, with an exact version such as name@1.2.3 and without --latest.",
   "deps.nothingToUpdate": "Nothing to update.",
   "deps.noUpdate": "{name} {current} has no newer version.",
   "deps.noLatest": "{name} {current} has no version past what its project allows. Leave --latest out.",
@@ -635,6 +636,8 @@ export const workspaceFr: Record<keyof typeof workspaceEn, string> = {
     "Pas de tel projet dans l'espace de travail. La dernière vérification a trouvé {places}.",
   "deps.unknownPackage":
     "Absent de la dernière vérification : {names}. Elle ne liste que les paquets qui ont quelque chose à signaler, et opsifier deps check la refait.",
+  "deps.exactUsage":
+    "Indique chaque paquet une seule fois avec sa version, par exemple nom@1.2.3, sans --latest.",
   "deps.nothingToUpdate": "Rien à mettre à jour.",
   "deps.noUpdate": "{name} {current} n'a pas de version plus récente.",
   "deps.noLatest":

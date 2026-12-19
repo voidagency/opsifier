@@ -1,5 +1,6 @@
 import { BOX_WORKSPACE_PATH, boxModule, DEFAULT_PLAYWRIGHT_VERSION, pinnedRelease } from "@opsifier/contract";
 import type { ExecOptions, FakeExecReply, FakeExecResponder } from "../../core/docker";
+import { isNewer } from "../service-tabs/box-dependencies/versions";
 import { SimulatedCheckouts, type SimulatedGit } from "./simulated-git";
 import type { StoredBox } from "./spec";
 
@@ -317,7 +318,8 @@ export class SimulatedWorkspace {
                 ...entry,
                 constraint: constraints[entry.name] ?? null,
                 version,
-                compatible: version === entry.version ? entry.compatible : undefined,
+                compatible:
+                  entry.compatible && isNewer(entry.compatible, version) ? entry.compatible : undefined,
                 latest: version === entry.latest ? undefined : entry.latest,
               },
             ];
@@ -503,7 +505,13 @@ function composerAnswer(
           ...movable.map((entry) => upgrade(entry, entry.version, entry.compatible ?? "")),
         ]);
       }
-      const chosen = packages.filter(({ name }) => asked(args).includes(name));
+      const targets = new Map(
+        asked(args).map((arg) => {
+          const [name, exact] = arg.split(":");
+          return [name, exact] as const;
+        }),
+      );
+      const chosen = packages.filter(({ name }) => targets.has(name));
       const refusal = chosen.find((entry) => entry.refusal !== undefined)?.refusal;
       if (refusal !== undefined) {
         return said(
@@ -512,6 +520,14 @@ function composerAnswer(
         );
       }
       const moved = chosen.flatMap((entry) => {
+        const exact = targets.get(entry.name);
+        if (exact !== undefined) {
+          if (!entry.compatible || isNewer(exact, entry.compatible)) return [];
+          const from = entry.version;
+          entry.version = exact;
+          if (entry.compatible === exact) entry.compatible = undefined;
+          return [upgrade(entry, from, exact)];
+        }
         const step = move(entry);
         return step === null ? [] : [upgrade(entry, step.from, step.to)];
       });

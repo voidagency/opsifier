@@ -1,5 +1,6 @@
 import type { DependencyUpdateResult } from "@opsifier/contract";
 import { AppError } from "../../../core/errors";
+import { coreSet } from "./composer";
 import type { Attempt, Manager } from "./manager";
 import type { ProjectShell } from "./shell";
 import { reasonOf } from "./text";
@@ -10,6 +11,7 @@ const RESTORE_TIMEOUT_MS = 15 * 60_000;
 
 /** One package to move, to the version the last check said it can reach. */
 export interface PlannedUpdate {
+  exact?: boolean;
   name: string;
   /** The version it was at then. */
   current: string;
@@ -103,7 +105,27 @@ function unlessLost(attempt: Attempt, lost: readonly string[]): Attempt {
 }
 
 /** Runs the updates of one project, and remembers the state each leaves it in. */
+export function installationWarning(line: string): string | null {
+  const message = line.trim().replace(/\s+/g, " ");
+  if (
+    !/\b(?:incorrect|unmet|missing|conflicting|unresolved) peer(?: dependency)?\b|\bpeer dep(?:endency)? (?:missing|conflict)|ERESOLVE overriding peer dependency|doesn.t (?:provide|satisfy)|YN00(?:02|60)|(?:failed to apply|cannot apply|could not apply|cannot be applied|does not apply).*patch|patch.*(?:failed|not applied|could not be applied|does not apply)/i.test(
+      message,
+    )
+  )
+    return null;
+  return message
+    .replace(
+      /(?:https?|git\+https?):\/\/\S+|\b(?:password|token|secret|authorization|key)\s*[:=].*/gi,
+      "[redacted]",
+    )
+    .slice(0, 400);
+}
+
 class UpdateRun {
+  private readonly warnings = new Set<string>();
+  private yarnSkippedInstall = false;
+  private readonly baseline = new Set<string>();
+  private readonly review = new Map<string, string[]>();
   private readonly files: KeptFiles;
   private readonly shell: ProjectShell;
   private readonly first = new Map<string, string>();
@@ -120,7 +142,23 @@ class UpdateRun {
     private readonly plans: readonly PlannedUpdate[],
     private readonly options: UpdateOptions,
   ) {
-    this.shell = options.shellFor(options.signal);
+    const shell = options.shellFor(options.signal);
+    const observe = (line: string) => {
+      if (
+        options.manager.id === "yarn" &&
+        this.first.size === 0 &&
+        /^(?:success )?Already up-to-date\.?$/i.test(line.trim())
+      )
+        this.yarnSkippedInstall = true;
+      const message = installationWarning(line);
+      if (message) this.warnings.add(message);
+    };
+    this.shell = Object.create(shell);
+    this.shell.run = async (command) => {
+      const result = await shell.run(command, observe);
+      for (const line of result.tail) observe(line);
+      return result;
+    };
     const { manifest, otherFiles = [] } = options.manager;
     this.files = new KeptFiles([manifest, this.shell.lock], otherFiles);
   }
@@ -155,6 +193,7 @@ class UpdateRun {
       signal.throwIfAborted();
       throw new Error(`Nothing was updated: the project can't be installed in this box as it is.\n${reason}`);
     }
+    for (const warning of this.warnings) this.baseline.add(warning);
     this.broken = new Set(brokenPatches);
     if (brokenPatches.length > 0) {
       log(`  These patches already don't apply: ${brokenPatches.join(", ")}`);
@@ -162,7 +201,11 @@ class UpdateRun {
   }
 
   private async updateAll(): Promise<void> {
-    const left = () => this.plans.filter((plan) => !this.hasReached(plan));
+    const drupal =
+      this.options.manager.id === "composer" ? this.plans.filter((p) => coreSet.has(p.name)) : [];
+    if (drupal.some((p) => !this.hasReached(p))) await this.attempt(drupal);
+    const ordinary = this.plans.filter((p) => !drupal.includes(p));
+    const left = () => ordinary.filter((plan) => !this.hasReached(plan));
     /** How far the project had moved when each package was last tried on its own. */
     const triedAt = new Map<string, number>();
     const tryAlone = async (plan: PlannedUpdate) => {
@@ -173,7 +216,7 @@ class UpdateRun {
       }
     };
 
-    for (const plan of this.plans) {
+    for (const plan of ordinary) {
       await tryAlone(plan);
     }
     // What held one back may have moved since. A patch suits one version, whatever else moves.
@@ -208,9 +251,9 @@ class UpdateRun {
     return groups.filter((group) => group.length > 1);
   }
 
-  private hasReached({ name, wanted }: PlannedUpdate): boolean {
+  private hasReached({ name, wanted, exact }: PlannedUpdate): boolean {
     const version = this.now.get(name);
-    return version !== undefined && (version === wanted || isNewer(version, wanted));
+    return version !== undefined && (version === wanted || (!exact && isNewer(version, wanted)));
   }
 
   private async readVersions(shell: ProjectShell): Promise<void> {
@@ -230,7 +273,32 @@ class UpdateRun {
         : `Updating ${names} in one step, in case each needs the others`,
     );
     const before = new Map(this.now);
-    const changed = await this.change(group);
+    this.warnings.clear();
+    let changed = await this.change(group);
+    // A patch with a known filename already has its own refusal, reason and explicit override.
+    let warnings = [...this.warnings].filter(
+      (w) =>
+        !this.baseline.has(w) &&
+        !(changed.brokenPatches?.length && /\bpatch\b/i.test(w) && !/\bpeer\b/i.test(w)),
+    );
+    // Yarn can skip linking during preparation, so a silent install says nothing about old peers.
+    // Use the rollback to measure the same lock. Retry at most once, only if all warnings predate us.
+    let restored = false;
+    if (changed.ok && warnings.length && this.yarnSkippedInstall && !signal.aborted) {
+      this.yarnSkippedInstall = false;
+      this.warnings.clear();
+      await this.restore(true);
+      restored = true;
+      signal.throwIfAborted();
+      for (const warning of this.warnings) this.baseline.add(warning);
+      warnings = warnings.filter((w) => !this.baseline.has(w));
+      if (!warnings.length) return this.attempt(group);
+    }
+    if (changed.ok && warnings.length) {
+      warnings = warnings.slice(0, 30);
+      for (const p of group) this.review.set(p.name, warnings);
+      changed = { ...changed, ok: false, unsettled: true, reason: `Needs review:\n${warnings.join("\n")}` };
+    }
     const lost = (changed.brokenPatches ?? []).filter((patch) => !this.broken.has(patch));
     const attempt = this.options.allowBrokenPatches ? changed : unlessLost(changed, lost);
     if (!attempt.ok) {
@@ -239,7 +307,7 @@ class UpdateRun {
         log("  It could not be updated:");
         this.quote(attempt.reason);
       }
-      await this.restore(attempt.unsettled === true);
+      if (!restored) await this.restore(attempt.unsettled === true);
       signal.throwIfAborted();
       log("  The project is as it was before");
       return;
@@ -265,7 +333,23 @@ class UpdateRun {
 
   private async change(group: readonly PlannedUpdate[]): Promise<Attempt> {
     try {
-      return await this.options.manager.update(this.shell, group);
+      const attempt = await this.options.manager.update(this.shell, group);
+      if (!attempt.ok) return attempt;
+      const pinned = this.plans.filter((p) => p.exact && (group.includes(p) || this.hasReached(p)));
+      if (pinned.length) {
+        const installed = await this.options.manager.versions(
+          this.shell,
+          pinned.map((p) => p.name),
+        );
+        for (const p of pinned)
+          if (installed.get(p.name) !== p.wanted)
+            return {
+              ok: false,
+              unsettled: true,
+              reason: `Expected ${p.name}@${p.wanted}. The installed version did not match.`,
+            };
+      }
+      return attempt;
     } catch (error) {
       // There is nothing to put back in a box that is gone.
       if (error instanceof AppError) {
@@ -278,7 +362,11 @@ class UpdateRun {
   private refuse(group: readonly PlannedUpdate[], { reason, said = "", brokenPatches = [] }: Attempt): void {
     // Refused with others as well, a package keeps the reason it was refused for on its own. Unless
     // nothing but a patch stands in the way of them all.
-    if (group.length === 1 || brokenPatches.length > 0) {
+    if (
+      group.length === 1 ||
+      brokenPatches.length > 0 ||
+      group.some((p) => coreSet.has(p.name) || this.review.has(p.name))
+    ) {
       for (const { name } of group) {
         this.verdicts.set(name, { outcome: "failed", reason, said, brokenPatches });
       }
@@ -296,6 +384,7 @@ class UpdateRun {
     const { log } = this.options;
     const version = this.now.get(plan.name) ?? plan.current;
     if (this.hasReached(plan)) {
+      this.review.delete(plan.name);
       log(`  ${plan.name} is at ${version}`);
       return;
     }
@@ -343,6 +432,7 @@ class UpdateRun {
       to,
       outcome: from === to ? stayed : "updated",
       reason: verdict?.reason ?? null,
+      ...(this.review.has(name) ? { review: this.review.get(name) } : {}),
       brokenPatches: [...(verdict?.brokenPatches ?? []), ...left],
     };
   }

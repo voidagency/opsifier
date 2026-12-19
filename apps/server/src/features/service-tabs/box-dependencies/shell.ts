@@ -39,7 +39,7 @@ export interface ProjectShell {
   /** The same for a command that says what it has to say on either output: `tail` has the lines of both. */
   listen(command: string[]): Promise<WorkspaceRun>;
   /** Runs a command whose progress goes to the Action's log. */
-  run(command: string[]): Promise<WorkspaceRun>;
+  run(command: string[], observe?: (line: string) => void): Promise<WorkspaceRun>;
   /** A file of the project, or null when it has none. */
   read(file: string): Promise<Buffer | null>;
   write(file: string, content: Buffer): Promise<void>;
@@ -74,7 +74,14 @@ export function projectShell(
     lock,
     ask: (command) => start(command, { timeoutMs: READ_TIMEOUT_MS }),
     listen: (command) => start(command, { timeoutMs: READ_TIMEOUT_MS, onLine: () => {} }),
-    run: (command) => start(command, { timeoutMs: CHANGE_TIMEOUT_MS, onLine: (line) => log(`  ${line}`) }),
+    run: (command, observe) =>
+      start(command, {
+        timeoutMs: CHANGE_TIMEOUT_MS,
+        onLine: (line) => {
+          observe?.(line);
+          log(`  ${line}`);
+        },
+      }),
     read: async (file) => {
       const { exitCode, stdout, truncated } = await runInWorkspace(
         deps,

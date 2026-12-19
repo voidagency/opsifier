@@ -262,16 +262,33 @@ function scriptsTable(context: CommandContext, scripts: readonly ScriptEntry[]):
 
 async function scripts(context: CommandContext): Promise<CommandResult> {
   const { t, flags } = context;
-  const { verb, from } = verbOf(context, ["add", "remove"] as const);
+  const { verb, from } = verbOf(context, ["add", "replace", "remove"] as const);
   const { target, next } = await serviceAt(context, from);
 
   if (verb === undefined) {
     noMoreArguments(context, next);
     const list = await context.api.scripts(target);
-    return { data: list, text: () => scriptsTable(context, list.scripts) };
+    return {
+      data: list,
+      text: () =>
+        [
+          scriptsTable(context, list.scripts),
+          list.limit === undefined
+            ? ""
+            : t("scripts.capacity", { limit: String(list.limit), remaining: String(list.remaining) }),
+        ]
+          .filter(Boolean)
+          .join("\n"),
+    };
   }
 
   const name = oneArgument(context, next, "<name>");
+  if (verb === "replace") {
+    if (flags.cron !== undefined || flags.tz !== undefined || flags["after-deploy"] === true)
+      throw usage(t("scripts.bodyOnly"));
+    const list = await context.api.replaceScript(target, name, await scriptText(context));
+    return { data: list, text: () => t("scripts.replaced", { name, target: label(target) }) };
+  }
   if (verb === "add") {
     const cron = flags.cron as string | undefined;
     if (flags.tz !== undefined && cron === undefined) {
@@ -531,10 +548,11 @@ export const OPERATE_COMMANDS: readonly Command[] = [
   {
     name: "scripts",
     group: "everyday",
-    verbs: ["add", "remove"],
+    verbs: ["add", "replace", "remove"],
     args: "[<project>/<service>]",
     more: [
       "scripts add [<project>/<service>] <name> (--command <script> | --file <path>) [--cron <expression> [--tz <zone>]] [--after-deploy]",
+      "scripts replace [<project>/<service>] <name> (--command <script> | --file <path>)",
       "scripts remove [<project>/<service>] <name> --yes",
     ],
     options: {

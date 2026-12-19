@@ -163,7 +163,7 @@ export function LastUpdate({ update, project, disabledReason, onUpdate, onLog }:
             <li key={name} className="grid gap-1 border-b py-2 text-sm">
               <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <Badge tone={isUnfinished(result) ? "busy" : tones[outcome]}>
-                  {t(`outcomes.${outcome}`)}
+                  {result.review?.length ? t("review") : t(`outcomes.${outcome}`)}
                 </Badge>
                 <span className="font-mono text-xs [overflow-wrap:anywhere]">{name}</span>
                 <span className="font-mono text-xs text-muted">
