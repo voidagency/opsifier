@@ -1,3 +1,5 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { grantRequest, panelProfile, type ScenarioRun, startScenario } from "@opsifier/contract";
 import { eq } from "drizzle-orm";
@@ -17,6 +19,7 @@ import * as auditor from "../dependency-watch/runner";
 import { track, untrack } from "../dependency-watch/service";
 import * as branchSource from "../dependency-watch/source";
 import { deliveries, subscribe } from "../events/outbox";
+import { evidence } from "../maintenance/decisions";
 import { saveExpiry } from "../project-expiry/repo";
 import { sweepExpiries } from "../project-expiry/service";
 import { refreshManifest, saveProfile } from "../project-profile/routes";
@@ -28,6 +31,7 @@ import { listSchedulesOf } from "../service-tabs/scripts/repo";
 import { storedScript } from "../service-tabs/scripts/stored";
 import { readSettings, writeSettings } from "../service-tabs/site-tests/repo";
 import { findService, saveServiceSpec } from "../services/repo";
+import { requireProject } from "../services/service";
 import { drive } from "./driver";
 import { archive, createRun, type Driver, getRun, tick } from "./engine";
 import { feature } from "./routes";
@@ -46,7 +50,10 @@ const decision = (cookie: string, approve = true) =>
     origin: TEST_ORIGIN,
     body: { approve, comment: "Reviewed the package changes" },
   });
-async function setupProfile(manager: "composer" | "npm") {
+async function setupProfile(
+  manager: "composer" | "npm",
+  requiredEvidence?: { rule: string; ruleVersion: string }[],
+) {
   const node = manager === "npm";
   c = await createTestContext();
   await feature.shutdown?.(c.deps);
@@ -76,7 +83,15 @@ async function setupProfile(manager: "composer" | "npm") {
       approvers: { role: "admin", userIds: [] },
       windows: [],
       blackouts: [],
-      targets: [{ role: "staging", origin: "https://example.org", hosting: "other", accessRef: "staging" }],
+      targets: [
+        {
+          role: "staging",
+          origin: "https://example.org",
+          hosting: "other",
+          accessRef: "staging",
+          requiredEvidence,
+        },
+      ],
       branches: [branch.id],
       trackerProjects: [],
       supervisor: "Ops",
@@ -806,4 +821,49 @@ describe("temporary scenario copies", () => {
     expect(read().steps.find((s) => s.type === "start")?.actionId).toBeNull();
     expect(findProject(c.deps.db, run.copy)?.expiresAt).toEqual(expiresAt);
   });
+});
+
+it("rechecks bound evidence after a wait and before continuing a custom scenario", async () => {
+  const branch = await setupProfile("npm", [{ rule: "db", ruleVersion: "v1" }]);
+  const dir = join(c.dataDir, "maintenance");
+  mkdirSync(dir);
+  const binding = {
+    source: "primary",
+    target: "staging",
+    environment: "staging",
+    revision: "a".repeat(40),
+    family: "mysql",
+  };
+  writeFileSync(
+    join(dir, "shop.rules.json"),
+    JSON.stringify({
+      projectCreatedAt: requireProject(c.deps, "shop").createdAt.toISOString(),
+      rules: [
+        { ...binding, kind: "engine", id: "db", ruleVersion: "v1", minimum: "8.0.0", maxAgeSeconds: 1 },
+      ],
+    }),
+  );
+  writeFileSync(
+    join(dir, "shop.db.json"),
+    JSON.stringify({ ...binding, version: "8.0.35", observedAt: new Date(c.deps.now()).toISOString() }),
+  );
+  const id = evidence(c.deps, "shop", "admin", { op: "evaluate", rule: "db" })[0]?.id;
+  const input = startScenario.parse({
+    kind: "custom",
+    recipe: { name: "test", steps: ["wait", "survey"] },
+    key: "review",
+    service: "web",
+    branchId: branch.id,
+    waitSeconds: 2,
+    evidenceIds: [id],
+  });
+  expect(() =>
+    createRun(c.deps, "shop", { ...input, evidenceIds: undefined }, "reviewer@example.org"),
+  ).toThrow(/evidence/);
+  run = createRun(c.deps, "shop", input, "reviewer@example.org");
+  await advance(1);
+  c.advance(2100);
+  await advance(4);
+  expect(read().steps.find((s) => s.type === "survey")?.status).toBe("skipped");
+  expect(read().state).not.toBe("succeeded");
 });

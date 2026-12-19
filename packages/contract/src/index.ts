@@ -17,6 +17,7 @@ export * from "./env";
 export * from "./github";
 export * from "./invitations";
 export * from "./known-hosts";
+export * from "./maintenance";
 export * from "./maintenance-events";
 export * from "./monitor";
 export * from "./nodes";

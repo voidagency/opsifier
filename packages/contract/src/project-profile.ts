@@ -170,6 +170,17 @@ export const panelProfile = z
           origin,
           hosting: z.enum(["control_panel", "cpanel", "heroku", "customer", "other"]),
           accessRef: name,
+          requiredEvidence: z
+            .array(
+              z.strictObject({
+                rule: name.max(64),
+                ruleVersion: name.max(64),
+              }),
+            )
+            .min(1)
+            .max(5)
+            .refine((items) => new Set(items.map((item) => item.rule)).size === items.length)
+            .optional(),
         }),
       )
       .min(1)

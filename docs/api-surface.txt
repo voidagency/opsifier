@@ -1,6 +1,6 @@
 # The public API, one fact per line. Generated: see apps/server/src/api-surface.test.ts.
 # Operation, then its inputs and each field of its answers (`!` means required).
-# documented-changes: 99
+# documented-changes: 103
 GET /api/v1/actions
   200 items![].actorEmail!: null|string
   200 items![].createdAt!: string
@@ -1537,6 +1537,7 @@ GET /api/v1/projects/{project}/executions
   200 items![].input!.approvalHours: integer
   200 items![].input!.branchId!: string
   200 items![].input!.copyService: string
+  200 items![].input!.evidenceIds[]: string
   200 items![].input!.key!: string
   200 items![].input!.kind!: enum(custom|post-deploy-checks|security-fix-composer|security-fix-node)
   200 items![].input!.publish: boolean
@@ -1582,6 +1583,7 @@ POST /api/v1/projects/{project}/executions
   202 input!.approvalHours: integer
   202 input!.branchId!: string
   202 input!.copyService: string
+  202 input!.evidenceIds[]: string
   202 input!.key!: string
   202 input!.kind!: enum(custom|post-deploy-checks|security-fix-composer|security-fix-node)
   202 input!.publish: boolean
@@ -1621,6 +1623,7 @@ POST /api/v1/projects/{project}/executions
   body approvalHours: integer
   body branchId!: string
   body copyService: string
+  body evidenceIds[]: string
   body key!: string
   body kind!: enum(custom|post-deploy-checks|security-fix-composer|security-fix-node)
   body publish: boolean
@@ -1646,6 +1649,7 @@ GET /api/v1/projects/{project}/executions/{id}
   200 input!.approvalHours: integer
   200 input!.branchId!: string
   200 input!.copyService: string
+  200 input!.evidenceIds[]: string
   200 input!.key!: string
   200 input!.kind!: enum(custom|post-deploy-checks|security-fix-composer|security-fix-node)
   200 input!.publish: boolean
@@ -1692,6 +1696,7 @@ POST /api/v1/projects/{project}/executions/{id}/control
   200 input!.approvalHours: integer
   200 input!.branchId!: string
   200 input!.copyService: string
+  200 input!.evidenceIds[]: string
   200 input!.key!: string
   200 input!.kind!: enum(custom|post-deploy-checks|security-fix-composer|security-fix-node)
   200 input!.publish: boolean
@@ -1739,6 +1744,7 @@ POST /api/v1/projects/{project}/executions/{id}/decision
   200 input!.approvalHours: integer
   200 input!.branchId!: string
   200 input!.copyService: string
+  200 input!.evidenceIds[]: string
   200 input!.key!: string
   200 input!.kind!: enum(custom|post-deploy-checks|security-fix-composer|security-fix-node)
   200 input!.publish: boolean
@@ -1843,6 +1849,87 @@ PUT /api/v1/projects/{project}/expiry
   body deleteVolumes: boolean
   body expiresAt!: string
   path project!: string
+POST /api/v1/projects/{project}/maintenance
+  200 copies![].actionId!: null|string
+  200 copies![].createdAt!: string
+  200 copies![].decisionId!: string
+  200 copies![].expiresAt!: string
+  200 copies![].id!: string
+  200 copies![].order!: string
+  200 copies![].phase!: enum(activate|import|remove|sanitize|verify)
+  200 copies![].plan!.actor!: string
+  200 copies![].plan!.availableBytes!: null|number
+  200 copies![].plan!.blockers![]: string
+  200 copies![].plan!.connection!: null|string
+  200 copies![].plan!.estimatedBytes!: null|number
+  200 copies![].plan!.exclusions![]: string
+  200 copies![].plan!.expiresAt!: null|string
+  200 copies![].plan!.family!: null|string
+  200 copies![].plan!.id!: string
+  200 copies![].plan!.policy!: null|string
+  200 copies![].plan!.projectCreatedAt!: string
+  200 copies![].plan!.revision!: null|string
+  200 copies![].plan!.source!: null|string
+  200 copies![].plan!.target!: null|string
+  200 copies![].plan!.version!: null|string
+  200 copies![].project!: string
+  200 copies![].reason!: null|string
+  200 copies![].receipts![].at!: string
+  200 copies![].receipts![].phase!: enum(activate|import|remove|sanitize|verify)
+  200 copies![].receipts![].rows!: number
+  200 copies![].receipts![].snapshot!: string
+  200 copies![].receipts![].tables!: number
+  200 copies![].requestedBy!: string
+  200 copies![].state!: enum(cleanup_required|ready|removed|removing|review|running)
+  200 copies![].updatedAt!: string
+  200 decisions![].changes![].actor!: string
+  200 decisions![].changes![].at!: string
+  200 decisions![].changes![].invalid!: boolean
+  200 decisions![].environment!: enum(production|staging)
+  200 decisions![].expiresAt!: null|string
+  200 decisions![].id!: string
+  200 decisions![].kind!: enum(engine|logs)
+  200 decisions![].observedAt!: null|string
+  200 decisions![].reason!: string
+  200 decisions![].recordedAt!: string
+  200 decisions![].revision!: string
+  200 decisions![].rule!: string
+  200 decisions![].ruleVersion!: string
+  200 decisions![].source!: string
+  200 decisions![].target!: string
+  200 decisions![].values!: object
+  200 decisions![].verdict!: enum(fail|pass|unknown)
+  200 preview!.actor!: string
+  200 preview!.availableBytes!: null|number
+  200 preview!.blockers![]: string
+  200 preview!.connection!: null|string
+  200 preview!.estimatedBytes!: null|number
+  200 preview!.exclusions![]: string
+  200 preview!.expiresAt!: null|string
+  200 preview!.family!: null|string
+  200 preview!.id!: string
+  200 preview!.policy!: null|string
+  200 preview!.projectCreatedAt!: string
+  200 preview!.revision!: null|string
+  200 preview!.source!: null|string
+  200 preview!.target!: null|string
+  200 preview!.version!: null|string
+  200 rules![]: string
+  400
+  401
+  403
+  404
+  409
+  body id!: string
+  body op!: enum(cancel|resume|status)
+  body op!: enum(evaluate)
+  body op!: enum(invalidate|restore|show)
+  body op!: enum(preview)
+  body op!: enum(start)
+  body order!: string
+  body plan!: string
+  body rule!: string
+  path project!: string
 GET /api/v1/projects/{project}/members
   200 members![].active!: boolean
   200 members![].administrator!: boolean
@@ -1935,6 +2022,8 @@ GET /api/v1/projects/{project}/profile
   200 profile!.targets![].accessRef!: string
   200 profile!.targets![].hosting!: enum(control_panel|cpanel|customer|heroku|other)
   200 profile!.targets![].origin!: string
+  200 profile!.targets![].requiredEvidence[].rule!: string
+  200 profile!.targets![].requiredEvidence[].ruleVersion!: string
   200 profile!.targets![].role!: enum(production|staging)
   200 profile!.trackerProjects![]: string
   200 profile!.windows![].days![]: integer
@@ -2006,6 +2095,8 @@ PUT /api/v1/projects/{project}/profile
   200 profile!.targets![].accessRef!: string
   200 profile!.targets![].hosting!: enum(control_panel|cpanel|customer|heroku|other)
   200 profile!.targets![].origin!: string
+  200 profile!.targets![].requiredEvidence[].rule!: string
+  200 profile!.targets![].requiredEvidence[].ruleVersion!: string
   200 profile!.targets![].role!: enum(production|staging)
   200 profile!.trackerProjects![]: string
   200 profile!.windows![].days![]: integer
@@ -2034,6 +2125,8 @@ PUT /api/v1/projects/{project}/profile
   body targets![].accessRef!: string
   body targets![].hosting!: enum(control_panel|cpanel|customer|heroku|other)
   body targets![].origin!: string
+  body targets![].requiredEvidence[].rule!: string
+  body targets![].requiredEvidence[].ruleVersion!: string
   body targets![].role!: enum(production|staging)
   body trackerProjects![]: string
   body windows![].days![]: integer

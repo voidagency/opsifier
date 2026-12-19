@@ -8,6 +8,7 @@ import { conflict, forbidden, notFound } from "../../core/errors";
 import { type Access, hasProjectLevel } from "../access/rules";
 import { emit } from "../events/outbox";
 import { retention } from "../events/retention";
+import { requireDecision } from "../maintenance/decisions";
 import { documentOf } from "../project-profile/routes";
 import { watchId } from "../security-watch/keys";
 import { requireProject } from "../services/service";
@@ -57,6 +58,25 @@ export function policy(deps: AppDeps, project: string, input: ScenarioInput) {
   )
     throw conflict("invalid_target", "Choose a single permitted check target in the project profile.");
   const scope: unknown[] = [doc.profile, doc.updatedAt, manifest];
+  const environment = input.kind === "post-deploy-checks" ? "production" : (role ?? "staging");
+  const targets = profile.targets.filter((t) => t.role === environment);
+  const required = targets.flatMap((t) => t.requiredEvidence ?? []);
+  const verified = new Map<string, string>();
+  for (const id of input.evidenceIds ?? []) {
+    const proof = requireDecision(deps, project, id);
+
+    if (
+      proof.revision !== manifest.commit ||
+      proof.environment !== environment ||
+      targets.length !== 1 ||
+      targets[0]?.accessRef !== proof.target
+    )
+      throw conflict("wrong_evidence", "The observation belongs to another target or revision.");
+    verified.set(proof.rule, proof.ruleVersion);
+    scope.push([id, proof.changes.length]);
+  }
+  if (required.some(({ rule, ruleVersion }) => verified.get(rule) !== ruleVersion))
+    throw conflict("evidence_required", "Supply current evidence for all required target rules.");
   if (input.publish) {
     const grant = deps.db
       .select({ nonce: publicationGrants.nonce, spec: publicationGrants.spec })

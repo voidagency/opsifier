@@ -45,6 +45,8 @@ import type {
   ListDeploymentsQuery,
   LogSearchQuery,
   LogSearchResult,
+  MaintenanceReport,
+  MaintenanceRequest,
   MaintenanceSettings,
   MaintenanceSettingsInput,
   PanelProfile,
@@ -179,6 +181,7 @@ export const ROUTES = {
   grantPublication: { method: "PUT", path: "/api/v1/projects/{project}/publication" },
   revokePublication: { method: "DELETE", path: "/api/v1/projects/{project}/publication/{id}" },
   checks: { method: "GET", path: "/api/v1/projects/{project}/checks" },
+  readiness: { method: "POST", path: "/api/v1/projects/{project}/maintenance" },
   runChecks: { method: "POST", path: "/api/v1/projects/{project}/checks" },
   eventState: { method: "GET", path: "/api/v1/projects/{project}/events" },
   subscribe: { method: "POST", path: "/api/v1/projects/{project}/events" },
@@ -428,6 +431,8 @@ export function panelApi(client: PanelClient) {
       revoke: (project: string, id: string) =>
         call<PublicationState>(ROUTES.revokePublication, { project, id }),
     },
+    readiness: (project: string, body: MaintenanceRequest) =>
+      call<MaintenanceReport>(ROUTES.readiness, { project }, { body }),
     checks: {
       list: (project: string, reference?: string) =>
         call<{ items: CheckReport[] }>(ROUTES.checks, { project }, { query: { reference } }),

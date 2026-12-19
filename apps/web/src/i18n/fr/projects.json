@@ -33,6 +33,38 @@
     "green": "Si tout est vert",
     "never": "Jamais"
   },
+  "maintenance": {
+    "coverage": "Couverture {{covered}}/{{expected}} · Rejets {{rejected}}",
+    "gap": "Première lacune à {{at}}",
+    "rate": "{{errors}} erreurs sur {{requests}} requêtes ({{percent}} %)",
+    "reasons": {
+      "metadata_unavailable": "Demande à l’opérateur les métadonnées actuelles du projet.",
+      "invalid_window": "Actualise l’inventaire et vérifie sa date de validité.",
+      "ambiguous_source": "Identifie une seule base de données active.",
+      "source_writable": "Utilise une connexion en lecture seule.",
+      "unsafe_target": "Choisis une nouvelle cible de recette isolée.",
+      "capacity": "Vérifie la charge de la source et l’espace disponible sur la cible.",
+      "no_sanitizer": "Configure une politique d’assainissement approuvée à la source."
+    },
+    "order": "Identifiant de l’ordre ponctuel",
+    "start": "Lancer la copie autorisée",
+    "confirm": "Exécuter ce plan précis autorisé ?",
+    "refresh": "Actualiser",
+    "resume": "Vérifier puis reprendre",
+    "remove": "Annuler et retirer",
+    "removeConfirm": "Retirer cette copie de recette isolée ?",
+    "evaluate": "Évaluer",
+    "recorded": "Mesure du",
+    "invalid": "Invalidée",
+    "invalidate": "Invalider la preuve",
+    "restore": "Rétablir la preuve",
+    "title": "Maintenance",
+    "description": "Consulte les métadonnées sans extraire de données ni créer de cible.",
+    "preview": "Prévisualiser la copie de recette",
+    "blocked": "Opération bloquée. Consulte les motifs ci-dessous.",
+    "review": "Aperçu uniquement. Aucune copie autorisée.",
+    "error": "Vérifie tes droits puis actualise le plan."
+  },
   "runs": {
     "title": "Exécutions",
     "description": "Suis les étapes de maintenance, examine les demandes et télécharge les preuves.",

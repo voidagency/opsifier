@@ -39,6 +39,12 @@ export const startScenario = z
     recipe: recipe.optional(),
     service: resourceName,
     branchId: key,
+    evidenceIds: z
+      .array(z.string().regex(/^[a-f0-9]{64}$/))
+      .min(1)
+      .max(5)
+      .refine((ids) => new Set(ids).size === ids.length)
+      .optional(),
     advisory: key.optional(),
     update: updateBoxDependenciesRequest.optional(),
     script: resourceName.optional(),

@@ -88,6 +88,7 @@ function projectRequirement(method: string, project: string, rest: readonly stri
     return SERVER_ADMIN;
   }
   if (rest[0] === "events") return SERVER_ADMIN;
+  if (rest[0] === "maintenance") return SERVER_ADMIN;
   if (rest[0] === "checks") return SERVER_ADMIN;
   if (rest[0] === "publication") return SERVER_ADMIN;
   if (rest[0] === "profile") return safe ? ADMIN : SERVER_ADMIN;

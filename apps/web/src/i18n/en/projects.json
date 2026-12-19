@@ -33,6 +33,38 @@
     "green": "When all checks pass",
     "never": "Never"
   },
+  "maintenance": {
+    "coverage": "Coverage {{covered}}/{{expected}} · Rejected {{rejected}}",
+    "gap": "First gap at {{at}}",
+    "rate": "{{errors}} errors in {{requests}} requests ({{percent}}%)",
+    "reasons": {
+      "metadata_unavailable": "Ask the operator for current project metadata.",
+      "invalid_window": "Refresh the inventory and check its expiry.",
+      "ambiguous_source": "Identify exactly one active database.",
+      "source_writable": "Use a read-only connection.",
+      "unsafe_target": "Choose a fresh, isolated staging target.",
+      "capacity": "Check source load and free space at the destination.",
+      "no_sanitizer": "Configure an approved source sanitizer."
+    },
+    "order": "One-time order ID",
+    "start": "Start approved copy",
+    "confirm": "Start this exact approved plan?",
+    "refresh": "Refresh",
+    "resume": "Reconcile and resume",
+    "remove": "Cancel and remove",
+    "removeConfirm": "Remove this isolated staging copy?",
+    "evaluate": "Evaluate",
+    "recorded": "Recorded",
+    "invalid": "Invalidated",
+    "invalidate": "Invalidate evidence",
+    "restore": "Restore evidence",
+    "title": "Maintenance",
+    "description": "Review operator metadata without extracting data or creating a target.",
+    "preview": "Preview staging copy",
+    "blocked": "Blocked. Review the reasons below.",
+    "review": "Preview only. No copy has been authorized.",
+    "error": "Check your access and refresh the plan."
+  },
   "runs": {
     "title": "Executions",
     "description": "Follow each maintenance step, review approvals and download evidence.",

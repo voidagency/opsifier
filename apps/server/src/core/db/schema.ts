@@ -1443,3 +1443,17 @@ export const branchExclusions = sqliteTable(
   },
   (t) => [index("branch_exclusions_by_source").on(t.sourceId)],
 );
+
+export const maintenanceRecords = sqliteTable(
+  "maintenance_records",
+  {
+    id: text("id").primaryKey(),
+    projectName: text("project_name")
+      .notNull()
+      .references(() => projects.name, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    data: text("data", { mode: "json" }).$type<unknown>().notNull(),
+    createdAt: millis("created_at").notNull(),
+  },
+  (t) => [index("maintenance_history").on(t.projectName, t.kind, t.createdAt)],
+);

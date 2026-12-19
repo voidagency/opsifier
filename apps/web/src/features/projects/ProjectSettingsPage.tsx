@@ -23,6 +23,7 @@ import { useCurrentUser } from "../auth/session";
 import { Checks } from "../checks/Checks";
 import { TrackedDependencies } from "../dependency-watch/TrackedDependencies";
 import { Events } from "../events/Events";
+import { Maintenance } from "../maintenance/Maintenance";
 import { DuplicateSection } from "../project-duplicate/DuplicateSection";
 import { ExpirySettings } from "../project-expiry/ExpirySettings";
 import { ProjectProfile } from "../project-profile/ProjectProfile";
@@ -227,6 +228,15 @@ export function ProjectSettingsPage() {
           description={t("publication.description")}
         >
           <Publication project={project} key={project} />
+        </Section>
+      )}
+      {administrator && (
+        <Section
+          pictogram="settings"
+          title={t("maintenance.title")}
+          description={t("maintenance.description")}
+        >
+          <Maintenance project={project} key={project} />
         </Section>
       )}
       {administrator && (

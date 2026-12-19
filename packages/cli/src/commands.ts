@@ -41,6 +41,7 @@ import { APPROVE_COMMAND, EXECUTIONS_COMMAND } from "./executions";
 import { bySeverity, formatTime, renderFields, renderTable, WAKE_MARK } from "./format";
 import { INVENTORY_COMMAND } from "./inventory";
 import { findLink, removeLink, writeLink } from "./link";
+import { MAINTENANCE_COMMAND } from "./maintenance";
 import type { MessageKey } from "./messages";
 import { OPERATE_COMMANDS } from "./operate";
 import { MANIFEST_COMMAND, PROFILE_COMMAND } from "./project-profile";
@@ -727,6 +728,7 @@ export const COMMANDS: readonly Command[] = [
   EXECUTIONS_COMMAND,
   PUBLICATION_COMMAND,
   CHECKS_COMMAND,
+  MAINTENANCE_COMMAND,
   EVENTS_COMMAND,
   PROFILE_COMMAND,
   MANIFEST_COMMAND,

@@ -648,3 +648,9 @@ For a security fix, take the complete baseline on the same staging target and te
 With an administrator session use `opsifier events list <project>`, `opsifier events subscribe <project> <file>`, `opsifier events unsubscribe <project> <id>` or `opsifier events resend <project> <id>`. Unsubscribing removes the delivery history. Use a private JSON file containing endpoint, types and an optional minimum. The command rejects files containing a secret. After checking your administrator access, it reads the signing secret without echoing it at a terminal or takes the first line from standard input. See [Events](EVENTS.md).
 
 `opsifier events retention <project> <file>` sets retention **for the whole server**. Reducing it deletes older evidence on the next purge. Use `opsifier events export <project> <category> --text` to stream JSON Lines or `--json` for an array. A repeated page cursor stops the export. Only keep the output if the command exits with code 0.
+
+## Readiness
+
+Use `opsifier readiness preview shop --json` with an administrator session to examine operator metadata without extracting data. Missing or ambiguous metadata blocks the plan. A preview grants no permission to copy.
+
+See [Maintenance evidence](READINESS.md) for the trusted input files, runtime checks, evidence IDs and invalidation.
