@@ -71,7 +71,8 @@ export interface CompiledDomains {
   transports: Record<string, unknown>;
 }
 
-const CERT_RESOLVER = "letsencrypt";
+/** Who certifies a name, when its domain asks for nobody else. */
+export const CERT_RESOLVER = "letsencrypt";
 
 /**
  * A route's twins sit one notch over it, for an exception of its service or an exemption from the

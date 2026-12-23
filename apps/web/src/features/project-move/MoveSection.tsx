@@ -1,0 +1,37 @@
+import { useQuery } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
+import { isShown } from "../nodes/chosen";
+import { useServerName, useServers } from "../nodes/servers";
+import { projectQuery } from "../projects/api";
+import { MoveProject, useMoveLog } from "./MoveProject";
+
+/** The project settings' way to another server: one button for each server that has something of it. */
+export function MoveSection({ project }: { project: string }) {
+  const { t } = useTranslation("project-move");
+  const nameOf = useServerName();
+  const log = useMoveLog();
+  const { data } = useQuery({ ...projectQuery(project), refetchInterval: 5_000 });
+  const held = useServers()
+    .map(({ key }) => ({
+      key,
+      count: data?.services.filter(({ node }) => isShown(key, node)).length ?? 0,
+    }))
+    .filter(({ count }) => count > 0);
+  return (
+    <>
+      {held.length === 0 ? (
+        <p className="text-sm text-muted">{t("section.nothing")}</p>
+      ) : (
+        <ul className="grid gap-2">
+          {held.map(({ key, count }) => (
+            <li key={key} className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+              <span>{t("section.on", { server: nameOf(key), count })}</span>
+              <MoveProject project={project} from={key} moving={data?.moving ?? null} log={log} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {log.dialog}
+    </>
+  );
+}

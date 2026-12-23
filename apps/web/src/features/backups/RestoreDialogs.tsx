@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 import { schemaErrors, useForm } from "../../lib/forms";
 import { Button, ConfirmDialog, Dialog, Field, FormBanner, Input, MonoValue, Select } from "../../ui";
 import { backupsApi, databasesQuery, destinationsQuery } from "./api";
+import { MissingHere } from "./MissingHere";
 
 export interface RestoreBackupDialogProps {
   project: string;
@@ -180,21 +181,24 @@ export function RestoreFromPathDialog({
     >
       <div className="grid gap-4">
         {form.banner && <FormBanner>{form.banner}</FormBanner>}
-        <Field
-          label={t("config.provider")}
-          error={form.errors.storageProviderId}
-          hint={t("config.providerHint")}
-        >
-          <Select
-            value={form.values.storageProviderId}
-            onValueChange={(value) => form.set("storageProviderId", value)}
-            options={(destinations?.options ?? []).map((option) => ({
-              value: option.id,
-              label: option.name,
-            }))}
-            placeholder={t("config.providerPlaceholder")}
-          />
-        </Field>
+        <div className="grid gap-1.5">
+          <Field
+            label={t("config.provider")}
+            error={form.errors.storageProviderId}
+            hint={t("config.providerHint")}
+          >
+            <Select
+              value={form.values.storageProviderId}
+              onValueChange={(value) => form.set("storageProviderId", value)}
+              options={(destinations?.options ?? []).map((option) => ({
+                value: option.id,
+                label: option.name,
+              }))}
+              placeholder={t("config.providerPlaceholder")}
+            />
+          </Field>
+          <MissingHere project={project} service={service} />
+        </div>
         <Field
           label={t("restore.fromPath.path")}
           hint={t("restore.fromPath.pathHint")}

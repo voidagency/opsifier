@@ -178,7 +178,7 @@ const objectPrefix = z.preprocess(
 
 const absoluteLocalPath = text(1024).refine(
   isCleanAbsolutePath,
-  "Use an absolute path such as /srv/backups, with no . or .. in it",
+  "Use an absolute path such as /var/lib/opsifier/backups/weekly, with no . or .. in it",
 );
 
 const optionalEndpoint = z.preprocess(

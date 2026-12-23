@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { resourceName } from "./common";
+import { nodeChoice } from "./panel-nodes";
 import { imageReference } from "./service-tabs/source";
 
 export const databaseEngines = ["postgres", "mysql", "mariadb", "mongo", "redis"] as const;
@@ -168,6 +169,7 @@ export const createDatabaseRequest = z.object({
   password: optionalText(databasePassword),
   rootPassword: optionalText(databasePassword),
   image: optionalText(fixedDatabaseImage),
+  node: nodeChoice,
 });
 export type CreateDatabaseRequest = z.infer<typeof createDatabaseRequest>;
 

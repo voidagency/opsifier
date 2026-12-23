@@ -4,13 +4,14 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "../i18n";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { TooltipProvider } from "./Tooltip";
 
 afterEach(cleanup);
 
 function Harness({ confirmText, onConfirm }: { confirmText?: string; onConfirm: () => unknown }) {
   const [open, setOpen] = useState(true);
   return (
-    <>
+    <TooltipProvider>
       <button type="button" onClick={() => setOpen(true)}>
         reopen
       </button>
@@ -23,7 +24,7 @@ function Harness({ confirmText, onConfirm }: { confirmText?: string; onConfirm: 
         confirmText={confirmText}
         onConfirm={onConfirm}
       />
-    </>
+    </TooltipProvider>
   );
 }
 

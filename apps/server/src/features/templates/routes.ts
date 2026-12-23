@@ -19,6 +19,7 @@ import { requirePrincipal } from "../../core/auth";
 import type { Feature } from "../../core/context";
 import { errorResponse, jsonBody, jsonResponse, optionalJsonBody } from "../../core/openapi";
 import { requestAccess, requireHostAccess } from "../access/guard";
+import { withNodeInstalls } from "../nodes/gather";
 import {
   enqueueInstallDeploy,
   enqueueInstallRemoval,
@@ -161,9 +162,10 @@ export const feature: Feature = {
       return c.json(parseTemplateSchema(c.req.valid("json").schema), 200);
     });
 
-    app.openapi(listInstallsRoute, async (c) =>
-      c.json(await listInstalls(deps, c.req.valid("param").project), 200),
-    );
+    app.openapi(listInstallsRoute, async (c) => {
+      const { project } = c.req.valid("param");
+      return c.json(await withNodeInstalls(deps, c, project, await listInstalls(deps, project)), 200);
+    });
 
     app.openapi(installRoute, async (c) => {
       const request = c.req.valid("json");

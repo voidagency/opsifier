@@ -7,8 +7,15 @@ import type { Config } from "../config";
 import type { AppEnv } from "../context";
 import type { Db } from "../db";
 import { forbidden, unauthorized } from "../errors";
+import { ACTOR_HEADER, CLIENT_HEADER, cameOverLink, readActor } from "../link";
 import { type RequestScheme, resolveClientIp, resolveRequestScheme, UNKNOWN_IP } from "./client-ip";
-import { findSessionPrincipal, findTokenPrincipal, type Principal, sessionTtlMs } from "./credentials";
+import {
+  findLinkPrincipal,
+  findSessionPrincipal,
+  findTokenPrincipal,
+  type Principal,
+  sessionTtlMs,
+} from "./credentials";
 import { isOriginAllowed } from "./origin";
 import type { RateLimitRule } from "./rate-limit";
 
@@ -78,6 +85,10 @@ function peerAddress(c: Context<AppEnv>): string | undefined {
 
 /** The scheme this request reached the panel with, as far as it can be believed. */
 export function requestScheme(c: Context<AppEnv>, config: Pick<Config, "trustedProxies">): RequestScheme {
+  if (cameOverLink(c)) {
+    // The panel worked it out before passing the request on.
+    return c.req.header("x-forwarded-proto") === "https" ? "https" : "http";
+  }
   return resolveRequestScheme(
     {
       encrypted: new URL(c.req.url).protocol === "https:",
@@ -109,6 +120,11 @@ export function authenticate(
   readsOwnBearer: (path: string) => boolean = () => false,
 ): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
+    if (cameOverLink(c)) {
+      const known = findLinkPrincipal(deps.db, readActor(c.req.header(ACTOR_HEADER)));
+      c.set("principal", known);
+      return runAs(sourceOf(known), next);
+    }
     const authorization = readsOwnBearer(c.req.path) ? undefined : c.req.header("authorization");
     let principal: Principal | null = null;
 
@@ -153,7 +169,8 @@ export function originGuard(
   config: Pick<Config, "allowedOrigins" | "trustedProxies">,
 ): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
-    if (!UNSAFE_METHODS.has(c.req.method) || c.req.header("authorization") !== undefined) {
+    // No browser reaches the link by itself: the panel checked where the request came from.
+    if (!UNSAFE_METHODS.has(c.req.method) || c.req.header("authorization") !== undefined || cameOverLink(c)) {
       return next();
     }
     const scheme = requestScheme(c, config);
@@ -235,8 +252,11 @@ export interface RequestMeta {
 }
 
 export function requestMeta(c: Context<AppEnv>, config: Pick<Config, "trustedProxies">): RequestMeta {
+  const ip = cameOverLink(c)
+    ? c.req.header(CLIENT_HEADER)
+    : resolveClientIp(peerAddress(c), c.req.header("x-forwarded-for"), config.trustedProxies);
   return {
-    ip: resolveClientIp(peerAddress(c), c.req.header("x-forwarded-for"), config.trustedProxies) || UNKNOWN_IP,
+    ip: ip || UNKNOWN_IP,
     userAgent: c.req.header("user-agent") ?? null,
     secure: requestScheme(c, config) === "https",
   };

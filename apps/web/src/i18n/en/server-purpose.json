@@ -29,10 +29,12 @@
   },
   "firstUse": {
     "title": "What is this server for?",
+    "titleNode": "What is {{node}} for?",
     "description": "Opsifier protects every site on this server until you say otherwise.",
     "meanwhile": "Until you choose, every site asks for a password and stays out of search engines.",
     "later": "Decide later",
-    "credentialsTitle": "Your server's password"
+    "credentialsTitle": "Your server's password",
+    "credentialsTitleNode": "The password of {{node}}"
   },
   "credentialsOnce": {
     "title": "New credentials",

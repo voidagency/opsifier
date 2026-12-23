@@ -16,7 +16,7 @@ import type { AppDeps } from "../../core/context";
 import type { SwarmServiceSpec } from "../../core/docker";
 import { DockerDriverError } from "../../core/docker";
 import { badRequest, conflict } from "../../core/errors";
-import { PANEL_ROUTER_PRIORITY } from "../../core/proxy";
+import { PANEL_ROUTER_PRIORITY, RELAYED_ADDRESS, RELAYED_ENTRY_POINT } from "../../core/proxy";
 import {
   type AddressChallenge,
   addressChallengeEnv,
@@ -203,6 +203,21 @@ const serviceBinds = (spec: SwarmServiceSpec) =>
   }));
 
 /**
+ * What a node's proxy starts with besides: the way in for the visitors its panel passes on. They come
+ * from the proxy itself, which let nobody else in, so what the panel's said of each is believed, and it
+ * is not added to the addresses a visitor came through.
+ */
+export function relayedEnv(): Record<string, string> {
+  const prefix = `TRAEFIK_ENTRYPOINTS_${RELAYED_ENTRY_POINT.toUpperCase()}`;
+  return {
+    [`${prefix}_ADDRESS`]: RELAYED_ADDRESS,
+    [`${prefix}_FORWARDEDHEADERS_TRUSTEDIPS`]: "127.0.0.1/32",
+    [`${prefix}_FORWARDEDHEADERS_NOTAPPENDXFORWARDEDFOR`]: "true",
+    [`${prefix}_TRANSPORT_RESPONDINGTIMEOUTS_READTIMEOUT`]: `${REQUEST_TIMEOUT_MS / 1000}s`,
+  };
+}
+
+/**
  * Traefik's static configuration, as environment variables: file, arguments and environment are
  * exclusive sources, and only the environment can also carry what people add for DNS challenges.
  */
@@ -214,6 +229,8 @@ export function renderProxyEnv(input: {
   userEnv: string;
   /** Adds the resolver for the server's address. The owner's own variables can't override it. */
   addressChallenge?: AddressChallenge | null;
+  /** On a node, whose panel passes on the visitors of sites whose names lead to the panel's server. */
+  node?: boolean;
 }): string[] {
   const env: Record<string, string> = {
     TRAEFIK_PROVIDERS_FILE_DIRECTORY: `${input.directory}/dynamic`,
@@ -243,6 +260,9 @@ export function renderProxyEnv(input: {
     } else if (input.entries.length > 0) {
       env[`TRAEFIK_ENTRYPOINTS_${entryPoint}_FORWARDEDHEADERS_TRUSTEDIPS`] = input.entries.join(",");
     }
+  }
+  if (input.node === true) {
+    Object.assign(env, relayedEnv());
   }
   for (const entry of parseEnvText(input.userEnv)) {
     env[entry.key] = entry.value;
@@ -299,6 +319,7 @@ function currentProxyEnv(deps: AppDeps, binds: ReadonlyArray<{ source?: string; 
     entries: settings.entries,
     userEnv: unsealEnv(deps, settings.sealedEnv),
     addressChallenge: addressChallengeFor(deps, directory),
+    node: deps.config.link !== null,
   });
 }
 

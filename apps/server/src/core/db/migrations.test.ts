@@ -306,6 +306,40 @@ describe("upgrading the database", () => {
     expect(users.n).toBe(1);
   });
 
+  it("keeps the activity as this server's own when a panel can have nodes", () => {
+    scratch = mkdtempSync(join(tmpdir(), "opsifier-migrations-"));
+    const file = join(scratch, "panel.db");
+    const before = openDatabase(file, migrationsBefore("0045_nodes"));
+    before.db.$client.exec(`
+      INSERT INTO projects (name,created_at,updated_at) VALUES ('shop',10,10);
+      INSERT INTO actions (id,type,title,status,project_name,service_name,has_log,created_at)
+        VALUES ('a1','service.deploy','Deploy web','succeeded','shop','web',1,10),
+               ('a2','service.deploy','Deploy web','running','shop','web',1,11);
+    `);
+    before.close();
+
+    const after = openDatabase(file);
+    try {
+      const sql = after.db.$client;
+      expect(sql.prepare("SELECT id, node, status FROM actions ORDER BY seq").all()).toEqual([
+        { id: "a1", node: null, status: "succeeded" },
+        { id: "a2", node: null, status: "running" },
+      ]);
+      expect(sql.prepare("SELECT count(*) AS n FROM nodes").get()).toEqual({ n: 0 });
+      // What a node holds goes with it, and with nothing else.
+      sql.exec(`
+        INSERT INTO nodes (id,name,candidates,host_keys,created_at,updated_at) VALUES ('n1','front','[]','[]',12,12);
+        INSERT INTO node_services (project_name,name,node_id,updated_at) VALUES ('shop','front','n1',12);
+        DELETE FROM nodes WHERE id='n1';
+      `);
+      expect(sql.prepare("SELECT count(*) AS n FROM node_services").get()).toEqual({ n: 0 });
+      expect(sql.prepare("SELECT count(*) AS n FROM projects").get()).toEqual({ n: 1 });
+      expect(sql.pragma("foreign_key_check")).toEqual([]);
+    } finally {
+      after.close();
+    }
+  });
+
   it("tells the command line's sessions from a browser's when sessions gain a kind", () => {
     scratch = mkdtempSync(join(tmpdir(), "opsifier-migrations-"));
     const file = join(scratch, "panel.db");

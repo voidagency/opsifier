@@ -1,6 +1,13 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { DbHandle } from "../../../core/db";
-import { customDomains, domains, services } from "../../../core/db/schema";
+import {
+  customDomains,
+  domains,
+  nodeServices,
+  type ServiceRoute,
+  services,
+  siteRelays,
+} from "../../../core/db/schema";
 
 export type DomainRow = typeof domains.$inferSelect;
 
@@ -70,7 +77,29 @@ export function toolRoutes(db: DbHandle): HeldRoute[] {
   });
 }
 
-function heldRoutes(db: DbHandle): HeldRoute[] {
+const RELAYED_ROUTE = "relay:";
+
+/** The addresses of services of nodes whose visitors this server passes on. */
+export function relayedRoutes(db: DbHandle): HeldRoute[] {
+  return db
+    .select({
+      host: siteRelays.host,
+      path: siteRelays.path,
+      wildcard: siteRelays.wildcard,
+      project: nodeServices.projectName,
+      service: nodeServices.name,
+    })
+    .from(siteRelays)
+    .innerJoin(nodeServices, eq(siteRelays.serviceId, nodeServices.serviceId))
+    .all()
+    .map((route) => ({
+      ...route,
+      id: `${RELAYED_ROUTE}${route.wildcard ? "*." : ""}${route.host}${route.path}`,
+    }));
+}
+
+/** What this server answers itself: the addresses of its services, their web tools and custom destinations. */
+export function localRoutes(db: DbHandle): HeldRoute[] {
   const claim = { host: domains.host, path: domains.path, wildcard: domains.wildcard };
   const held = db
     .select({ ...claim, id: domains.id, project: domains.projectName, service: domains.serviceName })
@@ -91,7 +120,32 @@ function heldRoutes(db: DbHandle): HeldRoute[] {
 
 /** Every route some request could share with this claim, whoever holds it. */
 export function overlappingRoutes(db: DbHandle, claim: RouteClaim): HeldRoute[] {
-  return heldRoutes(db).filter((route) => routesOverlap(route, claim));
+  return [...localRoutes(db), ...relayedRoutes(db)].filter((route) => routesOverlap(route, claim));
+}
+
+/** The addresses of every service of this server, by `project/service`, a database's web tools included. */
+export function routesByService(db: DbHandle): Map<string, ServiceRoute[]> {
+  const rows = db
+    .select({
+      host: domains.host,
+      path: domains.path,
+      wildcard: domains.wildcard,
+      https: domains.https,
+      project: domains.projectName,
+      service: domains.serviceName,
+    })
+    .from(domains)
+    .orderBy(asc(domains.createdAt), sql`rowid`)
+    .all();
+  const found = new Map<string, ServiceRoute[]>();
+  for (const { project, service, host, path, wildcard, https } of [
+    ...rows,
+    ...toolRoutes(db).map((route) => ({ ...route, https: true })),
+  ]) {
+    const key = `${project}/${service}`;
+    found.set(key, [...(found.get(key) ?? []), { host, path, wildcard, https }]);
+  }
+  return found;
 }
 
 /**
@@ -107,10 +161,15 @@ export function findRouteConflict(
   project: string | null,
   ownId?: string,
 ): HeldRoute | undefined {
-  return overlappingRoutes(db, claim).find(
-    (route) => route.id !== ownId && (sameRoute(route, claim) || route.project !== project),
-  );
+  return routeConflicts(db, claim, project).find((route) => route.id !== ownId);
 }
+
+/** Everything that stands in the way of such a claim. */
+export const routeConflicts = (db: DbHandle, claim: RouteClaim, project: string | null): HeldRoute[] =>
+  overlappingRoutes(db, claim).filter((route) => sameRoute(route, claim) || route.project !== project);
+
+/** Whether an address is only here for this server to pass its visitors on to the node that has the site. */
+export const isPassedOn = ({ id }: HeldRoute): boolean => id.startsWith(RELAYED_ROUTE);
 
 /** Oldest first, insertion order breaking ties: a domain's position gives its router numbers. */
 export function listServiceDomains(db: DbHandle, project: string, service: string): DomainRow[] {

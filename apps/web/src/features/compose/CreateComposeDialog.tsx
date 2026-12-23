@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useForm } from "../../lib/forms";
 import { Button, Dialog, Field, FormBanner, Input, toast } from "../../ui";
+import { NodeField, onNode, useNodeForNew } from "../nodes/NodeField";
 import { projectsKey } from "../projects/api";
 import { composeApi } from "./api";
 
@@ -20,6 +21,7 @@ export function CreateComposeDialog({
   const { t } = useTranslation(["compose", "services", "common"]);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const [node, setNode] = useNodeForNew(open);
 
   const form = useForm({
     t,
@@ -32,7 +34,7 @@ export function CreateComposeDialog({
       return { name: name === "" ? t("services:create.required") : t("services:create.invalid") };
     },
     onSubmit: async ({ name }) => {
-      await composeApi.create(project, { name });
+      await composeApi.create(project, { name, ...onNode(node) });
       await queryClient.invalidateQueries({ queryKey: projectsKey });
       onOpenChange(false);
       toast.success(t("create.created", { name }));
@@ -78,6 +80,7 @@ export function CreateComposeDialog({
         >
           <Input {...form.field("name")} mono autoFocus autoComplete="off" spellCheck={false} />
         </Field>
+        <NodeField value={node} onChange={setNode} />
       </div>
     </Dialog>
   );

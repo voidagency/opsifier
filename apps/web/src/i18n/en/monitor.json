@@ -39,6 +39,12 @@
     "dockerAwaySince": "Docker down since {{when}}",
     "networkScope": "Traffic of all containers on this server"
   },
+  "servers": {
+    "title": "Servers",
+    "label": "Readings of every server",
+    "only": "Show only {{server}}",
+    "reading": "{{reading}}, {{server}}"
+  },
   "settings": {
     "open": "Chart settings",
     "title": "Chart settings",

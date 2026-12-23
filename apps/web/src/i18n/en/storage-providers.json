@@ -109,7 +109,7 @@
     "nameHint": "How it appears in the list of destinations."
   },
   "hints": {
-    "path": "An absolute path on this server, used for nothing but backups.",
+    "path": "A folder under /var/lib/opsifier/backups on this server, for backups only. Another disk can be mounted there.",
     "keepSecret": "Leave empty to keep the current one.",
     "rootPath": "Where on the server everything is kept. Empty means where the login starts.",
     "tls": "Plain FTP sends the password unencrypted.",

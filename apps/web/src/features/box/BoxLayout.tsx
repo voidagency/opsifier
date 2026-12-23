@@ -1,10 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
 import { Link, Outlet } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorMessage } from "../../lib/forms";
 import { ErrorState, Skeleton, useDocumentTitle } from "../../ui";
-import { serviceQuery, useServiceParams } from "../services/api";
+import { useServiceParams } from "../services/api";
+import { useServiceDetail } from "../services/detail";
 import { RenameDialog } from "../services/RenameDialog";
 import { ServiceHeader, TabPictogram, tabLinkClass } from "../services/ServiceHeader";
 import { ServiceToolbar } from "../services/ServiceLayout";
@@ -38,11 +38,7 @@ function BoxTabNav() {
 export function BoxLayout() {
   const { t } = useTranslation("box");
   const { project, service } = useServiceParams();
-  const {
-    data: detail,
-    error,
-    refetch,
-  } = useQuery({ ...serviceQuery(project, service), refetchInterval: 3000 });
+  const { detail, error, refetch } = useServiceDetail(project, service);
   const [renaming, setRenaming] = useState(false);
   useDocumentTitle(service);
 

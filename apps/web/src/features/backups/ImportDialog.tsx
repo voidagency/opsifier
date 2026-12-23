@@ -26,6 +26,7 @@ import {
   UploadProgress,
 } from "../../ui";
 import { databasesQuery, destinationsQuery, type ImportSource, importApi, type SendingOptions } from "./api";
+import { MissingHere } from "./MissingHere";
 
 export interface ImportDialogProps {
   project: string;
@@ -252,18 +253,21 @@ export function ImportDialog({
           </Field>
         ) : (
           <>
-            <Field
-              label={t("import.provider")}
-              hint={t("import.providerHint")}
-              error={errors.storageProviderId}
-            >
-              <Select
-                value={values.storageProviderId}
-                onValueChange={(value) => form.set("storageProviderId", value)}
-                options={(destinations?.options ?? []).map(({ id, name }) => ({ value: id, label: name }))}
-                placeholder={t("import.providerPlaceholder")}
-              />
-            </Field>
+            <div className="grid gap-1.5">
+              <Field
+                label={t("import.provider")}
+                hint={t("import.providerHint")}
+                error={errors.storageProviderId}
+              >
+                <Select
+                  value={values.storageProviderId}
+                  onValueChange={(value) => form.set("storageProviderId", value)}
+                  options={(destinations?.options ?? []).map(({ id, name }) => ({ value: id, label: name }))}
+                  placeholder={t("import.providerPlaceholder")}
+                />
+              </Field>
+              <MissingHere project={project} service={service} />
+            </div>
             <Field label={t("import.file")} hint={t("restore.fromPath.pathHint")} error={errors.path}>
               <Input
                 {...form.field("path")}

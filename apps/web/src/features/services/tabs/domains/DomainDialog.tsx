@@ -22,7 +22,9 @@ import {
   TabsTrigger,
   toast,
 } from "../../../../ui";
+import { addressOf } from "../../../domains/api";
 import { DomainPrerequisites, UpstreamCertificateFields } from "../../../domains/DomainPrerequisites";
+import { useServiceNode } from "../../detail";
 import { domainsApi, domainTlsQuery, exposedPortsQuery } from "./api";
 
 interface DomainFormValues {
@@ -172,6 +174,7 @@ function DomainForm({
   const [tab, setTab] = useState<Name>("details");
   // Only for the DNS record's value: a member who can't read it still sees what has to be done.
   const { data: overview } = useQuery(domainTlsQuery);
+  const node = useServiceNode(project, service);
   const form = useForm<DomainFormValues>({
     t,
     initialValues: domain === undefined ? blank : valuesFrom(domain),
@@ -313,7 +316,7 @@ function DomainForm({
               host={form.values.host}
               wildcard={form.values.wildcard}
               https={form.values.https}
-              serverIp={overview?.serverIp ?? null}
+              serverIp={addressOf(overview, node)}
             />
             <fieldset className="m-0 grid gap-4 border-0 p-0">
               <legend className="eyebrow mb-1">{t("dialog.destination")}</legend>

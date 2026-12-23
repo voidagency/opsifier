@@ -18,6 +18,8 @@ export interface FakeEngineOptions {
   noMarker?: boolean;
   /** What the database holds, one line each, exactly as the engine's own client prints it. */
   objects?: string[];
+  /** Has the engine refuse to look at its tables again. */
+  recountFails?: boolean;
   /** What Postgres says of the import's transaction. Left out, it follows how the import ended. */
   transactionStatus?: "committed" | "aborted" | "in progress" | null;
 }
@@ -29,6 +31,8 @@ export interface FakeEngine {
   options: FakeEngineOptions;
   dumps: ExecOptions[];
   imports: Array<{ options: ExecOptions; stdin: Buffer }>;
+  /** Each time the engine was told to look at its tables again, and in which service. */
+  recounts: ExecOptions[];
   /** Everything run, in order, as the command's first word. */
   commands: string[];
   /** Every script sent on stdin that the engine answered as a query, whole. */
@@ -59,6 +63,9 @@ const isDump = (command: string[]): boolean =>
     (command[2]?.includes("mongodump") === true || command[2]?.includes("SHOW CREATE USER") === true)) ||
   (command[0] === "mongosh" && command.includes("--eval"));
 
+const isRecount = (command: string[]): boolean =>
+  command[0] === "/bin/sh" && command[2]?.includes("ANALYZE NO_WRITE_TO_BINLOG") === true;
+
 const isRestore = (command: string[]): boolean =>
   command[0] === "/bin/sh" && command[2]?.includes("mongorestore") === true;
 
@@ -79,6 +86,7 @@ export function fakeEngine(context: TestContext, options: FakeEngineOptions = {}
     },
     dumps: [],
     imports: [],
+    recounts: [],
     commands: [],
     scripts: [],
     holdDumps: false,
@@ -127,6 +135,17 @@ export function fakeEngine(context: TestContext, options: FakeEngineOptions = {}
               session,
               Buffer.from(engine.options.dump as Buffer | string),
               engine.options.dumpExit ?? 0,
+            );
+            return;
+          }
+          if (isRecount(command)) {
+            engine.recounts.push(execOptions);
+            const fails = engine.options.recountFails === true;
+            respond(
+              session,
+              Buffer.from(fails ? "" : "opsifier-ok\n"),
+              fails ? 1 : 0,
+              fails ? "ERROR 1142: denied\n" : "",
             );
             return;
           }
@@ -184,6 +203,9 @@ function queryAnswer(options: FakeEngineOptions, query: string, lastImport: "com
   if (query.includes("server_version") || query.includes("VERSION()")) {
     return `${options.version}\n${marker}`;
   }
+  if (query.includes("pg_database_size") || query.includes("data_length") || query.includes("stats()")) {
+    return `${options.sizeBytes}\n${marker}`;
+  }
   if (
     query.includes("pg_database") ||
     query.includes("SHOW DATABASES") ||
@@ -191,9 +213,6 @@ function queryAnswer(options: FakeEngineOptions, query: string, lastImport: "com
     query.includes("listDatabases")
   ) {
     return `${(options.databases ?? []).join("\n")}\n${marker}`;
-  }
-  if (query.includes("pg_database_size") || query.includes("data_length") || query.includes("stats()")) {
-    return `${options.sizeBytes}\n${marker}`;
   }
   if (query.includes("table_type") || query.includes("getCollectionNames")) {
     const held = options.objects ?? [query.includes("table_type") ? "BASE TABLE:orders" : "orders"];

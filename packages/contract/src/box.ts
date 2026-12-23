@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { resourceName } from "./common";
+import { nodeChoice } from "./panel-nodes";
 import { type BoxHooks, boxHooks } from "./service-tabs/box-hooks";
 import { type BoxModulesConfig, boxModulesConfig } from "./service-tabs/box-modules";
 import { type BoxProcess, boxProcess } from "./service-tabs/box-processes";
@@ -242,6 +243,7 @@ export const createBoxRequest = z.object({
    * the box as {@link BOX_DATABASE_VARIABLES}, the password as a reference resolved at each deploy.
    */
   database: z.object({ engine: boxDatabaseEngine, name: resourceName }).nullable().default(null),
+  node: nodeChoice,
 });
 export type CreateBoxRequest = z.input<typeof createBoxRequest>;
 

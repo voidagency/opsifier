@@ -3,17 +3,20 @@ import { isIP } from "node:net";
 import { isProtectedPurpose, isValidHostname } from "@opsifier/contract";
 import bcrypt from "bcryptjs";
 import { and, eq } from "drizzle-orm";
-import type { Context, MiddlewareHandler } from "hono";
+import type { Context } from "hono";
 import { setCookie } from "hono/cookie";
+import { z } from "zod";
 import type { Principal } from "../../core/auth/credentials";
-import { requestMeta } from "../../core/auth/middleware";
+import { requestMeta, requestScheme } from "../../core/auth/middleware";
 import type { ApiApp, AppDeps, AppEnv } from "../../core/context";
 import type { DbHandle } from "../../core/db";
-import { customDomains, domains } from "../../core/db/schema";
+import { customDomains, domains, nodeServices, siteRelays } from "../../core/db/schema";
+import { PAGE_POLICY_HEADER } from "../../core/page-policy";
 import { DEFAULT_PANEL_UPSTREAM_URL, PROXY_PAGES_PREFIX } from "../../core/proxy";
 import type { Secrets } from "../../core/secrets";
 import { accessOf, canSeeProject } from "../access/rules";
-import { escapeHtml, renderProxyPage } from "../proxy-pages/render";
+import { askEveryNode } from "../nodes/gather";
+import { escapeHtml, PANEL_PAGE_STYLE, renderPanelPage, renderProxyPage } from "../proxy-pages/render";
 import { pickLanguage } from "../proxy-pages/strings";
 import { toolRoutes } from "../service-tabs/domains/repo";
 import { GATE_COOKIE, GATE_PASS_PAGE, GATE_PASS_PATH, REALM } from "../services/compile/protection";
@@ -301,15 +304,22 @@ function siteNamed(db: DbHandle, host: string): Site | null {
     .all();
   // A database's web tools are always served over HTTPS.
   const tools = toolRoutes(db).filter((route) => route.host === host);
-  if (own.length + listed.length + tools.length === 0) {
+  // On a node, with visitors who come through here: this server's gate is the one to walk past.
+  const relayed = db
+    .select({ projectName: nodeServices.projectName, https: siteRelays.https })
+    .from(siteRelays)
+    .innerJoin(nodeServices, eq(siteRelays.serviceId, nodeServices.serviceId))
+    .where(and(eq(siteRelays.host, host), eq(siteRelays.wildcard, false), eq(siteRelays.direct, false)))
+    .all();
+  if (own.length + listed.length + tools.length + relayed.length === 0) {
     return null;
   }
   return {
     host,
-    https: tools.length > 0 || [...own, ...listed].some((row) => row.https),
+    https: tools.length > 0 || [...own, ...listed, ...relayed].some((row) => row.https),
     projects: [
       ...new Set([
-        ...own.map((row) => row.projectName),
+        ...[...own, ...relayed].map((row) => row.projectName),
         ...tools.flatMap((route) => (route.project === null ? [] : [route.project])),
       ]),
     ],
@@ -342,16 +352,44 @@ function mayPass(db: DbHandle, principal: Principal | null, site: Site): boolean
   return access.admin || site.projects.some((project) => canSeeProject(access, project));
 }
 
-/** The panel's pages may not send a form elsewhere: the hop's page names its own policy in this header. */
-export const PAGE_POLICY_HEADER = "x-opsifier-page-policy";
+/** How a site opens: where it is, and a pass for its gate when the caller may walk past it. */
+const siteOpening = z.object({ origin: z.string(), pass: z.string().nullable() });
+type SiteOpening = z.infer<typeof siteOpening>;
+
 /** The one script of the hop's page, allowed by its digest and nothing else. */
 const SUBMIT_SCRIPT = "document.forms[0].submit();";
 const SUBMIT_DIGEST = createHash("sha256").update(SUBMIT_SCRIPT).digest("base64");
 
 const HOP_WORDS = {
-  en: { title: "Opening the site", opening: "Opening", go: "Continue" },
-  fr: { title: "Ouverture du site", opening: "Ouverture de", go: "Continuer" },
+  en: {
+    title: "Opening the site",
+    opening: (host: string) => `Opening ${host}…`,
+    leads: (host: string) => `This link leads to ${host}`,
+    check: (node: string) =>
+      `The site is on the server ${node}. Continue if this is the address you expected.`,
+    go: "Continue",
+  },
+  fr: {
+    title: "Ouverture du site",
+    opening: (host: string) => `Ouverture de ${host}…`,
+    leads: (host: string) => `Ce lien mène à ${host}`,
+    check: (node: string) =>
+      `Ce site est sur le serveur ${node}. Continuez si c'est bien l'adresse que vous attendiez.`,
+    go: "Continuer",
+  },
 } as const;
+
+const HOP_STYLE_DIGEST = createHash("sha256").update(PANEL_PAGE_STYLE).digest("base64");
+
+interface Hop {
+  origin: string;
+  /** The page of the site to land on. */
+  to: string;
+  /** Null for a site that opens without one. */
+  pass: string | null;
+  /** The node to name, on a page that waits for a click. Null for one that goes on by itself. */
+  waitsFor: string | null;
+}
 
 /**
  * The hop's page: a form that sends the pass to the site's address for passes, at once. In the body
@@ -359,26 +397,31 @@ const HOP_WORDS = {
  * history or a log; and the service worker of a site that answers every page from its cache, which
  * would keep a request for that address from ever reaching the proxy, leaves a form's request alone.
  */
-function hopPage(action: string, pass: string, to: string, language: "en" | "fr"): string {
+function hopPage({ origin, to, pass, waitsFor }: Hop, language: "en" | "fr"): string {
   const words = HOP_WORDS[language];
-  const host = new URL(action).host;
-  return `<!doctype html><html lang="${language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="referrer" content="no-referrer"><title>${words.title}</title></head><body><form method="post" action="${escapeHtml(action)}"><p>${words.opening} ${escapeHtml(host)}…</p><input type="hidden" name="pass" value="${escapeHtml(pass)}"><input type="hidden" name="to" value="${escapeHtml(to)}"><noscript><button type="submit">${words.go}</button></noscript></form><script>${SUBMIT_SCRIPT}</script></body></html>`;
+  const { host } = new URL(origin);
+  const go = `<button class="action" type="submit">${words.go}</button>`;
+  const onward =
+    pass === null
+      ? `<p><a class="action" href="${escapeHtml(`${origin}${to}`)}">${words.go}</a></p>`
+      : `<form method="post" action="${escapeHtml(`${origin}${GATE_PASS_PATH}`)}"><input type="hidden" name="pass" value="${escapeHtml(pass)}"><input type="hidden" name="to" value="${escapeHtml(to)}">${waitsFor === null ? `<noscript>${go}</noscript>` : go}</form>`;
+  const script = waitsFor === null ? `<script>${SUBMIT_SCRIPT}</script>` : "";
+  return renderPanelPage({
+    language,
+    documentTitle: words.title,
+    title: waitsFor === null ? words.opening(host) : words.leads(host),
+    message: waitsFor === null ? "" : words.check(waitsFor),
+    action: `${onward}${script}`,
+  });
 }
 
 /**
- * Carries a page's own policy past the panel's, which allows no form to another site: set around the
- * panel's headers, it replaces their policy with the one the page named, if it named one.
+ * Whether someone signed in followed this link on the panel's own pages. A browser says which site a
+ * request comes from. It doesn't over plain HTTP, where a session only opens with a secret that those
+ * pages alone have.
  */
-export function ownPagePolicy(): MiddlewareHandler<AppEnv> {
-  return async (c, next) => {
-    await next();
-    const policy = c.res.headers.get(PAGE_POLICY_HEADER);
-    if (policy !== null) {
-      c.res.headers.delete(PAGE_POLICY_HEADER);
-      c.res.headers.set("Content-Security-Policy", policy);
-    }
-  };
-}
+const followedHere = (c: Context<AppEnv>, deps: AppDeps): boolean =>
+  requestScheme(c, deps.config) === "http" || c.req.header("sec-fetch-site") === "same-origin";
 
 /**
  * Opening a protected site from the panel without its password. The panel's link goes through a hop
@@ -387,34 +430,71 @@ export function ownPagePolicy(): MiddlewareHandler<AppEnv> {
  * address back to the panel, which turns the pass into the gate's cookie, as the right password does,
  * and sends the browser on to the page it was going to. Anyone else, and every site of a server in
  * production, goes straight to the site.
+ *
+ * That a site is on a node is that node's word, and somebody else may have the node: it could have the
+ * panel send people to any address. So nodes are asked for someone signed in only, and a link that was
+ * not followed on the panel's own pages says where it leads and waits for a click.
  */
 export function registerGatePass(app: ApiApp, deps: AppDeps): void {
   const passes = new GatePasses(deps.now);
 
-  app.get(OPEN_SITE_PATH, (c) => {
+  /** Null when no site of this server is on that host. */
+  const openHere = (host: string, principal: Principal | null): SiteOpening | null => {
+    const site = siteNamed(deps.db, host);
+    if (site === null) {
+      return null;
+    }
+    const state = readProtection(deps.db);
+    const walksPast =
+      isProtectedPurpose(state.purpose) && gateUsersOf(state).length > 0 && mayPass(deps.db, principal, site);
+    return {
+      origin: `${site.https ? "https" : "http"}://${site.host}`,
+      pass: walksPast ? passes.issue(site.host) : null,
+    };
+  };
+
+  /** A node names no other host than the one it was asked. */
+  const openOnNode = async (
+    c: Context<AppEnv>,
+    host: string,
+  ): Promise<(SiteOpening & { node: string }) | null> => {
+    for (const { node, value } of await askEveryNode(deps, c, siteOpening)) {
+      if (value !== null && (value.origin === `https://${host}` || value.origin === `http://${host}`)) {
+        return { ...value, node: node.name };
+      }
+    }
+    return null;
+  };
+
+  app.get(OPEN_SITE_PATH, async (c) => {
     c.header("Cache-Control", "no-store");
     const language = pickLanguage(c.req.header("accept-language"));
+    const principal = c.get("principal");
     const target = linkTarget(c.req.query("url"));
-    const site = target === null ? null : siteNamed(deps.db, target.host);
-    if (target === null || site === null) {
-      // Only a site of this server: the hop sends nobody anywhere else.
+    const here = target === null ? null : openHere(target.host, principal);
+    const there =
+      target === null || here !== null || principal?.kind !== "session"
+        ? null
+        : await openOnNode(c, target.host);
+    const opening = here ?? there;
+    if (target === null || opening === null) {
+      // Only a site of these servers: the hop sends nobody anywhere else.
       return c.html(renderProxyPage("not-found", language).html, 404);
     }
-    const origin = `${site.https ? "https" : "http"}://${site.host}`;
-    const state = readProtection(deps.db);
-    if (
-      !isProtectedPurpose(state.purpose) ||
-      gateUsersOf(state).length === 0 ||
-      !mayPass(deps.db, c.get("principal"), site)
-    ) {
+    if (deps.config.link !== null) {
+      // The page is the panel's to write: a node only says what it takes.
+      return c.json(opening);
+    }
+    const { origin, pass } = opening;
+    const waitsFor = there === null || followedHere(c, deps) ? null : there.node;
+    if (pass === null && waitsFor === null) {
       return c.redirect(`${origin}${target.to}`, 302);
     }
-    const pass = passes.issue(site.host);
     c.header(
       PAGE_POLICY_HEADER,
-      `default-src 'none'; script-src 'sha256-${SUBMIT_DIGEST}'; form-action ${origin}; base-uri 'none'; frame-ancestors 'none'`,
+      `default-src 'none'; script-src 'sha256-${SUBMIT_DIGEST}'; style-src 'sha256-${HOP_STYLE_DIGEST}'; form-action ${origin}; base-uri 'none'; frame-ancestors 'none'`,
     );
-    return c.html(hopPage(`${origin}${GATE_PASS_PATH}`, pass, target.to, language));
+    return c.html(hopPage({ origin, to: target.to, pass, waitsFor }, language));
   });
 
   // On a site's own address, through the proxy: a good pass becomes the gate's cookie, and the browser

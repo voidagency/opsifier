@@ -20,6 +20,7 @@ import {
 import { nanoid } from "nanoid";
 import { z } from "zod";
 import type { AppDeps } from "../../core/context";
+import type { DbHandle } from "../../core/db";
 import { type AppError, badRequest, conflict, notFound } from "../../core/errors";
 import { Redactor } from "../../core/tools";
 import { DROPBOX_ENDPOINTS, DropboxBackend, type DropboxEndpoints } from "./backends/dropbox";
@@ -34,6 +35,7 @@ import { OAuthSession, type OAuthTokenStore, type OAuthTokens } from "./backends
 import { defaultEndpoint, S3Backend } from "./backends/s3";
 import { SftpBackend } from "./backends/sftp";
 import { type StorageBackend, StorageError } from "./backends/types";
+import { whyNotKept } from "./kept-folder";
 import {
   deleteProviderRow,
   detachConfigsFromProvider,
@@ -218,7 +220,8 @@ export function backendForProvider(deps: AppDeps, row: ProviderRow): StorageBack
   const kind = row.kind as StorageProviderKind;
   const secrets = readSecrets(deps, row);
   if (kind === "local") {
-    return new LocalBackend(storedLocal.parse(row.config).path);
+    const { path } = storedLocal.parse(row.config);
+    return new LocalBackend(path, whyNotKept(deps, path));
   }
   if (kind === "sftp") {
     const config = storedSftp.parse(row.config);
@@ -285,6 +288,11 @@ export function resticTargetFor(deps: AppDeps, row: ProviderRow, folder: string)
     },
     secrets: [secret],
   };
+}
+
+/** Why what is written to a destination would not stay there. Null for one that keeps it. */
+export function whyLost(deps: Pick<AppDeps, "config">, row: ProviderRow): string | null {
+  return row.kind === "local" ? whyNotKept(deps, storedLocal.parse(row.config).path) : null;
 }
 
 export function toStorageError(error: unknown): StorageError {
@@ -359,6 +367,94 @@ function toEntry(row: ProviderRow, usage: ReadonlyMap<string, number>): StorageP
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
+}
+
+/** A destination as a node of this panel is given it, with its credentials in the clear. */
+export interface SharedProvider {
+  id: string;
+  name: string;
+  kind: string;
+  config: unknown;
+  secrets: string | null;
+  connected: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** Those of these destinations there are. The local disk is never one: it is each server's own. */
+export function shareProviders(
+  deps: Pick<AppDeps, "db" | "secrets">,
+  ids: ReadonlySet<string>,
+): SharedProvider[] {
+  return listProviderRows(deps.db)
+    .filter((row) => !row.builtIn && ids.has(row.id))
+    .map((row) => ({
+      id: row.id,
+      name: row.name,
+      kind: row.kind,
+      config: row.config,
+      secrets: row.sealedSecrets === null ? null : JSON.stringify(readSecrets(deps, row)),
+      connected: row.connected,
+      createdAt: row.createdAt.getTime(),
+      updatedAt: row.updatedAt.getTime(),
+    }));
+}
+
+/** On a node: a destination it doesn't have may well be one of its panel's, which did not give it. */
+export const destinationNotGiven = (field: string): AppError =>
+  badRequest(
+    "destination_not_given",
+    "This server was not given this destination. An administrator can give it under Settings, Nodes.",
+    { [field]: "Not given to this server" },
+  );
+
+/** On a node: takes the destinations its panel gave it as they are now, and lets go of the others. */
+export function receiveProviders(
+  deps: Pick<AppDeps, "secrets" | "now">,
+  db: DbHandle,
+  shared: readonly SharedProvider[],
+): void {
+  const own = listProviderRows(db).filter((row) => !row.builtIn);
+  const now = new Date(deps.now());
+  const gone = own.filter((row) => !shared.some((provider) => provider.id === row.id));
+  detachConfigsFromProvider(
+    db,
+    gone.map((row) => row.id),
+    now,
+  );
+  for (const row of gone) {
+    deleteProviderRow(db, row.id);
+  }
+  // Two of them may have swapped names, which are unique: each lets go of its own first.
+  for (const row of own) {
+    const next = shared.find((provider) => provider.id === row.id);
+    if (next !== undefined && next.name !== row.name) {
+      updateProviderRow(db, row.id, { name: row.id });
+    }
+  }
+  for (const provider of shared) {
+    const row = own.find((candidate) => candidate.id === provider.id);
+    const before =
+      row === undefined || row.sealedSecrets === null ? null : JSON.stringify(readSecrets(deps, row));
+    const values = {
+      name: provider.name,
+      kind: provider.kind,
+      config: provider.config,
+      sealedSecrets:
+        provider.secrets === null
+          ? null
+          : row !== undefined && before === provider.secrets
+            ? row.sealedSecrets
+            : sealSecrets(deps, provider.id, sealedSecrets.parse(JSON.parse(provider.secrets))),
+      connected: provider.connected,
+      updatedAt: new Date(provider.updatedAt),
+    };
+    if (row === undefined) {
+      insertProviderRow(db, { id: provider.id, createdAt: new Date(provider.createdAt), ...values });
+    } else {
+      updateProviderRow(db, row.id, values);
+    }
+  }
 }
 
 /** The Local Disk every install has. Its folder belongs to the data directory of this panel. */
@@ -449,6 +545,10 @@ function assertLocalPathAllowed(deps: Pick<AppDeps, "config">, path: string): vo
     throw badRequest("validation_failed", "Some fields need attention.", {
       path: "This folder belongs to the panel itself. Use another one",
     });
+  }
+  const lost = whyNotKept(deps, path);
+  if (lost !== null) {
+    throw badRequest("validation_failed", "Some fields need attention.", { path: lost });
   }
 }
 

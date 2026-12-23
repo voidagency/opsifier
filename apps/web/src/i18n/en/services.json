@@ -35,6 +35,11 @@
     "switchProject": "Project {{name}}. Switch project",
     "switchService": "Service {{name}}. Switch service"
   },
+  "siblings": {
+    "label": "Services of {{project}}",
+    "fold": "Fold the list of services",
+    "unfold": "Show the list of services"
+  },
   "rows": {
     "wakeLabel_one": "{{count}} recent deployment",
     "wakeLabel_other": "{{count}} recent deployments",

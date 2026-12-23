@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { copyFile, mkdir, rm, stat } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import {
@@ -21,7 +21,12 @@ import { exportInstanceToFile } from "../backups/run";
 import { isDatabaseRecord } from "../databases/service";
 import { listServiceRecords } from "../services/repo";
 import { findProviderRow, listProviderRows, type ProviderRow } from "../storage-providers/repo";
-import { type ResticTarget, resticTargetFor } from "../storage-providers/service";
+import {
+  destinationNotGiven,
+  type ResticTarget,
+  resticTargetFor,
+  whyLost,
+} from "../storage-providers/service";
 import { getSetting, putSetting } from "../system/repo";
 
 const SETTINGS_KEY = "server_backup";
@@ -193,7 +198,9 @@ function requireDestination(
 ): { provider: ProviderRow; target: ResticTarget } {
   const provider = providerId === null ? undefined : findProviderRow(deps.db, providerId);
   if (provider === undefined) {
-    throw badRequest("destination_missing", "Pick a destination for the backup.", { providerId: "Required" });
+    throw providerId === null || deps.config.link === null
+      ? badRequest("destination_missing", "Pick a destination for the backup.", { providerId: "Required" })
+      : destinationNotGiven("providerId");
   }
   if (!provider.connected) {
     throw conflict("destination_not_connected", "This destination is not connected. Connect it in Settings.");
@@ -236,7 +243,11 @@ export async function saveServerBackup(
     keepMonthly: input.keepMonthly,
   };
   if (input.enabled || input.providerId !== null) {
-    const { target } = requireDestination(deps, input.providerId);
+    const { provider, target } = requireDestination(deps, input.providerId);
+    const lost = whyLost(deps, provider);
+    if (lost !== null) {
+      throw badRequest("destination_not_kept", lost, { providerId: "Backups would not stay there" });
+    }
     if (current.sealedKey === null || current.repository !== target.repository) {
       recoveryKey = randomBytes(32).toString("base64url");
       try {
@@ -302,11 +313,6 @@ async function serverName(deps: AppDeps): Promise<string> {
 /** Everything a server backup holds, gathered, then handed to restic, then forgotten by retention. */
 async function runServerBackup(deps: AppDeps, ctx: ActionContext): Promise<void> {
   const settings = read(deps);
-  const { provider, target } = requireDestination(deps, settings.providerId);
-  if (settings.repository !== target.repository) {
-    throw conflict("backup_not_set_up", "The destination changed: save the backup's settings again.");
-  }
-  const restic = resticFor(deps, target, keyOf(deps, settings));
   const startedAt = new Date(deps.now()).toISOString();
   const run = (changes: Partial<ServerBackupRun>): void => {
     const base: ServerBackupRun = read(deps).lastRun ?? {
@@ -334,6 +340,16 @@ async function runServerBackup(deps: AppDeps, ctx: ActionContext): Promise<void>
   const { dataDir } = deps.config;
   const staging = join(dataDir, "server-backup", "staging");
   try {
+    // Refused in here, so that a day's backup that can't be made is one that failed, and waits for the next.
+    const { provider, target } = requireDestination(deps, settings.providerId);
+    const lost = whyLost(deps, provider);
+    if (lost !== null) {
+      throw conflict("destination_not_kept", lost);
+    }
+    if (settings.repository !== target.repository) {
+      throw conflict("backup_not_set_up", "The destination changed: save the backup's settings again.");
+    }
+    const restic = resticFor(deps, target, keyOf(deps, settings));
     ctx.log(`Destination: ${provider.name}`);
     await rm(staging, { recursive: true, force: true });
     await mkdir(join(staging, "state"), { recursive: true, mode: 0o700 });
@@ -344,10 +360,15 @@ async function runServerBackup(deps: AppDeps, ctx: ActionContext): Promise<void>
     const copy = join(staging, "state", "opsifier.db");
     deps.db.run(sql.raw(`VACUUM INTO '${copy.replaceAll("'", "''")}'`));
     await copyFile(deps.config.secretKeyFile, join(staging, "state", "secret.key"));
-    const setupState = join(dataDir, "setup-state.json");
-    if (await exists(setupState)) {
-      await copyFile(setupState, join(staging, "state", "setup-state.json"));
-    }
+    // Setup wrote down what it installed. What runs now is what a restore needs, at least.
+    const setup = await readFile(join(dataDir, "setup-state.json"), "utf8")
+      .then((text) => JSON.parse(text) as Record<string, unknown>)
+      .catch(() => ({}));
+    await writeFile(
+      join(staging, "state", "setup-state.json"),
+      JSON.stringify({ ...setup, version: deps.config.version }),
+      { mode: 0o600 },
+    );
     ctx.log("Panel state copied: its database, its key and its setup record.");
 
     let skipped = 0;

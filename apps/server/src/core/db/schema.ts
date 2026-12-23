@@ -10,12 +10,15 @@ import type {
   ImageScanSummary,
   InventoryPackage,
   MaintenanceEvent,
+  NodeProblem,
+  NodeSystem,
   PackageFinding,
   PanelProfile,
   ProjectGrant,
   PublicationGrant,
   PullRecord,
   ScenarioRun,
+  ServiceSummary,
   SiteTestSettings,
   StudioRemarkElement,
   StudioRemarkPoint,
@@ -90,6 +93,8 @@ export const users = sqliteTable(
     allProjectsRole: text("all_projects_role", { enum: ["viewer", "operator", "maintainer"] }),
     /** Set while the account may not sign in. Its rights are kept, ready for when it comes back. */
     deactivatedAt: millis("deactivated_at"),
+    /** When the triggers it had issued were last taken back, for the nodes to do the same with theirs. */
+    issuedRevokedAt: millis("issued_revoked_at"),
     createdAt: millis("created_at").notNull(),
     updatedAt: millis("updated_at").notNull(),
   },
@@ -380,6 +385,8 @@ export const actions = sqliteTable(
     // Plain names, not references: the record must outlive the service it describes.
     projectName: text("project_name"),
     serviceName: text("service_name"),
+    /** The node it ran on, by name. Null for this server: only what a node did is copied here. */
+    node: text("node"),
     actorEmail: text("actor_email"),
     /** How this came to be started. Null on rows from before it was recorded. */
     origin: text("origin", { enum: ["session", "api_key", "trigger", "webhook", "system"] }),
@@ -1456,4 +1463,197 @@ export const maintenanceRecords = sqliteTable(
     createdAt: millis("created_at").notNull(),
   },
   (t) => [index("maintenance_history").on(t.projectName, t.kind, t.createdAt)],
+);
+
+/** A server this panel manages beside its own, over SSH. Its engine keeps everything about its services. */
+export const nodes = sqliteTable(
+  "nodes",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    /** Where it is, as people say it. */
+    place: text("place"),
+    /** Takes no new service. */
+    closed: integer("closed", { mode: "boolean" }).notNull().default(false),
+    /** Where the panel reaches it. Null until it was reached a first time or somebody set it. */
+    address: text("address"),
+    port: integer("port"),
+    /** Where to look for it until one of these answers, the likeliest first. No port: the one it says. */
+    candidates: text("candidates", { mode: "json" })
+      .$type<Array<{ address: string; port: number | null }>>()
+      .notNull()
+      .default([]),
+    /** The identities it gave when it was added, as `type base64`. Nothing else is ever accepted. */
+    hostKeys: text("host_keys", { mode: "json" }).$type<string[]>().notNull().default([]),
+    /** The command under way: its id is in the address, its secret signs the exchange. */
+    joinId: text("join_id"),
+    sealedJoin: text("sealed_join"),
+    joinExpiresAt: millis("join_expires_at"),
+    /** When that command had the node connected. From then on it brings in nobody else. */
+    joinUsedAt: millis("join_used_at"),
+    /** The server it is held by, the first that used it, as a digest of its identities. */
+    joinServer: text("join_server"),
+    /** What a person has to look at before the panel tries again. */
+    blocked: text("blocked", { mode: "json" }).$type<NodeProblem | null>(),
+    version: text("version"),
+    /** The last version this panel asked it to go to, the Action it did so in and what stopped it. */
+    updateTo: text("update_to"),
+    updateAction: text("update_action"),
+    updateStartedAt: millis("update_started_at"),
+    updateError: text("update_error"),
+    system: text("system", { mode: "json" }).$type<NodeSystem | null>(),
+    /** What its proxy shows this panel's own, which passes on the visitors of sites whose names lead here. */
+    relayCertificate: text("relay_certificate"),
+    /** How far into the node's own activity this panel has copied. */
+    actionsSeq: integer("actions_seq").notNull().default(0),
+    /** The GitHub account it was given the token of. Another one connected since is not given with it. */
+    githubLogin: text("github_login"),
+    /** The last time its engine answered, give or take a minute. */
+    lastSeenAt: millis("last_seen_at"),
+    createdAt: millis("created_at").notNull(),
+    updatedAt: millis("updated_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("nodes_name_unique").on(table.name),
+    uniqueIndex("nodes_join_unique").on(table.joinId),
+  ],
+);
+
+/** Which node holds a service that isn't on this server, with what was last known of it. */
+export const nodeServices = sqliteTable(
+  "node_services",
+  {
+    projectName: text("project_name")
+      .notNull()
+      .references(() => projects.name, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    nodeId: text("node_id")
+      .notNull()
+      .references(() => nodes.id, { onDelete: "cascade" }),
+    /** The service's own id on its node, which outlives a rename. */
+    serviceId: text("service_id"),
+    summary: text("summary", { mode: "json" }).$type<ServiceSummary | null>(),
+    /** What a deployment trigger or a push webhook names, to know which node it is for. */
+    deployTokenHash: text("deploy_token_hash"),
+    webhookId: text("webhook_id"),
+    /** Whether what runs in it has the run of the node. */
+    reachesServer: integer("reaches_server", { mode: "boolean" }).notNull().default(false),
+    /** The addresses it answers on, as the node says. */
+    routes: text("routes", { mode: "json" }).$type<ServiceRoute[]>().notNull().default([]),
+    /** Set while the service is being created: the name is taken, and nothing answers to it yet. */
+    reservedAt: millis("reserved_at"),
+    updatedAt: millis("updated_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectName, table.name] }),
+    index("node_services_node_idx").on(table.nodeId),
+    index("node_services_token_idx").on(table.deployTokenHash),
+    index("node_services_webhook_idx").on(table.webhookId),
+  ],
+);
+
+/**
+ * The projects somebody brought to a node. It is told nothing of any other, and what it says of another is
+ * not taken in: a project gives a server its variables and its people.
+ */
+export const nodeProjects = sqliteTable(
+  "node_projects",
+  {
+    nodeId: text("node_id")
+      .notNull()
+      .references(() => nodes.id, { onDelete: "cascade" }),
+    projectName: text("project_name")
+      .notNull()
+      .references(() => projects.name, { onDelete: "cascade" }),
+    /** False once nothing of it was left there. It takes somebody to bring it there again. */
+    open: integer("open", { mode: "boolean" }).notNull().default(true),
+    createdAt: millis("created_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.nodeId, table.projectName] })],
+);
+
+/** One address a service answers on, whichever server it is on. */
+export interface ServiceRoute {
+  host: string;
+  path: string;
+  /** Every direct subdomain of `host` rather than `host` itself. */
+  wildcard: boolean;
+  https: boolean;
+}
+
+/**
+ * Addresses of services of nodes whose names lead to this server: its proxy passes their visitors on to
+ * the node. A service that moved keeps the addresses it had, and one that was given a name that leads
+ * here is reached the same way.
+ */
+export const siteRelays = sqliteTable(
+  "site_relays",
+  {
+    host: text("host").notNull(),
+    path: text("path").notNull(),
+    wildcard: integer("wildcard", { mode: "boolean" }).notNull().default(false),
+    https: integer("https", { mode: "boolean" }).notNull().default(true),
+    /** The service's own id, which outlives a rename and a move. */
+    serviceId: text("service_id").notNull(),
+    /** Who certifies the name here. Null means the default resolver. */
+    certificateResolver: text("certificate_resolver"),
+    /** It was this server's before the service went: it stays passed on wherever its name leads. */
+    moved: integer("moved", { mode: "boolean" }).notNull().default(false),
+    /** Its name leads to the node as well, which then needs a certificate of its own for it. */
+    direct: integer("direct", { mode: "boolean" }).notNull().default(false),
+    createdAt: millis("created_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.host, table.path, table.wildcard] }),
+    index("site_relays_service_idx").on(table.serviceId),
+  ],
+);
+
+/** What a move of a project still has to know of one of its services, should the panel stop halfway. */
+export interface MovingService {
+  id: string;
+  name: string;
+  /** Whether it ran before, and so has to run again wherever it ends up. */
+  running: boolean;
+}
+
+/**
+ * Services of a project on their way from one server to another. The row outlives the panel: a move that
+ * was cut short is undone, or finished once the services had changed servers.
+ */
+export const projectMoves = sqliteTable(
+  "project_moves",
+  {
+    id: text("id").primaryKey(),
+    projectName: text("project_name").notNull(),
+    /** The nodes' identifiers. Null for the panel's own server. */
+    fromNode: text("from_node"),
+    toNode: text("to_node"),
+    services: text("services", { mode: "json" }).$type<MovingService[]>().notNull().default([]),
+    /**
+     * `copy` until they run on the other server and count as its own, then `clear`, for what they leave
+     * behind. A move that goes back is at `discard` once they run again where they were, for what was made
+     * of them on the other server.
+     */
+    step: text("step", { enum: ["copy", "discard", "clear", "done", "undone"] }).notNull(),
+    actionId: text("action_id"),
+    createdAt: millis("created_at").notNull(),
+    updatedAt: millis("updated_at").notNull(),
+    finishedAt: millis("finished_at"),
+  },
+  (table) => [index("project_moves_open_idx").on(table.finishedAt)],
+);
+
+/** The backup destinations an administrator gave a node, which holds their credentials from then on. */
+export const nodeDestinations = sqliteTable(
+  "node_destinations",
+  {
+    nodeId: text("node_id")
+      .notNull()
+      .references(() => nodes.id, { onDelete: "cascade" }),
+    providerId: text("provider_id")
+      .notNull()
+      .references(() => storageProviders.id, { onDelete: "cascade" }),
+  },
+  (table) => [primaryKey({ columns: [table.nodeId, table.providerId] })],
 );

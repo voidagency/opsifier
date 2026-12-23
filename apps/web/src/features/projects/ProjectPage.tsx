@@ -16,7 +16,10 @@ import {
   useDocumentTitle,
   type VisualState,
 } from "../../ui";
+import { isShown, useChosenNode } from "../nodes/chosen";
+import { MoreOnOthers, NothingOnNode } from "../nodes/NothingOnNode";
 import { ExpiryBadge } from "../project-expiry/ExpiryBadge";
+import { MovingNotice } from "../project-move/MoveProject";
 import { resourcesKey, useAllServiceResources } from "../service-runtime/resources";
 import { ServiceRow } from "../services/ServiceRow";
 import { serviceCounts, serviceState, servicesState, sortServices } from "../services/serviceState";
@@ -36,14 +39,16 @@ export function ProjectPage() {
   const resources = useAllServiceResources();
   useDocumentTitle(project);
 
-  const counts = useMemo(() => serviceCounts(data?.services ?? []), [data]);
-  const state = servicesState(data?.services ?? []);
+  const node = useChosenNode();
+  const all = useMemo(
+    () => (data?.services ?? []).filter((service) => isShown(node, service.node)),
+    [node, data],
+  );
+  const counts = useMemo(() => serviceCounts(all), [all]);
+  const state = servicesState(all);
   const services = useMemo(
-    () =>
-      sortServices(
-        (data?.services ?? []).filter((service) => filter === null || serviceState(service) === filter),
-      ),
-    [data, filter],
+    () => sortServices(all.filter((service) => filter === null || serviceState(service) === filter)),
+    [all, filter],
   );
 
   const actions = (
@@ -88,7 +93,7 @@ export function ProjectPage() {
           </span>
         }
         description={
-          data !== undefined && data.services.length > 0 ? (
+          all.length > 0 ? (
             <HealthSummary
               variant="row"
               counts={counts}
@@ -102,6 +107,7 @@ export function ProjectPage() {
         actions={actions}
       />
       <div className="px-4 py-6 md:px-6 lg:px-8">
+        <MovingNotice project={project} moving={data?.moving ?? null} />
         {isPending ? (
           <div className="grid max-w-[1400px] gap-3">
             <Skeleton className="h-6" />
@@ -115,18 +121,23 @@ export function ProjectPage() {
             title={t("page.emptyTitle")}
             description={t("page.emptyDescription")}
           />
+        ) : all.length === 0 && node !== null ? (
+          <NothingOnNode node={node} />
         ) : services.length === 0 ? (
           <p className="text-sm text-muted">{t("page.noMatch")}</p>
         ) : (
-          <ul className="max-w-[1400px] border-y">
-            {services.map((service) => (
-              <ServiceRow
-                key={service.name}
-                service={service}
-                resources={resources.get(resourcesKey(service.projectName, service.name))}
-              />
-            ))}
-          </ul>
+          <>
+            <ul className="max-w-[1400px] border-y">
+              {services.map((service) => (
+                <ServiceRow
+                  key={service.name}
+                  service={service}
+                  resources={resources.get(resourcesKey(service.projectName, service.name))}
+                />
+              ))}
+            </ul>
+            <MoreOnOthers count={data.services.length - all.length} />
+          </>
         )}
         <InstallsSection project={project} />
       </div>

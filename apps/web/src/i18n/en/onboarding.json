@@ -73,6 +73,10 @@
         "title": "Projects",
         "body": "A project groups the services that work together: they share a private network and their variables."
       },
+      "servers": {
+        "title": "Several servers",
+        "body": "This panel runs several servers. Show them all, or a single one: the lists, what you create and the address of the page follow."
+      },
       "domains": {
         "title": "Every address",
         "body": "All the names this panel answers on. New services get one under {{base}} with HTTPS, and you can add your own domains at any time."
@@ -114,6 +118,10 @@
       "tabs": {
         "title": "Everything else",
         "body": "Source, environment, domains, storage, backups and more: one tab for each part."
+      },
+      "siblings": {
+        "title": "The rest of the project",
+        "body": "Its other services, with their lamps. One click opens another one on the same section."
       }
     }
   }

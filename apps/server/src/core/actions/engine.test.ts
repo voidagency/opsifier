@@ -1273,6 +1273,17 @@ describe("retention", () => {
     expect(statusOf(finished[0] as string)).toBeUndefined();
   });
 
+  it("keeps as many of each node, however many it adds within the hour", () => {
+    const own = addFinished(1);
+    for (let index = 0; index < RETAINED_ACTIONS + 250; index += 1) {
+      engine.mirror("front", copyOf(`front-${index}`));
+    }
+    expect(rowCount()).toBeLessThanOrEqual(own.length + RETAINED_ACTIONS + 100);
+    expect(statusOf("front-0")).toBeUndefined();
+    expect(statusOf("front-1249")?.node).toBe("front");
+    expect(statusOf(own[0] as string)).toBeDefined();
+  });
+
   it("copes with a row whose log file is already gone", async () => {
     const [missing] = addFinished(1);
     rmSync(logFile(missing as string));
@@ -1300,6 +1311,39 @@ describe("retention", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+/** An Action as a node says it ended there. */
+const copyOf = (id: string, title = "Clean up"): Parameters<ActionEngine["mirror"]>[1] => ({
+  id,
+  type: "docker.cleanup",
+  title,
+  status: "succeeded",
+  projectName: null,
+  serviceName: null,
+  actorEmail: null,
+  origin: "system",
+  originDetail: null,
+  hasLog: false,
+  logTruncated: false,
+  phase: null,
+  error: null,
+  createdAt: new Date(),
+  startedAt: new Date(),
+  finishedAt: new Date(),
+});
+
+describe("what ran on a node", () => {
+  it("is written over by that node alone", async () => {
+    const own = engine.enqueue({ type: "docker.cleanup", title: "Mine", run: async () => {} });
+    engine.mirror("front", copyOf("theirs", "Theirs"));
+    engine.mirror("back", copyOf("theirs", "Not theirs"));
+    engine.mirror("back", copyOf(own.id, "Not mine"));
+    expect(statusOf("theirs")).toMatchObject({ node: "front", title: "Theirs" });
+    expect(statusOf(own.id)).toMatchObject({ node: null, title: "Mine" });
+    engine.mirror("front", copyOf("theirs", "Theirs again"));
+    expect(statusOf("theirs")?.title).toBe("Theirs again");
   });
 });
 

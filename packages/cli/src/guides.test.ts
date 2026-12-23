@@ -10,6 +10,7 @@ const REPOSITORY = fileURLToPath(new URL("../../../", import.meta.url));
 const GUIDES = [
   "docs/CLI.md",
   "docs/FIRST-APP.md",
+  "docs/NODES.md",
   "packages/cli/README.md",
   "skills/opsifier-cli/SKILL.md",
 ] as const;
@@ -62,7 +63,10 @@ function commandsOf(markdown: string): string[] {
 function argumentsOf(command: string): string[] {
   const words = command.match(/(?:"[^"]*"|'[^']*'|[^\s"'])+/g) ?? [];
   const end = words.findIndex((word) => /^[#|>]/.test(word));
-  return words.slice(1, end === -1 ? undefined : end).map((word) => word.replace(/["']/g, ""));
+  // Only the outer quotes go: the ones inside are part of the word, as in '{"to": "edge"}'.
+  return words
+    .slice(1, end === -1 ? undefined : end)
+    .map((word) => word.replace(/"([^"]*)"|'([^']*)'/g, (_, double, single) => double ?? single));
 }
 
 describe.each(GUIDES)("%s", (guide) => {

@@ -41,6 +41,7 @@ import {
   createHostConsoleRoute,
   enqueuePanelRestart,
   finishInterruptedReboots,
+  followConfiguredIp,
   getServerOverview,
   readDiskUsage,
   rebootHost,
@@ -350,6 +351,7 @@ const closeDashboardRoute = route({
 
 export const feature: Feature = {
   async boot(deps) {
+    followConfiguredIp(deps);
     // Features boot in name order, and on a first boot nothing has worked out the address yet.
     await ensureServerIp(deps);
     await writePanelRoutes(deps);

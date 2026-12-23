@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { projectName, resourceName } from "./common";
+import { nodeChoice } from "./panel-nodes";
 import { serviceSource } from "./service-tabs/source";
 
 export const servicePath = z.object({ project: projectName, service: resourceName });
@@ -43,6 +44,10 @@ export const serviceSummary = z.object({
   wake: z.array(deployOutcome).max(24),
   lastDeployedAt: z.iso.datetime().nullable(),
   createdAt: z.iso.datetime(),
+  /** The node it runs on. Null for the panel's own server, left out by a panel older than nodes. */
+  node: z.string().nullable().optional(),
+  /** Since when its node can't be reached: the rest is then what was last known of it. */
+  staleSince: z.iso.datetime().nullable().optional(),
 });
 export type ServiceSummary = z.infer<typeof serviceSummary>;
 
@@ -50,6 +55,7 @@ export type ServiceSummary = z.infer<typeof serviceSummary>;
 export const createServiceRequest = z.object({
   name: resourceName,
   type: serviceType.default("app"),
+  node: nodeChoice,
 });
 export type CreateServiceRequest = z.infer<typeof createServiceRequest>;
 

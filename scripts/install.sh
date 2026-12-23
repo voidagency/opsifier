@@ -20,6 +20,11 @@
 #                           AWS_SECRET_ACCESS_KEY and AWS_DEFAULT_REGION. With --force, a panel already
 #                           here is moved aside for it.
 #   --snapshot <id>         With --restore, which backup. The latest otherwise.
+#   --join <address>        Make this server a node of another panel, which gives the whole command under
+#                           Settings, Nodes. This server then has no interface of its own, and its SSH lets
+#                           that panel's key reach Opsifier here, and nothing else.
+#   --leave                 Make a node a panel of its own again: that panel's key and the accounts it gave
+#                           go, and what runs on this server stays.
 #
 # Running it again changes nothing that is already right, and never updates Docker or the panel.
 set -euo pipefail
@@ -30,6 +35,11 @@ readonly DATA_DIR="/var/lib/opsifier"
 readonly MIN_MEMORY_MB=1800
 readonly MIN_DOCKER_MAJOR=26
 readonly SUPPORTED_DISTROS="Ubuntu and Debian"
+# On a node: the account its panel's key signs in to, the folder of the one socket that key opens, and
+# what holds the account to that in this server's own SSH settings.
+readonly LINK_USER="opsifier-link"
+readonly LINK_DIR="/var/lib/opsifier-link"
+readonly LINK_SSHD_FILE="/etc/ssh/sshd_config.d/00-opsifier-link.conf"
 
 image=""
 version="latest"
@@ -40,6 +50,8 @@ clean_up=false
 yes=false
 restore=false
 snapshot=""
+join=""
+leave=false
 pulled=false
 
 say() { printf '%s\n' "$*"; }
@@ -61,8 +73,10 @@ parse_args() {
       --yes) yes=true; shift ;;
       --restore) restore=true; shift ;;
       --snapshot) snapshot="${2:?--snapshot needs a value}"; shift 2 ;;
+      --join) join="${2:?--join needs a value}"; shift 2 ;;
+      --leave) leave=true; shift ;;
       -h | --help)
-        sed -n '2,24p' "${BASH_SOURCE[0]:-/dev/null}" | sed 's/^# \{0,1\}//'
+        sed -n '2,29p' "${BASH_SOURCE[0]:-/dev/null}" | sed 's/^# \{0,1\}//'
         exit 0
         ;;
       *) die "Unknown option: $1" ;;
@@ -70,6 +84,9 @@ parse_args() {
   done
   if [ -n "$snapshot" ] && [ "$restore" = false ]; then
     die "--snapshot goes with --restore."
+  fi
+  if [ -n "$join" ] && { [ "$leave" = true ] || [ "$restore" = true ] || [ "$clean_up" = true ]; }; then
+    die "--join does not go with --leave, --restore or --clean-up."
   fi
   if [ "$clean_up" = true ] && [ -z "$image" ] && [ "$version" = "latest" ]; then
     # The image the interrupted install ran from, so it is that install's own command that undoes it.
@@ -124,6 +141,14 @@ is_our_service() {
     [ "$(docker service inspect "$1" --format '{{index .Spec.Labels "opsifier.managed"}}' 2>/dev/null)" = "true" ]
 }
 
+# True when Opsifier here is the engine of a node, not a panel.
+is_node() {
+  local env
+  is_our_service opsifier &&
+    env="$(docker service inspect opsifier --format '{{json .Spec.TaskTemplate.ContainerSpec.Env}}')" &&
+    [[ "$env" == *OPSIFIER_LINK_SOCKET=* ]]
+}
+
 # True when a container of this name exists and was created by setup: the proxy runs as one.
 is_our_container() {
   command -v docker >/dev/null 2>&1 &&
@@ -133,7 +158,8 @@ is_our_container() {
 check_ports() {
   local ports=()
   is_our_container opsifier-traefik || is_our_service opsifier-traefik || ports+=(80 443)
-  is_our_service opsifier || ports+=(3000)
+  # A node has no interface to open, so it leaves the panel's port alone.
+  [ -n "$join" ] || is_our_service opsifier || ports+=(3000)
   if [ "${#ports[@]}" -eq 0 ]; then
     say "Ports: already in use by Opsifier"
     return
@@ -275,6 +301,200 @@ run_setup() {
   }
 }
 
+find_sshd() {
+  command -v sshd 2>/dev/null || { [ -x /usr/sbin/sshd ] && echo /usr/sbin/sshd; }
+}
+
+# Before anything is installed: that this server can be reached at all, and that the command still works.
+# What it answers is not signed, so it only ever decides whether to go on.
+check_join() {
+  [ -n "$(find_sshd)" ] ||
+    die "This server has no SSH server, which is how its panel reaches it. Install openssh-server, then run this again."
+  local panel id answer status
+  panel="${join%%/join/*}"
+  id="${join#*/join/}"
+  id="${id%%#*}"
+  case "$join" in
+    http*://*/join/*'#'*) ;;
+    *) die "This is not an address a panel gives after --join. Copy the whole command again." ;;
+  esac
+  answer="$(curl -sSLk --max-time 20 -w '\n%{http_code}' "${panel}/api/v1/node-join/${id}")" ||
+    die "Could not reach the panel at ${panel} from this server."
+  status="$(printf '%s\n' "$answer" | tail -n 1)"
+  if [ "$status" != 200 ]; then
+    answer="$(printf '%s\n' "$answer" | sed -n 's/.*"message":"\([^"]*\)".*/\1/p' | head -n 1)"
+    die "${answer:-The panel at ${panel} answered ${status}.}"
+  fi
+  say "Panel: ${panel} is waiting for this server as $(printf '%s\n' "$answer" | sed -n 's/.*"node":"\([^"]*\)".*/\1/p' | head -n 1)"
+}
+
+reload_sshd() {
+  # One that only starts with the next connection reads its settings then.
+  systemctl reload ssh >/dev/null 2>&1 || systemctl reload sshd >/dev/null 2>&1 ||
+    { [ -r /run/sshd.pid ] && kill -HUP "$(cat /run/sshd.pid)"; } || true
+}
+
+# The account the panel's key signs in to: no password, no shell, not in the docker group. It owns nothing,
+# and its folder lets it read that key's line and open the socket of the engine.
+make_link_account() {
+  if ! id -u "$LINK_USER" >/dev/null 2>&1; then
+    useradd --system --user-group --no-create-home --home-dir "$LINK_DIR" --shell /usr/sbin/nologin "$LINK_USER"
+    # No password matches this, and yet the account is not "locked", which keeps keys out too without PAM.
+    usermod -p '*' "$LINK_USER"
+  fi
+  # What is made in the folder belongs to the account's group: the engine's socket, first of all.
+  install -d -o root -g "$LINK_USER" -m 2750 "$LINK_DIR"
+  install -d -o root -g "$LINK_USER" -m 0750 "${LINK_DIR}/.ssh"
+}
+
+# The key's own line already refuses everything but that socket. This holds the account to it whatever the
+# key says, and lets it in where the rest of the server's settings would not. It is about no other account.
+limit_link_account() {
+  local sshd problem settings
+  sshd="$(find_sshd)"
+  mkdir -p /etc/ssh/sshd_config.d /run/sshd
+  problem="$("$sshd" -t 2>&1)" || die "This server's SSH settings have a problem of their own: ${problem}"
+  cat >"$LINK_SSHD_FILE" <<SSHD
+# Written by Opsifier's install.sh. The panel that manages this server signs in as ${LINK_USER}, to reach
+# Opsifier here and nothing else. install.sh --leave takes this file away.
+Match User ${LINK_USER}
+  AllowUsers ${LINK_USER}
+  AllowGroups ${LINK_USER}
+  AuthorizedKeysFile ${LINK_DIR}/.ssh/authorized_keys
+  AuthenticationMethods publickey
+  AllowTcpForwarding local
+  AllowStreamLocalForwarding local
+  AllowAgentForwarding no
+  X11Forwarding no
+  PermitTTY no
+SSHD
+  chmod 644 "$LINK_SSHD_FILE"
+  if ! problem="$("$sshd" -t 2>&1)"; then
+    rm -f "$LINK_SSHD_FILE"
+    die "This server's SSH does not take the settings of the panel's account: ${problem}"
+  fi
+  # Read whole before it is searched: a search that stops at the first match would cut sshd off, which
+  # counts as a failure here.
+  settings="$("$sshd" -T -C "user=${LINK_USER},host=panel,addr=192.0.2.1" 2>/dev/null)" || true
+  if ! grep -qix "authorizedkeysfile ${LINK_DIR}/.ssh/authorized_keys" <<<"$settings"; then
+    rm -f "$LINK_SSHD_FILE"
+    die "This server's SSH does not read /etc/ssh/sshd_config.d. Add 'Include /etc/ssh/sshd_config.d/*.conf' at the top of /etc/ssh/sshd_config, then run this again."
+  fi
+  reload_sshd
+  say "SSH: the account ${LINK_USER} can reach Opsifier here and nothing else (${LINK_SSHD_FILE})"
+}
+
+# What the panel's account runs here: its SSH sessions, and what the system starts along with one. Accounts
+# have the same numbers inside containers, where this one's may well be a database's. Those have a root
+# folder of their own, which is how they are told apart.
+link_processes() {
+  local uid owner dir
+  uid="$(id -u "$LINK_USER" 2>/dev/null)" || return 0
+  while read -r owner dir; do
+    if [ "$owner" = "$uid" ] && [ "${dir}/root" -ef / ]; then
+      say "${dir#/proc/}"
+    fi
+  done < <(stat -c '%u %n' /proc/[0-9]* 2>/dev/null)
+}
+
+# Nobody signs in to the panel's account any more, and nobody stays in it: a session that is open goes on
+# without its key, and keeps the account from being removed.
+close_link_account() {
+  local attempt pids signal=TERM
+  rm -f "${LINK_DIR}/.ssh/authorized_keys"
+  if [ -f "$LINK_SSHD_FILE" ]; then
+    rm -f "$LINK_SSHD_FILE"
+    reload_sshd
+  fi
+  for attempt in {1..20}; do
+    pids="$(link_processes)"
+    [ -n "$pids" ] || return 0
+    [ "$attempt" -le 10 ] || signal=KILL
+    # One word for each process.
+    # shellcheck disable=SC2086
+    kill -s "$signal" $pids 2>/dev/null || true
+    sleep 0.5
+  done
+}
+
+remove_link_account() {
+  local problem
+  close_link_account
+  rm -f "${LINK_DIR}/api.sock"
+  rmdir "${LINK_DIR}/.ssh" "$LINK_DIR" 2>/dev/null || true
+  if id -u "$LINK_USER" >/dev/null 2>&1 && ! problem="$(userdel "$LINK_USER" 2>&1)"; then
+    warn "The account ${LINK_USER} opens nothing any more, and could not be removed: ${problem}. To remove it: userdel ${LINK_USER}"
+  fi
+}
+
+# What the panel recognizes this server by: its SSH identities, as "type key".
+host_keys() {
+  local file
+  "$(find_sshd)" -T 2>/dev/null | sed -n 's/^hostkey //p' | while read -r file; do
+    if [ -r "${file}.pub" ]; then
+      awk 'NF >= 2 { print $1 " " $2 }' "${file}.pub"
+    elif [ -r "$file" ]; then
+      ssh-keygen -y -f "$file" 2>/dev/null | awk '{ print $1 " " $2 }'
+    fi
+  done
+}
+
+# This server's addresses, for a panel that can't use the one our request comes from. Those of Docker's own
+# networks are left out: every server has the same ones.
+own_addresses() {
+  ip -o addr show scope global 2>/dev/null |
+    awk '$2 !~ /^(docker|br-|veth|vxlan)/ { sub(/\/.*/, "", $4); print $4 }' | head -n 8
+}
+
+run_join() {
+  local port keys line args=(join --image "$image")
+  # Whatever stops this, a server that did not become a node keeps nothing of what was made for one.
+  trap 'is_node || remove_link_account' EXIT
+  make_link_account
+  limit_link_account
+  port="$("$(find_sshd)" -T 2>/dev/null | sed -n 's/^port //p' | head -n 1)"
+  port_in_use "${port:-22}" || warn "Nothing listens on port ${port:-22}, where the panel will look for SSH."
+  args+=(--ssh-port "${port:-22}")
+  keys="$(host_keys)"
+  [ -n "$keys" ] || die "Could not read the public identities of this server's SSH."
+  while read -r line; do args+=(--host-key "$line"); done <<<"$keys"
+  while read -r line; do [ -z "$line" ] || args+=(--address "$line"); done <<<"$(own_addresses)"
+  [ -z "$advertise_addr" ] || args+=(--advertise-addr "$advertise_addr")
+  [ -z "$server_ip" ] || args+=(--server-ip "$server_ip")
+  [ "$force" = false ] || args+=(--force)
+  local env_args=()
+  [ -z "${OPSIFIER_NAMES_URL:-}" ] || env_args+=(-e "OPSIFIER_NAMES_URL=${OPSIFIER_NAMES_URL}")
+
+  pull_image
+  # The address holds the one-time code, so it goes in by name and never shows on a command line of ours.
+  export OPSIFIER_JOIN="$join"
+  docker run --rm --network host \
+    -v /var/run/docker.sock:/var/run/docker.sock \
+    -v "${DATA_DIR}:${DATA_DIR}" \
+    -v "${LINK_DIR}:${LINK_DIR}" \
+    -e OPSIFIER_JOIN \
+    ${env_args[@]+"${env_args[@]}"} \
+    "$image" "${args[@]}"
+  trap - EXIT
+}
+
+# Undoes --join, and keeps everything that runs here. The image is the one already running: this is not
+# an update.
+run_leave() {
+  { command -v docker >/dev/null 2>&1 && docker_works; } || die "Docker does not answer."
+  is_our_service opsifier || die "Opsifier is not installed on this server."
+  is_node || die "This server is not a node: it already is a panel of its own."
+  image="$(docker service inspect opsifier --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}')"
+  # First of all, so that nobody gets in while the rest goes on.
+  close_link_account
+  docker run --rm --network host \
+    -v /var/run/docker.sock:/var/run/docker.sock \
+    -v "${DATA_DIR}:${DATA_DIR}" \
+    "$image" leave --image "$image"
+  # The engine needed this folder until it stopped being a node's.
+  remove_link_account
+}
+
 # Undoes an install that stopped partway. The image's own command knows exactly what that install made.
 run_clean_up() {
   [ -d "$DATA_DIR" ] || die "There is no record of an install on this server."
@@ -289,6 +509,8 @@ run_clean_up() {
   if [ "$yes" = true ]; then
     # Only goes if nothing is left in it, so it can never take anything that stayed.
     rmdir "$DATA_DIR" 2>/dev/null || true
+    # What --join prepared, on a server that did not become a node in the end.
+    is_our_service opsifier || remove_link_account
   fi
 }
 
@@ -300,10 +522,19 @@ main() {
     run_clean_up
     return
   fi
+  if [ "$leave" = true ]; then
+    run_leave
+    return
+  fi
+  [ -z "$join" ] || check_join
   check_memory
   check_ports
   ensure_docker
   detect_advertise_addr
+  if [ -n "$join" ]; then
+    run_join
+    return
+  fi
   [ "$restore" = false ] || run_restore
   run_setup
 }

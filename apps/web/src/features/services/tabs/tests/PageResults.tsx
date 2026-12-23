@@ -99,9 +99,9 @@ function ProblemLine({ problem, screens }: { problem: SeenProblem; screens: numb
   );
 }
 
-function PageCard({ run, page }: { run: TestRunDetail; page: FoundPage }) {
+function PageCard({ run, page, node }: { run: TestRunDetail; page: FoundPage; node: string | null }) {
   const { t } = useTranslation("service-tests");
-  const openSite = useOpenSite();
+  const openSite = useOpenSite(node);
   const address = addressOf(run.address, page.path);
   const title = page.views.find((view) => view.page?.title != null)?.page?.title ?? null;
   const state = page.failed ? "failed" : page.problems.length > 0 ? "degraded" : "running";
@@ -167,12 +167,12 @@ function PageCard({ run, page }: { run: TestRunDetail; page: FoundPage }) {
 }
 
 /** Each page a check opened, as it looked on a computer's screen and on a phone's, and what is wrong with it. */
-export function PageResults({ run }: { run: TestRunDetail }) {
+export function PageResults({ run, node }: { run: TestRunDetail; node: string | null }) {
   const { t } = useTranslation("service-tests");
   return (
     <ul aria-label={t("results.pages")} className="grid gap-4 lg:grid-cols-2">
       {pagesOf(run.tests).map((page) => (
-        <PageCard key={page.path} run={run} page={page} />
+        <PageCard key={page.path} run={run} page={page} node={node} />
       ))}
     </ul>
   );

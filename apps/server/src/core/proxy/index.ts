@@ -153,6 +153,15 @@ function assertUpstream(upstream: string): void {
   }
 }
 
+/**
+ * On a node: where its proxy takes in the visitors its panel's own proxy passes on. Only the proxy itself
+ * gets there, for a connection that showed the panel's certificate.
+ */
+export const RELAYED_ENTRY_POINT = "relayed";
+export const RELAYED_ADDRESS = "127.0.0.1:8081";
+/** The file that lets the panel's proxy in, and nothing else. */
+export const RELAY_FILE = "_relay.yaml";
+
 /** The panel's own routes and the middlewares shared by every service. Pure: no I/O. */
 export function renderBaseConfig(input: BaseProxyConfig = {}): string {
   const panelUpstream = input.panelUpstream ?? DEFAULT_PANEL_UPSTREAM;
@@ -403,6 +412,17 @@ export class ProxyFiles {
         }
       }
       return failed;
+    });
+  }
+
+  /** Removes a routing file only if it still is what `matches` looks for: another may have taken its place. */
+  async discardWhen(file: string, matches: (config: unknown) => boolean): Promise<void> {
+    return this.serialize(async () => {
+      const path = join(this.dynamicDir, file);
+      const text = await readFile(path, "utf8").catch(() => null);
+      if (text !== null && matches(parse(text))) {
+        await rm(path, { force: true });
+      }
     });
   }
 

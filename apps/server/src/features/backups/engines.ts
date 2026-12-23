@@ -43,6 +43,12 @@ export interface InstanceExportOps extends ServerExportOps {
   isolatedEnv(env: readonly string[]): string[];
   /** Run once the import is done, before the server is put in service. */
   afterImport(credentials: EngineCredentials): ExecPlan | null;
+  /**
+   * Has the engine look at its tables again now that they are full. What it noted of them while they
+   * filled up says that they are empty, and it plans its queries by that until they change again. Null
+   * for an engine that sees to it by itself.
+   */
+  refreshFigures: ((credentials: EngineCredentials) => ExecPlan) | null;
 }
 
 export interface EngineBackupOps {
@@ -202,6 +208,7 @@ const postgres: EngineBackupOps = {
     isolatedEnv: (env) =>
       env.map((line) => (line.startsWith("POSTGRES_DB=") ? "POSTGRES_DB=postgres" : line)),
     afterImport: () => null,
+    refreshFigures: null,
   },
   accounts: {
     format: "postgres-accounts-sql-gz-v1",
@@ -270,6 +277,27 @@ function mysqlAccountsScript(
     `printf '%s\n' '${MYSQL_ACCOUNTS_END}'`,
   ].join("\n");
 }
+
+/** Not every image has the tool that does this, and every one has the client. */
+function mysqlFiguresScript(client: string): string {
+  const quoted = (column: string) => `'\\\`',REPLACE(${column},'\\\`','\\\`\\\`'),'\\\`'`;
+  const statements = `SELECT CONCAT('ANALYZE NO_WRITE_TO_BINLOG TABLE ',${quoted("table_schema")},'.',${quoted(
+    "table_name",
+  )},';') FROM information_schema.tables WHERE table_type='BASE TABLE' AND table_schema NOT IN ${MYSQL_SYSTEM_SCHEMAS}`;
+  return [
+    "set -eu",
+    `run() { ${client} --user=root --batch --skip-column-names --raw --default-character-set=utf8mb4 "$@"; }`,
+    `tables=$(run -e "${statements}")`,
+    `printf '%s\n' "$tables" | run >/dev/null`,
+    `echo ${SUCCESS_MARKER}`,
+  ].join("\n");
+}
+
+/**
+ * MySQL answers with what it noted of its tables up to a day ago, unless it is told otherwise. Versions
+ * without that setting, and MariaDB, take this for a comment.
+ */
+const MYSQL_FRESH_FIGURES = "/*!80000 SET SESSION information_schema_stats_expiry = 0 */;";
 
 /** Each statement of an accounts export is one line, and each names its account the same two ways. */
 const mysqlAccountLine = (line: string, ownUser: string): string | null =>
@@ -365,7 +393,7 @@ function mysqlFamily(
       query(
         rootPassword,
         databaseName,
-        "SELECT IFNULL(SUM(data_length + index_length), 0) FROM information_schema.tables WHERE table_schema = DATABASE();",
+        `${MYSQL_FRESH_FIGURES}\nSELECT IFNULL(SUM(data_length + index_length), 0) FROM information_schema.tables WHERE table_schema = DATABASE();`,
       ),
     // Its kind, then its name. Not with a tab in between: the client writes that as two characters.
     listObjects: ({ rootPassword }, databaseName) =>
@@ -406,10 +434,14 @@ function mysqlFamily(
         query(
           rootPassword,
           null,
-          `SELECT IFNULL(SUM(data_length + index_length), 0) FROM information_schema.tables WHERE table_schema NOT IN ${MYSQL_SYSTEM_SCHEMAS};`,
+          `${MYSQL_FRESH_FIGURES}\nSELECT IFNULL(SUM(data_length + index_length), 0) FROM information_schema.tables WHERE table_schema NOT IN ${MYSQL_SYSTEM_SCHEMAS};`,
         ),
       isolatedEnv: (env) => [...env],
       afterImport: () => null,
+      refreshFigures: ({ rootPassword }) => ({
+        command: ["/bin/sh", "-c", mysqlFiguresScript(client)],
+        env: env(rootPassword),
+      }),
     },
     accounts: {
       ...accountsOps,
@@ -554,6 +586,7 @@ const mongo: EngineBackupOps = {
     rewriteAccountLine: null,
     isolatedEnv: (env) => env.filter((line) => !line.startsWith("MONGO_INITDB_ROOT_")),
     afterImport: mongoOwnAccount,
+    refreshFigures: null,
   },
   accounts: {
     format: "mongo-accounts-jsonl-gz-v1",

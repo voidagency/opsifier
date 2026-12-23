@@ -50,7 +50,7 @@ function restoreInto(target: string): void {
   write("server-backup/staging/state/secret.key", "the panel's key");
   write(
     "server-backup/staging/state/setup-state.json",
-    JSON.stringify({ image: "ghcr.io/example/opsifier:0.6.0" }),
+    JSON.stringify({ image: "ghcr.io/example/opsifier:0.6.0", version: "0.9.1" }),
   );
   write("server-backup/staging/dumps/shop/db.instance.sql", "CREATE DATABASE app;\n");
   write("traefik/acme.json", "{}");
@@ -61,7 +61,8 @@ function restoreInto(target: string): void {
 beforeEach(() => {
   dataDir = mkdtempSync(join(tmpdir(), "opsifier-restore-"));
   tools = new FakeTools();
-  docker = new FakeDriver();
+  // As Docker is on the new server it is meant for: just installed, and in no swarm yet.
+  docker = new FakeDriver({ swarmActive: false });
   restic = [];
   log = [];
   accounts = false;
@@ -142,7 +143,7 @@ describe("putting a server backup back", () => {
       AWS_SECRET_ACCESS_KEY: ENV.AWS_SECRET_ACCESS_KEY,
     });
     expect(restore?.env.UNRELATED).toBeUndefined();
-    expect(log.join("\n")).toContain("That server ran ghcr.io/example/opsifier:0.6.0");
+    expect(log.join("\n")).toContain("That server ran version 0.9.1.");
     expect(log.join("\n")).toContain(`The backup's data was in ${SOURCE}`);
   });
 
@@ -192,6 +193,7 @@ describe("putting a server backup back", () => {
   });
 
   it("refuses to run under a panel that is running", async () => {
+    await docker.swarmInit({ advertiseAddr: "10.0.0.1" });
     await docker.createService({
       Name: PANEL_SWARM_SERVICE,
       Mode: { Replicated: { Replicas: 1 } },

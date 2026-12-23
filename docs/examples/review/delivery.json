@@ -1,0 +1,24 @@
+{
+  "op": "delivery",
+  "rows": [
+    {
+      "ref": "case-1",
+      "trackerProject": "store",
+      "provider": "gitlab",
+      "repository": "examplelabs/shop",
+      "branch": "main",
+      "role": "staging",
+      "environment": "staging",
+      "service": "web",
+      "serviceId": "11111111-1111-4111-8111-111111111111",
+      "expected": {
+        "build": "build-42",
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "artifact": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "configuration": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "change": "change-8",
+        "instances": 2
+      }
+    }
+  ]
+}

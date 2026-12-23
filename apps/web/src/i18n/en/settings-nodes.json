@@ -1,6 +1,6 @@
 {
-  "title": "Cluster nodes",
-  "description": "The servers of the Docker Swarm this panel runs on, and what runs on each.",
+  "title": "Docker cluster",
+  "description": "The servers in the same Docker Swarm as the panel's own server. Usually there is only one.",
   "nodes_one": "{{count}} node",
   "nodes_other": "{{count}} nodes",
   "managers_one": "{{count}} manager",
@@ -35,5 +35,5 @@
   },
   "cores_one": "{{count}} core",
   "cores_other": "{{count}} cores",
-  "readOnly": "For now this page only shows the nodes. Adding, draining and removing a node come with the private network between servers."
+  "readOnly": "This list is read only. To run services on another server, add it as a node above."
 }

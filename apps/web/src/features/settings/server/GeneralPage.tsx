@@ -48,6 +48,8 @@ import {
   type VisualState,
 } from "../../../ui";
 import { useCurrentUser } from "../../auth/session";
+import { keyOn, pathOn, topicOn, useServerNode } from "../../nodes/chosen";
+import { ServerScope } from "../../nodes/ServerScope";
 import { CapacityGateCard } from "../../project-expiry/CapacityGateCard";
 import { FullscreenPanel } from "../../service-runtime/FullscreenPanel";
 import { LogLines } from "../../service-runtime/LogView";
@@ -60,6 +62,7 @@ import {
   diskQuery,
   dockerUpdateQuery,
   letsEncryptQuery,
+  panelApi,
   panelDomainQuery,
   proxyEnvQuery,
   serverApi,
@@ -160,7 +163,8 @@ function SystemLogsDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { t } = useTranslation("settings-general");
-  const store = useMemo(() => new LogStore(systemLogsTopic(name)), [name]);
+  const node = useServerNode();
+  const store = useMemo(() => new LogStore(topicOn(node, systemLogsTopic(name))), [name, node]);
   useEffect(() => (open ? store.retain() : undefined), [open, store]);
   const view = useSyncExternalStore(store.subscribe, store.getView);
   return (
@@ -206,6 +210,7 @@ function SystemLogsDialog({
 
 function ConsoleDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { t } = useTranslation("settings-general");
+  const node = useServerNode();
   const [status, setStatus] = useState<TerminalStatus>("connecting");
   return (
     <FullscreenPanel
@@ -228,7 +233,7 @@ function ConsoleDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
             service=""
             task="host"
             target={{ program: "sh" }}
-            socketPath="/api/v1/terminal/host"
+            socketPath={`/api/v1${pathOn(node, "/terminal/host")}`}
             messages={{
               ended: (code) => t("console.ended", { code }),
               lost: t("console.lost"),
@@ -244,13 +249,14 @@ function ConsoleDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
 
 function DiskUsageDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { t } = useTranslation(["settings-general", "common"]);
+  const node = useServerNode();
   const [path, setPath] = useState("/");
   useEffect(() => {
     if (open) {
       setPath("/");
     }
   }, [open]);
-  const { data, isPending, isError, error, refetch } = useQuery({ ...diskQuery(path), enabled: open });
+  const { data, isPending, isError, error, refetch } = useQuery({ ...diskQuery(node, path), enabled: open });
   const largest = Math.max(1, ...(data?.entries ?? []).map((entry) => entry.sizeBytes));
   return (
     <FullscreenPanel open={open} onOpenChange={onOpenChange} title={t("disk.title")}>
@@ -305,10 +311,11 @@ function DiskUsageDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
 
 function CleanupDialog({ kind, onClose }: { kind: DockerCleanupKind | null; onClose: () => void }) {
   const { t } = useTranslation(["settings-general", "common"]);
+  const node = useServerNode();
   const queryClient = useQueryClient();
   const open = kind !== null;
   const { data, isPending, isError, error } = useQuery({
-    ...cleanupPreviewQuery(kind ?? "images"),
+    ...cleanupPreviewQuery(node, kind ?? "images"),
     enabled: open,
   });
   const [unchecked, setUnchecked] = useState<ReadonlySet<string>>(new Set());
@@ -334,12 +341,12 @@ function CleanupDialog({ kind, onClose }: { kind: DockerCleanupKind | null; onCl
     setRunning(true);
     setFailure(null);
     try {
-      await serverApi.runCleanup(
+      await serverApi(node).runCleanup(
         kind,
         typed,
         selected.map((item) => item.id),
       );
-      await queryClient.invalidateQueries({ queryKey: serverKey });
+      await queryClient.invalidateQueries({ queryKey: keyOn(node, serverKey) });
       toast.success(t("cleanup.started"));
       onClose();
     } catch (cause) {
@@ -456,7 +463,8 @@ function DockerUpdateDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { t } = useTranslation(["settings-general", "common"]);
-  const { data, isPending, isError, error } = useQuery({ ...dockerUpdateQuery, enabled: open });
+  const node = useServerNode();
+  const { data, isPending, isError, error } = useQuery({ ...dockerUpdateQuery(node), enabled: open });
   return (
     <Dialog
       open={open}
@@ -508,8 +516,9 @@ function TrustedProxiesDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { t } = useTranslation(["settings-general", "common"]);
+  const node = useServerNode();
   const queryClient = useQueryClient();
-  const { data } = useQuery({ ...trustedProxiesQuery, enabled: open });
+  const { data } = useQuery({ ...trustedProxiesQuery(node), enabled: open });
   const [trustAll, setTrustAll] = useState(false);
   const [text, setText] = useState("");
   const [failure, setFailure] = useState<string | null>(null);
@@ -534,8 +543,8 @@ function TrustedProxiesDialog({
     setSaving(true);
     setFailure(null);
     try {
-      await serverApi.saveTrusted({ trustAll, entries } satisfies TrustedProxiesSettings);
-      await queryClient.invalidateQueries({ queryKey: serverKey });
+      await serverApi(node).saveTrusted({ trustAll, entries } satisfies TrustedProxiesSettings);
+      await queryClient.invalidateQueries({ queryKey: keyOn(node, serverKey) });
       toast.success(t("proxy.restarting"));
       onOpenChange(false);
     } catch (cause) {
@@ -609,7 +618,8 @@ function CustomConfigDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { t } = useTranslation(["settings-general", "common"]);
-  const { data } = useQuery({ ...customConfigQuery, enabled: open });
+  const node = useServerNode();
+  const { data } = useQuery({ ...customConfigQuery(node), enabled: open });
   const [yaml, setYaml] = useState("");
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -623,7 +633,7 @@ function CustomConfigDialog({
     setSaving(true);
     setFailure(null);
     try {
-      await serverApi.saveCustomConfig(yaml);
+      await serverApi(node).saveCustomConfig(yaml);
       toast.success(t("proxy.saved"));
       onOpenChange(false);
     } catch (cause) {
@@ -666,8 +676,9 @@ function CustomConfigDialog({
 
 function EnvironmentDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { t } = useTranslation(["settings-general", "common"]);
+  const node = useServerNode();
   const queryClient = useQueryClient();
-  const { data } = useQuery({ ...proxyEnvQuery, enabled: open });
+  const { data } = useQuery({ ...proxyEnvQuery(node), enabled: open });
   const [env, setEnv] = useState("");
   const [revealed, setRevealed] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -687,7 +698,7 @@ function EnvironmentDialog({ open, onOpenChange }: { open: boolean; onOpenChange
   }, [open, data]);
   const reveal = async () => {
     try {
-      setEnv((await serverApi.revealProxyEnv()).env);
+      setEnv((await serverApi(node).revealProxyEnv()).env);
       setRevealed(true);
     } catch (cause) {
       setFailure(errorMessage(cause, t));
@@ -697,8 +708,8 @@ function EnvironmentDialog({ open, onOpenChange }: { open: boolean; onOpenChange
     setSaving(true);
     setFailure(null);
     try {
-      await serverApi.saveProxyEnv(env);
-      await queryClient.invalidateQueries({ queryKey: serverKey });
+      await serverApi(node).saveProxyEnv(env);
+      await queryClient.invalidateQueries({ queryKey: keyOn(node, serverKey) });
       toast.success(t("proxy.savedEnv"));
       onOpenChange(false);
     } catch (cause) {
@@ -757,8 +768,9 @@ function EnvironmentDialog({ open, onOpenChange }: { open: boolean; onOpenChange
 
 function DashboardDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { t } = useTranslation(["settings-general", "common"]);
+  const node = useServerNode();
   const queryClient = useQueryClient();
-  const { data, refetch } = useQuery({ ...dashboardQuery, enabled: open });
+  const { data, refetch } = useQuery({ ...dashboardQuery(node), enabled: open });
   const [opened, setOpened] = useState<ProxyDashboard | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   useEffect(() => {
@@ -769,15 +781,15 @@ function DashboardDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
   }, [open]);
   const openIt = async () => {
     try {
-      setOpened(await serverApi.openDashboard());
+      setOpened(await serverApi(node).openDashboard());
       await refetch();
     } catch (cause) {
       setFailure(errorMessage(cause, t));
     }
   };
   const closeIt = async () => {
-    await serverApi.closeDashboard();
-    await queryClient.invalidateQueries({ queryKey: serverKey });
+    await serverApi(node).closeDashboard();
+    await queryClient.invalidateQueries({ queryKey: keyOn(node, serverKey) });
     toast.success(t("proxy.dashboardClosed"));
     onOpenChange(false);
   };
@@ -824,12 +836,13 @@ function DashboardDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
 
 function ServerStrip() {
   const { t } = useTranslation(["settings-general", "common"]);
+  const node = useServerNode();
   const queryClient = useQueryClient();
-  const { data, isPending, isError, error, refetch } = useQuery(serverOverviewQuery);
+  const { data, isPending, isError, error, refetch } = useQuery(serverOverviewQuery(node));
   const hostRightReason = useCurrentUser()?.hostAdmin ? undefined : t("menu.needsHostAdmin");
   useTopic<ActionEntry>(actionsTopic, (action) => {
-    if (action.type === "proxy.restart" && action.finishedAt !== null) {
-      void queryClient.invalidateQueries({ queryKey: serverOverviewQuery.queryKey });
+    if (action.type === "proxy.restart" && action.finishedAt !== null && (action.node ?? null) === node) {
+      void queryClient.invalidateQueries({ queryKey: serverOverviewQuery(node).queryKey });
     }
   });
   type Open =
@@ -856,8 +869,8 @@ function ServerStrip() {
 
   const toggleCleanup = async (enabled: boolean) => {
     try {
-      await serverApi.setDailyCleanup(enabled);
-      await queryClient.invalidateQueries({ queryKey: serverKey });
+      await serverApi(node).setDailyCleanup(enabled);
+      await queryClient.invalidateQueries({ queryKey: keyOn(node, serverKey) });
     } catch (failure) {
       toast.error(errorMessage(failure, t));
     }
@@ -865,8 +878,8 @@ function ServerStrip() {
 
   const saveReleasesKept = async (keep: string) => {
     try {
-      await serverApi.setReleasesKept(Number(keep));
-      await queryClient.invalidateQueries({ queryKey: serverKey });
+      await serverApi(node).setReleasesKept(Number(keep));
+      await queryClient.invalidateQueries({ queryKey: keyOn(node, serverKey) });
       toast.success(t("releasesKeptSaved"));
     } catch (failure) {
       toast.error(errorMessage(failure, t));
@@ -891,7 +904,7 @@ function ServerStrip() {
 
   const refreshIp = async () => {
     try {
-      const entry = await serverApi.refreshIp();
+      const entry = await panelApi.refreshIp();
       await queryClient.invalidateQueries();
       toast.success(entry.title);
     } catch (failure) {
@@ -919,15 +932,19 @@ function ServerStrip() {
       <div className="flex flex-wrap items-center gap-2">
         <Menu label={t("menus.panel")}>
           <DropdownMenuItem onSelect={() => setOpen("panel-logs")}>{t("menu.logs")}</DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={() => setConfirm("restart-panel")}
-            disabledReason={data.panel.managed ? undefined : t("menu.restartNotManaged")}
-          >
-            {t("menu.restart")}
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={refreshIp}>{t("menu.refreshIp")}</DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setOpen("address")}>{t("menu.setIp")}</DropdownMenuItem>
-          <DropdownMenuItem onSelect={checkPanelUpdate}>{t("menu.checkUpdates")}</DropdownMenuItem>
+          {node === null && (
+            <>
+              <DropdownMenuItem
+                onSelect={() => setConfirm("restart-panel")}
+                disabledReason={data.panel.managed ? undefined : t("menu.restartNotManaged")}
+              >
+                {t("menu.restart")}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={refreshIp}>{t("menu.refreshIp")}</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setOpen("address")}>{t("menu.setIp")}</DropdownMenuItem>
+              <DropdownMenuItem onSelect={checkPanelUpdate}>{t("menu.checkUpdates")}</DropdownMenuItem>
+            </>
+          )}
         </Menu>
         <Menu label={t("menus.server")}>
           <DropdownMenuItem onSelect={() => setOpen("console")} disabledReason={hostRightReason}>
@@ -1060,7 +1077,7 @@ function ServerStrip() {
         confirmLabel={t("menu.restart")}
         confirmText={serverConfirmWords.panelRestart}
         onConfirm={async () => {
-          await serverApi.restartPanel(serverConfirmWords.panelRestart);
+          await panelApi.restart(serverConfirmWords.panelRestart);
           toast.success(t("confirm.panelDone"));
         }}
       />
@@ -1072,7 +1089,7 @@ function ServerStrip() {
         confirmLabel={t("menu.restart")}
         confirmText={serverConfirmWords.proxyRestart}
         onConfirm={async () => {
-          await serverApi.restartProxy(serverConfirmWords.proxyRestart);
+          await serverApi(node).restartProxy(serverConfirmWords.proxyRestart);
           toast.success(t("confirm.proxyDone"));
         }}
       />
@@ -1084,7 +1101,7 @@ function ServerStrip() {
         confirmLabel={t("menu.reboot")}
         confirmText={serverConfirmWords.reboot}
         onConfirm={async () => {
-          await serverApi.reboot(serverConfirmWords.reboot);
+          await serverApi(node).reboot(serverConfirmWords.reboot);
           toast.success(t("confirm.rebootDone"));
         }}
       />
@@ -1101,7 +1118,7 @@ function PanelDomainCard() {
     t,
     initialValues: { customDomain: "" },
     onSubmit: async ({ customDomain }) => {
-      await serverApi.savePanelDomain({ customDomain, serveOnIp });
+      await panelApi.savePanelDomain({ customDomain, serveOnIp });
       await queryClient.invalidateQueries({ queryKey: serverKey });
       toast.success(t("saved"));
     },
@@ -1151,14 +1168,15 @@ function PanelDomainCard() {
 
 function ServiceDomainCard() {
   const { t } = useTranslation(["settings-general", "common"]);
+  const node = useServerNode();
   const queryClient = useQueryClient();
-  const { data } = useQuery(serviceDomainQuery);
+  const { data } = useQuery(serviceDomainQuery(node));
   const form = useForm({
     t,
     initialValues: { customDomain: "" },
     onSubmit: async ({ customDomain }) => {
-      await serverApi.saveServiceDomain({ customDomain });
-      await queryClient.invalidateQueries({ queryKey: serverKey });
+      await serverApi(node).saveServiceDomain({ customDomain });
+      await queryClient.invalidateQueries({ queryKey: keyOn(node, serverKey) });
       toast.success(t("saved"));
     },
   });
@@ -1205,7 +1223,7 @@ function LetsEncryptCard() {
     t,
     initialValues: { email: "" },
     onSubmit: async ({ email }) => {
-      await serverApi.saveEmail(email);
+      await panelApi.saveEmail(email);
       toast.success(t("saved"));
     },
   });
@@ -1255,13 +1273,16 @@ function SettingsSection({
 
 /** The server itself: its uptime, the four operations menus and where everything answers. */
 export function GeneralPage() {
+  const node = useServerNode();
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-8 px-4 py-6 md:px-6 lg:px-8">
-      <ServerStrip />
-      <PanelDomainCard />
-      <ServiceDomainCard />
-      <LetsEncryptCard />
-      <CapacityGateCard />
+      <ServerScope />
+      <ServerStrip key={node} />
+      {/* The panel's address, its certificates' e-mail and what holds new projects back are its own. */}
+      {node === null && <PanelDomainCard />}
+      <ServiceDomainCard key={`domain:${node}`} />
+      {node === null && <LetsEncryptCard />}
+      {node === null && <CapacityGateCard />}
     </div>
   );
 }

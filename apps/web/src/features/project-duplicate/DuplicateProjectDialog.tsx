@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useForm } from "../../lib/forms";
 import { Button, Dialog, Field, FormBanner, Input, Segmented, Switch, toast } from "../../ui";
+import { LeftOutOfProject } from "../nodes/LeftOut";
 import { EphemeralFields, expiryRequestOf, noEphemeral } from "../project-expiry/EphemeralFields";
 import { projectsKey } from "../projects/api";
 import { projectDuplicateApi, suggestedCopyName } from "./api";
@@ -87,6 +88,7 @@ export function DuplicateProjectDialog({
     >
       <div className="grid gap-4">
         {form.banner && <FormBanner>{form.banner}</FormBanner>}
+        <LeftOutOfProject project={project} />
         <Field label={t("dialog.name")} hint={t("dialog.nameHint")} error={form.errors.name}>
           <Input {...form.field("name")} mono autoFocus autoComplete="off" spellCheck={false} />
         </Field>

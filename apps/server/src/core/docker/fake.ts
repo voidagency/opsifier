@@ -404,6 +404,7 @@ export class FakeDriver implements DockerDriver {
   async inspectService(name: string): Promise<ServiceInfo | null> {
     this.check("inspectService");
     assertServiceName(name);
+    this.requireSwarm();
     const service = this.services.get(name);
     return service === undefined ? null : toServiceInfo(service);
   }

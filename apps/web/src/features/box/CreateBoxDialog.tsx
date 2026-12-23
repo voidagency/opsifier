@@ -11,6 +11,7 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useForm } from "../../lib/forms";
 import { Button, Dialog, Field, FormBanner, Input, Select, Switch, toast } from "../../ui";
+import { NodeField, onNode, useNodeForNew } from "../nodes/NodeField";
 import { projectsKey } from "../projects/api";
 import { boxApi } from "./api";
 
@@ -40,6 +41,7 @@ export function CreateBoxDialog({
   const { t } = useTranslation(["box", "services", "databases", "common"]);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const [node, setNode] = useNodeForNew(open);
 
   const nameProblem = (name: string): string | undefined => {
     if (resourceName.safeParse(name).success) {
@@ -62,6 +64,7 @@ export function CreateBoxDialog({
         name,
         preset: preset === NO_PRESET ? null : preset,
         ...(database === null ? {} : { database }),
+        ...onNode(node),
       });
       await queryClient.invalidateQueries({ queryKey: projectsKey });
       onOpenChange(false);
@@ -111,6 +114,7 @@ export function CreateBoxDialog({
         >
           <Input {...form.field("name")} mono autoFocus autoComplete="off" spellCheck={false} />
         </Field>
+        <NodeField value={node} onChange={setNode} />
         <Field label={t("create.preset")} hint={t("create.presetHint")}>
           <Select
             value={form.values.preset}

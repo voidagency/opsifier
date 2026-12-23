@@ -14,7 +14,13 @@ import {
   TEST_ORIGIN,
   type TestContext,
 } from "../../testing/harness";
-import { readJournal, restoreInterruptedUpdate, restoreSnapshot } from "./journal";
+import {
+  readJournal,
+  restoreInterruptedUpdate,
+  restoreSnapshot,
+  type UpdateJournal,
+  writeJournal,
+} from "./journal";
 import { repositoryOf } from "./service";
 import { compareVersions, isVersion } from "./version";
 
@@ -450,6 +456,37 @@ describe("going back by hand", () => {
     await panelAt("1.0.0");
     await signIn();
     expect(canary()).toBe(1);
+    expect((await status()).last).toMatchObject({ kind: "rollback", result: "succeeded" });
+  });
+
+  it("puts the data back when the schema changed, and still says who did it", async () => {
+    await updated();
+    const ctx = context as TestContext;
+    await installPanelService(ctx, NEW_IMAGE);
+    ctx.deps.db.run(sql`CREATE TABLE update_canary (id INTEGER PRIMARY KEY)`);
+    const update = readJournal({ dataDir }) as UpdateJournal;
+    writeJournal({ dataDir }, { ...update, migrationsAtSnapshot: update.migrationsAtSnapshot - 1 });
+
+    const started = await api<ActionEntry>("/system/update/rollback", "POST", { confirm: "rollback" });
+    await until(() => readJournal({ dataDir })?.kind === "rollback");
+    await until(() => ctx.deps.actions.isIdle());
+    expect(readJournal({ dataDir })?.restoreData).toBe(true);
+    const path = `/actions/${started.body.id}`;
+
+    // The copy was saved before this Action began, so the database put back has never heard of it.
+    await panelAt("1.0.0", { OPSIFIER_UPDATE_VERIFY_SECONDS: "3600" });
+    await signIn();
+    expect(canary()).toBe(0);
+    expect((await api<ActionEntry>(path)).body).toMatchObject({
+      type: "panel.rollback",
+      status: "running",
+      actorEmail: "admin@example.com",
+    });
+
+    await panelAt("1.0.0");
+    await signIn();
+    await until(async () => (await api<ActionEntry>(path)).body.status === "succeeded");
+    expect((await api<ActionEntry & { log: string }>(path)).body.log).toContain("The data will go back");
     expect((await status()).last).toMatchObject({ kind: "rollback", result: "succeeded" });
   });
 

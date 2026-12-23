@@ -168,7 +168,7 @@ describe("what an interrupted setup leaves behind", () => {
 
     await clean(docker);
 
-    expect(await docker.inspectService(PANEL_SWARM_SERVICE)).toBeNull();
+    expect(await docker.listServices()).toEqual([]);
     expect(await docker.inspectPlainContainer(PROXY_CONTAINER)).toBeNull();
   });
 

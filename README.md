@@ -38,11 +38,12 @@ Opsifier is an open-source, self-hosted control panel that deploys apps and data
 - A skill that teaches the command line to AI agents.
 - Sign-in with two-factor authentication and recovery codes, project roles and API keys.
 - Invitations, one or a hundred at a time. Each person gets a link that works once and expires after seven days, sent by e-mail or shown for you to pass on.
+- Several servers in one panel: add one with a command, put each service of a project on the server you choose, and move a project to another one. See [Manage several servers](docs/NODES.md).
 - Notifications by e-mail, Slack, Discord, Telegram or webhook, for deployments, tests, backups, cleanups, disk usage and new releases.
 - Updates from the panel itself, from the published releases, with a way back to the previous version.
 - English and French, with light and dark themes.
 
-WordPress sites, moving a project between servers, multi-node clusters and tunnels are still to come.
+WordPress sites, a service spread over several servers, a private network between them and tunnels are still to come.
 
 ## Screenshots
 
@@ -135,7 +136,7 @@ Yes. Opsifier is licensed under Apache 2.0, every feature is included, and there
 
 ### What does it run on?
 
-One Linux server, x86_64 or arm64, with at least 2 GB of memory and ports 80, 443 and 3000 free. The installer is written for Ubuntu and Debian, and adds Docker 26 or later when it is missing. Docker Swarm runs the workloads, Traefik routes the traffic, and the panel keeps its state in a single SQLite file. Multi-node clusters are still to come.
+One Linux server, x86_64 or arm64, with at least 2 GB of memory and ports 80, 443 and 3000 free. The installer is written for Ubuntu and Debian, and adds Docker 26 or later when it is missing. Docker Swarm runs the workloads, Traefik routes the traffic, and the panel keeps its state in a single SQLite file. One panel can [manage several servers](docs/NODES.md), each running its own services. Spreading one service over several servers is still to come.
 
 ### Is it ready for production?
 

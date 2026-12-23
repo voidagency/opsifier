@@ -1,3 +1,4 @@
+import { dirname } from "node:path";
 import type { PlainContainerSpec, SwarmServiceSpec } from "../core/docker";
 import type { AddressChallenge } from "../features/opsifier-address/proxy-env";
 import { renderProxyEnv } from "../features/server/proxy";
@@ -60,6 +61,8 @@ const ALWAYS_RESTART = { Condition: "any" as const, Delay: 5 * SECOND };
 export interface ProxyInputs extends ServiceInputs {
   /** The server's address, when it has one, for the wildcard certificate. */
   addressChallenge?: AddressChallenge | null;
+  /** A node's proxy also takes in the visitors its panel passes on. */
+  node?: boolean;
 }
 
 /**
@@ -78,6 +81,7 @@ export function proxyContainerSpec(input: ProxyInputs): PlainContainerSpec {
       entries: [],
       userEnv: "",
       addressChallenge: input.addressChallenge,
+      node: input.node,
     }),
     labels: { ...MANAGED_LABELS, [PROXY_ROLE_LABEL]: "proxy" },
     binds: [{ source: directory, target: directory }],
@@ -142,6 +146,15 @@ export function proxyServiceSpec(input: ProxyInputs): SwarmServiceSpec {
   };
 }
 
+/** Set for a server that a panel elsewhere manages: where its engine answers that panel, and as which node. */
+export interface NodeLink {
+  socket: string;
+  nodeId: string;
+}
+
+const LINK_SOCKET_ENV = "OPSIFIER_LINK_SOCKET";
+const NODE_ID_ENV = "OPSIFIER_NODE_ID";
+
 export interface PanelEnvironment {
   /** The overlay network's ranges, which is the only place Traefik's requests can come from. */
   trustedProxies: readonly string[];
@@ -149,6 +162,7 @@ export interface PanelEnvironment {
   serverIp?: string;
   /** Passed on when it was set, so the panel asks the same service `setup` did. */
   namesUrl?: string;
+  link?: NodeLink | null;
 }
 
 export function panelEnv(environment: PanelEnvironment): Record<string, string> {
@@ -156,10 +170,19 @@ export function panelEnv(environment: PanelEnvironment): Record<string, string> 
     OPSIFIER_TRUSTED_PROXIES: environment.trustedProxies.join(","),
     ...(environment.serverIp === undefined ? {} : { OPSIFIER_SERVER_IP: environment.serverIp }),
     ...(environment.namesUrl === undefined ? {} : { OPSIFIER_NAMES_URL: environment.namesUrl }),
+    ...(environment.link == null
+      ? {}
+      : { [LINK_SOCKET_ENV]: environment.link.socket, [NODE_ID_ENV]: environment.link.nodeId }),
   };
 }
 
-/** The panel itself. Its image already says everything else about how to run it. */
+const bind = (path: string) => ({ Type: "bind" as const, Source: path, Target: path });
+
+/**
+ * The panel itself. Its image already says everything else about how to run it. On a node the same image
+ * is only an engine: it publishes no port and answers through a socket, in a folder the server's own SSH
+ * gives access to.
+ */
 export function panelServiceSpec(input: ServiceInputs & PanelEnvironment): SwarmServiceSpec {
   return {
     Name: PANEL_SWARM_SERVICE,
@@ -169,8 +192,9 @@ export function panelServiceSpec(input: ServiceInputs & PanelEnvironment): Swarm
         Image: input.image,
         Env: Object.entries(panelEnv(input)).map(([key, value]) => `${key}=${value}`),
         Mounts: [
-          { Type: "bind", Source: SOCKET, Target: SOCKET },
-          { Type: "bind", Source: input.dataDir, Target: input.dataDir },
+          bind(SOCKET),
+          bind(input.dataDir),
+          ...(input.link == null ? [] : [bind(dirname(input.link.socket))]),
         ],
         StopGracePeriod: 20 * SECOND,
       },
@@ -181,7 +205,51 @@ export function panelServiceSpec(input: ServiceInputs & PanelEnvironment): Swarm
     Mode: { Replicated: { Replicas: 1 } },
     UpdateConfig: PANEL_UPDATE_CONFIG,
     RollbackConfig: PANEL_ROLLBACK_CONFIG,
-    EndpointSpec: { Ports: [hostPort(PANEL_PORT)] },
+    EndpointSpec: { Ports: input.link == null ? [hostPort(PANEL_PORT)] : [] },
+  };
+}
+
+const envOf = (spec: SwarmServiceSpec, name: string): string | undefined =>
+  spec.TaskTemplate.ContainerSpec.Env?.find((entry) => entry.startsWith(`${name}=`))?.slice(name.length + 1);
+
+/** Which node this service was set up as. Null for a panel. */
+export function nodeLinkOf(spec: SwarmServiceSpec): NodeLink | null {
+  const socket = envOf(spec, LINK_SOCKET_ENV);
+  const nodeId = envOf(spec, NODE_ID_ENV);
+  return socket === undefined || nodeId === undefined ? null : { socket, nodeId };
+}
+
+/**
+ * Takes out of a service what only belongs to the other role: a panel's port from a node, the way in of
+ * another panel from a panel. {@link converge} only ever adds, and leaves alone what it does not know.
+ */
+export function withRole(spec: SwarmServiceSpec, link: NodeLink | null): SwarmServiceSpec {
+  const before = nodeLinkOf(spec);
+  if (before === null && link === null) {
+    return spec;
+  }
+  const container = spec.TaskTemplate.ContainerSpec;
+  const folder = before === null ? null : dirname(before.socket);
+  const kept = link === null ? null : dirname(link.socket);
+  const ports = spec.EndpointSpec?.Ports;
+  return {
+    ...spec,
+    TaskTemplate: {
+      ...spec.TaskTemplate,
+      ContainerSpec: {
+        ...container,
+        Env: (container.Env ?? []).filter(
+          (entry) =>
+            link !== null ||
+            !(entry.startsWith(`${LINK_SOCKET_ENV}=`) || entry.startsWith(`${NODE_ID_ENV}=`)),
+        ),
+        Mounts: (container.Mounts ?? []).filter(({ Source }) => Source !== folder || Source === kept),
+      },
+    },
+    EndpointSpec:
+      link === null || ports === undefined
+        ? spec.EndpointSpec
+        : { ...spec.EndpointSpec, Ports: ports.filter((port) => port.PublishedPort !== PANEL_PORT) },
   };
 }
 
@@ -273,6 +341,10 @@ export function converge(
     TaskTemplate: { ...current.TaskTemplate, ContainerSpec: container, Networks: networks },
     UpdateConfig: update,
     RollbackConfig: rollback,
-    EndpointSpec: { ...current.EndpointSpec, Ports: ports },
+    // Docker leaves out an empty list, which a node's engine has.
+    EndpointSpec:
+      ports.length === 0 && current.EndpointSpec?.Ports === undefined
+        ? current.EndpointSpec
+        : { ...current.EndpointSpec, Ports: ports },
   };
 }

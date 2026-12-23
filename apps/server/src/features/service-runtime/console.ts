@@ -12,7 +12,6 @@ import {
 } from "@opsifier/contract";
 import { eq } from "drizzle-orm";
 import { type RawData, WebSocket } from "ws";
-import type { Principal } from "../../core/auth";
 import type { AppDeps } from "../../core/context";
 import { actions } from "../../core/db/schema";
 import type { ExecOptions, ExecSession } from "../../core/docker";
@@ -20,6 +19,8 @@ import type { SocketAdmission, SocketRoute } from "../../core/realtime";
 import { meetsLevel, membershipsOf } from "../access/rules";
 import { composeProject } from "../compose/names";
 import { composeConsoleTasks, isComposeTarget } from "../compose/runtime";
+import { findNodeService } from "../nodes/directory";
+import { openOnNode } from "../nodes/sockets";
 import {
   attachConsoleRunExec,
   beginConsoleRun,
@@ -124,10 +125,11 @@ export function consoleRefusal(
     };
   }
   const record = findService(deps.db, target.projectName, target.serviceName);
-  if (record !== undefined && reachesServer(record)) {
-    return { status: 403, code: "console_reaches_server", message: CONSOLE_REACHES_SERVER };
-  }
-  return null;
+  const reaches =
+    record === undefined
+      ? findNodeService(deps.db, target.projectName, target.serviceName)?.reachesServer === true
+      : reachesServer(record);
+  return reaches ? { status: 403, code: "console_reaches_server", message: CONSOLE_REACHES_SERVER } : null;
 }
 
 function parseTerminalPath(path: string): ServiceRef | null {
@@ -532,13 +534,7 @@ export function createTerminalRoute(deps: AppDeps): TerminalRoute {
     maxPayload: MAX_TERMINAL_FRAME_BYTES,
     openSessions: () => total,
 
-    admit({
-      url,
-      principal,
-    }: {
-      url: URL;
-      principal: Extract<Principal, { kind: "session" }>;
-    }): SocketAdmission {
+    admit({ url, principal, signal }) {
       const { user } = principal;
       const target = parseTerminalPath(url.pathname);
       if (target === null) {
@@ -551,6 +547,10 @@ export function createTerminalRoute(deps: AppDeps): TerminalRoute {
       const query = terminalQuery.safeParse(Object.fromEntries(url.searchParams));
       if (!query.success) {
         return refuse(400, "bad_request", "Choose a task and a program.");
+      }
+      const elsewhere = findNodeService(deps.db, target.projectName, target.serviceName);
+      if (elsewhere !== undefined && elsewhere.serviceId !== null) {
+        return openOnNode(deps, elsewhere.nodeId, `${url.pathname}${url.search}`, { principal, signal });
       }
       if (!serviceExists(deps.db, target)) {
         return refuse(404, "not_found", "This service does not exist.");

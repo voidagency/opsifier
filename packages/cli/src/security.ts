@@ -13,6 +13,7 @@ import {
 } from "@opsifier/contract";
 import { formatTime, renderTable } from "./format";
 import type { MessageKey } from "./messages";
+import { warnLeftOut } from "./nodes";
 import {
   type Command,
   type CommandContext,
@@ -417,7 +418,14 @@ export const WATCH_SCAN_USAGE = [
 const SECURITY_FORMS: Readonly<Record<string, Form>> = {
   "": {
     async run(context) {
-      const document = await context.api.watch.overview();
+      const [document, { projects }] = await Promise.all([
+        context.api.watch.overview(),
+        context.api.projects(),
+      ]);
+      warnLeftOut(
+        context,
+        projects.flatMap(({ services }) => services),
+      );
       return { data: document, text: () => overviewText(context, document) };
     },
   },
@@ -425,6 +433,7 @@ const SECURITY_FORMS: Readonly<Record<string, Form>> = {
     flags: ["detach"],
     async run(context, next) {
       const project = oneArgument(context, next, "project");
+      warnLeftOut(context, (await context.api.project(project)).services);
       const { action } = await context.api.watch.survey(project);
       if (context.flags.detach === true) {
         return queued(context, action, "work.queued", project, {

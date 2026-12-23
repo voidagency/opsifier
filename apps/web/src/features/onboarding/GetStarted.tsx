@@ -105,13 +105,13 @@ function SampleSteps({ sample }: { sample: SampleApp }) {
 /** What happens on the sample's way, and what to do once it runs. */
 function SampleProgress({ sample }: { sample: SampleApp }) {
   const { t } = useTranslation(["onboarding", "server-purpose"]);
-  const purpose = useQuery(purposeQuery);
+  const purpose = useQuery(purposeQuery(null));
   const protectedServer = purpose.data?.protection === true;
-  const users = useQuery({ ...protectionUsersQuery, enabled: protectedServer });
+  const users = useQuery({ ...protectionUsersQuery(null), enabled: protectedServer });
   const user = users.data?.users[0]?.username ?? null;
   const chosen = purpose.data?.purpose ?? null;
   const purposeName = chosen === null ? "" : t(`server-purpose:purposes.${chosen}`).toLowerCase();
-  const openSite = useOpenSite();
+  const openSite = useOpenSite(null);
   const url = sample.url;
 
   return (
@@ -213,7 +213,7 @@ export const baseOf = (domain: string | null): string | null => domain?.replace(
 function AddressLine() {
   const { t } = useTranslation("onboarding");
   const { data: system } = useQuery(systemInfoQuery);
-  const { data: domains } = useQuery(serviceDomainQuery);
+  const { data: domains } = useQuery(serviceDomainQuery(null));
   const [setting, setSetting] = useState(false);
   const ip = system?.serverIp ?? null;
   const base = baseOf(domains?.customDomain ?? domains?.defaultDomain ?? null);

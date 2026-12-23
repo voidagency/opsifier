@@ -35,8 +35,8 @@ const config = (namesUrl: string | null = NAMES) => ({
   secretKeyFile: join(dataDir, "secret.key"),
 });
 
-const ensure = (namesUrl: string | null = NAMES) =>
-  createSetupAddress(config(namesUrl)).ensure({ log: (line) => log.push(line) });
+const ensure = (namesUrl: string | null = NAMES, node = false) =>
+  createSetupAddress(config(namesUrl)).ensure({ log: (line) => log.push(line), node });
 
 function withDatabase<T>(work: (handle: DatabaseHandle) => T): T {
   const handle = openDatabase(join(dataDir, "opsifier.db"));
@@ -75,6 +75,14 @@ describe("during setup", () => {
     expect(log).toHaveLength(1);
     expect(log[0]).toContain("sslip.io");
     expect(log[0]).toContain("Settings");
+  });
+
+  it("sends nobody to the settings of a node, which has none", async () => {
+    await ensure(NAMES, true);
+    haveAddress();
+    expect((await ensure(NAMES, true))?.domain).toBe(DOMAIN);
+
+    expect(log).toEqual(["Address: generated names use sslip.io.", `Address: keeping ${DOMAIN}.`]);
   });
 
   it("makes neither a database nor a key on a fresh server", async () => {

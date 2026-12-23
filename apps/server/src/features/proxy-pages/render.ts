@@ -61,21 +61,49 @@ const BASE_STYLES = `
     margin-right: 8px;
     background: var(--signal);
   }
-  .title { margin: 0; font-size: 26px; font-weight: 500; letter-spacing: -0.01em; line-height: 1.25; }
+  .title { margin: 0; font-size: 26px; font-weight: 500; letter-spacing: -0.01em; line-height: 1.25; overflow-wrap: anywhere; }
   .subtitle { margin: 0; color: var(--muted); max-width: 44ch; }
   .links { margin: 0; font-size: 14px; }
   .links a { color: inherit; text-underline-offset: 3px; }
 `;
 
+// The interface's main button, in its colours.
+const ACTION_STYLES = `  :root { --accent: #16264a; --accent-strong: #223a6e; --on-accent: #ffffff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --accent: #e3a33a; --accent-strong: #e7b056; --on-accent: #16264a; }
+  }
+  form { margin: 0; }
+  .action {
+    display: inline-block;
+    margin-top: 8px;
+    padding: 9px 16px;
+    border: 0;
+    border-radius: 4px;
+    background: var(--accent);
+    color: var(--on-accent);
+    font: inherit;
+    font-weight: 500;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .action:hover { background: var(--accent-strong); }
+  .action:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+`;
+
+const styleWith = (css: string): string => (css === "" ? BASE_STYLES : `${BASE_STYLES}\n${sanitizeCss(css)}`);
+
 interface PageLayout {
   language: PageLanguage;
   documentTitle: string;
-  status: number;
+  /** Null for a page that isn't there because something failed. */
+  status: number | null;
   title: string;
+  /** Empty when the title says it all. */
   message: string;
   logo: string;
   links: string;
   css: string;
+  head?: string;
 }
 
 function renderDocument(page: PageLayout): string {
@@ -85,16 +113,14 @@ function renderDocument(page: PageLayout): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>${escapeHtml(page.documentTitle)}</title>
-<style>${BASE_STYLES}${page.css === "" ? "" : `\n${sanitizeCss(page.css)}`}</style>
+${page.head ?? ""}<title>${escapeHtml(page.documentTitle)}</title>
+<style>${styleWith(page.css)}</style>
 </head>
 <body>
 <main class="page">
 ${page.logo}
-<p class="code">${page.status}</p>
-<h1 class="title">${escapeHtml(page.title)}</h1>
-<p class="subtitle">${escapeHtml(page.message)}</p>
-${page.links}
+${page.status === null ? "" : `<p class="code">${page.status}</p>\n`}<h1 class="title">${escapeHtml(page.title)}</h1>
+${page.message === "" ? "" : `<p class="subtitle">${escapeHtml(page.message)}</p>\n`}${page.links}
 </main>
 </body>
 </html>
@@ -127,6 +153,31 @@ export function renderProxyPage(
       css: "",
     }),
   };
+}
+
+/** What {@link renderPanelPage} puts in its one style element, for a policy that allows it and no other. */
+export const PANEL_PAGE_STYLE = styleWith(ACTION_STYLES);
+
+/**
+ * A page of the panel's own that somebody goes through on the way to a site. `action` is markup, whose
+ * links and buttons are of the class `action`. The site isn't told which page of the panel this was.
+ */
+export function renderPanelPage(page: {
+  language: PageLanguage;
+  documentTitle: string;
+  title: string;
+  message: string;
+  action: string;
+}): string {
+  const { action, ...words } = page;
+  return renderDocument({
+    ...words,
+    status: null,
+    logo: MARK,
+    links: action,
+    css: ACTION_STYLES,
+    head: '<meta name="referrer" content="no-referrer">\n',
+  });
 }
 
 /** A service's maintenance page. Title, subtitle and CSS come from its owner, so they are escaped. */

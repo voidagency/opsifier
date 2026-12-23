@@ -10,6 +10,7 @@ import {
   issuedDeploymentTrigger,
   issuedDeploymentWebhook,
   listDeploymentsQuery,
+  MAIN_NODE,
   servicePath,
 } from "@opsifier/contract";
 import type { Context } from "hono";
@@ -275,7 +276,13 @@ export const feature: Feature = {
       const query = c.req.valid("query");
       const { rows, hasMore } = listActions(
         deps.db,
-        { ...query, projectName: project, serviceName: service, types: deploymentActionTypes },
+        {
+          ...query,
+          projectName: project,
+          serviceName: service,
+          types: deploymentActionTypes,
+          node: MAIN_NODE,
+        },
         createdAt,
       );
       const last = rows.at(-1);

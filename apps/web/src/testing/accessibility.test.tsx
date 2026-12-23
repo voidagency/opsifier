@@ -32,6 +32,7 @@ const service = {
   status: "running",
   replicas: { running: 1, desired: 1 },
   activeAction: null,
+  runtimeUncertain: null,
   wake: ["succeeded"],
   lastDeployedAt: "2026-01-01T00:00:00.000Z",
   createdAt: "2026-01-01T00:00:00.000Z",
@@ -40,6 +41,8 @@ const service = {
   notesHidden: false,
   stopped: false,
   primaryUrl: "https://shop-web.example.test/",
+  pendingChanges: false,
+  answering: true,
 };
 
 const metrics = {
@@ -79,7 +82,7 @@ describe("no structural accessibility problem on the main screens", () => {
     installFakeServer(routes);
     renderApp(path);
 
-    await screen.findAllByText(heading);
+    await waitFor(() => expect(document.querySelector("h1")?.textContent).toBe(heading));
     await waitFor(async () => expect(await violations()).toEqual([]), { timeout: 4000 });
   });
 

@@ -147,6 +147,31 @@ describe("setting the server's address by hand", () => {
     expect(again.body.title).toBe("Server address is still 34.240.101.95");
   });
 
+  it("moves generated names too when the installer gave the server another address", async () => {
+    await start({ OPSIFIER_SERVER_IP: "34.240.101.95" });
+    const cookie = await setupAdmin(current().app);
+    const api = <T = unknown>(method: string, path: string, body?: unknown) =>
+      call<T>(current().app, path, { method, cookie, body, origin: TEST_ORIGIN });
+    await api("POST", "/api/v1/projects", { name: "shop" });
+    await api("POST", "/api/v1/projects/shop/services", { name: "web" });
+    const names = async () =>
+      (await api<DomainList>("GET", "/api/v1/projects/shop/services/web/domains")).body.domains.map(
+        ({ host }) => host,
+      );
+    expect(await names()).toEqual(["shop-web.172.31.5.9.sslip.io"]);
+
+    await current().restart();
+    expect(storedIp()).toBe("34.240.101.95");
+    expect(await names()).toEqual(["shop-web.34.240.101.95.sslip.io"]);
+    expect(JSON.stringify(await current().deps.proxy.readAll())).not.toContain("172.31.5.9");
+    const changes = () =>
+      current().deps.db.select().from(actions).where(eq(actions.type, "server.set-ip")).all();
+    expect(changes().map(({ title }) => title)).toEqual(["Server address is now 34.240.101.95"]);
+
+    await current().restart();
+    expect(changes()).toHaveLength(1);
+  });
+
   it("writes an address one way, and makes valid names from an IPv6 /64 written without its length", async () => {
     await start();
     const cookie = await setupAdmin(current().app);

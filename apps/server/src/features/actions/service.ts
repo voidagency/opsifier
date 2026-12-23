@@ -58,16 +58,23 @@ function assertCanReadOutput(access: Access, projectName: string | null): void {
   }
 }
 
-export async function getActionDetail(deps: AppDeps, id: string, access: Access): Promise<ActionDetail> {
+/** The action, for a caller who may read what it wrote. */
+export function requireReadableAction(deps: Pick<AppDeps, "db">, id: string, access: Access): ActionRow {
   const row = findAction(deps.db, id);
   if (row === undefined || !canSeeActionRow(deps, access, row)) {
     throw notFound("This action does not exist.");
   }
   assertCanReadOutput(access, row.projectName);
+  return row;
+}
+
+export async function getActionDetail(deps: AppDeps, id: string, access: Access): Promise<ActionDetail> {
+  const row = requireReadableAction(deps, id, access);
   return { ...toActionEntry(deps.actions.current(row)), ...(await deps.actions.readLog(row)) };
 }
 
-export function cancelAction(deps: AppDeps, id: string, access: Access): ActionEntry {
+/** The action, for a caller who may stop it. */
+export function requireStoppableAction(deps: Pick<AppDeps, "db">, id: string, access: Access): ActionRow {
   const row = findAction(deps.db, id);
   if (row === undefined || !canSeeActionRow(deps, access, row)) {
     throw notFound("This action does not exist.");
@@ -81,5 +88,10 @@ export function cancelAction(deps: AppDeps, id: string, access: Access): ActionE
       throw forbidden("forbidden", "You don't have access to this.");
     }
   }
+  return row;
+}
+
+export function cancelAction(deps: AppDeps, id: string, access: Access): ActionEntry {
+  requireStoppableAction(deps, id, access);
   return toActionEntry(deps.actions.cancel(id));
 }

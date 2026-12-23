@@ -23,15 +23,18 @@ import {
   toast,
   type VisualState,
 } from "../../ui";
+import { isShown, useChosenNode } from "../nodes/chosen";
+import { NodeTag } from "../nodes/NodeTag";
+import { NothingOnNode } from "../nodes/NothingOnNode";
 import { ActionLogDialog } from "./ActionLogDialog";
-import { actionsApi, activityKey, activityQuery } from "./api";
+import { actionsApi, activityQuery } from "./api";
 import { actionLabel, actionPhase, actionPictogram, actionTarget } from "./labels";
 import { ResumeButton } from "./ResumeButton";
 
 type ActivityData = NonNullable<ReturnType<typeof useActivityData>>;
 
 function useActivityData() {
-  return useInfiniteQuery(activityQuery).data;
+  return useInfiniteQuery(activityQuery(null)).data;
 }
 
 /** Applies one Action event to the cached pages: an update in place, or a new row on top. */
@@ -102,7 +105,8 @@ function ActionRow({
       <span className="min-w-0">
         <span className="block truncate text-sm">
           {actionLabel(action, t)}
-          {phase !== null && <span className="ml-2 text-xs text-muted">{phase}</span>}
+          {phase !== null && <span className="ml-2 text-xs text-muted">{phase}</span>}{" "}
+          <NodeTag node={action.node} />
         </span>
         <span
           className={cn(
@@ -194,12 +198,17 @@ function ActionRow({
 export function ActivityPage() {
   const { t } = useTranslation(["activity", "common"]);
   const queryClient = useQueryClient();
+  const node = useChosenNode();
   const { data, isPending, isError, error, refetch, hasNextPage, fetchNextPage, isFetchingNextPage } =
-    useInfiniteQuery(activityQuery);
+    useInfiniteQuery(activityQuery(node));
   const [viewingId, setViewingId] = useState<string | null>(null);
 
   useTopic<ActionEntry>(actionsTopic, (action) => {
-    queryClient.setQueryData<ActivityData>(activityKey, (current) => applyActionEvent(current, action));
+    if (isShown(node, action.node)) {
+      queryClient.setQueryData<ActivityData>(activityQuery(node).queryKey, (current) =>
+        applyActionEvent(current, action),
+      );
+    }
   });
 
   const items = useMemo(() => data?.pages.flatMap((page) => page.items) ?? [], [data]);
@@ -242,6 +251,8 @@ export function ActivityPage() {
           </div>
         ) : isError ? (
           <ErrorState message={errorMessage(error, t)} onRetry={() => refetch()} />
+        ) : items.length === 0 && node !== null ? (
+          <NothingOnNode node={node} />
         ) : items.length === 0 ? (
           <EmptyState
             illustration="no-activity"

@@ -9,10 +9,11 @@ import { cliFor, errorOf, type TestedCli } from "./testing";
 let panel: LivePanel;
 let folder: string;
 let cli: TestedCli;
+let key: string;
 
 beforeAll(async () => {
   panel = await startLivePanel();
-  const { token: key } = await panel.createKey({ name: "hints", level: "write" });
+  key = (await panel.createKey({ name: "hints", level: "write" })).token;
   folder = await mkdtemp(join(tmpdir(), "opsifier-hints-"));
   cli = cliFor({ url: panel.url, key }, folder, async () => undefined);
 });
@@ -53,7 +54,7 @@ describe("something the panel answers is not there", () => {
   it("is said the same way in text, and in French", async () => {
     const result = await cli.run([...argv, "--text"], {
       fetch: panelWithout(/\/duplicate$/, "0.20.0"),
-      env: { ...{ OPSIFIER_URL: panel.url, OPSIFIER_API_KEY: "opsifier_key" }, LANG: "fr_FR.UTF-8" },
+      env: { OPSIFIER_URL: panel.url, OPSIFIER_API_KEY: key, LANG: "fr_FR.UTF-8" },
     });
 
     expect(result.stderr).toContain("Erreur : Not found.");

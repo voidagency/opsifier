@@ -3,7 +3,8 @@ import { servicesMetrics, servicesMetricsTopic } from "@opsifier/contract";
 import type { TFunction } from "i18next";
 import { useEffect, useMemo, useState } from "react";
 import { formatBytes, formatPercent } from "../../lib/format";
-import { useTopic } from "../../lib/realtime";
+import { realtime } from "../../lib/realtime";
+import { topicOn, useNodes } from "../nodes/chosen";
 
 /** Whether the page is on screen. A tab in the background watches nothing. */
 export function usePageVisible(): boolean {
@@ -104,23 +105,49 @@ function sumTasks(tasks: readonly TaskMetrics[]): ServiceResources {
  */
 export function useAllServiceResources(): ReadonlyMap<string, ServiceResources> {
   const visible = usePageVisible();
-  const [reading, setReading] = useState<ServicesMetrics | null>(null);
+  const nodes = useNodes();
+  // Each server measures its own services, under a topic of its own.
+  const topics = visible
+    ? [
+        servicesMetricsTopic,
+        ...nodes
+          .filter(({ status }) => status === "connected")
+          .map(({ name }) => topicOn(name, servicesMetricsTopic)),
+      ].join(" ")
+    : "";
+  const [readings, setReadings] = useState<Readonly<Record<string, ServicesMetrics>>>({});
 
-  useTopic<ServicesMetrics>(visible ? servicesMetricsTopic : null, (payload) => {
-    const sample = servicesMetrics.safeParse(payload).data;
-    if (sample !== undefined) {
-      setReading(sample);
-    }
-  });
+  useEffect(() => {
+    const watched = topics === "" ? [] : topics.split(" ");
+    // A server nobody hears from any more leaves no figure behind.
+    setReadings((current) =>
+      Object.fromEntries(Object.entries(current).filter(([topic]) => watched.includes(topic))),
+    );
+    const stops = watched.map((topic) =>
+      realtime.subscribe<unknown>(topic, (payload) => {
+        const sample = servicesMetrics.safeParse(payload).data;
+        if (sample !== undefined) {
+          setReadings((current) => ({ ...current, [topic]: sample }));
+        }
+      }),
+    );
+    return () => {
+      for (const stop of stops) {
+        stop();
+      }
+    };
+  }, [topics]);
 
   return useMemo(
     () =>
       new Map(
-        (reading?.available ? reading.services : []).map((service) => [
-          resourcesKey(service.projectName, service.serviceName),
-          sumTasks(service.tasks),
-        ]),
+        Object.values(readings)
+          .flatMap((reading) => (reading.available ? reading.services : []))
+          .map((service) => [
+            resourcesKey(service.projectName, service.serviceName),
+            sumTasks(service.tasks),
+          ]),
       ),
-    [reading],
+    [readings],
   );
 }

@@ -26,6 +26,7 @@ import { compileDatabaseRecord, requireDatabase } from "../databases/service";
 import { belongsToCurrent } from "../projects/generation";
 import { saveRetainedVolume } from "../retained-volumes/repo";
 import { qualifiedName } from "../services/compile";
+import type { ExactImage } from "../services/deploy-request";
 import { pullPinned, writeMountFiles } from "../services/lifecycle";
 import { saveServiceSpec } from "../services/repo";
 import { requireService, type ServiceTarget } from "../services/service";
@@ -293,6 +294,8 @@ interface ImportShape {
 }
 
 /** The longest line of accounts worth reading: names and hashes, never data. */
+/** Looking at a table takes the engine a moment, and there can be thousands of them. */
+const FIGURES_TIMEOUT_MS = 10 * 60_000;
 const MAX_ACCOUNT_LINE_BYTES = 1 << 20;
 
 /**
@@ -899,9 +902,10 @@ async function pinnedDatabaseSpec(
   record: ReturnType<typeof requireDatabase>,
   compiled: SwarmServiceSpec,
   ctx: ActionContext,
+  exactly?: ExactImage,
 ): Promise<SwarmServiceSpec> {
   const { source } = record.spec;
-  return source?.type === "image" ? pullPinned(deps, target, ctx, source, compiled) : compiled;
+  return source?.type === "image" ? pullPinned(deps, target, ctx, source, compiled, exactly) : compiled;
 }
 
 /** Stops the temporary server and removes it, so that its volume is free. */
@@ -1076,15 +1080,7 @@ export async function performInstanceRestore(
       (line) => ctx.log(redactor.apply(line)),
       ctx.signal,
     );
-    const after = ops.instance.afterImport(credentials);
-    if (after !== null) {
-      const outcome = await runInDatabase(deps, isolated, after, { signal: ctx.signal, timeoutMs: 30_000 });
-      if (!outcome.ok) {
-        throw new Error(
-          `The panel's own account could not be set: ${redactSecrets(outcome.output, secretsOf(credentials))}`,
-        );
-      }
-    }
+    await completeImport(deps, isolated, ops.instance, credentials, ctx);
 
     updateRestore(deps.db, row.id, { phase: "swapping" });
     ctx.log("Moving the service over to the restored server");
@@ -1163,6 +1159,42 @@ export interface ExportImportRequest {
   file: string;
   /** Where it goes. A volume that does not exist yet: it is made empty for this import. */
   volume: string;
+  /** The image to load it with, when it has to be the very one the database will run. */
+  exactly?: ExactImage;
+}
+
+/** What is left to do on the temporary server once an export is in it. */
+async function completeImport(
+  deps: AppDeps,
+  isolated: string,
+  ops: InstanceExportOps,
+  credentials: EngineCredentials,
+  ctx: ActionContext,
+): Promise<void> {
+  const after = ops.afterImport(credentials);
+  if (after !== null) {
+    const outcome = await runInDatabase(deps, isolated, after, { signal: ctx.signal, timeoutMs: 30_000 });
+    if (!outcome.ok) {
+      throw new Error(
+        `The panel's own account could not be set: ${redactSecrets(outcome.output, secretsOf(credentials))}`,
+      );
+    }
+  }
+  const refresh = ops.refreshFigures?.(credentials);
+  if (refresh === undefined) {
+    return;
+  }
+  const outcome = await runInDatabase(deps, isolated, refresh, {
+    signal: ctx.signal,
+    timeoutMs: FIGURES_TIMEOUT_MS,
+  });
+  if (!outcome.ok) {
+    ctx.signal.throwIfAborted();
+    // The data is whole without it. The first queries may only be slower until the engine has looked again.
+    ctx.log(
+      `The server could not look at its tables again: ${redactSecrets(outcome.output, secretsOf(credentials)).slice(-500)}`,
+    );
+  }
 }
 
 /**
@@ -1196,7 +1228,7 @@ export async function importExportIntoVolume(
     throw new Error("This database could not be compiled.");
   }
   await writeMountFiles(compiled.files);
-  const pinned = await pinnedDatabaseSpec(deps, target, record, compiled.swarmSpec, ctx);
+  const pinned = await pinnedDatabaseSpec(deps, target, record, compiled.swarmSpec, ctx, request.exactly);
 
   ctx.log(`Starting an empty server on the volume ${volume}, with no network`);
   await deps.docker.createService(
@@ -1223,15 +1255,7 @@ export async function importExportIntoVolume(
       ctx.signal,
       false,
     );
-    const after = ops.instance.afterImport(credentials);
-    if (after !== null) {
-      const outcome = await runInDatabase(deps, isolated, after, { signal: ctx.signal, timeoutMs: 30_000 });
-      if (!outcome.ok) {
-        throw new Error(
-          `The panel's own account could not be set: ${redactSecrets(outcome.output, secretsOf(credentials))}`,
-        );
-      }
-    }
+    await completeImport(deps, isolated, ops.instance, credentials, ctx);
   } catch (error) {
     await removeIsolatedServer(deps, isolated, ctx).catch((removeError: unknown) =>
       ctx.log(`The temporary server could not be removed: ${describeFailure(removeError)}`),

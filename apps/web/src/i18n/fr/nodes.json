@@ -1,0 +1,245 @@
+{
+  "all": "Tous les nœuds",
+  "main": "Serveur principal",
+  "mainTag": "principal",
+  "status": {
+    "waiting": "Attend sa commande",
+    "connecting": "Connexion en cours",
+    "connected": "Connecté",
+    "unreachable": "Injoignable",
+    "blocked": "À vérifier"
+  },
+  "switcher": {
+    "label": "Nœud affiché : {{node}}",
+    "title": "Nœud affiché",
+    "manage": "Gérer les nœuds",
+    "overview": "Voir les serveurs côte à côte"
+  },
+  "tag": {
+    "on": "Sur {{node}}",
+    "stale": "{{node}} est injoignable. Dernier état connu, {{when}}."
+  },
+  "away": {
+    "title": "{{node}} est injoignable",
+    "description": "Voici son dernier état connu, {{when}}. Le service continue de tourner sur son serveur. Vous pourrez de nouveau agir dessus au retour du lien.",
+    "server": "{{node}} est injoignable : rien à afficher pour l'instant.",
+    "nodes_one": "{{nodes}} est injoignable",
+    "nodes_other": "{{nodes}} sont injoignables"
+  },
+  "field": {
+    "label": "Nœud",
+    "hint": "Le serveur où il tourne. Une app et sa base de données vont sur le même.",
+    "away": "{{node}} (injoignable)",
+    "outdated": "{{node}} (à mettre à jour d'abord)",
+    "placed": "{{node}}, {{place}}",
+    "closed": "{{node}} (fermé aux nouveaux services)",
+    "full": "{{node}} utilise déjà {{memory}} % de sa mémoire. {{other}} a plus de place.",
+    "choose": "Choisir {{node}}"
+  },
+  "scope": {
+    "label": "Serveur"
+  },
+  "closed": {
+    "tag": "Fermé aux nouveaux services",
+    "close": "Fermer aux nouveaux services",
+    "reopen": "Rouvrir aux nouveaux services",
+    "done": "{{node}} ne prend plus de nouveau service. Ce qu'il fait tourner continue.",
+    "reopened": "{{node}} prend de nouveau des services."
+  },
+  "servers": {
+    "title": "Serveurs",
+    "description": "Ce que chaque serveur fait tourner, et la place qu'il lui reste.",
+    "only": "N'afficher que lui",
+    "projects_one": "{{count}} projet",
+    "projects_other": "{{count}} projets",
+    "memoryOf": "Mémoire utilisée par {{project}} sur ce serveur",
+    "nothing": "Rien ne tourne encore sur {{server}}.",
+    "noMatch": "Rien sur {{server}} ne correspond.",
+    "search": "Chercher un projet ou un service",
+    "oneTitle": "Ce panneau n'a qu'un serveur pour l'instant"
+  },
+  "filtered": {
+    "nothing": "Rien ici n'est sur {{node}}.",
+    "others_one": "{{count}} autre service sur un autre serveur.",
+    "others_other": "{{count}} autres services sur d'autres serveurs.",
+    "showAll": "Afficher tous les nœuds"
+  },
+  "leftOut": {
+    "named": "Ne couvre que les services du serveur principal. Pas encore pris en compte : {{services}}.",
+    "counted": "Ne couvre que les services du serveur principal. Pas encore pris en compte : {{count}} services sur {{nodes}}."
+  },
+  "page": {
+    "title": "Nœuds",
+    "description": "Les autres serveurs que ce panneau gère par SSH. Chacun fait tourner ses propres apps et bases de données, et continue même quand le panneau est absent.",
+    "mainHolds": "Le serveur où tourne ce panneau.",
+    "add": "Ajouter un nœud",
+    "emptyTitle": "Aucun nœud pour l'instant",
+    "emptyDescription": "Ajoutez un serveur avec une seule commande, puis choisissez-le en créant un service.",
+    "services_one": "{{count}} service",
+    "services_other": "{{count}} services",
+    "since": "depuis {{duration}}",
+    "lastSeen": "Dernière réponse {{when}}",
+    "neverSeen": "N'a pas encore répondu",
+    "cores_one": "{{count}} cœur",
+    "cores_other": "{{count}} cœurs",
+    "commandUntil": "La commande fonctionne jusqu'à {{when}}.",
+    "identity": "Son identité SSH",
+    "site": "Ses sites répondent sur {{ip}}",
+    "menu": "Que faire de {{node}}",
+    "edit": "Modifier",
+    "newCommand": "Nouvelle commande",
+    "reconnect": "Reconnecter maintenant",
+    "remove": "Retirer",
+    "retrying": "Nouvel essai de connexion à {{node}}."
+  },
+  "problem": {
+    "command_expired": {
+      "title": "La commande a expiré",
+      "description": "Personne ne l'a lancée à temps. Créez-en une nouvelle et lancez-la sur le serveur."
+    },
+    "no_answer": {
+      "title": "Le serveur ne répond pas",
+      "description": "Rien ne répond à {{address}}, port {{port}}. Vérifiez qu'il est allumé et que son pare-feu laisse entrer ce panneau en SSH. Le panneau continue d'essayer."
+    },
+    "identity_changed": {
+      "title": "Le serveur a une autre identité SSH",
+      "description": "Ce n'est plus celle qu'il avait à son ajout, donc le lien est coupé. Si vous avez réinstallé ce serveur, créez une nouvelle commande et lancez-la dessus. Sinon, une autre machine répond peut-être à sa place : cherchez pourquoi avant de reconnecter."
+    },
+    "key_refused": {
+      "title": "Le serveur refuse la clé de ce panneau",
+      "description": "La clé a été retirée, ou ses réglages SSH ont changé. Créez une nouvelle commande et lancez-la sur le serveur."
+    },
+    "engine_silent": {
+      "title": "Opsifier ne répond pas sur ce serveur",
+      "description": "Le serveur répond, mais pas son moteur Opsifier. Il redémarre peut-être. Si cela dure, lisez son journal sur le serveur avec : docker service logs opsifier"
+    },
+    "wrong_engine": {
+      "title": "Un autre Opsifier répond",
+      "description": "Le moteur à cette adresse appartient à un autre nœud ou à un autre panneau. Vérifiez l'adresse."
+    },
+    "ssh_failed": {
+      "title": "Ce panneau n'a pas pu lancer SSH",
+      "description": "Le problème vient du serveur principal, pas du nœud."
+    }
+  },
+  "form": {
+    "addTitle": "Ajouter un nœud",
+    "addDescription": "Donnez un nom au serveur. Vous obtenez ensuite une commande à lancer dessus.",
+    "editTitle": "Modifier {{node}}",
+    "name": "Nom",
+    "nameHint": "Lettres minuscules, chiffres et tirets. Il s'affiche partout où un service est sur ce nœud.",
+    "labelHint": "Le nom du serveur où tourne ce panneau.",
+    "place": "Lieu",
+    "placeHint": "Une ville ou un centre de données, pour reconnaître vos serveurs.",
+    "address": "Adresse",
+    "addressHint": "Adresse IP ou nom de machine où le panneau le joint. Vide : celle d'où le serveur appelle.",
+    "port": "Port SSH",
+    "portHint": "Vide : celui de son serveur SSH.",
+    "submitAdd": "Obtenir la commande",
+    "submitEdit": "Enregistrer",
+    "saved": "Modifications enregistrées.",
+    "nameRequired": "Donnez un nom à ce nœud.",
+    "nameInvalid": "Utilisez des lettres minuscules, des chiffres et des tirets, 32 caractères au plus. main, all, local et self sont déjà pris.",
+    "labelInvalid": "Utilisez 32 caractères au plus.",
+    "placeInvalid": "Utilisez 48 caractères au plus.",
+    "addressInvalid": "Entrez une adresse IP ou un nom de machine.",
+    "portInvalid": "Entrez un port entre 1 et 65535."
+  },
+  "command": {
+    "title": "À lancer sur {{node}}",
+    "description": "Dans un terminal du serveur à ajouter, avec un compte qui peut utiliser sudo.",
+    "label": "Commande à lancer",
+    "copy": "Copier la commande",
+    "once": "Elle fonctionne une seule fois, jusqu'à {{when}}. Elle ne sera plus affichée, mais vous pouvez en créer une autre.",
+    "does": "Elle installe Docker et Opsifier sur le serveur, et donne à la clé SSH de ce panneau l'accès à Opsifier seulement, pas à un terminal. Un Docker déjà présent est gardé.",
+    "needs": "Le serveur doit laisser entrer ce panneau en SSH, et les visiteurs sur les ports 80 et 443.",
+    "waiting": "En attente du serveur",
+    "connecting": "Le serveur a répondu, ouverture du lien",
+    "connected": "{{node}} est connecté",
+    "purpose": "Ses sites demandent un mot de passe tant que vous n'avez pas choisi le rôle du serveur.",
+    "choosePurpose": "Choisir son rôle",
+    "done": "Terminé",
+    "later": "Fermer"
+  },
+  "remove": {
+    "title": "Retirer {{node}}",
+    "description": "Ses services disparaissent de ce panneau. Ils continuent de tourner sur le serveur, avec leurs certificats et les sauvegardes gardées sur son propre disque.",
+    "access": "Le serveur rend les accès qui lui étaient confiés : {{what}}. Les sauvegardes qui vont vers ces destinations s'arrêtent.",
+    "confirm": "Retirer le nœud",
+    "doneTitle": "{{node}} est retiré",
+    "keyRemoved": "Le serveur a retiré la clé de ce panneau.",
+    "keyLeft": "Le serveur n'a pas pu être prévenu : la clé de ce panneau y est toujours. La commande ci-dessous la retire.",
+    "accessLeft": "Les accès confiés y sont aussi, et la même commande les retire. Si vous ne contrôlez plus ce serveur, changez ces mots de passe et ce jeton.",
+    "leave": "Pour que ce serveur redevienne un panneau autonome, avec ses services, lancez ceci dessus :",
+    "copyLeave": "Copier la commande",
+    "never": "Aucun serveur n'avait rejoint ce panneau sous ce nom : il n'y a rien à défaire."
+  },
+  "version": {
+    "pending": {
+      "title": "En version {{from}} d'Opsifier",
+      "description": "Il passe de lui-même à la version du panneau, {{to}}, quand son tour vient. D'ici là, ses services peuvent être démarrés, arrêtés, redémarrés et déployés, mais pas modifiés."
+    },
+    "running": {
+      "title": "Passage d'Opsifier {{from}} à {{to}}",
+      "description": "Son moteur redémarre, donc il ne répond pas pendant un moment. Ses apps et ses bases de données continuent de fonctionner."
+    },
+    "failed": {
+      "title": "Toujours en version {{from}} d'Opsifier",
+      "description": "Il n'est pas passé à la version du panneau, {{to}}. Tant que les versions diffèrent, ses services peuvent être démarrés, arrêtés, redémarrés et déployés, mais pas modifiés."
+    },
+    "ahead": {
+      "title": "En version {{from}} d'Opsifier, plus récente que ce panneau",
+      "description": "Ce panneau est en version {{to}}. Mettez-le à jour, ou ramenez aussi ce nœud à cette version. Tant que les versions diffèrent, ses services peuvent être démarrés, arrêtés, redémarrés et déployés, mais pas modifiés."
+    },
+    "other": {
+      "title": "En version {{from}} d'Opsifier, pas celle du panneau",
+      "description": "Tant que les versions diffèrent, ses services peuvent être démarrés, arrêtés, redémarrés et déployés, mais pas modifiés."
+    },
+    "now": "Mettre à jour maintenant",
+    "again": "Réessayer",
+    "back": "Revenir à {{version}}",
+    "log": "Voir le journal",
+    "started": "{{node}} passe à la version {{version}}."
+  },
+  "strays": {
+    "title_one": "{{count}} service de ce serveur n'est pas affiché",
+    "title_other": "{{count}} services de ce serveur ne sont pas affichés",
+    "toBring": "Ce serveur fait tourner des services de projets que personne n'a repris dans ce panneau : {{projects}}. Reprenez-les pour les gérer d'ici.",
+    "bringIn": "Reprendre",
+    "name_taken": "Un autre serveur a déjà un service du même nom : {{services}}. Renommez celui-là et celui-ci apparaît.",
+    "more_one": "{{count}} autre",
+    "more_other": "{{count}} autres"
+  },
+  "access": {
+    "menu": "Confier des accès",
+    "given": "Accès confiés : {{what}}",
+    "none": "Accès confiés : aucun",
+    "github": "GitHub ({{login}})",
+    "title": "Accès confiés à {{node}}",
+    "description": "Ce que vous cochez est copié sur ce serveur, pour ses services. Quiconque contrôle ce serveur peut l'y lire.",
+    "account": "Compte GitHub {{login}}",
+    "accountHint": "Pour déployer des dépôts privés. Il ouvre tout ce que ce compte peut lire sur GitHub.",
+    "destinations": "Destinations de sauvegarde",
+    "destinationsHint": "Ce serveur peut alors lire, modifier et supprimer tout ce qui s'y trouve, y compris les sauvegardes des autres serveurs.",
+    "stops": "Les sauvegardes de ce serveur qui vont vers {{names}} s'arrêtent, et il leur faudra une autre destination.",
+    "away": "Ce serveur ne peut pas être prévenu pour l'instant. Il garde ce que vous reprenez jusqu'au retour du lien.",
+    "nothing": "Ce panneau n'a ni compte GitHub, ni destination de sauvegarde autre que son propre disque. Ajoutez-les d'abord dans les réglages.",
+    "save": "Enregistrer",
+    "saved": "Accès de {{node}} enregistrés.",
+    "offer": "Il ne peut utiliser ni le compte GitHub de ce panneau, ni ses destinations de sauvegarde, tant que vous ne les lui avez pas confiés.",
+    "missing": "Non confié à {{node}} : {{names}}.",
+    "ask": "Un administrateur choisit les destinations de ce panneau que {{node}} peut utiliser."
+  },
+  "bringIn": {
+    "title": "Reprendre ce que fait tourner {{node}}",
+    "description": "Tout continue de tourner tel quel, et vous le gérez désormais depuis ce panneau.",
+    "gives": "{{node}} reçoit les variables et les membres que chacun de ces projets a ici. Ses services utilisent ces variables dès leur prochain déploiement.",
+    "projects": "Projets à reprendre",
+    "no_project": "{{services}}. Son projet est créé ici, sans variable pour l'instant.",
+    "not_brought": "{{services}}. Ce panneau a déjà un projet de ce nom : vérifiez que c'est bien le même.",
+    "choose": "Choisissez au moins un projet.",
+    "submit": "Reprendre",
+    "done_one": "{{projects}} se gère maintenant d'ici.",
+    "done_other": "{{projects}} se gèrent maintenant d'ici."
+  }
+}

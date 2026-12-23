@@ -40,6 +40,8 @@ import {
   type VisualState,
 } from "../../ui";
 import { useCurrentUser } from "../auth/session";
+import { useServerNode } from "../nodes/chosen";
+import { ServerScope } from "../nodes/ServerScope";
 import { allowlistQuery, protectionUsersQuery, purposeApi, purposeQuery, refreshPurpose } from "./api";
 import { CredentialsShownOnce } from "./CredentialsShownOnce";
 import { purposeLook, stateFromProtection } from "./purpose";
@@ -95,13 +97,14 @@ function CredentialsDialog({
 
 function PurposeSection({ state, canEdit }: { state: ServerPurposeState; canEdit: boolean }) {
   const { t } = useTranslation(["server-purpose", "common"]);
+  const node = useServerNode();
   const queryClient = useQueryClient();
   const [target, setTarget] = useState<ServerPurpose | null>(null);
   const [credentials, setCredentials] = useState<ShownOnceCredentials | null>(null);
 
   const apply = async (purpose: ServerPurpose, confirm?: string) => {
-    const result = await purposeApi.set(purpose, confirm);
-    await refreshPurpose(queryClient);
+    const result = await purposeApi(node).set(purpose, confirm);
+    await refreshPurpose(queryClient, node);
     setCredentials(result.credentials);
     toast.success(t("saved", { purpose: t(`purposes.${purpose}`) }));
   };
@@ -240,6 +243,7 @@ function AddUserDialog({
   onAdded: (credentials: ShownOnceCredentials | null) => void;
 }) {
   const { t } = useTranslation(["server-purpose", "common"]);
+  const node = useServerNode();
   const queryClient = useQueryClient();
   const form = useForm({
     t,
@@ -251,11 +255,11 @@ function AddUserDialog({
         { username: t("errors.username"), password: t("errors.password") },
       ),
     onSubmit: async (values) => {
-      const result = await purposeApi.addUser({
+      const result = await purposeApi(node).addUser({
         username: values.username,
         ...(values.password === "" ? {} : { password: values.password }),
       });
-      await refreshPurpose(queryClient);
+      await refreshPurpose(queryClient, node);
       form.reset({ username: "", password: "" });
       onAdded(result.credentials);
       toast.success(t("credentials.added"));
@@ -316,6 +320,7 @@ function ChangePasswordDialog({
   onChanged: (credentials: ShownOnceCredentials | null) => void;
 }) {
   const { t } = useTranslation(["server-purpose", "common"]);
+  const node = useServerNode();
   const queryClient = useQueryClient();
   const form = useForm({
     t,
@@ -327,11 +332,11 @@ function ChangePasswordDialog({
         { password: t("errors.password") },
       ),
     onSubmit: async (values) => {
-      const result = await purposeApi.updateUser(
+      const result = await purposeApi(node).updateUser(
         user.id,
         values.password === "" ? {} : { password: values.password },
       );
-      await refreshPurpose(queryClient);
+      await refreshPurpose(queryClient, node);
       toast.success(t("credentials.changed"));
       onChanged(result.credentials);
     },
@@ -376,8 +381,9 @@ function ChangePasswordDialog({
 
 function CredentialsSection() {
   const { t } = useTranslation(["server-purpose", "common"]);
+  const node = useServerNode();
   const queryClient = useQueryClient();
-  const { data, isPending, isError, error, refetch } = useQuery(protectionUsersQuery);
+  const { data, isPending, isError, error, refetch } = useQuery(protectionUsersQuery(node));
   const [adding, setAdding] = useState(false);
   const [rotating, setRotating] = useState<ProtectionUser | null>(null);
   const [removing, setRemoving] = useState<ProtectionUser | null>(null);
@@ -477,8 +483,8 @@ function CredentialsSection() {
         confirmLabel={t("credentials.removeConfirm")}
         onConfirm={async () => {
           if (removing !== null) {
-            await purposeApi.removeUser(removing.id);
-            await refreshPurpose(queryClient);
+            await purposeApi(node).removeUser(removing.id);
+            await refreshPurpose(queryClient, node);
             toast.success(t("credentials.removed"));
           }
         }}
@@ -517,6 +523,7 @@ function AllowlistRow({ entry, onRemove }: { entry: AllowlistEntry; onRemove: ()
 
 function AllowlistForm({ services }: { services: ReadonlyArray<{ project: string; service: string }> }) {
   const { t } = useTranslation(["server-purpose", "common"]);
+  const node = useServerNode();
   const queryClient = useQueryClient();
   const initial = { target: "", kind: "path" as AllowlistKind, value: "", path: "" };
   const request = (values: typeof initial) => {
@@ -537,8 +544,8 @@ function AllowlistForm({ services }: { services: ReadonlyArray<{ project: string
       };
     },
     onSubmit: async (values) => {
-      await purposeApi.addAllowlistEntry(createAllowlistEntryRequest.parse(request(values)));
-      await refreshPurpose(queryClient);
+      await purposeApi(node).addAllowlistEntry(createAllowlistEntryRequest.parse(request(values)));
+      await refreshPurpose(queryClient, node);
       form.reset(initial);
       toast.success(t("allowlist.added"));
     },
@@ -613,8 +620,9 @@ function AllowlistForm({ services }: { services: ReadonlyArray<{ project: string
 
 function AllowlistSection() {
   const { t } = useTranslation(["server-purpose", "common"]);
+  const node = useServerNode();
   const queryClient = useQueryClient();
-  const { data, isPending, isError, error, refetch } = useQuery(allowlistQuery);
+  const { data, isPending, isError, error, refetch } = useQuery(allowlistQuery(node));
   const [removing, setRemoving] = useState<AllowlistEntry | null>(null);
 
   return (
@@ -652,8 +660,8 @@ function AllowlistSection() {
         tone="primary"
         onConfirm={async () => {
           if (removing !== null) {
-            await purposeApi.removeAllowlistEntry(removing.id);
-            await refreshPurpose(queryClient);
+            await purposeApi(node).removeAllowlistEntry(removing.id);
+            await refreshPurpose(queryClient, node);
             toast.success(t("allowlist.removed"));
           }
         }}
@@ -677,30 +685,40 @@ function CertificatesSection() {
 /** Settings > Server > Purpose. Problems in the report come first, as they do everywhere. */
 export function ServerPurposePage() {
   const { t } = useTranslation(["server-purpose", "common"]);
-  const { data: state, isPending, isError, error, refetch } = useQuery(purposeQuery);
+  const node = useServerNode();
+  const { data: state, isPending, isError, error, refetch } = useQuery(purposeQuery(node));
   const user = useCurrentUser();
   const canEdit = user?.role === "admin";
 
+  const scope = <ServerScope className="px-4 pt-6 md:px-6 lg:px-8" />;
+
   if (isPending) {
     return (
-      <div className="grid max-w-[900px] gap-3 px-4 py-6 md:px-6 lg:px-8">
-        <Skeleton className="h-6" />
-        <Skeleton className="h-20" />
-      </div>
+      <>
+        {scope}
+        <div className="grid max-w-[900px] gap-3 px-4 py-6 md:px-6 lg:px-8">
+          <Skeleton className="h-6" />
+          <Skeleton className="h-20" />
+        </div>
+      </>
     );
   }
 
   if (isError) {
     return (
-      <div className="grid max-w-[650px] justify-items-start gap-3 px-4 py-6 md:px-6 lg:px-8">
-        <FormBanner>{errorMessage(error, t)}</FormBanner>
-        <Button onClick={() => refetch()}>{t("common:actions.retry")}</Button>
-      </div>
+      <>
+        {scope}
+        <div className="grid max-w-[650px] justify-items-start gap-3 px-4 py-6 md:px-6 lg:px-8">
+          <FormBanner>{errorMessage(error, t)}</FormBanner>
+          <Button onClick={() => refetch()}>{t("common:actions.retry")}</Button>
+        </div>
+      </>
     );
   }
 
   return (
-    <div>
+    <div key={node}>
+      {scope}
       <PurposeSection state={state} canEdit={canEdit} />
       <ProtectionSection state={state} />
       {canEdit && <CredentialsSection />}

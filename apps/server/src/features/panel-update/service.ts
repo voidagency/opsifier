@@ -9,12 +9,13 @@ import {
   panelUpdateConfirm,
   type RollbackPanelRequest,
 } from "@opsifier/contract";
-import { sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { z } from "zod";
 import { PANEL_ROLLBACK_CONFIG, PANEL_SWARM_SERVICE, PANEL_UPDATE_CONFIG } from "../../bootstrap/specs";
 import type { ActionContext, ActionRow } from "../../core/actions";
 import type { AppDeps } from "../../core/context";
+import { actions } from "../../core/db/schema";
 import type { ServiceInfo, SwarmServiceSpec } from "../../core/docker";
 import { conflict, serviceUnavailable } from "../../core/errors";
 import {
@@ -78,6 +79,15 @@ function withImage(spec: SwarmServiceSpec, image: string): SwarmServiceSpec {
     RollbackConfig: PANEL_ROLLBACK_CONFIG,
   };
 }
+
+/** All it takes to put another version in place. */
+type Target = Pick<PanelRelease, "version" | "image">;
+
+const UPDATE = "panel.update";
+const ROLLBACK = "panel.rollback";
+
+const titleOf = (kind: UpdateJournal["kind"], version: string): string =>
+  kind === "update" ? `Update Opsifier to ${version}` : `Take Opsifier back to ${version}`;
 
 interface CheckState {
   attemptedAt: number | null;
@@ -157,6 +167,17 @@ export class PanelUpdates {
     if (journal === null || journal.concluded) {
       return;
     }
+    if (journal.actionId !== null) {
+      this.deps.actions.reinstate(
+        journal.actionId,
+        {
+          type: journal.kind === "update" ? UPDATE : ROLLBACK,
+          title: titleOf(journal.kind, journal.toVersion),
+          actorEmail: journal.actorEmail ?? undefined,
+        },
+        new Date(journal.startedAt),
+      );
+    }
 
     if (journal.state === "rolled-back") {
       this.finish(journal, "failed", journal.error ?? "The update did not take.");
@@ -173,7 +194,7 @@ export class PanelUpdates {
       this.finish(
         journal,
         "failed",
-        `Version ${journal.toVersion} did not start, so the panel stayed on ${config.version}.`,
+        `Version ${journal.toVersion} did not start, so Opsifier stayed on ${config.version}.`,
       );
       return;
     }
@@ -203,16 +224,45 @@ export class PanelUpdates {
     if (latest === null || latest.version !== request.version) {
       throw conflict("update_unavailable", "This version is not the one on offer. Check for updates again.");
     }
-    if (compareVersions(latest.version, this.deps.config.version) <= 0) {
-      throw conflict("up_to_date", `The panel is already on ${this.deps.config.version}.`);
+    return this.start(latest, actorEmail);
+  }
+
+  /**
+   * On a node: goes to the version its panel runs. That panel is the only one to say so, since a node looks
+   * at no release feed. Asked again meanwhile, it answers with the Action that is already at it.
+   */
+  async follow(release: Target, actorEmail: string | undefined): Promise<ActionRow> {
+    const underWay = this.deps.db
+      .select()
+      .from(actions)
+      .where(and(eq(actions.type, UPDATE), inArray(actions.status, ["queued", "running"])))
+      .orderBy(desc(actions.seq))
+      .limit(1)
+      .get();
+    return underWay ?? this.start(release, actorEmail);
+  }
+
+  /** The image this panel runs. Null where it isn't a Swarm service. */
+  async image(): Promise<string | null> {
+    return (await this.panelService())?.spec.TaskTemplate.ContainerSpec.Image ?? null;
+  }
+
+  /** Whether the version that runs is here to stay. Until then, Swarm can still bring back the one before. */
+  isSettled(): boolean {
+    return readJournal(this.deps.config)?.concluded ?? true;
+  }
+
+  private async start(release: Target, actorEmail: string | undefined): Promise<ActionRow> {
+    const { config, actions: engine } = this.deps;
+    if (compareVersions(release.version, config.version) <= 0) {
+      throw conflict("up_to_date", `Opsifier is already on ${config.version}.`);
     }
     await this.requirePanelService();
-
-    return this.deps.actions.enqueue({
-      type: "panel.update",
-      title: `Update the panel to ${latest.version}`,
+    return engine.enqueue({
+      type: UPDATE,
+      title: titleOf("update", release.version),
       actorEmail,
-      run: (ctx) => this.runUpdate(latest, ctx),
+      run: (ctx) => this.runUpdate(release, ctx, actorEmail),
     });
   }
 
@@ -236,10 +286,10 @@ export class PanelUpdates {
     }
 
     return this.deps.actions.enqueue({
-      type: "panel.rollback",
-      title: `Go back to version ${journal.fromVersion}`,
+      type: ROLLBACK,
+      title: titleOf("rollback", journal.fromVersion),
       actorEmail,
-      run: (ctx) => this.runRollback(journal, ctx),
+      run: (ctx) => this.runRollback(journal, ctx, actorEmail),
     });
   }
 
@@ -336,13 +386,17 @@ export class PanelUpdates {
     saveSnapshotKey(config, id);
   }
 
-  private async runUpdate(release: PanelRelease, ctx: ActionContext): Promise<void> {
+  private async runUpdate(
+    release: Target,
+    ctx: ActionContext,
+    actorEmail: string | undefined,
+  ): Promise<void> {
     const { config, docker } = this.deps;
     const panel = await this.requirePanelService();
     const image = panel.spec.TaskTemplate.ContainerSpec.Image;
     if (repositoryOf(image) !== repositoryOf(release.image)) {
       throw new Error(
-        `The release feed offers ${release.image}, which is not this panel's image ${repositoryOf(image)}.`,
+        `${release.image} was offered, which is not this panel's image ${repositoryOf(image)}.`,
       );
     }
 
@@ -357,7 +411,7 @@ export class PanelUpdates {
     ctx.log(`Delivered ${digest} (${Math.round(delivered.sizeBytes / 1024 / 1024)} MiB)`);
     ctx.signal.throwIfAborted();
 
-    ctx.log("Saving the panel's database and key");
+    ctx.log("Saving the database and key of Opsifier");
     const snapshotId = nanoid();
     this.takeSnapshot(snapshotId);
     pruneSnapshots(config);
@@ -365,6 +419,7 @@ export class PanelUpdates {
     const journal: UpdateJournal = {
       id: nanoid(),
       actionId: ctx.id,
+      actorEmail: actorEmail ?? null,
       kind: "update",
       state: "applying",
       fromVersion: config.version,
@@ -383,7 +438,7 @@ export class PanelUpdates {
     };
     writeJournal(config, journal);
 
-    ctx.log(`Replacing the panel with ${release.version}`);
+    ctx.log(`Replacing Opsifier with ${release.version}`);
     try {
       await docker.updateService(PANEL_SWARM_SERVICE, withImage(panel.spec, target));
     } catch (error) {
@@ -394,7 +449,11 @@ export class PanelUpdates {
     ctx.handOver();
   }
 
-  private async runRollback(previous: UpdateJournal, ctx: ActionContext): Promise<void> {
+  private async runRollback(
+    previous: UpdateJournal,
+    ctx: ActionContext,
+    actorEmail: string | undefined,
+  ): Promise<void> {
     const { config, docker } = this.deps;
     const panel = await this.requirePanelService();
     const restoreData = this.migrationCount() !== previous.migrationsAtSnapshot;
@@ -405,6 +464,7 @@ export class PanelUpdates {
       ...previous,
       id: nanoid(),
       actionId: ctx.id,
+      actorEmail: actorEmail ?? null,
       kind: "rollback",
       state: "applying",
       fromVersion: config.version,
@@ -418,7 +478,7 @@ export class PanelUpdates {
       concluded: false,
     });
 
-    ctx.log(`Replacing the panel with ${previous.fromVersion}`);
+    ctx.log(`Replacing Opsifier with ${previous.fromVersion}`);
     try {
       await docker.updateService(PANEL_SWARM_SERVICE, withImage(panel.spec, previous.fromImage));
     } catch (error) {

@@ -11,6 +11,7 @@ const typePictograms: Readonly<Record<string, PictogramName>> = {
   "service.env-reveal": "environment",
   "project.env-reveal": "environment",
   "project.duplicate": "duplicate",
+  "project.move": "node",
   "project.expiry": "schedule",
   "service.domains": "domain",
   "service.redirects": "redirect",
@@ -42,6 +43,8 @@ const typePictograms: Readonly<Record<string, PictogramName>> = {
   "database.expose": "port",
   "database.settings": "settings",
   "studio.settings": "settings",
+  "panel.update": "deployment",
+  "panel.rollback": "restore",
 };
 
 const familyPictograms: Readonly<Record<string, PictogramName>> = {
@@ -55,6 +58,7 @@ const familyPictograms: Readonly<Record<string, PictogramName>> = {
   template: "template",
   compose: "compose",
   system: "node",
+  node: "node",
   studio: "editor",
 };
 

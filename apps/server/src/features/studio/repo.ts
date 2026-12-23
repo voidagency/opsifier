@@ -1,5 +1,5 @@
 import { deployActionType } from "@opsifier/contract";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import type { DbHandle } from "../../core/db";
 import {
   actions,
@@ -204,6 +204,7 @@ export function lastDeployFailed(db: DbHandle, projectName: string, serviceName:
       and(
         eq(actions.projectName, projectName),
         eq(actions.serviceName, serviceName),
+        isNull(actions.node),
         eq(actions.type, deployActionType),
       ),
     )

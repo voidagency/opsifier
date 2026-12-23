@@ -1,0 +1,69 @@
+{
+  "button": "Déplacer",
+  "buttonOf": "Déplacer {{project}} depuis {{from}}",
+  "moving": "Part vers {{to}}",
+  "dialog": {
+    "title": "Déplacer {{project}}",
+    "description": "Tout ce que ce projet a sur {{from}} part sur un autre serveur : services, réglages, domaines et données.",
+    "to": "Vers",
+    "toHint": "Le serveur où il va tourner.",
+    "checking": "Vérification des deux serveurs…",
+    "again": "Vérifier à nouveau",
+    "submit": "Déplacer vers {{to}}",
+    "nowhere": "Aucun autre serveur ne prend de nouveaux services pour l'instant.",
+    "blocked": "Réglez d'abord ce qui empêche ce déplacement.",
+    "unread": "La vérification n'est pas terminée."
+  },
+  "plan": {
+    "services": "Ce qui part",
+    "files": "{{size}} de fichiers et de données à copier.",
+    "room": "{{size}} de fichiers et de données à copier. {{to}} a {{free}} de libre.",
+    "blockers": "À régler d'abord",
+    "warnings": "Ce qui va changer",
+    "away": "Les sites du projet sont coupés pendant la copie, puis reviennent aux mêmes adresses depuis {{to}}.",
+    "back": "Si une étape échoue, tout repart sur {{from}} comme avant.",
+    "kept": "Les volumes d'origine restent sur {{from}}. Vous pourrez les supprimer dans Supervision, une fois sûr de ne plus en avoir besoin."
+  },
+  "notice": {
+    "title": "{{project}} part vers {{to}}",
+    "description": "Rien ne peut y être changé avant la fin. Si une étape échoue, tout repart sur {{from}} comme avant.",
+    "follow": "Suivre le déplacement"
+  },
+  "section": {
+    "title": "Changer de serveur",
+    "description": "Déplacez ce projet sur un autre serveur avec ses données, ses domaines et ses réglages.",
+    "nothing": "Ce projet n'a encore rien à déplacer.",
+    "on_one": "{{count}} service sur {{server}}",
+    "on_other": "{{count}} services sur {{server}}"
+  },
+  "blocker": {
+    "busy": "Quelque chose est en cours dans ce projet ({{action}}). Attendez la fin.",
+    "compose": "{{service}} est une pile Compose. Une pile ne se déplace pas.",
+    "box": "{{service}} est une box. Une box ne se déplace pas.",
+    "studio": "{{service}} appartient à une app du Studio, qui ne travaille que sur ce serveur.",
+    "reaches_server": "{{service}} a accès à un dossier de son serveur, ou des droits sur lui.",
+    "unsettled": "{{service}} doit être en marche ou arrêté. Son état : {{status}}.",
+    "database_stopped": "{{service}} est arrêtée, donc ses données ne peuvent pas être lues. Démarrez-la.",
+    "volume_entry": "Le volume {{volume}} de {{service}} contient un lien ou un fichier spécial qui ne se copie pas : {{path}}.",
+    "name_taken": "L'autre serveur a déjà un service {{service}} dans ce projet.",
+    "address_taken": "L'autre serveur répond déjà sur {{address}}.",
+    "port_taken": "Le port {{port}} de l'autre serveur est déjà pris.",
+    "volume_kept": "L'autre serveur garde encore un volume {{volume}} d'un ancien {{service}}. Supprimez-le là-bas, dans Supervision.",
+    "disk": "L'autre serveur n'a pas assez de place : il faut {{needed}}, et il lui reste {{free}}.",
+    "disk_here": "Le serveur que le projet quitte n'a pas assez de place pour exporter ses bases de données : il faut {{needed}}, et il lui reste {{free}}.",
+    "github": "{{service}} vient de GitHub, et l'autre serveur n'y a pas accès. Donnez-lui cet accès dans Réglages, Nœuds.",
+    "relay": "Ce serveur ne peut pas passer les visiteurs à {{node}} : son port 443 ne répond pas en son nom. Vérifiez son pare-feu."
+  },
+  "warning": {
+    "starts_empty": "{{service}} démarre vide : les données de ce type de base ne s'exportent pas.",
+    "rebuilt": "{{service}} est reconstruit là-bas, à partir du même code.",
+    "processor": "{{service}} change de type de processeur. Si son image n'existe que pour l'ancien, il tournera plus lentement, ou pas du tout.",
+    "port": "Le port {{port}} s'ouvrira sur l'autre serveur, et plus sur celui-ci.",
+    "pending_changes": "{{service}} a des réglages enregistrés mais pas encore déployés. Ils s'appliqueront.",
+    "web_tools": "Les outils web de {{service}} ne suivent pas. Rouvrez-les ensuite.",
+    "backup_destination": "Les sauvegardes de {{service}} vers {{destination}} s'arrêtent : l'autre serveur n'a pas cette destination.",
+    "proxy_settings": "{{host}} utilise des réglages du proxy de ce serveur. L'autre doit les connaître aussi.",
+    "name_leads_away": "{{address}} mène directement à {{server}}. Faites pointer ce nom vers le nouveau serveur.",
+    "purpose": "Les deux serveurs n'ont pas le même rôle : ce ne sont pas les mêmes personnes qui voient les sites."
+  }
+}

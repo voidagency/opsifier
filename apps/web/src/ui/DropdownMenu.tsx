@@ -77,7 +77,7 @@ export function DropdownMenuRadioItem({
 }: ComponentProps<typeof Radix.RadioItem>) {
   return (
     <Radix.RadioItem {...props} className={cn(itemClass, "justify-between", className)}>
-      <span>{children}</span>
+      <span className="min-w-0 flex-1">{children}</span>
       <Radix.ItemIndicator>
         <Check aria-hidden="true" className="size-3.5 text-accent" />
       </Radix.ItemIndicator>

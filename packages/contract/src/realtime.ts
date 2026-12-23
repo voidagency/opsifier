@@ -18,3 +18,19 @@ export const realtimeServerFrame = z.discriminatedUnion("t", [
   z.object({ t: z.literal("error"), code: z.string(), message: z.string() }),
 ]);
 export type RealtimeServerFrame = z.infer<typeof realtimeServerFrame>;
+
+/**
+ * A topic of one of the panel's nodes, for what is about a whole server: `node:<node>/docker-events` or
+ * `node:<node>/system-logs/proxy`. What is about a service or an Action keeps its name wherever it runs.
+ */
+export const nodeTopic = (node: string, topic: string): string => `node:${node}/${topic.replace(":", "/")}`;
+
+const NODE_TOPIC = /^node:([^/]+)\/([^/]+)(?:\/(.+))?$/;
+
+/** The node and its own topic, for a topic {@link nodeTopic} made. Null for any other. */
+export function parseNodeTopic(topic: string): { node: string; topic: string } | null {
+  const [, node, kind, rest] = NODE_TOPIC.exec(topic) ?? [];
+  return node === undefined || kind === undefined
+    ? null
+    : { node, topic: rest === undefined ? kind : `${kind}:${rest}` };
+}

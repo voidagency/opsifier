@@ -1,0 +1,127 @@
+import { z } from "zod";
+import { nodeChoice } from "./panel-nodes";
+
+export const moveActionType = "project.move";
+
+/** The steps of a move, as its Action reports them. */
+export const movePhases = [
+  "move-check",
+  "move-prepare",
+  "move-stop",
+  "move-copy",
+  "move-start",
+  "move-clear",
+  "move-undo",
+] as const;
+
+/** What a move can be refused for. Each is put right first, and then the move is asked for again. */
+export const moveBlockerCode = z.enum([
+  /** Something is under way on the project. */
+  "busy",
+  /** A Compose stack, a box or an app of the Studio, which only work where they were made. */
+  "compose",
+  "box",
+  "studio",
+  /** It was given a path of its server, or rights over it. */
+  "reaches_server",
+  /** It is failing, starting, or nobody can say what it runs. */
+  "unsettled",
+  /** Only a running database can be exported. */
+  "database_stopped",
+  /** A link or a device in a volume, which no copy can hold. */
+  "volume_entry",
+  /** On the other server: the name, the address, the port or the volume is taken. */
+  "name_taken",
+  "address_taken",
+  "port_taken",
+  "volume_kept",
+  "disk",
+  /** The server it leaves has no room for the exports of its databases. */
+  "disk_here",
+  /** The other server has no access to the repository's host. */
+  "github",
+  /** The panel's server can't pass visitors on to the other one. */
+  "relay",
+]);
+export type MoveBlockerCode = z.infer<typeof moveBlockerCode>;
+
+/** What changes with a move, for whoever is about to ask for it. */
+export const moveWarningCode = z.enum([
+  /** Its engine has no export: what it holds stays behind. */
+  "starts_empty",
+  /** Built again there, from the commit that runs. */
+  "rebuilt",
+  /** The two servers have different processors. */
+  "processor",
+  /** A port open on one server is open on the other from then on. */
+  "port",
+  /** Saved changes that were never deployed are in force once it runs there. */
+  "pending_changes",
+  "web_tools",
+  "backup_destination",
+  /** A domain names a middleware or a certificate resolver, which the other server's proxy has to know. */
+  "proxy_settings",
+  /** A name that leads straight to the server the project leaves. */
+  "name_leads_away",
+  /** The two servers were given different purposes, so different people get in. */
+  "purpose",
+]);
+export type MoveWarningCode = z.infer<typeof moveWarningCode>;
+
+const about = {
+  /** The service it is about. Null when it is the project, or a server. */
+  service: z.string().nullable(),
+  /** In English. The code and these values are what an interface words itself from. */
+  message: z.string(),
+  params: z.record(z.string(), z.string()).default({}),
+};
+export const moveBlocker = z.object({ code: moveBlockerCode, ...about });
+export type MoveBlocker = z.infer<typeof moveBlocker>;
+export const moveWarning = z.object({ code: moveWarningCode, ...about });
+export type MoveWarning = z.infer<typeof moveWarning>;
+
+/** A server by the name of its node, or `main` for the panel's own. */
+const server = z.string().min(1, "Required").max(32);
+
+const servers = {
+  /** The server whose services move. Can be left out for a project that is on one server only. */
+  from: nodeChoice,
+  to: server,
+};
+
+/** GET /api/v1/projects/{project}/move */
+export const projectMoveQuery = z.object(servers);
+export type ProjectMoveQuery = z.input<typeof projectMoveQuery>;
+
+export const serviceMovePlan = z.object({
+  name: z.string(),
+  type: z.string(),
+  /** Whether it runs, and so has to run again on the other server. */
+  running: z.boolean(),
+  /** What its volumes hold. For a running database, its data as the engine counts it. */
+  volumeBytes: z.number().int().nonnegative(),
+});
+export type ServiceMovePlan = z.infer<typeof serviceMovePlan>;
+
+/** What moving a project would do. Asking changes nothing. */
+export const projectMovePlan = z.object({
+  from: server,
+  to: server,
+  /** Everything the project has on the server it leaves: all of it goes. */
+  services: z.array(serviceMovePlan),
+  volumeBytes: z.number().int().nonnegative(),
+  /** What the disk of the other server still takes. */
+  freeBytes: z.number().int().nonnegative().nullable(),
+  blockers: z.array(moveBlocker),
+  warnings: z.array(moveWarning),
+});
+export type ProjectMovePlan = z.infer<typeof projectMovePlan>;
+
+/** POST /api/v1/projects/{project}/move */
+export const moveProjectRequest = z.object({
+  ...servers,
+  /** The project's name, typed again: its sites are away for as long as their data is copied. */
+  confirm: z.string().min(1, "Required"),
+});
+export type MoveProjectRequest = z.input<typeof moveProjectRequest>;
+export type MoveProjectFields = z.output<typeof moveProjectRequest>;

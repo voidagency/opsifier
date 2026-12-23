@@ -1,0 +1,245 @@
+{
+  "all": "All nodes",
+  "main": "Main server",
+  "mainTag": "main",
+  "status": {
+    "waiting": "Waiting for its command",
+    "connecting": "Connecting",
+    "connected": "Connected",
+    "unreachable": "Out of reach",
+    "blocked": "Needs a check"
+  },
+  "switcher": {
+    "label": "Node shown: {{node}}",
+    "title": "Node shown",
+    "manage": "Manage the nodes",
+    "overview": "See the servers side by side"
+  },
+  "tag": {
+    "on": "On {{node}}",
+    "stale": "{{node}} can't be reached. Last known state, {{when}}."
+  },
+  "away": {
+    "title": "{{node}} can't be reached",
+    "description": "This is its last known state, {{when}}. The service keeps running on its server. You can work on it again once the link is back.",
+    "server": "{{node}} can't be reached, so there is nothing to show right now.",
+    "nodes_one": "{{nodes}} is out of reach",
+    "nodes_other": "{{nodes}} are out of reach"
+  },
+  "field": {
+    "label": "Node",
+    "hint": "The server it runs on. An app and its database go on the same one.",
+    "away": "{{node}} (out of reach)",
+    "outdated": "{{node}} (to update first)",
+    "placed": "{{node}}, {{place}}",
+    "closed": "{{node}} (closed to new services)",
+    "full": "{{node}} already uses {{memory}}% of its memory. {{other}} has more room.",
+    "choose": "Choose {{node}}"
+  },
+  "scope": {
+    "label": "Server"
+  },
+  "closed": {
+    "tag": "Closed to new services",
+    "close": "Close to new services",
+    "reopen": "Take new services again",
+    "done": "{{node}} takes no new service. What it runs goes on.",
+    "reopened": "{{node}} takes new services again."
+  },
+  "servers": {
+    "title": "Servers",
+    "description": "What each server runs, and how much room it has left.",
+    "only": "Show only this one",
+    "projects_one": "{{count}} project",
+    "projects_other": "{{count}} projects",
+    "memoryOf": "Memory used by {{project}} on this server",
+    "nothing": "Nothing runs on {{server}} yet.",
+    "noMatch": "Nothing on {{server}} matches.",
+    "search": "Find a project or a service",
+    "oneTitle": "This panel has one server for now"
+  },
+  "filtered": {
+    "nothing": "Nothing here is on {{node}}.",
+    "others_one": "{{count}} more service on another server.",
+    "others_other": "{{count}} more services on other servers.",
+    "showAll": "Show all nodes"
+  },
+  "leftOut": {
+    "named": "Only covers services on the panel's own server. Not covered yet: {{services}}.",
+    "counted": "Only covers services on the panel's own server. Not covered yet: {{count}} services on {{nodes}}."
+  },
+  "page": {
+    "title": "Nodes",
+    "description": "Other servers this panel manages over SSH. Each one runs its own apps and databases, and keeps running them when the panel is away.",
+    "mainHolds": "The server this panel runs on.",
+    "add": "Add a node",
+    "emptyTitle": "No node yet",
+    "emptyDescription": "Add a server with one command, then choose it when you create a service.",
+    "services_one": "{{count}} service",
+    "services_other": "{{count}} services",
+    "since": "for {{duration}}",
+    "lastSeen": "Last answer {{when}}",
+    "neverSeen": "Has not answered yet",
+    "cores_one": "{{count}} core",
+    "cores_other": "{{count}} cores",
+    "commandUntil": "The command works until {{when}}.",
+    "identity": "Its SSH identity",
+    "site": "Its sites answer on {{ip}}",
+    "menu": "What to do with {{node}}",
+    "edit": "Edit",
+    "newCommand": "New command",
+    "reconnect": "Reconnect now",
+    "remove": "Remove",
+    "retrying": "Trying to reach {{node}} again."
+  },
+  "problem": {
+    "command_expired": {
+      "title": "The command has expired",
+      "description": "Nobody ran it in time. Make a new one and run it on the server."
+    },
+    "no_answer": {
+      "title": "The server doesn't answer",
+      "description": "Nothing answers at {{address}}, port {{port}}. Check that it is on, and that its firewall lets this panel in over SSH. The panel keeps trying."
+    },
+    "identity_changed": {
+      "title": "The server has another SSH identity",
+      "description": "It isn't the one it had when it was added, so the link is cut. If you reinstalled this server, make a new command and run it there. If not, another machine may be answering in its place: find out before you reconnect."
+    },
+    "key_refused": {
+      "title": "The server refuses this panel's key",
+      "description": "The key was taken out, or its SSH settings changed. Make a new command and run it on the server."
+    },
+    "engine_silent": {
+      "title": "Opsifier doesn't answer on this server",
+      "description": "The server answers, its Opsifier engine doesn't. It may be restarting. If it lasts, read its log on the server with: docker service logs opsifier"
+    },
+    "wrong_engine": {
+      "title": "Another Opsifier answers",
+      "description": "The engine at this address belongs to another node or to another panel. Check the address."
+    },
+    "ssh_failed": {
+      "title": "This panel could not start SSH",
+      "description": "The problem is on the main server, not on the node."
+    }
+  },
+  "form": {
+    "addTitle": "Add a node",
+    "addDescription": "Give the server a name. You then get a command to run on it.",
+    "editTitle": "Edit {{node}}",
+    "name": "Name",
+    "nameHint": "Lowercase letters, digits and dashes. It shows wherever a service is on this node.",
+    "labelHint": "What to call the server this panel runs on.",
+    "place": "Place",
+    "placeHint": "A town or a data centre, to tell the servers apart.",
+    "address": "Address",
+    "addressHint": "IP address or host name the panel reaches it on. Left empty, the one the server calls from.",
+    "port": "SSH port",
+    "portHint": "Left empty, the one its SSH server uses.",
+    "submitAdd": "Get the command",
+    "submitEdit": "Save",
+    "saved": "Changes saved.",
+    "nameRequired": "Give this node a name.",
+    "nameInvalid": "Use lowercase letters, digits and dashes, 32 characters at most. main, all, local and self are taken.",
+    "labelInvalid": "Use 32 characters at most.",
+    "placeInvalid": "Use 48 characters at most.",
+    "addressInvalid": "Enter an IP address or a host name.",
+    "portInvalid": "Enter a port between 1 and 65535."
+  },
+  "command": {
+    "title": "Run this on {{node}}",
+    "description": "In a terminal on the server to add, as an account that can use sudo.",
+    "label": "Command to run",
+    "copy": "Copy the command",
+    "once": "It works once, until {{when}}. It isn't shown again: you can make another one.",
+    "does": "It installs Docker and Opsifier on the server, and gives this panel's SSH key access to Opsifier only, not to a shell. An existing Docker is kept.",
+    "needs": "The server must let this panel in over SSH, and visitors in on ports 80 and 443.",
+    "waiting": "Waiting for the server",
+    "connecting": "The server has answered, opening the link",
+    "connected": "{{node}} is connected",
+    "purpose": "Its sites ask for a password until you say what the server is for.",
+    "choosePurpose": "Choose its role",
+    "done": "Done",
+    "later": "Close"
+  },
+  "remove": {
+    "title": "Remove {{node}}",
+    "description": "Its services disappear from this panel. They keep running on the server, with their certificates and the backups kept on its own disk.",
+    "access": "The server hands back the access it was given: {{what}}. Backups that go to these destinations stop.",
+    "confirm": "Remove the node",
+    "doneTitle": "{{node}} is removed",
+    "keyRemoved": "The server has taken this panel's key out.",
+    "keyLeft": "The server could not be told: this panel's key is still on it. The command below takes it out.",
+    "accessLeft": "So is the access it was given, which the same command takes out. If you no longer control this server, change those passwords and that token.",
+    "leave": "To make this server a panel of its own again, with its services, run this on it:",
+    "copyLeave": "Copy the command",
+    "never": "No server had joined under this name: there is nothing to undo."
+  },
+  "version": {
+    "pending": {
+      "title": "On Opsifier {{from}}",
+      "description": "It goes to {{to}}, the panel's version, by itself when its turn comes. Until then, its services can be started, stopped, restarted and deployed, but not changed."
+    },
+    "running": {
+      "title": "Going from Opsifier {{from}} to {{to}}",
+      "description": "Its engine restarts, so it can't be reached for a moment. The apps and databases on it keep running."
+    },
+    "failed": {
+      "title": "Still on Opsifier {{from}}",
+      "description": "It did not go to {{to}}, the panel's version. While the versions differ, its services can be started, stopped, restarted and deployed, but not changed."
+    },
+    "ahead": {
+      "title": "On Opsifier {{from}}, newer than this panel",
+      "description": "This panel runs {{to}}. Update it, or take this node back to that version too. While the versions differ, its services can be started, stopped, restarted and deployed, but not changed."
+    },
+    "other": {
+      "title": "On Opsifier {{from}}, not the panel's version",
+      "description": "While the versions differ, its services can be started, stopped, restarted and deployed, but not changed."
+    },
+    "now": "Update now",
+    "again": "Try again",
+    "back": "Go back to {{version}}",
+    "log": "See the log",
+    "started": "{{node}} is going to {{version}}."
+  },
+  "strays": {
+    "title_one": "{{count}} service of this server isn't shown",
+    "title_other": "{{count}} services of this server aren't shown",
+    "toBring": "This server runs services of projects that nobody brought to this panel: {{projects}}. Bring them in to manage them from here.",
+    "bringIn": "Bring in",
+    "name_taken": "Another server already has a service of the same name: {{services}}. Rename that one and this one appears.",
+    "more_one": "{{count}} more",
+    "more_other": "{{count}} more"
+  },
+  "access": {
+    "menu": "Give access",
+    "given": "Access given: {{what}}",
+    "none": "Access given: none",
+    "github": "GitHub ({{login}})",
+    "title": "Access given to {{node}}",
+    "description": "What you tick is copied to this server, for its services to use. Whoever controls the server can read it there.",
+    "account": "GitHub account {{login}}",
+    "accountHint": "To deploy private repositories. It opens everything this account can read on GitHub.",
+    "destinations": "Backup destinations",
+    "destinationsHint": "This server can then read, change and delete everything kept there, the backups of other servers included.",
+    "stops": "The backups of this server that go to {{names}} stop, and need another destination.",
+    "away": "This server can't be told right now. It keeps what you take back until the link is there again.",
+    "nothing": "This panel has no GitHub account and no backup destination but its own disk. Add them in the settings first.",
+    "save": "Save",
+    "saved": "Access of {{node}} saved.",
+    "offer": "It can use neither this panel's GitHub account nor its backup destinations until you give them.",
+    "missing": "Not given to {{node}}: {{names}}.",
+    "ask": "An administrator chooses which of this panel's destinations {{node}} can use."
+  },
+  "bringIn": {
+    "title": "Bring in what {{node}} runs",
+    "description": "It keeps running as it is, and you manage it from this panel from then on.",
+    "gives": "{{node}} receives the variables and the members each of these projects has here. Its services use those variables from their next deployment.",
+    "projects": "Projects to bring in",
+    "no_project": "{{services}}. Its project is created here, with no variable yet.",
+    "not_brought": "{{services}}. This panel already has a project of this name: check that it is the same one.",
+    "choose": "Choose at least one project.",
+    "submit": "Bring in",
+    "done_one": "{{projects}} is managed from here now.",
+    "done_other": "{{projects}} are managed from here now."
+  }
+}

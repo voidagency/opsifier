@@ -16,6 +16,25 @@ it("shows the selected event count even with zero 5xx and keeps an unconfigured 
     "GET /projects/shop/env": { names: [] },
     "GET /projects/shop/schema": { services: [] },
     "GET /projects/shop/members": { members: [] },
+    "POST /maintenance/review": {
+      rows: [
+        {
+          id: "c".repeat(64),
+          ref: "case-1",
+          observedAt: from,
+          expiresAt: to,
+          project: null,
+          serviceId: null,
+          sourceId: null,
+          state: "absent",
+          reason: "no_target",
+          role: "administrator",
+          nextAction: "check_inventory",
+          canExecute: false,
+          missing: ["identity"],
+        },
+      ],
+    },
     "POST /projects/shop/maintenance": {
       preview: {
         id: "plan",
@@ -83,6 +102,30 @@ it("shows the selected event count even with zero 5xx and keeps an unconfigured 
     },
   });
   renderApp("/projects/shop/settings");
+  fireEvent.click(await screen.findByText("Review multiple projects"));
+  fireEvent.change(screen.getByLabelText(/Paste a JSON request/), {
+    target: {
+      value: JSON.stringify({
+        op: "targets",
+        rows: [
+          {
+            ref: "case-1",
+            trackerProject: "store",
+            provider: "gitlab",
+            repository: "examplelabs/shop",
+            branch: "main",
+            role: "staging",
+            environment: "staging",
+            service: "web",
+            serviceId: "11111111-1111-4111-8111-111111111111",
+          },
+        ],
+      }),
+    },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Review" }));
+  expect(await screen.findByText(/no_target/, { selector: "p" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Add reference to profile" })).toBeNull();
   fireEvent.click(await screen.findByRole("button", { name: "Preview staging copy" }));
   expect(await screen.findByText(/Ask the server operator to configure/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Start approved copy" })).toBeNull();

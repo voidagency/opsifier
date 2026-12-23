@@ -1,5 +1,5 @@
-import type { DeploymentRecord, ListActionsQuery } from "@opsifier/contract";
-import { and, desc, eq, gte, inArray, lt, type SQL } from "drizzle-orm";
+import { type DeploymentRecord, type ListActionsQuery, MAIN_NODE } from "@opsifier/contract";
+import { and, desc, eq, gte, inArray, isNull, lt, type SQL } from "drizzle-orm";
 import type { ActionRow } from "../../core/actions";
 import type { DbHandle } from "../../core/db";
 import { actions } from "../../core/db/schema";
@@ -36,6 +36,9 @@ export function listActions(
   }
   if (query.status !== undefined) {
     conditions.push(eq(actions.status, query.status));
+  }
+  if (query.node !== undefined) {
+    conditions.push(query.node === MAIN_NODE ? isNull(actions.node) : eq(actions.node, query.node));
   }
 
   const rows = db

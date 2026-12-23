@@ -1,9 +1,4 @@
-import {
-  type ActionEntry,
-  type PanelUpdateStatus,
-  panelRollbackConfirm,
-  panelUpdateConfirm,
-} from "@opsifier/contract";
+import { type ActionEntry, type PanelUpdateStatus, panelUpdateConfirm } from "@opsifier/contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpCircle, LoaderCircle, RefreshCw } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -12,30 +7,13 @@ import { systemInfoQuery } from "../../app/shell/systemInfo";
 import { errorMessage } from "../../lib/forms";
 import { Button, ConfirmDialog, Dialog, Lamp, Markdown, MonoValue, Tooltip, toast } from "../../ui";
 import { useCurrentUser } from "../auth/session";
-import {
-  applyUpdate,
-  checkForUpdate,
-  getAction,
-  rollbackUpdate,
-  updateStatusKey,
-  updateStatusQuery,
-} from "./api";
+import { useNodes } from "../nodes/chosen";
+import { applyUpdate, checkForUpdate, getAction, updateStatusKey, updateStatusQuery } from "./api";
+import { useDateTime } from "./date";
+import { RollbackDialog } from "./RollbackDialog";
 
 /** How often an update under way is looked at. Fast enough to feel like it is being followed. */
 const FOLLOW_MS = 3000;
-
-function useDateTime(): (iso: string) => string {
-  const { i18n } = useTranslation();
-  const format = new Intl.DateTimeFormat(i18n.language, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZoneName: "short",
-  });
-  return (iso) => format.format(new Date(iso));
-}
 
 function DetailRow({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -129,6 +107,7 @@ function UpdateDialog({
   onStarted: (action: ActionEntry, target: string) => void;
 }) {
   const { t } = useTranslation("panel-update");
+  const nodes = useNodes();
   const release = status.latest;
   if (release === null) {
     return null;
@@ -168,41 +147,10 @@ function UpdateDialog({
         </div>
       )}
       <p className="mt-3 text-sm text-muted">{t("update.safety")}</p>
+      {nodes.length > 0 && (
+        <p className="mt-2 text-sm text-muted">{t("update.nodes", { count: nodes.length })}</p>
+      )}
     </ConfirmDialog>
-  );
-}
-
-function RollbackDialog({
-  status,
-  open,
-  onOpenChange,
-  onStarted,
-}: {
-  status: PanelUpdateStatus;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onStarted: (action: ActionEntry, target: string) => void;
-}) {
-  const { t } = useTranslation("panel-update");
-  const formatDate = useDateTime();
-  if (status.rollback === null) {
-    return null;
-  }
-  const { version, restoresData, savedAt } = status.rollback;
-  return (
-    <ConfirmDialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title={t("rollback.title", { version })}
-      description={t(restoresData ? "rollback.descriptionData" : "rollback.description", {
-        at: formatDate(savedAt),
-      })}
-      confirmLabel={t("rollback.confirm")}
-      confirmText={panelRollbackConfirm}
-      onConfirm={async () => {
-        onStarted(await rollbackUpdate({ confirm: panelRollbackConfirm }), version);
-      }}
-    />
   );
 }
 
@@ -251,7 +199,7 @@ export function PanelVersion() {
   const loadedVersion = useRef<string | null>(null);
 
   const { data: status } = useQuery({
-    ...updateStatusQuery,
+    ...updateStatusQuery(null),
     enabled: isAdmin,
     refetchInterval: (query) =>
       following !== null || query.state.data?.inProgress != null ? FOLLOW_MS : false,
@@ -418,6 +366,7 @@ export function PanelVersion() {
           />
           <RollbackDialog
             status={status}
+            node={null}
             open={dialog === "rollback"}
             onOpenChange={(open) => setDialog(open ? "rollback" : null)}
             onStarted={startFollowing}

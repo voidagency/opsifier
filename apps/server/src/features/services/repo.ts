@@ -90,6 +90,17 @@ export function insertService(
     .run();
 }
 
+/** A service that comes from another server: it is the same one, so it keeps its identifier and its age. */
+export function receiveService(
+  db: DbHandle,
+  row: Pick<ServiceRow, "id" | "projectName" | "name" | "type" | "createdAt"> & { spec: AppServiceSpec },
+  now: Date,
+): void {
+  db.insert(services)
+    .values({ ...row, updatedAt: now })
+    .run();
+}
+
 /** Services made before identifiers existed get theirs here. Run once at boot. */
 export function assignMissingServiceIds(db: Db): void {
   const missing = db
@@ -264,8 +275,11 @@ export type ActiveActionRow = Pick<
   "id" | "type" | "status" | "projectName" | "serviceName"
 >;
 
-/** Every queued or running action that belongs to a service, oldest first. */
-export function listActiveServiceActions(db: DbHandle): ActiveActionRow[] {
+/**
+ * Every queued or running action that belongs to a service of this server, oldest first, or of the node
+ * named here. The two are never read together: a node can have a service under a name this server uses.
+ */
+export function listActiveServiceActions(db: DbHandle, node: string | null = null): ActiveActionRow[] {
   return db
     .select({
       id: actions.id,
@@ -275,7 +289,13 @@ export function listActiveServiceActions(db: DbHandle): ActiveActionRow[] {
       serviceName: actions.serviceName,
     })
     .from(actions)
-    .where(and(inArray(actions.status, ACTIVE_STATUSES), isNotNull(actions.serviceName)))
+    .where(
+      and(
+        inArray(actions.status, ACTIVE_STATUSES),
+        isNotNull(actions.serviceName),
+        node === null ? isNull(actions.node) : eq(actions.node, node),
+      ),
+    )
     .orderBy(asc(actions.seq))
     .all();
 }
@@ -283,8 +303,8 @@ export function listActiveServiceActions(db: DbHandle): ActiveActionRow[] {
 export type DeploymentRow = Pick<typeof actions.$inferSelect, "id" | "status" | "createdAt">;
 
 /**
- * The most recent deployments of one service, newest first. A row older than the service belongs
- * to a destroyed service that had the same name.
+ * The most recent deployments of one service of this server, newest first. A row older than the service
+ * belongs to a destroyed service that had the same name.
  */
 export function listRecentDeployments(
   db: DbHandle,
@@ -300,6 +320,7 @@ export function listRecentDeployments(
         inArray(actions.type, [...types]),
         eq(actions.projectName, service.projectName),
         eq(actions.serviceName, service.name),
+        isNull(actions.node),
         gte(actions.createdAt, service.createdAt),
       ),
     )

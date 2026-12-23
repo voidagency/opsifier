@@ -29,10 +29,12 @@
   },
   "firstUse": {
     "title": "À quoi sert ce serveur ?",
+    "titleNode": "À quoi sert {{node}} ?",
     "description": "Opsifier protège tous les sites de ce serveur tant que vous ne dites pas le contraire.",
     "meanwhile": "Tant que vous n'avez pas choisi, chaque site demande un mot de passe et reste hors des moteurs de recherche.",
     "later": "Décider plus tard",
-    "credentialsTitle": "Le mot de passe de votre serveur"
+    "credentialsTitle": "Le mot de passe de votre serveur",
+    "credentialsTitleNode": "Le mot de passe de {{node}}"
   },
   "credentialsOnce": {
     "title": "Nouveaux identifiants",

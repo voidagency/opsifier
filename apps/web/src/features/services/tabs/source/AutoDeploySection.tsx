@@ -1,12 +1,12 @@
 import type { ServiceDetail, ServiceSource } from "@opsifier/contract";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorMessage } from "../../../../lib/forms";
 import { Button, FormBanner, Switch, toast } from "../../../../ui";
 import { serviceKey, servicesApi, triggerQuery } from "../../api";
 import { sourceApi } from "./api";
+import { NoGithubAccount } from "./NoGithubAccount";
 
 type GithubSource = Extract<ServiceSource, { type: "github" }>;
 
@@ -85,10 +85,7 @@ export function AutoDeploySection({
         />
       ) : (
         <p className="text-sm text-muted">
-          {t("autoDeploy.needsToken")}{" "}
-          <Link to="/settings/server/github" className="underline underline-offset-2">
-            {t("github.tokenLink")}
-          </Link>
+          {t("autoDeploy.needsToken")} <NoGithubAccount project={project} service={service} />
         </p>
       )}
     </section>

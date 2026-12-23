@@ -59,6 +59,8 @@ curl -fsSL https://raw.githubusercontent.com/voidagency/opsifier/main/scripts/in
 | `--yes`                 | With `--clean-up`, removes what it lists. Docker itself and the panel's image stay.                                |
 | `--restore`             | Puts a server backup back first, then installs: see [Restore a whole server](BACKUPS.md#restore-a-whole-server).   |
 | `--snapshot <id>`       | With `--restore`, which backup. The latest one otherwise.                                                          |
+| `--join <address>`      | Makes this server a node of another panel, which gives the whole command: see [Several servers](NODES.md).         |
+| `--leave`               | Makes a node a panel of its own again. Its projects, services and backups stay.                                    |
 
 ## If the install stops partway
 
@@ -90,5 +92,7 @@ The top bar shows the running version and offers new releases. An update saves t
 | ------------------------------ | ------------------------------------------------------------------------------------------------ |
 | `/var/lib/opsifier`            | The panel's data: its SQLite database, `secret.key`, the proxy's files, and each project's files |
 | `/var/lib/opsifier/secret.key` | The key that seals secrets at rest. Keep it with any copy of the data directory                  |
+
+A [node](NODES.md), a server another panel manages, has two more: `/var/lib/opsifier-link`, with the key of that panel and the socket it opens, and `/etc/ssh/sshd_config.d/00-opsifier-link.conf`, the SSH settings of the account it signs in to.
 
 Backups made from the panel cover databases and volumes, not the panel's own data directory. Back that up with the panel stopped, and keep `secret.key` with it.

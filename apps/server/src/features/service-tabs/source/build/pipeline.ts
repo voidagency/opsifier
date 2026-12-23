@@ -5,7 +5,7 @@ import type { ActionContext } from "../../../../core/actions";
 import type { AppDeps } from "../../../../core/context";
 import { assertCliFeature, assertEngineSupported } from "../../../../core/docker";
 import { ToolNotFoundError, ToolTimeoutError } from "../../../../core/tools";
-import { getGithubToken } from "../../../github/service";
+import { getGithubToken, isGithubConfigured } from "../../../github/service";
 import { knownHostLines } from "../../../known-hosts/service";
 import { rememberBuildCache, snapshotBuildCache } from "../../../server/build-cache";
 import { helperImage } from "../../../server/disk";
@@ -154,6 +154,9 @@ async function prepareCode(
       }
       const remote = gitRemoteOf(deps, source, build);
       const wanted = commit ?? source.ref;
+      if (source.type === "github" && deps.config.link !== null && !isGithubConfigured(deps)) {
+        ctx.log("This server was not given the panel's GitHub account, so it only reads public repositories");
+      }
       ctx.log(`Fetching ${source.type === "git" ? source.url : source.repository} at ${wanted}`);
       const { sha } = await checkoutRemote(
         deps,

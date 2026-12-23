@@ -331,7 +331,8 @@ describe.skipIf(!hasBsdtar)("an archive sent to a volume", () => {
       /^The archive could not be unpacked in full\. Some of its files may already/,
     );
     expect(action.error).toContain("The safety backup holds what was there before.");
-    expect(action.error).toMatch(/directory/i);
+    // What tar said is there too: one says that a directory is in the way, another that the name exists.
+    expect(action.error).toMatch(/directory|exists/i);
     const entry = await lastImport();
     expect(entry).toMatchObject({ status: "failed", phase: "importing", unresolved: false });
     expect(entry.safetyBackupId).not.toBeNull();

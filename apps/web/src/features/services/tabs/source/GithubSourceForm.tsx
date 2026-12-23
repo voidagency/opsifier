@@ -1,6 +1,5 @@
 import { type ServiceSource, saveSourceRequest } from "@opsifier/contract";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { cn } from "../../../../lib/cn";
@@ -8,6 +7,7 @@ import { schemaErrors, useForm } from "../../../../lib/forms";
 import { Button, Field, FormBanner, Input } from "../../../../ui";
 import { githubBranchesQuery, githubRepositoriesQuery } from "./api";
 import { Combobox } from "./Combobox";
+import { NoGithubAccount } from "./NoGithubAccount";
 import {
   EmbeddedBuild,
   type SourceSectionProps,
@@ -86,10 +86,7 @@ export function GithubSourceForm({
     <form onSubmit={form.handleSubmit} noValidate className="grid max-w-[650px] gap-4">
       {!githubConfigured && (
         <FormBanner tone="warning">
-          {t("github.tokenWarning")}{" "}
-          <Link to="/settings/server/github" className="underline underline-offset-2">
-            {t("github.tokenLink")}
-          </Link>
+          {t("github.tokenWarning")} <NoGithubAccount project={project} service={service} />
         </FormBanner>
       )}
       {form.banner && <FormBanner>{form.banner}</FormBanner>}

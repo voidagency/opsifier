@@ -21,10 +21,14 @@ import {
   type VisualState,
 } from "../../ui";
 import { useCurrentUser } from "../auth/session";
+import { isShown, useChosenNode } from "../nodes/chosen";
+import { NodeTag } from "../nodes/NodeTag";
+import { NothingOnNode } from "../nodes/NothingOnNode";
 import { useOpenSite } from "../server-purpose/open-site";
 import { DomainProtectionLamp } from "../server-purpose/ProtectionIndicator";
-import { domainsOverviewKey, domainsOverviewQuery, overviewApi } from "./api";
+import { addressOf, domainsOverviewKey, domainsOverviewQuery, overviewApi } from "./api";
 import { DomainFormDialog } from "./DomainFormDialog";
+import { DnsTargets, MissingNodes } from "./NodesOfDomains";
 
 const tlsStates: Record<DomainTlsState, VisualState> = {
   issued: "running",
@@ -48,7 +52,8 @@ function DomainRow({
   onDelete: () => void;
 }) {
   const { t } = useTranslation("domains");
-  const openSite = useOpenSite();
+  const node = domain.node ?? null;
+  const openSite = useOpenSite(node);
   const stateLabel = t(`tls.${domain.tls}`);
   const target =
     domain.destination === "service"
@@ -59,10 +64,14 @@ function DomainRow({
       <span className="inline-flex items-center gap-1.5 text-muted" title={stateLabel}>
         <Pictogram name="certificate" size={16} />
         <Lamp state={tlsStates[domain.tls]} label={stateLabel} />
-        <DomainProtectionLamp host={domain.host} path={domain.path} wildcard={domain.wildcard} />
+        <DomainProtectionLamp node={node} host={domain.host} path={domain.path} wildcard={domain.wildcard} />
       </span>
       <div className="min-w-0">
-        <MonoValue value={domain.url} className="block truncate text-sm" />
+        {/* On a phone the address keeps the whole line, and the node goes under it. */}
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <MonoValue value={domain.url} truncate className="min-w-0 max-w-full text-sm" />
+          <NodeTag node={node} />
+        </span>
         <p className="truncate font-mono text-xs text-muted" title={target}>
           {target}
         </p>
@@ -111,7 +120,11 @@ export function DomainsPage() {
   const [deleting, setDeleting] = useState<OverviewDomain | null>(null);
   const [filter, setFilter] = useState<VisualState | null>(null);
 
-  const domains = data?.domains ?? [];
+  const node = useChosenNode();
+  const domains = useMemo(
+    () => (data?.domains ?? []).filter((domain) => isShown(node, domain.node)),
+    [node, data],
+  );
   const counts = useMemo(() => countStates(domains.map((domain) => tlsStates[domain.tls])), [domains]);
   const sorted = useMemo(
     () =>
@@ -127,7 +140,7 @@ export function DomainsPage() {
       return false;
     }
     await (deleting.destination === "custom"
-      ? overviewApi.deleteCustom(deleting.id)
+      ? overviewApi.deleteCustom(deleting.node ?? null, deleting.id)
       : overviewApi.deleteService(deleting.projectName, deleting.serviceName, deleting.id));
     await queryClient.invalidateQueries({ queryKey: domainsOverviewKey });
     toast.success(t("deleted"));
@@ -163,6 +176,11 @@ export function DomainsPage() {
           </div>
         ) : isError ? (
           <ErrorState message={errorMessage(error, t)} onRetry={() => refetch()} />
+        ) : domains.length === 0 && node !== null ? (
+          <>
+            <MissingNodes overview={data} node={node} />
+            <NothingOnNode node={node} />
+          </>
         ) : domains.length === 0 ? (
           <EmptyState
             illustration="no-domains"
@@ -172,6 +190,7 @@ export function DomainsPage() {
           />
         ) : (
           <>
+            <MissingNodes overview={data} node={node} />
             <HealthSummary counts={counts} selected={filter} onSelect={setFilter} />
             <ul className="border-t">
               {shown.map((domain) => (
@@ -184,9 +203,7 @@ export function DomainsPage() {
                 />
               ))}
             </ul>
-            {data.serverIp !== null && (
-              <p className="text-xs text-muted">{t("dnsHint", { ip: data.serverIp })}</p>
-            )}
+            <DnsTargets overview={data} node={node} />
           </>
         )}
       </div>
@@ -199,7 +216,7 @@ export function DomainsPage() {
           }
         }}
         domain={editing}
-        serverIp={data?.serverIp ?? null}
+        addressOf={(server) => addressOf(data, server)}
         canManageCustom={user?.role === "admin"}
         managedProjects={managed}
       />

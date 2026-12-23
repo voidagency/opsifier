@@ -17,9 +17,12 @@ import { DockerDriverError } from "../../core/docker";
 import { badRequest, conflict } from "../../core/errors";
 import { requireHostAccessForProject } from "../access/guard";
 import type { Access } from "../access/rules";
+import { namesOnNodes, reachesNodeOf } from "../nodes/directory";
+import { remoteSummaries } from "../nodes/summaries";
 import { assertCapacityForNewEphemeral } from "../project-expiry/capacity";
 import { saveExpiry } from "../project-expiry/repo";
 import { expiryOf, parseExpiry } from "../project-expiry/view";
+import { movingOf, movingOn } from "../project-move/repo";
 import { listDomainRows } from "../service-tabs/domains/service";
 import { toPublicSource } from "../service-tabs/source/public";
 import { envNames, openEnv, sealEnv, sealRetired, valuesGone } from "../services/env-store";
@@ -43,13 +46,20 @@ import {
 
 function toSummary(deps: AppDeps, project: ProjectRow, live: LiveState): ProjectSummary {
   const active = indexActiveActions(deps);
+  // One that is moving is shown where it is used, and not a second time where it comes to or leaves from.
+  const { passing } = movingOn(deps.db, null);
+  const services = [
+    ...listServiceRecords(deps.db, project.name)
+      .filter(({ name }) => !passing.has(`${project.name}/${name}`))
+      .map((record) => summarize(deps, record, live, active)),
+    ...remoteSummaries(deps, project.name),
+  ];
   return {
     name: project.name,
     createdAt: project.createdAt.toISOString(),
     expiry: expiryOf(project, deps.now()),
-    services: listServiceRecords(deps.db, project.name).map((record) =>
-      summarize(deps, record, live, active),
-    ),
+    moving: movingOf(deps.db, project.name),
+    services: services.sort((one, other) => (one.name < other.name ? -1 : 1)),
   };
 }
 
@@ -167,7 +177,7 @@ export function saveProjectEnv(
   access: Access,
 ): EnvSummary {
   const project = requireProject(deps, name);
-  requireHostAccessForProject(access, listServiceRecords(deps.db, name));
+  requireHostAccessForProject(access, listServiceRecords(deps.db, name), reachesNodeOf(deps.db, name));
   const gone = valuesGone(parseEnvText(openEnv(deps, project.sealedEnv)), parseEnvText(env));
   updateProjectEnv(
     deps.db,
@@ -226,7 +236,7 @@ export function exportProjectSchema(deps: AppDeps, name: string): ProjectSchemaD
 
 /** A project holding anything is refused, so that deleting one can never take a service with it. */
 function assertEmpty(deps: Pick<AppDeps, "db">, name: string): void {
-  const held = listServiceRecords(deps.db, name).length;
+  const held = listServiceRecords(deps.db, name).length + namesOnNodes(deps.db, name).length;
   if (held > 0) {
     throw conflict(
       "project_not_empty",

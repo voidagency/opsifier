@@ -5,6 +5,7 @@ import { ArrowRight, LayoutTemplate, Plus, Settings } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorMessage } from "../../lib/forms";
+import { usePersisted } from "../../lib/usePersisted";
 import {
   Button,
   EmptyState,
@@ -18,7 +19,9 @@ import {
   Tooltip,
   type VisualState,
 } from "../../ui";
-import { SystemGauges } from "../monitor/SystemGauges";
+import { EveryServer } from "../monitor/EveryServer";
+import { isShown, useChosenNode } from "../nodes/chosen";
+import { NothingOnNode } from "../nodes/NothingOnNode";
 import { GetStarted, useGuideVisible } from "../onboarding/GetStarted";
 import { ExpiryBadge } from "../project-expiry/ExpiryBadge";
 import { projectsQuery } from "../projects/api";
@@ -38,28 +41,6 @@ type View = "expanded" | "collapsed";
 
 const sortKey = "opsifier.overview.sort";
 const viewKey = "opsifier.overview.view";
-
-function readStored<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
-  try {
-    const stored = localStorage.getItem(key);
-    return allowed.includes(stored as T) ? (stored as T) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function usePersisted<T extends string>(key: string, allowed: readonly T[], fallback: T) {
-  const [value, setValue] = useState(() => readStored(key, allowed, fallback));
-  const set = (next: T) => {
-    setValue(next);
-    try {
-      localStorage.setItem(key, next);
-    } catch {
-      // The choice still applies until the next reload.
-    }
-  };
-  return [value, set] as const;
-}
 
 const compareNames = (a: ProjectSummary, b: ProjectSummary) => a.name.localeCompare(b.name);
 const compareTimes = (a: ProjectSummary, b: ProjectSummary) =>
@@ -189,6 +170,22 @@ function arrangeProjects(
     .filter(({ services }) => filter === null || services.length > 0);
 }
 
+/** The projects with something on a server, and only what they have there. An empty one is on the main one. */
+function projectsOn(node: string | null, projects: readonly ProjectSummary[]): readonly ProjectSummary[] {
+  return node === null
+    ? projects
+    : projects
+        .filter(({ services }) =>
+          services.length === 0
+            ? isShown(node, null)
+            : services.some((service) => isShown(node, service.node)),
+        )
+        .map((project) => ({
+          ...project,
+          services: project.services.filter((service) => isShown(node, service.node)),
+        }));
+}
+
 export function OverviewPage() {
   const { t } = useTranslation(["overview", "common"]);
   const { data, isPending, isError, error, refetch } = useQuery({ ...projectsQuery, refetchInterval: 5000 });
@@ -198,7 +195,8 @@ export function OverviewPage() {
   const [filter, setFilter] = useState<VisualState | null>(null);
   const resources = useAllServiceResources();
 
-  const all = data?.projects ?? [];
+  const node = useChosenNode();
+  const all = useMemo(() => projectsOn(node, data?.projects ?? []), [node, data]);
   const counts = useMemo(() => serviceCounts(all.flatMap((project) => project.services)), [all]);
   const arranged = useMemo(() => arrangeProjects(all, sort, filter), [all, sort, filter]);
   const guide = useGuideVisible(data?.projects);
@@ -234,7 +232,7 @@ export function OverviewPage() {
           )
         )}
         <div className="max-w-[1400px]">
-          <SystemGauges />
+          <EveryServer />
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <Segmented<Sort>
@@ -263,6 +261,8 @@ export function OverviewPage() {
           </div>
         ) : isError ? (
           <ErrorState message={errorMessage(error, t)} onRetry={() => refetch()} />
+        ) : all.length === 0 && node !== null ? (
+          <NothingOnNode node={node} />
         ) : all.length === 0 ? (
           <EmptyState
             illustration="no-projects"

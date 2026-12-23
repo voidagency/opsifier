@@ -109,7 +109,8 @@ interface PendingTotp {
  * server can read. Once a user exists it has no purpose left, so a stale one is cleared away.
  */
 export function prepareSetupToken({ db, config, logger }: Pick<AppDeps, "db" | "config" | "logger">): void {
-  if (repo.hasAnyUser(db)) {
+  // Nobody claims a node: its accounts are those of the panel that manages it.
+  if (repo.hasAnyUser(db) || config.link !== null) {
     removeSetupToken(config.setupTokenFile);
     return;
   }
@@ -165,6 +166,9 @@ export function createAuthService(deps: AppDeps) {
     principal: SessionPrincipal,
     input: { currentPassword?: string; code?: string; recoveryCode?: string },
   ): Promise<void> {
+    if (principal.proved === true) {
+      return;
+    }
     const attempt = reserveSensitive(principal.user.id);
     const user = repo.findUserById(db, principal.user.id);
     if (user === undefined) {

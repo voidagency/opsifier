@@ -27,7 +27,7 @@ export interface RestoreBackupOptions {
 
 export interface RestoreBackupDeps {
   tools: ToolRunner;
-  docker: Pick<DockerDriver, "inspectService">;
+  docker: Pick<DockerDriver, "swarmInfo" | "inspectService">;
   dataDir: string;
   databaseFile: string;
   secretKeyFile: string;
@@ -172,7 +172,9 @@ export async function runRestoreBackup(
     );
     return null;
   }
-  const panel = await deps.docker.inspectService(PANEL_SWARM_SERVICE);
+  // A new server is in no swarm yet, and Docker answers a question about services with an error there.
+  const swarm = await deps.docker.swarmInfo();
+  const panel = swarm.state === "active" ? await deps.docker.inspectService(PANEL_SWARM_SERVICE) : null;
   if (panel !== null && (panel.spec.Mode?.Replicated?.Replicas ?? 1) > 0) {
     throw new RestoreError(
       `The panel is running on this server. Stop it first, with docker service scale ${PANEL_SWARM_SERVICE}=0, then run this again.`,
@@ -207,9 +209,17 @@ export async function runRestoreBackup(
     }
   }
   try {
-    const record = JSON.parse(await readFile(join(state, "setup-state.json"), "utf8")) as { image?: unknown };
-    if (typeof record.image === "string") {
-      deps.log(`That server ran ${record.image}. Run the same version or a later one.`);
+    const record = JSON.parse(await readFile(join(state, "setup-state.json"), "utf8")) as {
+      image?: unknown;
+      version?: unknown;
+    };
+    if (typeof record.version === "string") {
+      deps.log(`That server ran version ${record.version}. Run the same one or a later one.`);
+    } else if (typeof record.image === "string") {
+      // An older backup only says what the server was installed with, whatever it was updated to since.
+      deps.log(
+        `That server was installed with ${record.image}. Run the last version it had, or a later one.`,
+      );
     }
   } catch {
     // Older backups and hand-made installs have no setup record: nothing to say then.

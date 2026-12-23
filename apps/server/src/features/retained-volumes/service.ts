@@ -120,7 +120,7 @@ export async function listRetainedVolumes(
 }
 
 /** A volume is in use until Swarm has finished stopping the tasks of the service it belonged to. */
-async function removeDockerVolume(
+export async function removeDockerVolume(
   deps: Pick<AppDeps, "docker" | "rollout">,
   name: string,
   signal: AbortSignal,
@@ -142,7 +142,7 @@ async function removeDockerVolume(
 }
 
 /** Folders are only ever removed empty, so another kept volume of the same service stays intact. */
-async function removeEmptyParents(deps: Pick<AppDeps, "config">, directory: string): Promise<void> {
+export async function removeEmptyParents(deps: Pick<AppDeps, "config">, directory: string): Promise<void> {
   const parents = [dirname(directory), dirname(dirname(directory)), dirname(dirname(dirname(directory)))];
   const projects = join(deps.config.dataDir, "projects");
   for (const parent of parents.filter((path) => path.startsWith(`${projects}/`))) {

@@ -49,6 +49,7 @@
       "destroy": "Projet supprimé",
       "env-reveal": "Variables partagées affichées",
       "duplicate": "Duplication d'un projet",
+      "move": "Déplacement d'un projet",
       "expiry": "Date d'expiration modifiée"
     },
     "template": {
@@ -102,6 +103,15 @@
       "known-host": "Hôtes connus modifiés",
       "capacity-gate": "Limites de capacité modifiées"
     },
+    "node": {
+      "add": "Nœud ajouté",
+      "command": "Nouvelle commande pour un nœud",
+      "connect": "Nœud connecté",
+      "update": "Nœud modifié",
+      "bring-in": "Projet repris d'un nœud",
+      "credentials": "Accès confiés à un nœud modifiés",
+      "remove": "Nœud retiré"
+    },
     "volume": {
       "delete": "Volume conservé supprimé"
     },
@@ -133,7 +143,11 @@
     "studio.sync": "Projet Studio mis à jour depuis GitHub",
     "studio.version": "Version d'un projet Studio affichée dans l'aperçu",
     "studio.pause": "Projet Studio mis en pause",
-    "studio.resume": "Projet Studio repris"
+    "studio.resume": "Projet Studio repris",
+    "panel": {
+      "update": "Opsifier mis à jour",
+      "rollback": "Opsifier ramené à une version précédente"
+    }
   },
   "healthLabel": "Actions récentes par résultat",
   "noMatch": "Aucune entrée affichée n'a ce résultat.",
@@ -173,7 +187,14 @@
     "copy-databases": "Copie des bases",
     "deploy-copy": "Déploiement de la copie",
     "packages-update": "Mise à jour des paquets",
-    "packages-check": "Vérification des paquets"
+    "packages-check": "Vérification des paquets",
+    "move-check": "Vérification des deux serveurs",
+    "move-prepare": "Préparation de l'autre serveur",
+    "move-stop": "Arrêt du projet",
+    "move-copy": "Copie des données",
+    "move-start": "Démarrage sur l'autre serveur",
+    "move-clear": "Rangement du serveur quitté",
+    "move-undo": "Retour comme avant"
   },
   "resume": "Déployer à nouveau",
   "resumed": "Déploiement lancé"

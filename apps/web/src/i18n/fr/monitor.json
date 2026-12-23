@@ -39,6 +39,12 @@
     "dockerAwaySince": "Docker arrêté depuis {{when}}",
     "networkScope": "Trafic de tous les conteneurs du serveur"
   },
+  "servers": {
+    "title": "Serveurs",
+    "label": "Mesures de chaque serveur",
+    "only": "Afficher seulement {{server}}",
+    "reading": "{{reading}}, {{server}}"
+  },
   "settings": {
     "open": "Réglages des courbes",
     "title": "Réglages des courbes",

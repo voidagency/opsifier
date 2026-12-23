@@ -26,6 +26,8 @@ Under **Settings, Storage providers**, choose **Add**, then the kind of store. S
 
 Saving tries the connection first: the panel lists the bucket, writes a small file, reads it back and deletes it. A destination that saves is one that works. Its state stays on the list, and **Check now** tries it again.
 
+**Local** keeps backups in a folder of the server, under `/var/lib/opsifier/backups`: the panel runs in a container that has nothing else of the server's disk, so it refuses any other one. To keep them on another disk, mount it in a folder there, then restart the panel so that it sees it, with `docker service update --force opsifier`.
+
 ## 2. Add a backup to the database
 
 Open the database, then its **Backups** tab, and choose **Add backup**:

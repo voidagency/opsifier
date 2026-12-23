@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../../lib/api";
 import { Button, Input, toast } from "../../ui";
+import { Review } from "./Review";
 export function Maintenance({ project }: { project: string }) {
   const { t } = useTranslation("projects");
   const [report, setReport] = useState<MaintenanceReport>();
@@ -26,6 +27,7 @@ export function Maintenance({ project }: { project: string }) {
   }
   return (
     <div className="grid gap-3 text-sm">
+      <Review />
       <Button disabled={busy} onClick={() => send({ op: "preview" })}>
         {t("maintenance.preview")}
       </Button>

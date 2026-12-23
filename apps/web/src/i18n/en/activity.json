@@ -49,6 +49,7 @@
       "destroy": "Project destroyed",
       "env-reveal": "Shared variables shown",
       "duplicate": "Project duplication",
+      "move": "Project move",
       "expiry": "Expiry date changed"
     },
     "template": {
@@ -102,6 +103,15 @@
       "known-host": "Known hosts changed",
       "capacity-gate": "Capacity limits changed"
     },
+    "node": {
+      "add": "Node added",
+      "command": "New command for a node",
+      "connect": "Node connected",
+      "update": "Node changed",
+      "bring-in": "Project brought in from a node",
+      "credentials": "Access given to a node changed",
+      "remove": "Node removed"
+    },
     "volume": {
       "delete": "Kept volume deleted"
     },
@@ -133,7 +143,11 @@
     "studio.sync": "Studio project brought up to date with GitHub",
     "studio.version": "Studio project version shown in the preview",
     "studio.pause": "Studio project put on pause",
-    "studio.resume": "Studio project resumed"
+    "studio.resume": "Studio project resumed",
+    "panel": {
+      "update": "Opsifier updated",
+      "rollback": "Opsifier taken back to an earlier version"
+    }
   },
   "healthLabel": "Recent actions by outcome",
   "noMatch": "Nothing with this outcome in the entries shown.",
@@ -173,7 +187,14 @@
     "copy-databases": "Copying the databases",
     "deploy-copy": "Deploying the copy",
     "packages-update": "Updating the packages",
-    "packages-check": "Checking the packages"
+    "packages-check": "Checking the packages",
+    "move-check": "Checking both servers",
+    "move-prepare": "Preparing the other server",
+    "move-stop": "Stopping the project",
+    "move-copy": "Copying the data",
+    "move-start": "Starting on the other server",
+    "move-clear": "Clearing the server it left",
+    "move-undo": "Putting everything back"
   },
   "resume": "Deploy again",
   "resumed": "Deployment started"

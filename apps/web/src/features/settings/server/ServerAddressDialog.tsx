@@ -5,7 +5,7 @@ import { systemInfoQuery } from "../../../app/shell/systemInfo";
 import { useForm } from "../../../lib/forms";
 import { Button, Dialog, Field, FormBanner, Input, toast } from "../../../ui";
 import { canonicalIp, sslipBase } from "../../onboarding/address";
-import { serverApi } from "./api";
+import { panelApi } from "./api";
 
 const IPV4 = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
 /** Whether a value could be an IP, to show the name it gives before saving. The server checks it for good. */
@@ -32,7 +32,7 @@ export function ServerAddressDialog({
     validate: ({ ip }) => (ip.trim() === "" ? { ip: t("address.required") } : {}),
     onSubmit: async ({ ip }) => {
       const given = ip.trim();
-      const entry = await serverApi.setIp(given);
+      const entry = await panelApi.setIp(given);
       toast.success(entry.title);
       onOpenChange(false);
       // A page open at the panel's old name on sslip.io would stop answering: it moves to the new one.

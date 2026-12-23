@@ -85,6 +85,26 @@ describe("listComposeContainers", () => {
   });
 });
 
+describe("pullImage", () => {
+  const said =
+    "no matching manifest for linux/arm64/v8.2 in the manifest list entries: no match for platform in manifest: not found";
+  const plain =
+    "The image shop/web:1 is not made for this server's processor (linux/arm64/v8.2). Use one that is, or run it on a server with another processor.";
+
+  it("says in plain words that an image isn't for this processor, whichever way Docker reports it", async () => {
+    respond = (_request, response) => json(response, 404, { message: said });
+    await expect(driver.pullImage("shop/web:1")).rejects.toThrow(plain);
+
+    respond = (_request, response) => json(response, 200, { error: said });
+    await expect(driver.pullImage("shop/web:1")).rejects.toThrow(plain);
+  });
+
+  it("repeats what Docker says of any other failure", async () => {
+    respond = (_request, response) => json(response, 404, { message: "manifest unknown" });
+    await expect(driver.pullImage("shop/web:1")).rejects.toThrow("pull image: manifest unknown");
+  });
+});
+
 describe("removeVolume", () => {
   it("sends force to Docker", async () => {
     respond = (_request, response) => {

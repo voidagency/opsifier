@@ -63,7 +63,7 @@ export function saveBlocked(db: DbHandle, name: string, expiresAt: Date, reason:
     .run();
 }
 
-/** Queued or running Actions of these types in a project, with the service each names, if any. */
+/** Queued or running Actions of these types in a project, on this server, with the service each names, if any. */
 export function activeProjectActions(
   db: DbHandle,
   project: string,
@@ -75,6 +75,7 @@ export function activeProjectActions(
     .where(
       and(
         eq(actions.projectName, project),
+        isNull(actions.node),
         inArray(actions.status, ["queued", "running"]),
         inArray(actions.type, [...types]),
       ),

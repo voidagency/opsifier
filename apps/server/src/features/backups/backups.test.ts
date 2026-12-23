@@ -729,6 +729,27 @@ describe("what a backup holds (REQ-667)", () => {
       expect(tmpEntries()).toEqual([]);
     });
 
+    it.each([
+      [false, "has the engine look at its tables again before anything is served from them"],
+      [true, "is no less restored when the engine can't look at its tables again"],
+    ])("with MySQL (recount fails: %s), %s", async (recountFails) => {
+      await suite.deployed({ engine: "mysql", databaseName: "app" });
+      const fake = fakeEngine(suite.context, { dump: "-- all of it\n", version: "8.4.5", recountFails });
+      const body = (await config("instance")).body;
+      await suite.run(`${backupsPath}/configs/${body.id}/run`, "POST", {});
+      const backup = await latest();
+      const created = vi.spyOn(docker(), "createService");
+
+      const action = await suite.waitFor((await restoreOf(backup.id)).body.id);
+
+      expect(action.status).toBe("succeeded");
+      // In the temporary server, once the import is in it.
+      expect(fake.recounts.map(({ service }) => service)).toEqual([created.mock.calls.at(-1)?.[0].Name]);
+      expect(fake.commands.lastIndexOf("mysql")).toBeGreaterThan(-1);
+      expect(action.log.includes("could not look at its tables again")).toBe(recountFails);
+      expect(action.log).not.toContain("MYSQL_PWD");
+    });
+
     it("starts no temporary server from an image it can't pull, or one of another project", async () => {
       const { backup } = await instanceBackup();
       const created = vi.spyOn(docker(), "createService");

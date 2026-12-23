@@ -1,18 +1,22 @@
 import { loadConfig } from "../core/config";
-import { createDockerDriver } from "../core/docker";
+import { createDockerDriver, type DockerDriver } from "../core/docker";
+import { LINK_SOCKET } from "../core/link";
 import { createTools } from "../core/tools";
 import { ResetPasswordError, resetPassword } from "../features/access/reset-password";
 import { dockerCliEnv } from "../features/service-tabs/source/build/environment";
 import { addressRegisteredSince, createSetupAddress, panelHasAccounts } from "./address";
 import { runCleanSetup } from "./clean-setup";
+import { describeJoin, hasNodeData, runJoin } from "./join";
 import { RestoreError, runRestoreBackup } from "./restore-backup";
 import { runRollback } from "./rollback";
-import { runSetup, SetupError } from "./setup";
+import { runSetup, type SetupDeps, SetupError, type SetupOptions } from "./setup";
 
 const USAGE = `Usage: opsifier <command> [options]
 
 Commands:
   setup       Install Opsifier on this server, or bring an existing install back in shape.
+  join        Make this server a node of another panel. install.sh --join runs it.
+  leave       Make a node a panel of its own again. install.sh --leave runs it.
   clean-setup Show what an interrupted setup made, and with --yes remove it. Nothing else is touched.
   rollback    Go back to the version before the last update, from the outside.
   reset-password   Give an account a new password, printed once. Ends its sessions and API keys.
@@ -21,7 +25,7 @@ Commands:
 Options for reset-password:
   --email <address>        The account. Defaults to the owner.
 
-Options for setup:
+Options for setup, join and leave:
   --image <ref>            The image to run the panel from. Defaults to this image.
   --advertise-addr <ip>    The address Swarm advertises. Docker picks one when it can.
   --server-ip <ip>         The address people reach this server on, when it differs, as behind NAT.
@@ -29,6 +33,11 @@ Options for setup:
                            that setup did not create, a network named opsifier of the wrong kind,
                            and a Swarm this node can't manage. Without it, those are left alone.
   --help                   Show this.
+
+Options for join, which reads OPSIFIER_JOIN, the address the panel's command gives after --join:
+  --ssh-port <port>        Where this server's SSH listens. 22 otherwise.
+  --host-key <key>         A public identity of that SSH server, as "type key". Repeat it for each.
+  --address <ip>           An address of this server, for the panel to try. Repeat it for each.
 
 Options for clean-setup:
   --yes                    Remove what is listed. Without it, this only reports.
@@ -40,7 +49,15 @@ for an S3-compatible destination, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and A
                            aside, never deleted.
 `;
 
-export const COMMANDS = ["setup", "clean-setup", "rollback", "reset-password", "restore-backup"];
+export const COMMANDS = [
+  "setup",
+  "join",
+  "leave",
+  "clean-setup",
+  "rollback",
+  "reset-password",
+  "restore-backup",
+];
 
 interface ParsedArgs {
   force: boolean;
@@ -51,14 +68,23 @@ interface ParsedArgs {
   serverIp?: string;
   email?: string;
   snapshot?: string;
+  sshPort?: string;
+  hostKeys?: string[];
+  addresses?: string[];
 }
 
-const VALUE_FLAGS = new Map<string, keyof ParsedArgs>([
+const VALUE_FLAGS = new Map<string, Exclude<keyof ParsedArgs, "hostKeys" | "addresses">>([
   ["--image", "image"],
   ["--advertise-addr", "advertiseAddr"],
   ["--server-ip", "serverIp"],
   ["--email", "email"],
   ["--snapshot", "snapshot"],
+  ["--ssh-port", "sshPort"],
+]);
+/** Given once for each value. */
+const LIST_FLAGS = new Map<string, "hostKeys" | "addresses">([
+  ["--host-key", "hostKeys"],
+  ["--address", "addresses"],
 ]);
 
 /** `--name value` and `--name=value`. Anything unexpected is an error rather than ignored. */
@@ -75,7 +101,8 @@ export function parseArgs(args: readonly string[]): ParsedArgs {
     } else {
       const [name = "", inline] = argument.split(/=(.*)/s, 2);
       const key = VALUE_FLAGS.get(name);
-      if (key === undefined) {
+      const list = LIST_FLAGS.get(name);
+      if (key === undefined && list === undefined) {
         throw new SetupError(`Unknown option: ${argument}`);
       }
       const value = inline ?? args[index + 1];
@@ -85,59 +112,114 @@ export function parseArgs(args: readonly string[]): ParsedArgs {
       if (value === undefined || value === "") {
         throw new SetupError(`${name} needs a value.`);
       }
-      Object.assign(parsed, { [key]: value });
+      if (list !== undefined) {
+        parsed[list] = [...(parsed[list] ?? []), value];
+      } else {
+        Object.assign(parsed, { [key as string]: value });
+      }
     }
   }
   return parsed;
 }
 
-function printResult(urls: readonly string[], firstRun: boolean): void {
-  console.log("");
-  console.log("Opsifier is running.");
-  if (urls.length === 0) {
-    console.log("Its address could not be worked out: use this server's IP, on port 3000.");
-    return;
+/** `restoredNode`: what runs here now is a node's backup, brought back on its own. */
+export function describeSetup(urls: readonly string[], firstRun: boolean, restoredNode = false): string[] {
+  const lines = ["Opsifier is running."];
+  if (restoredNode) {
+    lines.push(
+      "This server was a node. To give it back to its panel, make a new command for it there, under Settings, Nodes, and run it here.",
+      "What follows is only for making it a panel of its own.",
+    );
   }
-  console.log(
+  if (urls.length === 0) {
+    return [...lines, "Its address could not be worked out: use this server's IP, on port 3000."];
+  }
+  return [
+    ...lines,
     firstRun
       ? "Open one of these addresses to create the administrator account. The code in it works once:"
       : "This panel already has an administrator. Sign in at one of these addresses:",
-  );
-  for (const url of urls) {
-    console.log(`  ${url}`);
-  }
+    ...urls.map((url) => `  ${url}`),
+  ];
 }
 
-async function setup(args: ParsedArgs): Promise<void> {
-  const config = loadConfig();
+type LoadedConfig = ReturnType<typeof loadConfig>;
+
+function setupOptions(args: ParsedArgs): Omit<SetupOptions, "link"> {
   const image = args.image ?? process.env.OPSIFIER_IMAGE;
   if (image === undefined || image === "") {
     throw new SetupError("Pass --image with the reference of the image to run.");
   }
+  return {
+    force: args.force,
+    advertiseAddr: args.advertiseAddr,
+    serverIp: args.serverIp,
+    image,
+    namesUrl: process.env.OPSIFIER_NAMES_URL?.trim() || undefined,
+  };
+}
+
+const setupDeps = (config: LoadedConfig, docker: DockerDriver): SetupDeps => ({
+  docker,
+  tools: createTools(config),
+  dockerEnv: dockerCliEnv({ config }),
+  dataDir: config.dataDir,
+  setupTokenFile: config.setupTokenFile,
+  log: (line) => console.log(line),
+  address: createSetupAddress(config),
+});
+
+/** Installs, or with `link: null` makes a node a panel of its own again. */
+async function setup(args: ParsedArgs, role: Pick<SetupOptions, "link"> = {}): Promise<void> {
+  const config = loadConfig();
+  const options = setupOptions(args);
   const docker = createDockerDriver(config);
+  // Read first: a panel that starts on a node's data forgets at once whose node it was.
+  const restoredNode = role.link === undefined && hasNodeData(config.databaseFile);
   try {
-    const result = await runSetup(
-      {
-        force: args.force,
-        advertiseAddr: args.advertiseAddr,
-        serverIp: args.serverIp,
-        image,
-        namesUrl: process.env.OPSIFIER_NAMES_URL?.trim() || undefined,
-      },
-      {
-        docker,
-        tools: createTools(config),
-        dockerEnv: dockerCliEnv({ config }),
-        dataDir: config.dataDir,
-        setupTokenFile: config.setupTokenFile,
-        log: (line) => console.log(line),
-        address: createSetupAddress(config),
-      },
-    );
+    const result = await runSetup({ ...options, ...role }, setupDeps(config, docker));
     if (result.changed.length === 0) {
       console.log("Nothing needed changing.");
     }
-    printResult(result.urls, result.firstRun);
+    console.log("");
+    const said =
+      result.link === null
+        ? describeSetup(result.urls, result.firstRun, restoredNode)
+        : ["Opsifier is running. This server is a node: open the panel that manages it."];
+    for (const line of said) {
+      console.log(line);
+    }
+  } finally {
+    await docker.dispose();
+  }
+}
+
+async function join(args: ParsedArgs): Promise<number> {
+  const config = loadConfig();
+  const options = setupOptions(args);
+  const sshPort = Number(args.sshPort ?? 22);
+  const docker = createDockerDriver(config);
+  try {
+    const result = await runJoin(
+      {
+        ...options,
+        address: process.env.OPSIFIER_JOIN?.trim() ?? "",
+        sshPort,
+        hostKeys: args.hostKeys ?? [],
+        addresses: args.addresses ?? [],
+      },
+      {
+        ...setupDeps(config, docker),
+        databaseFile: config.databaseFile,
+        socket: LINK_SOCKET,
+        version: config.version,
+      },
+    );
+    console.log("");
+    for (const line of describeJoin(result, sshPort)) {
+      console.log(line);
+    }
+    return result.state === "connected" ? 0 : 1;
   } finally {
     await docker.dispose();
   }
@@ -211,6 +293,10 @@ export async function runCommand(command: string, args: readonly string[]): Prom
     }
     if (command === "setup") {
       await setup(parsed);
+    } else if (command === "join") {
+      return await join(parsed);
+    } else if (command === "leave") {
+      await setup(parsed, { link: null });
     } else if (command === "clean-setup") {
       await cleanSetup(parsed);
     } else if (command === "rollback") {

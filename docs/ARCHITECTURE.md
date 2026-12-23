@@ -300,7 +300,7 @@ A stored backup can be downloaded through its record, never by a path, by an ope
 
 A restore needs the service to be deployed and started and the target's exact name typed, or the service's own name for a whole server or its accounts, and is refused while the service has other work in progress or an earlier restore left it unresolved. It also needs operator rights on where the file came from: a recorded backup belongs to its own service, and a file named by hand belongs to the project on the panel's record of it, or failing that the one its manifest names. A file the caller has no rights on answers exactly as a file that is not there. What the record or manifest says has to match the target before the file is fetched: kind, scope, engine, major version and, for a volume, its name. It then downloads and verifies the file, and takes a safety backup of the current data to Local Disk before anything changes. Postgres imports inside one transaction, so a failure rolls back by itself and the client's end of input never commits a partial file. MySQL, MariaDB and Mongo cannot do that, so a failed or cancelled import removes what it created and reloads the safety backup. A volume is unpacked next to itself, swapped in with the service stopped only for that moment, and the old contents stay in a folder beside it until someone discards them.
 
-A whole server is put back in a server of its own, on a new volume with no network, so nothing is connected while it loads and an empty target leaves nothing to work around. That server runs the database's image pulled again with the service's credentials and pinned to what the registry gave, as a deployment does, so Swarm never takes the image by name from the server's store, and an image of another project or of the server stops the restore before anything starts; the Advanced tab refuses to save one in the first place. The service only moves over once the import has succeeded, the previous volume stays listed under Monitor, Storage, and a failure before or during that move leaves it exactly where it was. Accounts are put back in place, without touching data, and the panel's own account is never changed by either, because the panel holds its password and the backup may hold an older one. After a panel crash, a volume restore is finished or undone from what the folders show, and a database restore is held as unresolved until a person checks the data. The panel's own data directory is not covered by service backups: back it up with the panel stopped, and keep `secret.key` with it.
+A whole server is put back in a server of its own, on a new volume with no network, so nothing is connected while it loads and an empty target leaves nothing to work around. That server runs the database's image pulled again with the service's credentials and pinned to what the registry gave, as a deployment does, so Swarm never takes the image by name from the server's store, and an image of another project or of the server stops the restore before anything starts; the Advanced tab refuses to save one in the first place. Once the import is in, MySQL and MariaDB look at every table again (`ANALYZE`): what they noted while the tables filled up says that they are empty, and they would plan their queries by it. If they can't, the log says so and the restore goes on. The service only moves over once the import has succeeded, the previous volume stays listed under Monitor, Storage, and a failure before or during that move leaves it exactly where it was. Accounts are put back in place, without touching data, and the panel's own account is never changed by either, because the panel holds its password and the backup may hold an older one. After a panel crash, a volume restore is finished or undone from what the folders show, and a database restore is held as unresolved until a person checks the data. The panel's own data directory is not covered by service backups: back it up with the panel stopped, and keep `secret.key` with it.
 
 ### Imports
 
@@ -509,6 +509,8 @@ The installer initializes Swarm, creates the `opsifier` overlay network, then st
 | `opsifier`         | Swarm service               | our image   | Docker socket, `/var/lib/opsifier` | 3000, host mode |
 | `opsifier-traefik` | container, `unless-stopped` | `traefik:3` | `/var/lib/opsifier/traefik`        | 80 and 443      |
 
+On a server managed by another panel, `opsifier` publishes no port and also mounts `/var/lib/opsifier-link`, which holds its socket: see [Nodes](#nodes).
+
 ### The proxy
 
 Traefik runs as a plain container outside Swarm, kept up by Docker's restart policy (`bootstrap/proxy-container.ts`). It is created on Docker's default bridge, which carries its published ports, and joins `opsifier` and each project's proxy network before it first starts. A new project's network is joined while it runs, and a project's is left before the network is removed, so no site notices a project coming or going.
@@ -537,6 +539,8 @@ A setup that stops partway can be carried on by running it again, or undone. `se
 - The first thing any process does at boot, before opening the database, is read the journal: an old version waking up under an unfinished update means Swarm brought it back, so it restores the saved database and key, because the new version may already have migrated them.
 - The target version watches itself through a verification window and only then marks the update as succeeded. The rollback button or `opsifier rollback` from outside the panel go back afterwards, restoring the data only if the schema changed.
 
+The panel's nodes then follow, one after the other: see [Versions](#versions).
+
 ### What the panel's image contains
 
 Besides Node and the panel itself, the image has to carry everything a build runs:
@@ -555,6 +559,113 @@ Besides Node and the panel itself, the image has to carry everything a build run
 Trivy is there too, at `/usr/local/bin/trivy`, for [vulnerability scans](#vulnerability-scans).
 
 The offered versions are listed in `packages/contract/src/service-tabs/source.ts`, and [`docs/BUILDERS.md`](BUILDERS.md) publishes what each one supports. A build runs the binary of exactly the version chosen and fails, saying so and replacing nothing, if that version is not there: there is no falling back to another one. `OPSIFIER_BUILDERS_DIR` moves the builders folder for development. A Buildpacks builder is a pinned reference, to a digest or a full release, and one that isn't is refused when saved and at build time. A builder saved by an earlier release reads as the pinned build of its line.
+
+## Nodes
+
+One panel can manage several servers. Each of the others is a **node**: a server with its own Docker, Swarm, Traefik, data directory and certificates, where the same image runs as an **engine**, Opsifier with no interface, no account to sign in with and no published port. One panel driving every Docker from afar would have been simpler to picture, but each cut would have stopped the backups, schedules and certificates of a server, and every build and log line would have crossed the network. With an engine, what a node runs depends on nothing outside of it. What both sides share is in `core/link`, both sides of the feature are in `features/nodes`, and a server becomes a node in `bootstrap/join.ts`. [`docs/NODES.md`](NODES.md) is the user's guide.
+
+### The link
+
+For each node the panel keeps one `ssh -N -L <data>/links/<id>.sock:/var/lib/opsifier-link/api.sock` running (`ssh.ts`, `tunnel.ts`) and speaks HTTP and WebSocket to the engine through it. A node opens no port for Opsifier: the panel comes in by the SSH the server already has. The panel signs in to all its nodes with one key pair, made when the first is added and sealed in `settings`. `ssh` reads no configuration of the server, trusts only the identities the node gave when it joined, under a name of its own (`HostKeyAlias=node-<id>`) since its address can change, and finds the key and those identities in files of mode 0600 that go as soon as it is signed in.
+
+The engine says it is there every ten seconds on its stream of activity, so a link that has been silent for thirty is down, whatever `ssh` thinks of it. It is opened again after a second, then after twice as long each time, up to a minute. Three problems stop that until a person has looked: the server has another identity, it refuses the key, or another engine answers.
+
+On the node, the key signs in to an account of its own, `opsifier-link`, which has no password, no shell and no part in the `docker` group, and can do one thing: open the engine's socket. Its line in `authorized_keys` says so (`restrict`, then `permitopen` for that socket alone), but nothing written there keeps a key from having the server listen on a new Unix socket. So the installer adds `/etc/ssh/sshd_config.d/00-opsifier-link.conf`, a `Match User opsifier-link` block that allows local forwarding only, and that also lets the account in on a server whose settings name the ones that may sign in, or forbid forwarding to everyone. The settings are checked before the file is written and after it, with `sshd -t` and `sshd -T`, and the file goes if they are refused. Only then is sshd reloaded.
+
+Getting to that socket takes root on the node or the panel's key, so what arrives there is the panel speaking. It says for whom in `x-opsifier-actor`: itself, a session, an API key with its level and projects, or nobody, for a request with a credential of its own such as a deployment trigger. That header is believed from nowhere else, and one a client sends is dropped. On the network, where only Traefik reaches it, an engine answers the pages the proxy asks for and the health check, and a 404 to everything else.
+
+### Joining
+
+Adding a node takes a name and gives a command, `install.sh --join '<panel>/join/<id>#<secret>'`, good for an hour and for one server. The secret is never sent. It signs each message of the exchange (`/api/v1/node-join/<id>`, public) in both directions, with HMAC-SHA256 over the step, the direction, the id, a nonce and the body. That is what proves who is at the other end, so the exchange works with a panel reached at a bare address, whose certificate no one can check, and holds nothing secret for the network to read.
+
+The server says its SSH host keys and asks for the panel's public key and its own name (`hello`). The command is its own from then on: the panel keeps a digest of those keys (`nodes.join_server`), and another server that comes with the same command gets `409 join_taken` before it has changed anything, while this one can start over within the hour. It then lets the key in, runs the usual setup as a node, waits for its engine, then says how it is reached (`ready`): its SSH port, its host keys and its addresses. The panel tries the address an administrator gave, the one the server called from, then the others, and keeps the one where the engine it expects answers. It then tells that engine the address (`POST /link/address`): a server that only knew a private one takes it, as a panel takes the address it is claimed at. The command ends once the panel is through, or with the reason it isn't. That first connection spends it, even if the link goes a minute later: a command stays in a shell's history, and must not put another server in the place of the one it was made for. A join that stops takes back the account, the key and the SSH settings it had added, unless the server was a node before.
+
+A server with a panel that has accounts is refused, since the panel's accounts would replace them. One nobody has claimed is taken, and gives port 3000 back.
+
+### What a node knows
+
+Accounts, projects, members and shared settings are decided on the panel, and `state.ts` writes what one node has to know of them: the accounts that may do something there, without passwords, sessions or API keys; the projects it has a part in, with their variables, their members and the names their services use elsewhere; the credentials it was given; the known Git hosts and the address for Let's Encrypt. It is sent whole each time, so a node that was away for a week needs nothing else to catch up, and it is named by a keyed fingerprint, so that what is already there is not sent again. The node seals its secrets again with its own key. A project missing from it is removed only once it holds nothing: whatever a panel sends, no service is lost to it.
+
+The panel's GitHub account and its storage providers open more than one project, and whoever controls a server can read what is on it. So a node has none of them until an administrator gives them (`credentials.ts`, `PUT /nodes/{node}/credentials`), whatever its services would need. The account is given by its login: another one connected later is not given with it. A node's own message says so where it matters, `destination_not_given` or `github_not_given`, since from there the panel's destination simply doesn't exist. One that is taken back leaves the node with the next state, and its backups to that destination are switched off, as when a destination is deleted.
+
+Each server has a purpose and site passwords of its own, and those of the panel are not in there. The sites of a new node stay closed until an administrator says what that server is for.
+
+### Whom to ask
+
+A service is on one server, and its name is unique in its project across all of them, so `<project>/<service>` is enough to find it and no address, command or client had to change. `node_services` holds, on the panel, which node each remote service is on. Creating one takes `node`, reserves the name there first, and gives it back if the node refuses. Any administrator can bring a project to a node; whoever runs a project without being one stays with the nodes it is on, since bringing it to another gives that server its variables and its people.
+
+`relayToNodes` runs after authentication and authorization, so the panel's own table has already decided. It brings the node up to date if anything was decided since, passes the request on in the caller's name, streaming both ways, and the engine checks the same rights again with its copy. A right taken away on the panel is therefore gone on a node at the next request. The caller's cookie and keys stop at the panel. So do a password and a two-factor code: where a page wants someone to prove again who they are, the panel asks, and tells the node that it did. A path written in any way but its plain one is never passed on, because the rights were checked on what the panel read in it.
+
+What comes back is data, never a page of the panel, even from a node somebody else controls: a short list of response headers goes through, and every answer carries `default-src 'none'; sandbox`. The page that opens a protected site is always the panel's own.
+
+That a site is on a node is the node's word, and the panel's address must not become a way to send people anywhere. So the hop asks nodes for someone signed in only, believes one only on the exact host that was asked, and goes on by itself only when the link was followed on the panel's own pages: the browser says so (`Sec-Fetch-Site`), or, over plain HTTP, the session's second secret does. A link that comes from anywhere else says where it leads, and waits for a click.
+
+The pages about a server, such as its proxy, its disk or its purpose, are under `/api/v1/nodes/<node>/` with the paths they have for the panel's own (`isServerPage` in `features/access/policy.ts` lists them). A page that shows several servers waits five seconds for the slowest and names the ones that did not answer.
+
+The panel follows the activity of each node (`GET /api/v1/link/events`) and copies it into its own `actions`, with the node's name. After a cut it asks for what it missed. A change answered by a node says which Action was its newest by then, and the panel waits to have copied that one before it answers in turn, two seconds at most, so nobody looks at a list older than what they just did. Logs stay on the node, and are read there when somebody opens one. With its last list of services, that is what the panel still shows of a node out of reach, with since when. It refuses to change anything there (`503 node_unreachable`) and keeps nothing to do later: what was asked in the evening might not be wanted in the morning.
+
+A project gives a server its variables and its people, so what a node says is never what brings one there. `node_projects` holds the projects somebody brought to each node: by creating a service, by moving one there from another project, or by taking in what the server runs already. A node is believed about those only (`recordServices`). Whatever else it says it runs, because it was a panel or the node of another one, is left alone and named on the node's row, until an administrator brings the project in (`POST /nodes/{node}/projects`). The same goes for a name that another server has. A project is closed again on a node once nothing of it is left there. A row that is closed stays, since a server can keep the volumes of a service that is gone: when the project expires, the nodes it was ever brought to are asked, and no other can hold it up.
+
+A node files what it did under names too. The panel keeps them for the projects brought there and for services no other server has (`subjectOf`), and copies the rest without a project, for administrators only. What a deployment put in place is not copied: whoever looks at one asks the node.
+
+What a node says also has a size and a pace, since somebody else may have it. Each field is held to its form or cut to its length (`core/link/protocol.ts`), each answer to a size and a time (`remote.ts`, `tunnel.ts`), and one that is too long is an error like any other: what was known stays. A node has 1,000 services at most, and 200 Actions under way. A line of its activity that never ends is dropped, and what comes faster than 50 a second, past the first 2,000, is read more slowly (`intake.ts`), so it is the node that waits. Nothing it writes reaches a notification as anything but text.
+
+### Names, places and room
+
+What a node is called, where it is and whether it takes new services are columns of `nodes`; the same three for the panel's own server are one setting (`panel-server.ts`), and `main` stands for it wherever a node's name is expected. A server that is closed refuses anything new put on it (`409 server_closed`), and goes on with what it has. Closing the panel's own is ignored once it has no node left, since there would be nowhere else to go.
+
+The web app keeps the server it shows in the address (`?server=`), so a link opens on the same one and each tab has its own. Whatever creates something asks `NodeField` for a server, and it is there that a full one is said to be full, and another one named.
+
+### Visitors whose name leads to the panel
+
+A name that covers everything a panel serves leads to the panel's server, and so does the name of a site that has just moved. `features/site-relay` passes these visitors on. The panel's Traefik does it, not the panel's process, so a site stays up while the panel restarts.
+
+- **Between the two proxies**, it is TLS 1.3 with a certificate on each side, made by each server for itself and exchanged over the link. The panel asks for a name nobody else uses (`node-<hash>.relay.internal`) on the node's port 443, so no other port is opened. On the node, `_relay.yaml` takes in who shows the panel's certificate, and hands them to an entry point of its own proxy that listens on its loopback only. Each route of a site passed on has a twin there, so the site's redirects, headers and maintenance page apply as usual.
+- **On the panel**, each service passed on has the same routing file as a local one, so certificates, the common password and its exemptions work as they do for any site. The panel tells the node whether it already asked for that password, and the node then doesn't ask twice.
+- **Which names**: the panel looks up those that the services of its nodes claim, when they change and every five minutes, and takes the ones that lead to its own address. A DNS server that doesn't answer changes nothing. For these names a node asks Let's Encrypt for no certificate, since the challenge would never reach it, unless the name leads to it as well.
+- **Who comes first**: a site of the panel's own server, the panel's own names and those of another project are never given to a node. Once a name is passed on, nothing on the panel's server can take it.
+
+### Moving a project
+
+`features/project-move` takes everything a project has on a server to another one: from the panel to a node, back, or between two nodes. The panel leads, and both ends run the same operations (`operations.ts`), called directly for its own server and over the link for a node (`side.ts`, `link.ts`). A node still reaches nobody: what goes between two of them goes through the panel.
+
+A move has a row in `project_moves`, whose `step` says at any moment whose the services are:
+
+| Step      | The services are               | What is left to do                                 |
+| --------- | ------------------------------ | -------------------------------------------------- |
+| `copy`    | the first server's             | everything, or go back                             |
+| `clear`   | the other server's             | take out what the first one still has of them      |
+| `discard` | the first server's, once again | take out what was made of them on the other server |
+
+1. **Check.** Both servers say what stands in the way, and nothing has changed yet. Room is part of it: the first server needs some for the exports, the other one for the volumes, the exports and the databases made of them. A database counts for the size its engine gives. The plan shown before is made in the same way, and is made again here.
+2. **Prepare.** The other server takes in the settings, opened by the first and sealed again with its own key, and gets every image. The version is the one that runs, by its digest, and an app built from a repository is built again from the same commit.
+3. **Copy.** The apps stop together, then the volumes and the databases' exports go across. A database comes as an export loaded into an empty server, since its files would only fit the same processor and version.
+4. **Start.** The databases start together, then everything else does, with the health checks of a deployment (`allTogether` keeps the log in order). The sites are then asked for their page through the proxy's own network, before and after, and one that answered and no longer does fails the move. A service that doesn't start is named in the Action, with the last lines it wrote, since its container is about to go.
+5. **Change servers.** The rows that say where the services are, and the end of the Action, are one transaction. From there on the move can only go forward: the first server removes its services, and keeps their volumes as those of any service removed. The routes of a project that comes to the panel's own server are only written then: until that moment, the same file passes its visitors on to the node that has it.
+
+Until that transaction, any failure, a cancellation or a panel that restarts goes back: the first server starts what it had stopped, then the other one forgets what it took in. A server that is away at that moment leaves the row open, and `recovery.ts` takes it up when the node connects, when the panel starts and from time to time.
+
+While a project is at `copy`, the panel refuses any change to it (`409 project_moving`), and neither server starts anything in it by itself: the panel's own Actions check the row, and a node is told in its state which projects are held. A schedule that falls due meanwhile is missed, as when a server is off.
+
+A node is believed no more in a move than elsewhere. What it hands over is read against the tables' own schemas and the rules a person's request goes through, a service that would reach its server is refused, and so are a path outside the volume being filled and a domain that is somebody else's.
+
+### Live output and consoles
+
+The logs, the figures and the output of an Action keep their topic wherever the service runs. For each connection of a browser and each node it listens to, the panel holds one WebSocket to that engine, opened in the name of the person: frames are held to their rights on both sides, and one who reads slowly slows the node down, not the panel's memory. When it is cut, it is opened again and starts with a fresh replay. What is about a whole server is a topic of its own for each node, `node:<name>/metrics/services` for instance, and the web app adds the figures up. A console is the same session opened on both sides, joined frame by frame.
+
+### Without its panel
+
+An engine runs its own backups, scripts, cleanups, certificates and monitoring, and needs nobody for them. What it leaves to its panel is what would be told or done twice: it looks for no release, has no notification channel and starts no nightly security watch. The panel sends the notifications for deployments, backups and cleanups that end on its nodes.
+
+The date a project expires is never given to a node: one cut off would go by a date that may have changed since. The panel asks each node the project was brought to for removing what it holds, step by step, and a project waits for one that may still hold something and can't be reached.
+
+### Versions
+
+A panel updates itself, and its nodes follow once the update is there to stay (`updates.ts`). They go one after the other, each with the image the panel's service runs, in a `panel.update` Action of its own with the snapshot and the way back of [any update](#updating-the-panel). One that comes back to its previous version says why and waits for a person, without holding the others up, and is not tried again by itself for that version. Until a node has the panel's version, its services are read, started, stopped and deployed, and nothing else is changed (`409 node_outdated`), since what the panel asks could mean something else to it. A node ahead of a panel that was rolled back is never taken back by itself, as that can restore a database.
+
+### Leaving
+
+Removing a node from the panel stops none of its services. When it can be told, the engine empties its `authorized_keys` and hands back the credentials it was given, and from then on refuses any state, since one sent just before would bring them back. Otherwise the panel says that its key and those credentials are still there. `install.sh --leave`, on the server, takes out the key, the SSH settings and the account, and sets it up as a panel again. On that first start, the accounts and the credentials its panel had copied there go, so that it is claimed like a new one, and its projects, its services and the backups on its own disk stay.
 
 ## Web app
 
@@ -580,7 +691,7 @@ Tours are layers over the screen: the page dims except one element, and a card s
 
 The concept is **a precise instrument panel**: precise, quiet, information first. It must not look like a stock component kit or a soft card-based dashboard.
 
-- **Structure:** a slim top bar holds the mark, breadcrumb, primary navigation (Overview, Activity, Monitor, Domains, Settings), command palette trigger and user menu. There is no main sidebar. Service pages use horizontal underlined tabs below a header.
+- **Structure:** a slim top bar holds the mark, breadcrumb, primary navigation (Overview, Activity, Monitor, Domains, Settings), command palette trigger and user menu. There is no main sidebar. Service pages use horizontal underlined tabs below a header, and list the project's other services in a column beside it, which folds to its lamps and pictograms, or in a strip above it on a narrow screen. A click goes to the same section of another service. The column belongs to the project's own route (`ProjectFrame`), so it stays while the next page loads, and each service's page is mounted anew: what was typed about one is never there to save on the next.
 - **Surfaces:** flat. Separate things with 1px hairline rules and whitespace. Prefer tables and ruled lists to grids of cards. No drop shadows except on overlays. Corners are 3px.
 - **Type:** Poppins for text and IBM Plex Mono for every machine value (hosts, ports, images, IDs, sizes), with tabular numerals. Self-hosted through `@fontsource`.
 - **Colour** (CSS variables, light and dark both first-class):

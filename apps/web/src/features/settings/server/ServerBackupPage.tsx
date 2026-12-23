@@ -17,6 +17,9 @@ import {
   toast,
 } from "../../../ui";
 import { useCurrentUser } from "../../auth/session";
+import { useServerNode } from "../../nodes/chosen";
+import { MissingDestinations } from "../../nodes/MissingDestinations";
+import { ServerScope } from "../../nodes/ServerScope";
 import { serverBackupApi, serverBackupQuery } from "./api";
 
 interface Values {
@@ -110,6 +113,7 @@ function RecoveryKey({ value, onDone }: { value: string; onDone?: () => void }) 
 
 function RevealKey() {
   const { t } = useTranslation(["settings-server-backup", "common"]);
+  const node = useServerNode();
   const user = useCurrentUser();
   const withCode = user?.twoFactorEnabled ?? false;
   const [shown, setShown] = useState<string | null>(null);
@@ -117,7 +121,7 @@ function RevealKey() {
     t,
     initialValues: { secret: "" },
     onSubmit: async (values) => {
-      const { recoveryKey } = await serverBackupApi.revealKey(
+      const { recoveryKey } = await serverBackupApi(node).revealKey(
         withCode ? { code: values.secret.trim() } : { currentPassword: values.secret },
       );
       setShown(recoveryKey);
@@ -152,6 +156,7 @@ function RevealKey() {
 
 function Snapshots() {
   const { t, i18n } = useTranslation("settings-server-backup");
+  const node = useServerNode();
   const [list, setList] = useState<ServerBackupSnapshots["snapshots"] | null>(null);
   const [loading, setLoading] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -159,7 +164,7 @@ function Snapshots() {
     setLoading(true);
     setFailure(null);
     try {
-      setList((await serverBackupApi.snapshots()).snapshots);
+      setList((await serverBackupApi(node).snapshots()).snapshots);
     } catch (error) {
       setFailure(errorMessage(error, t));
     } finally {
@@ -214,9 +219,19 @@ function Snapshots() {
  * where, when, for how long, how the last run went, and the recovery key that opens it all.
  */
 export function ServerBackupPage() {
+  const node = useServerNode();
+  return (
+    <>
+      <ServerScope className="px-4 pt-6 md:px-6 lg:px-8" />
+      <ServerBackup key={node} node={node} />
+    </>
+  );
+}
+
+function ServerBackup({ node }: { node: string | null }) {
   const { t, i18n } = useTranslation(["settings-server-backup", "common"]);
   const queryClient = useQueryClient();
-  const { data, isPending, isError, error, refetch } = useQuery(serverBackupQuery);
+  const { data, isPending, isError, error, refetch } = useQuery(serverBackupQuery(node));
   const [newKey, setNewKey] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const form = useForm<Values>({
@@ -235,7 +250,7 @@ export function ServerBackupPage() {
       return errors;
     },
     onSubmit: async (values) => {
-      const saved = await serverBackupApi.save({
+      const saved = await serverBackupApi(node).save({
         enabled: values.enabled,
         providerId: values.providerId === "" ? null : values.providerId,
         time: values.time,
@@ -246,7 +261,7 @@ export function ServerBackupPage() {
       if (saved.recoveryKey !== null) {
         setNewKey(saved.recoveryKey);
       }
-      await queryClient.invalidateQueries({ queryKey: serverBackupQuery.queryKey });
+      await queryClient.invalidateQueries({ queryKey: serverBackupQuery(node).queryKey });
       toast.success(t("saved"));
     },
   });
@@ -273,9 +288,9 @@ export function ServerBackupPage() {
   const runNow = async () => {
     setStarting(true);
     try {
-      await serverBackupApi.run();
+      await serverBackupApi(node).run();
       toast.success(t("status.started"));
-      await queryClient.invalidateQueries({ queryKey: serverBackupQuery.queryKey });
+      await queryClient.invalidateQueries({ queryKey: serverBackupQuery(node).queryKey });
     } catch (failure) {
       toast.error(errorMessage(failure, t));
     } finally {
@@ -344,6 +359,7 @@ export function ServerBackupPage() {
             }))}
           />
         </Field>
+        <MissingDestinations node={node} />
         {chosen?.kind === "local" && <p className="text-sm text-busy">{t("sameDisk")}</p>}
         <div className="grid gap-4 sm:grid-cols-4">
           <Field label={t("time")} hint={t("timeHint")} error={form.errors.time}>

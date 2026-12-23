@@ -3,6 +3,7 @@ import { Outlet, useRouter, useRouterState } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { sessionQuery } from "../../features/auth/session";
+import { useServerInAddress } from "../../features/nodes/chosen";
 import { TourHost } from "../../features/onboarding/TourHost";
 import { useLiveServiceData } from "../../features/services/api";
 import { usePlatformCommands } from "../../features/settings/usePlatformCommands";
@@ -27,6 +28,7 @@ export function AppShell() {
   useAppCommands();
   usePlatformCommands();
   useLiveServiceData();
+  useServerInAddress();
 
   // The page scrolls inside <main>, so a new screen has to be brought back to the top by hand.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs on every change of screen

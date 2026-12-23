@@ -1,4 +1,5 @@
 import type { OverviewDomain } from "@opsifier/contract";
+import { MAIN_NODE } from "@opsifier/contract";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -23,6 +24,7 @@ import {
   TabsTrigger,
   toast,
 } from "../../ui";
+import { NodeField, useNodeForNew } from "../nodes/NodeField";
 import { projectsQuery } from "../projects/api";
 import { exposedPortsQuery } from "../services/tabs/domains/api";
 import { domainsOverviewKey, overviewApi } from "./api";
@@ -158,7 +160,8 @@ interface DomainFormDialogProps {
   onOpenChange: (open: boolean) => void;
   /** Null to create a domain. */
   domain: OverviewDomain | null;
-  serverIp: string | null;
+  /** Where the DNS records of a server's domains should point: a node's, or the panel's own with null. */
+  addressOf: (node: string | null) => string | null;
   canManageCustom: boolean;
   /** Null when every project can be changed. */
   managedProjects: readonly string[] | null;
@@ -169,7 +172,7 @@ export function DomainFormDialog({
   open,
   onOpenChange,
   domain,
-  serverIp,
+  addressOf,
   canManageCustom,
   managedProjects,
 }: DomainFormDialogProps) {
@@ -180,6 +183,7 @@ export function DomainFormDialog({
   const [servers, setServers] = useState<ServerRow[]>([blankServer()]);
   const [middlewares, setMiddlewares] = useState<MiddlewareRow[]>([]);
   const [tab, setTab] = useState("details");
+  const [customNode, setCustomNode] = useNodeForNew(open);
 
   const form = useForm<FormValues>({
     t,
@@ -210,8 +214,8 @@ export function DomainFormDialog({
           servers: servers.map((server) => ({ url: server.url, weight: Number(server.weight) || 1 })),
         };
         await (domain?.destination === "custom"
-          ? overviewApi.updateCustom(domain.id, body)
-          : overviewApi.createCustom(body));
+          ? overviewApi.updateCustom(domain.node ?? null, domain.id, body)
+          : overviewApi.createCustom(customNode === MAIN_NODE ? null : customNode, body));
       } else {
         const body = {
           ...shared,
@@ -266,6 +270,18 @@ export function DomainFormDialog({
       ),
     [projects, form.values.project],
   );
+
+  // The server that will answer for it: the one its service is on, or the one a custom domain is put on.
+  const servedBy =
+    destination === "service"
+      ? (projects?.projects
+          .find(({ name }) => name === form.values.project)
+          ?.services.find(({ name }) => name === form.values.service)?.node ?? null)
+      : domain?.destination === "custom"
+        ? (domain.node ?? null)
+        : customNode === MAIN_NODE
+          ? null
+          : customNode;
 
   const updateServer = (key: number, changes: Partial<ServerRow>) =>
     setServers((rows) => rows.map((row) => (row.key === key ? { ...row, ...changes } : row)));
@@ -329,7 +345,7 @@ export function DomainFormDialog({
               host={form.values.host}
               wildcard={form.values.wildcard}
               https={form.values.https}
-              serverIp={serverIp}
+              serverIp={addressOf(servedBy)}
             />
             {canManageCustom && (
               <Field label={t("form.destination")} hint={t("form.destinationHint")}>
@@ -412,6 +428,9 @@ export function DomainFormDialog({
             ) : (
               <fieldset className="grid gap-2">
                 <legend className="sr-only">{t("form.servers")}</legend>
+                {domain === null && (
+                  <NodeField value={customNode} onChange={setCustomNode} hint={t("form.nodeHint")} />
+                )}
                 {servers.map((server, index) => (
                   <div key={server.key} className="flex items-end gap-2">
                     <Field

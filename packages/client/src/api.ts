@@ -41,6 +41,7 @@ import type {
   ImportOptions,
   ImportSqlRequest,
   InventoryMatch,
+  LinkRequest,
   ListActionsQuery,
   ListDeploymentsQuery,
   LogSearchQuery,
@@ -49,6 +50,8 @@ import type {
   MaintenanceRequest,
   MaintenanceSettings,
   MaintenanceSettingsInput,
+  ManagedNode,
+  ManagedNodeList,
   PanelProfile,
   PanelUser,
   ProfileDocument,
@@ -59,6 +62,9 @@ import type {
   ReleaseList,
   RevealedSecret,
   RevealSecretRequest,
+  ReviewReport,
+  ReviewRequest,
+  ReviewRow,
   RollbackRequest,
   SaveDomainRequest,
   SaveSourceRequest,
@@ -120,6 +126,8 @@ export const ROUTES = {
   identity: { method: "GET", path: "/api/v1/auth/identity" },
   projects: { method: "GET", path: "/api/v1/projects" },
   createProject: { method: "POST", path: "/api/v1/projects" },
+  nodes: { method: "GET", path: "/api/v1/nodes" },
+  node: { method: "GET", path: "/api/v1/nodes/{node}" },
   project: { method: "GET", path: "/api/v1/projects/{project}" },
   createService: { method: "POST", path: "/api/v1/projects/{project}/services" },
   createDatabase: { method: "POST", path: "/api/v1/projects/{project}/databases" },
@@ -181,6 +189,8 @@ export const ROUTES = {
   grantPublication: { method: "PUT", path: "/api/v1/projects/{project}/publication" },
   revokePublication: { method: "DELETE", path: "/api/v1/projects/{project}/publication/{id}" },
   checks: { method: "GET", path: "/api/v1/projects/{project}/checks" },
+  review: { method: "POST", path: "/api/v1/maintenance/review" },
+  linkTarget: { method: "POST", path: "/api/v1/maintenance/link" },
   readiness: { method: "POST", path: "/api/v1/projects/{project}/maintenance" },
   runChecks: { method: "POST", path: "/api/v1/projects/{project}/checks" },
   eventState: { method: "GET", path: "/api/v1/projects/{project}/events" },
@@ -275,24 +285,28 @@ export function panelApi(client: PanelClient) {
         { body: (expiry === undefined ? { name } : { name, expiry }) satisfies CreateProjectRequest },
       ),
     project: (project: string) => call<ProjectSummary>(ROUTES.project, { project }),
-    createService: (target: ServiceRef) =>
+    /** The servers this panel manages beside its own, among those the caller has a part in. */
+    nodes: () => call<ManagedNodeList>(ROUTES.nodes),
+    node: (node: string) => call<ManagedNode>(ROUTES.node, { node }),
+    /** What is created goes on the panel's own server, unless `node` names another. */
+    createService: (target: ServiceRef, node?: string) =>
       call<ServiceDetail>(
         ROUTES.createService,
         { project: target.project },
-        { body: { name: target.service, type: "app" } satisfies CreateServiceRequest },
+        { body: { name: target.service, type: "app", node } satisfies CreateServiceRequest },
       ),
     /** A service with its source in one request: the panel leaves nothing behind when it refuses it. */
-    defineService: (target: ServiceRef, source: SaveSourceRequest) =>
+    defineService: (target: ServiceRef, source: SaveSourceRequest, node?: string) =>
       call<ServiceDetail>(
         ROUTES.defineService,
         { project: target.project },
-        { body: { name: target.service, source } satisfies ServiceDefinitionRequest },
+        { body: { name: target.service, source, node } satisfies ServiceDefinitionRequest },
       ),
-    createDatabase: (target: ServiceRef, engine: CreateDatabaseRequest["engine"]) =>
+    createDatabase: (target: ServiceRef, engine: CreateDatabaseRequest["engine"], node?: string) =>
       call<ServiceDetail>(
         ROUTES.createDatabase,
         { project: target.project },
-        { body: { name: target.service, engine } },
+        { body: { name: target.service, engine, node } },
       ),
 
     source: (target: ServiceRef) => call<SourceSettings>(ROUTES.source, target),
@@ -431,6 +445,8 @@ export function panelApi(client: PanelClient) {
       revoke: (project: string, id: string) =>
         call<PublicationState>(ROUTES.revokePublication, { project, id }),
     },
+    review: (body: ReviewRequest) => call<ReviewReport>(ROUTES.review, {}, { body }),
+    linkTarget: (body: LinkRequest) => call<ReviewRow>(ROUTES.linkTarget, {}, { body }),
     readiness: (project: string, body: MaintenanceRequest) =>
       call<MaintenanceReport>(ROUTES.readiness, { project }, { body }),
     checks: {

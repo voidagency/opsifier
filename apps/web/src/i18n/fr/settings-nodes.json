@@ -1,6 +1,6 @@
 {
-  "title": "Nœuds du cluster",
-  "description": "Les serveurs du cluster Docker Swarm sur lequel tourne ce panneau, et ce qui tourne sur chacun.",
+  "title": "Cluster Docker",
+  "description": "Les serveurs du même Docker Swarm que le serveur principal. En général, il n'y en a qu'un.",
   "nodes_one": "{{count}} nœud",
   "nodes_other": "{{count}} nœuds",
   "managers_one": "{{count}} manager",
@@ -35,5 +35,5 @@
   },
   "cores_one": "{{count}} cœur",
   "cores_other": "{{count}} cœurs",
-  "readOnly": "Pour l'instant, cette page montre seulement les nœuds. Ajouter, vider ou retirer un nœud viendra avec le réseau privé entre serveurs."
+  "readOnly": "Cette liste est en lecture seule. Pour faire tourner des services sur un autre serveur, ajoutez-le comme nœud ci-dessus."
 }

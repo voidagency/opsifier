@@ -48,6 +48,7 @@ export function installFakeServer(routes: FakeRoute): FakeServer {
       const defaults: Record<string, unknown> = {
         "GET /system/info": { version: "0.0.0-test", serverIp: "203.0.113.10", simulated: false },
         "GET /actions": { items: [], nextCursor: null },
+        "GET /nodes": { nodes: [] },
       };
       const key = `${method} ${path}`;
       const route = table.has(key) ? table.get(key) : defaults[key];
@@ -126,6 +127,7 @@ export function resetApp(): void {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   localStorage.clear();
+  sessionStorage.clear();
 }
 
 /** Waits until the app has settled on a URL, for assertions about where a flow ended up. */

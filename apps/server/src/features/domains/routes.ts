@@ -10,6 +10,7 @@ import { requirePrincipal } from "../../core/auth";
 import type { Feature } from "../../core/context";
 import { errorResponse, jsonBody, jsonResponse } from "../../core/openapi";
 import { requestAccess } from "../access/guard";
+import { withNodeDomains } from "../nodes/gather";
 import {
   createCustomDomain,
   deleteCustomDomain,
@@ -89,7 +90,9 @@ export const feature: Feature = {
   boot: rewriteCustomRoutes,
 
   register(app, deps) {
-    app.openapi(listRoute, async (c) => c.json(await listOverview(deps, requestAccess(deps, c)), 200));
+    app.openapi(listRoute, async (c) =>
+      c.json(await withNodeDomains(deps, c, await listOverview(deps, requestAccess(deps, c))), 200),
+    );
 
     app.openapi(createCustomRoute, async (c) =>
       c.json(await createCustomDomain(deps, c.req.valid("json"), actorEmailOf(requirePrincipal(c))), 201),

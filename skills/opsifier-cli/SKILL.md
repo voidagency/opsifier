@@ -5,7 +5,7 @@ description: Work with an Opsifier panel (a self-hosted control panel for apps a
 
 # The Opsifier command line, for agents
 
-`opsifier` is a client of the panel's API: it can do what its key can do, and nothing more. One panel is one server, which holds projects; a project holds services, named `project/service`: apps, databases, Compose stacks and boxes.
+`opsifier` is a client of the panel's API: it can do what its key can do, and nothing more. A panel holds projects; a project holds services, named `project/service`: apps, databases, Compose stacks and boxes. They run on the panel's own server, or on another one it manages, a node.
 
 ## Start here
 
@@ -34,6 +34,8 @@ A secret is never yours to type: for `opsifier login` with a key, and for `opsif
 | To | Run |
 | --- | --- |
 | See a service, its state, its address | `opsifier status shop/web --text`, `opsifier open shop/web` |
+| See the other servers, and what runs on one | `opsifier nodes --text`, `opsifier status --node edge --text` |
+| Put a new service on another server | `opsifier create shop/front --image nginx:1.27 --node edge --deploy --wait --text` |
 | Read logs | `opsifier logs shop/web --since 1h --level error --text` |
 | Deploy, and know how it ended | `opsifier deploy shop/web --wait --text` |
 | Send the code of this folder, and deploy it | `opsifier push shop/web --wait --text` |

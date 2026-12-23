@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { resourceName } from "./common";
+import { nodeChoice } from "./panel-nodes";
 import { buildPath, gitRef, gitRemoteUrl, isSafeRelativeFile } from "./service-tabs/source";
 
 /** Where an inline Compose file is written, and what a Git source reads unless told otherwise. */
@@ -21,7 +22,7 @@ export const composeChildName = z
   .refine(isRoutableComposeChild, "Use the name of a service in the Compose file");
 
 /** POST /api/v1/projects/{project}/compose */
-export const createComposeRequest = z.object({ name: resourceName });
+export const createComposeRequest = z.object({ name: resourceName, node: nodeChoice });
 export type CreateComposeRequest = z.infer<typeof createComposeRequest>;
 
 const composeFile = z

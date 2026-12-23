@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { formatBytes, formatDateTime, formatElapsed } from "../../../../lib/format";
 import { Button, buttonClass, FormBanner, MonoValue } from "../../../../ui";
 import { useServiceParams } from "../../api";
+import { useServiceNode } from "../../detail";
 import { reportUrl } from "./api";
 import { PageResults } from "./PageResults";
 import { ErrorTexts, SuiteResults } from "./SuiteResults";
@@ -84,6 +85,7 @@ function Headline({ run }: { run: TestRunDetail }) {
 export function RunView({ run, onLog }: { run: TestRunDetail; onLog: (actionId: string) => unknown }) {
   const { t } = useTranslation("service-tests");
   const { project, service } = useServiceParams();
+  const node = useServiceNode(project, service);
   const { actionId } = run;
   const errorsTitle = t(run.kind === "pages" ? "results.stopped" : "results.errors");
   return (
@@ -124,7 +126,7 @@ export function RunView({ run, onLog }: { run: TestRunDetail; onLog: (actionId: 
           <ErrorTexts errors={run.errors} />
         </section>
       )}
-      {run.kind === "pages" ? <PageResults run={run} /> : <SuiteResults run={run} />}
+      {run.kind === "pages" ? <PageResults run={run} node={node} /> : <SuiteResults run={run} />}
     </section>
   );
 }

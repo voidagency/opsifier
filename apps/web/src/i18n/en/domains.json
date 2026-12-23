@@ -16,6 +16,9 @@
   "deleteTitle": "Remove this domain?",
   "deleteDescription": "{{host}} stops answering right away.",
   "dnsHint": "DNS records must point at {{ip}}, with ports 80 and 443 open.",
+  "dnsHintSeveral": "DNS records must point at the server that answers for the domain, with ports 80 and 443 open:",
+  "missingNodes_one": "{{nodes}} can't be reached: its domains are missing from this list. Its sites keep answering.",
+  "missingNodes_other": "{{nodes}} can't be reached: their domains are missing from this list. Their sites keep answering.",
   "tls": {
     "none": "HTTP only",
     "issued": "Certificate issued",
@@ -71,6 +74,7 @@
     "lastServer": "A rule needs at least one server.",
     "weightHint": "Its share of the traffic.",
     "serverUrlHint": "An address this rule forwards to.",
+    "nodeHint": "The server that answers for this domain and passes its traffic on.",
     "internalPathHint": "Added in front of the path the service receives.",
     "portHint": "The port the service listens on.",
     "protocolHint": "The protocol the service speaks.",

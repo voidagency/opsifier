@@ -15,7 +15,10 @@ function createQueryClient(): QueryClient {
         refetchOnWindowFocus: false,
         // Retrying is pointless once the server has given a clear answer.
         retry: (failures, error) =>
-          failures < 2 && (!isApiError(error) || error.status === 0 || error.status >= 500),
+          failures < 2 &&
+          (!isApiError(error) ||
+            error.status === 0 ||
+            (error.status >= 500 && error.code !== "node_unreachable")),
       },
     },
   });

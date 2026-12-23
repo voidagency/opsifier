@@ -1,6 +1,7 @@
 import type { ServiceDetail } from "@opsifier/contract";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { formatRelativeTime } from "../../lib/format";
 import { Badge, EmptyState, FormBanner, Lamp, Tooltip } from "../../ui";
 import { useServiceParams } from "./api";
 import { PendingChangesDialog } from "./tabs/deployments/PendingChanges";
@@ -55,7 +56,18 @@ export function ServiceFlags({ detail }: { detail: ServiceDetail }) {
 
 /** Goes on every tab: it decides what can be done on this service, whichever tab that is on. */
 export function RuntimeNotice({ detail }: { detail: ServiceDetail }) {
-  const { t } = useTranslation("services");
+  const { t, i18n } = useTranslation(["services", "nodes"]);
+  if (detail.staleSince != null) {
+    return (
+      <FormBanner
+        tone="warning"
+        title={t("nodes:away.title", { node: detail.node ?? t("nodes:main") })}
+        className="mb-3"
+      >
+        {t("nodes:away.description", { when: formatRelativeTime(detail.staleSince, i18n.language) })}
+      </FormBanner>
+    );
+  }
   if (detail.runtimeUncertain === null || detail.activeAction !== null) {
     return null;
   }

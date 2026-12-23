@@ -5,6 +5,7 @@ import { api } from "../../../lib/api";
 import { formatBytes } from "../../../lib/format";
 import { errorMessage } from "../../../lib/forms";
 import { Badge, ErrorState, Lamp, Skeleton, Table, TBody, TD, TH, THead, TR } from "../../../ui";
+import { ManagedNodes } from "../../nodes/ManagedNodes";
 
 export const serverNodesQuery = {
   queryKey: ["server", "nodes"] as const,
@@ -21,32 +22,28 @@ const lampOf = {
   unknown: "unknown",
 } as const satisfies Record<SwarmNode["state"], string>;
 
-/**
- * The servers of the swarm the panel runs, and what runs on each. Read only: adding, draining and
- * removing a node come with the private network between servers.
- */
-export function NodesPage() {
+/** The servers of the Docker swarm the panel's own server is in, and what runs on each. Read only. */
+function SwarmNodes() {
   const { t } = useTranslation(["settings-nodes", "common"]);
   const { data, isPending, isError, error, refetch } = useQuery(serverNodesQuery);
 
   if (isPending) {
-    return <Skeleton className="m-6 h-40" />;
+    return <Skeleton className="h-40" />;
   }
   if (isError) {
-    return <ErrorState className="m-6" message={errorMessage(error, t)} onRetry={() => refetch()} />;
+    return <ErrorState message={errorMessage(error, t)} onRetry={() => refetch()} />;
   }
 
   const { nodes } = data;
   const managers = nodes.filter((node) => node.role === "manager").length;
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-6 px-4 py-6 md:px-6 lg:px-8">
+    <section className="grid grid-cols-[minmax(0,1fr)] gap-4 border-t pt-6">
       <div>
         <h2 className="text-md font-medium">{t("title")}</h2>
         <p className="mt-1 max-w-[70ch] text-sm text-muted">{t("description")}</p>
       </div>
-
-      <section className="grid gap-3 border-t pt-5">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
         <p className="text-sm">
           {[
             t("nodes", { count: nodes.length }),
@@ -112,7 +109,17 @@ export function NodesPage() {
           </Table>
         </div>
         <p className="max-w-[70ch] text-sm text-muted">{t("readOnly")}</p>
-      </section>
+      </div>
+    </section>
+  );
+}
+
+/** The servers this panel manages beside its own, then the Docker cluster its own server is in. */
+export function NodesPage() {
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-8 px-4 py-6 md:px-6 lg:px-8">
+      <ManagedNodes />
+      <SwarmNodes />
     </div>
   );
 }

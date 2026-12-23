@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { schemaErrors, useForm } from "../../lib/forms";
 import { Button, Dialog, Field, FormBanner, Input, PasswordInput, toast } from "../../ui";
+import { NodeField, onNode, useNodeForNew } from "../nodes/NodeField";
 import { projectsKey } from "../projects/api";
 import { databasesApi } from "./api";
 
@@ -32,6 +33,7 @@ export function CreateDatabaseDialog({
   const { t } = useTranslation(["databases", "common"]);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const [node, setNode] = useNodeForNew(open);
   const info = databaseEngineInfo[engine];
 
   const form = useForm({
@@ -51,7 +53,7 @@ export function CreateDatabaseDialog({
         },
       ),
     onSubmit: async (values) => {
-      await databasesApi.create(project, { ...values, engine });
+      await databasesApi.create(project, { ...values, engine, ...onNode(node) });
       await queryClient.invalidateQueries({ queryKey: projectsKey });
       onOpenChange(false);
       toast.success(t("create.created", { name: values.name }));
@@ -94,6 +96,7 @@ export function CreateDatabaseDialog({
         <Field label={t("create.name")} hint={t("create.nameHint")} error={form.errors.name}>
           <Input {...form.field("name")} mono autoFocus autoComplete="off" spellCheck={false} />
         </Field>
+        <NodeField value={node} onChange={setNode} />
         {info.hasDatabaseName && (
           <Field
             label={t("create.databaseName")}

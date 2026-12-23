@@ -35,7 +35,9 @@
     "confirm": "Mettre à jour le panneau",
     "noNotes": "Cette version n'a pas de notes.",
     "migrations": "Modifications des données",
-    "safety": "La base de données et la clé du panneau sont d'abord sauvegardées. Si la nouvelle version ne démarre pas, Swarm rétablit l'ancienne et les données sauvegardées sont restaurées."
+    "safety": "La base de données et la clé du panneau sont d'abord sauvegardées. Si la nouvelle version ne démarre pas, Swarm rétablit l'ancienne et les données sauvegardées sont restaurées.",
+    "nodes_one": "Votre nœud suit de lui-même une fois cette version installée pour de bon.",
+    "nodes_other": "Vos {{count}} nœuds suivent d'eux-mêmes, l'un après l'autre, une fois cette version installée pour de bon."
   },
   "rollback": {
     "open": "Revenir à {{version}}",
@@ -44,7 +46,14 @@
     "title": "Revenir à la version {{version}}",
     "description": "Le panneau redémarre sur la version précédente. Vos données restent telles quelles et vos services continuent de fonctionner.",
     "descriptionData": "Ceci restaure aussi les données sauvegardées le {{at}} : les modifications faites depuis dans le panneau sont perdues. Vos services continuent de fonctionner.",
-    "confirm": "Revenir en arrière"
+    "confirm": "Revenir en arrière",
+    "nodes_one": "Votre nœud garde la version qu'il a. Ramenez-le aussi en arrière dans Réglages, Nœuds.",
+    "nodes_other": "Vos {{count}} nœuds gardent la version qu'ils ont. Ramenez-les aussi en arrière dans Réglages, Nœuds.",
+    "node": {
+      "title": "Ramener {{node}} à la version {{version}}",
+      "description": "Le moteur de {{node}} redémarre sur la version précédente. Ce qui y est configuré reste tel quel et ses services continuent de fonctionner.",
+      "descriptionData": "Le moteur de {{node}} redémarre sur la version précédente, avec les données qu'il a sauvegardées le {{at}} : ce qui y a été modifié depuis est perdu. Ses services continuent de fonctionner."
+    }
   },
   "restart": {
     "title": "Mise à jour vers {{version}}",

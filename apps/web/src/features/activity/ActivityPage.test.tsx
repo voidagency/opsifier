@@ -35,8 +35,10 @@ describe("following a task", () => {
     });
     renderApp("/activity");
 
-    expect(await screen.findByText("Rolling out")).toBeTruthy();
-    expect(screen.getAllByRole("img", { name: "Running" }).length).toBeGreaterThan(0);
+    // The tape at the bottom of every page says it as well.
+    const main = within(await screen.findByRole("main"));
+    expect(await main.findByText("Rolling out")).toBeTruthy();
+    expect(main.getAllByRole("img", { name: "Running" }).length).toBeGreaterThan(0);
   });
 
   it("shows the result and the step it stopped at, in the row and in its dialog", async () => {

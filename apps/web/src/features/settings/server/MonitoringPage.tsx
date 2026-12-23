@@ -19,6 +19,8 @@ import {
   toast,
 } from "../../../ui";
 import { monitoringSettingsQuery } from "../../monitor/api";
+import { useServerNode } from "../../nodes/chosen";
+import { ServerScope } from "../../nodes/ServerScope";
 import { saveMonitoringSettings } from "./api";
 
 interface Values {
@@ -59,9 +61,19 @@ function fromSettings(data: MonitoringOverview): Values {
 
 /** How much history the panel keeps, and what keeping it costs. Bounded both ways. */
 export function MonitoringPage() {
+  const node = useServerNode();
+  return (
+    <>
+      <ServerScope className="px-4 pt-6 md:px-6 lg:px-8" />
+      <MonitoringSettings key={node} node={node} />
+    </>
+  );
+}
+
+function MonitoringSettings({ node }: { node: string | null }) {
   const { t, i18n } = useTranslation(["settings-monitoring", "common"]);
   const queryClient = useQueryClient();
-  const { data, isPending, isError, error, refetch } = useQuery(monitoringSettingsQuery);
+  const { data, isPending, isError, error, refetch } = useQuery(monitoringSettingsQuery(node));
   const form = useForm<Values>({
     t,
     initialValues: blank,
@@ -79,7 +91,7 @@ export function MonitoringPage() {
       return errors;
     },
     onSubmit: async (values) => {
-      await saveMonitoringSettings({
+      await saveMonitoringSettings(node, {
         metrics: {
           enabled: values.metricsEnabled,
           retention: Number(values.metricsRetention),
@@ -93,7 +105,7 @@ export function MonitoringPage() {
           maxSizeMb: Number(values.logsMaxSizeMb),
         },
       });
-      await queryClient.invalidateQueries({ queryKey: monitoringSettingsQuery.queryKey });
+      await queryClient.invalidateQueries({ queryKey: monitoringSettingsQuery(node).queryKey });
       toast.success(t("saved"));
     },
   });

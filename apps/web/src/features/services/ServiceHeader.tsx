@@ -3,6 +3,7 @@ import { Pencil } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Lamp, PageHeader, Pictogram, type PictogramName, Tooltip, WakeStrip } from "../../ui";
+import { NodeTag } from "../nodes/NodeTag";
 import { MetricsRow } from "../service-runtime/MetricsRow";
 import { RuntimeNotice, ServiceFlags } from "./ServiceNotice";
 import { ReplicaPips } from "./ServiceRow";
@@ -56,7 +57,7 @@ export interface ServiceHeaderProps {
 
 /** What a service is and how it is doing, before anyone reads a word: the frame of every service tab. */
 export function ServiceHeader({ project, service, detail, toolbar, tabs, onRename }: ServiceHeaderProps) {
-  const { t } = useTranslation(["services", "visual", "activity"]);
+  const { t } = useTranslation(["services", "visual", "activity", "nodes"]);
   const typeLabel = serviceTypeLabel(detail.type, t);
 
   return (
@@ -85,6 +86,7 @@ export function ServiceHeader({ project, service, detail, toolbar, tabs, onRenam
           <span className="text-sm font-medium text-ink">{serviceStateLabel(detail, t)}</span>
           <ReplicaPips {...detail.replicas} />
           <WakeStrip outcomes={detail.wake} label={t("rows.wakeLabel", { count: detail.wake.length })} />
+          <NodeTag node={detail.node} staleSince={detail.staleSince} />
           <ServiceFlags detail={detail} />
         </span>
       }

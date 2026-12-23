@@ -1,5 +1,5 @@
 import { deployActionType, type ServiceDetail } from "@opsifier/contract";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useNavigate, useParams } from "@tanstack/react-router";
 import { ExternalLink, MoreHorizontal, Play, Rocket, RotateCw, Square } from "lucide-react";
 import { useState } from "react";
@@ -25,17 +25,19 @@ import {
   useDocumentTitle,
   WakeStrip,
 } from "../../ui";
+import { NodeTag } from "../nodes/NodeTag";
 import { projectsKey } from "../projects/api";
 import { useOpenSite } from "../server-purpose/open-site";
 import { MetricsRow } from "../service-runtime/MetricsRow";
 import { ConsoleButton, LogsButton } from "../service-runtime/RuntimeButtons";
 import { useActionFollower } from "../services/ActionFollower";
-import { serviceKey, serviceQuery, servicesApi, useServiceParams } from "../services/api";
+import { serviceKey, servicesApi, useServiceParams } from "../services/api";
+import { useServiceDetail } from "../services/detail";
 import { NotesDialog } from "../services/NotesDialog";
 import { TabPictogram, tabLinkClass } from "../services/ServiceHeader";
 import { RuntimeNotice, ServiceFlags } from "../services/ServiceNotice";
 import { ReplicaPips } from "../services/ServiceRow";
-import { serviceState, serviceStateLabel } from "../services/serviceState";
+import { awayReason, serviceState, serviceStateLabel } from "../services/serviceState";
 import { composeTabs } from "./tabs";
 
 /** The project and stack the current route is about. */
@@ -68,12 +70,12 @@ function ComposeTabNav() {
 }
 
 function ComposeToolbar({ detail }: { detail: ServiceDetail }) {
-  const { t } = useTranslation(["compose", "services", "common"]);
+  const { t } = useTranslation(["compose", "services", "nodes", "common"]);
   const { project, service } = useComposeParams();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const follow = useActionFollower();
-  const openSite = useOpenSite();
+  const openSite = useOpenSite(detail.node ?? null);
   const openUrl = detail.primaryUrl;
   const [notesOpen, setNotesOpen] = useState(false);
   const [destroyOpen, setDestroyOpen] = useState(false);
@@ -111,7 +113,7 @@ function ComposeToolbar({ detail }: { detail: ServiceDetail }) {
     await navigate({ to: "/projects/$project", params: { project } });
   };
 
-  const busyReason = busy ? t("services:toolbar.busy") : undefined;
+  const busyReason = awayReason(detail, t) ?? (busy ? t("services:toolbar.busy") : undefined);
   const startStopReason = deployed ? busyReason : t("services:toolbar.notDeployed");
 
   return (
@@ -238,13 +240,9 @@ function ComposeToolbar({ detail }: { detail: ServiceDetail }) {
 
 /** The frame of every stack tab: what it is, how it is doing, its toolbar and its tabs. */
 export function ComposeLayout() {
-  const { t } = useTranslation(["compose", "services", "visual", "activity"]);
+  const { t } = useTranslation(["compose", "services", "visual", "activity", "nodes"]);
   const { project, service } = useServiceParams();
-  const {
-    data: detail,
-    error,
-    refetch,
-  } = useQuery({ ...serviceQuery(project, service), refetchInterval: 3000 });
+  const { detail, error, refetch } = useServiceDetail(project, service);
   useDocumentTitle(service);
 
   if (detail === undefined) {
@@ -279,6 +277,7 @@ export function ComposeLayout() {
               outcomes={detail.wake}
               label={t("services:rows.wakeLabel", { count: detail.wake.length })}
             />
+            <NodeTag node={detail.node} staleSince={detail.staleSince} />
             <ServiceFlags detail={detail} />
           </span>
         }

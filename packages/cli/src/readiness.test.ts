@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { MaintenanceReport } from "@opsifier/contract";
@@ -34,6 +34,27 @@ it("requires a session and preserves a non-passing readiness result in JSON", as
         nextAction: "provide_metadata",
       },
     });
+    const examples = join(import.meta.dirname, "../../../docs/examples/review");
+    for (const name of ["targets", "delivery", "queue"]) {
+      const file = join(examples, name + ".json");
+      const body = JSON.parse(await readFile(file, "utf8"));
+      const path = "/api/v1/maintenance/review";
+      expect((await panel.direct(key, "POST", path, body)).status).toBe(403);
+      const browser = await panel.session("POST", path, body);
+      expect(browser.status).toBe(200);
+      const review = await cli.run(["readiness", "review", file, "--json"]);
+      expect(review.code).toBe(0);
+      expect(jsonOf(review)).toEqual(browser.body);
+    }
+    const link = join(folder, "link.json");
+    const row = JSON.parse(await readFile(join(examples, "targets.json"), "utf8")).rows[0];
+    await writeFile(
+      link,
+      JSON.stringify({ row, confirm: "a".repeat(64), expiresAt: report.preview.projectCreatedAt }),
+    );
+    const command = ["readiness", "link", link, "--json"];
+    expect((await cli.run(command)).stderr).toContain("confirmation_required");
+    expect((await cli.run([...command, "--yes"])).stderr).toContain("stale_review");
     const preview = report.preview;
     expect(preview.blockers).toEqual(["metadata_unavailable"]);
     const dir = join(panel.context.dataDir, "maintenance");

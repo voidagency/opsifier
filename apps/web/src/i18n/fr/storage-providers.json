@@ -109,7 +109,7 @@
     "nameHint": "Son nom dans la liste des destinations."
   },
   "hints": {
-    "path": "Un chemin absolu sur ce serveur, utilisé uniquement pour les sauvegardes.",
+    "path": "Un dossier sous /var/lib/opsifier/backups sur ce serveur, réservé aux sauvegardes. Un autre disque peut y être monté.",
     "keepSecret": "Laisser vide pour garder la valeur actuelle.",
     "rootPath": "Où tout est rangé sur le serveur. Vide : le dossier d'arrivée de la connexion.",
     "tls": "Le FTP simple envoie le mot de passe en clair.",

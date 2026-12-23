@@ -219,6 +219,8 @@ const CLI_HINTS: Partial<Record<string, MessageKey>> = {
   not_configured: "hint.notConfigured",
   session_required: "hint.sessionRequired",
   not_a_box: "hint.notABox",
+  node_not_found: "hint.nodeNotFound",
+  node_unreachable: "hint.nodeUnreachable",
 };
 
 /**

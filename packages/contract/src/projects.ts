@@ -26,11 +26,22 @@ export const createProjectRequest = z.object({
 export type CreateProjectRequest = z.infer<typeof createProjectRequest>;
 
 /** One project and its services. Environment variables are fetched separately. */
+/** A project on its way from one server to another, by the names of their nodes, or `main`. */
+export const projectMoving = z.object({
+  from: z.string(),
+  to: z.string(),
+  /** The Action that moves it, whose log says where it is at. */
+  actionId: z.string().nullable(),
+});
+export type ProjectMoving = z.infer<typeof projectMoving>;
+
 export const projectSummary = z.object({
   name: z.string(),
   createdAt: z.iso.datetime(),
   /** Null on a project that stays, and from a panel older than ephemeral projects. */
   expiry: projectExpiry.nullable().default(null),
+  /** Set while its data goes to another server: nothing can be changed in it until it is there. */
+  moving: projectMoving.nullish(),
   services: z.array(serviceSummary),
 });
 export type ProjectSummary = z.infer<typeof projectSummary>;

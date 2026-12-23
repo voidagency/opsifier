@@ -53,6 +53,9 @@ export const customDomainPath = z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{
 
 export const deletedCustomDomain = z.object({ id: z.string() });
 
+/** The node it is served by. Null or left out for the panel's own server. */
+const servedBy = z.string().nullable().optional();
+
 /** One row of the Domains page: a service's domain, or a custom destination. */
 export const overviewDomain = z.discriminatedUnion("destination", [
   domainEntry.extend({
@@ -60,6 +63,7 @@ export const overviewDomain = z.discriminatedUnion("destination", [
     projectName: z.string(),
     serviceName: z.string(),
     tls: domainTlsState,
+    node: servedBy,
   }),
   z.object({
     destination: z.literal("custom"),
@@ -74,6 +78,7 @@ export const overviewDomain = z.discriminatedUnion("destination", [
     wildcard: z.boolean(),
     middlewares: z.array(z.string()),
     tls: domainTlsState,
+    node: servedBy,
   }),
 ]);
 export type OverviewDomain = z.infer<typeof overviewDomain>;
@@ -81,8 +86,20 @@ export type OverviewDomain = z.infer<typeof overviewDomain>;
 /** GET /api/v1/domains */
 export const domainsOverview = z.object({
   domains: z.array(overviewDomain),
-  /** Where DNS records should point. Null when the server's address is unknown. */
+  /** Where the DNS records of the panel's own server should point. Null when its address is unknown. */
   serverIp: z.string().nullable(),
+  /** The nodes the list covers. Left out when the caller has a part in none. */
+  nodes: z
+    .array(
+      z.object({
+        name: z.string(),
+        /** Where the DNS records of its domains should point. */
+        serverIp: z.string().nullable(),
+        /** False when it could not be asked, and its domains are missing from the list. */
+        available: z.boolean(),
+      }),
+    )
+    .optional(),
   /** The projects whose domains the caller may change. Null means all of them. */
   managedProjects: z.array(z.string()).nullable().default(null),
 });

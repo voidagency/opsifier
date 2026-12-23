@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { action, actionStatus, resourceName, wholeNumber } from "./common";
+import { nodeChoice } from "./panel-nodes";
 
 /** How an Action came to be started. A deployment trigger and a push webhook are told apart. */
 export const actionOrigin = z.enum(["session", "api_key", "trigger", "webhook", "system"]);
@@ -15,6 +16,8 @@ export const actionEntry = action.extend({
   origin: actionOrigin.default("system"),
   /** What the origin leaves out: an API key's name, the commit a push announced. */
   originDetail: z.string().nullable().default(null),
+  /** The node it ran on. Null for the panel's own server, left out by a panel older than nodes. */
+  node: z.string().nullable().optional(),
 });
 export type ActionEntry = z.infer<typeof actionEntry>;
 
@@ -32,6 +35,8 @@ export const listActionsQuery = z.object({
     .regex(/^[a-z0-9][a-z0-9._-]{0,63}$/, "Invalid type")
     .optional(),
   status: actionStatus.optional(),
+  /** Only what was done on this node, or on the panel's own server with `main`. */
+  node: nodeChoice,
 });
 export type ListActionsQuery = z.infer<typeof listActionsQuery>;
 

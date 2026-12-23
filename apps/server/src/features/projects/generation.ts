@@ -1,4 +1,5 @@
 import type { DbHandle } from "../../core/db";
+import { findNodeService } from "../nodes/directory";
 import { findService } from "../services/repo";
 import { findProject } from "./repo";
 
@@ -21,8 +22,10 @@ export function belongsToCurrent(db: DbHandle, record: Recorded): boolean {
     return true;
   }
   if (record.serviceName !== null) {
-    const service = findService(db, record.projectName, record.serviceName);
-    if (service !== undefined && service.createdAt.getTime() <= record.createdAt.getTime()) {
+    const createdAt =
+      findService(db, record.projectName, record.serviceName)?.createdAt.getTime() ??
+      Date.parse(findNodeService(db, record.projectName, record.serviceName)?.summary?.createdAt ?? "");
+    if (createdAt <= record.createdAt.getTime()) {
       return true;
     }
   }

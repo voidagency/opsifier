@@ -8,6 +8,7 @@ import {
   Outlet,
   type RouterHistory,
   redirect,
+  retainSearchParams,
 } from "@tanstack/react-router";
 import type { ComponentType } from "react";
 import { ActivityPage } from "../features/activity/ActivityPage";
@@ -28,6 +29,7 @@ import { ProjectPage } from "../features/projects/ProjectPage";
 import { ProjectSettingsPage } from "../features/projects/ProjectSettingsPage";
 import { SecurityPage } from "../features/security/SecurityPage";
 import { ServerPurposePage } from "../features/server-purpose/ServerPurposePage";
+import { ServersPage } from "../features/servers/ServersPage";
 import { serviceQuery } from "../features/services/api";
 import {
   CreateServicePage,
@@ -35,6 +37,7 @@ import {
   createServiceTabs,
 } from "../features/services/CreateServicePage";
 import { type CrumbControlProps, ProjectCrumb, ServiceCrumb } from "../features/services/Crumbs";
+import { ProjectFrame } from "../features/services/ProjectFrame";
 import { ServiceInitPage } from "../features/services/ServiceInitPage";
 import { ServiceLayout } from "../features/services/ServiceLayout";
 import { serviceTabs } from "../features/services/tabs";
@@ -81,6 +84,10 @@ function safeRedirectPath(value: unknown): string | undefined {
 }
 
 const rootRoute = createRootRouteWithContext<RouterContext>()({
+  // The server the pages show, on a panel that has several: every link keeps it.
+  validateSearch: (search: Record<string, unknown>): { server?: string } =>
+    typeof search.server === "string" ? { server: search.server } : {},
+  search: { middlewares: [retainSearchParams(["server"])] },
   component: Outlet,
 });
 
@@ -222,6 +229,13 @@ const monitorRoute = createRoute({
   component: MonitorPage,
 });
 
+const serversRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "servers",
+  staticData: { crumb: "nav.servers" },
+  component: ServersPage,
+});
+
 const securityRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "security",
@@ -299,7 +313,7 @@ const projectRoute = createRoute({
   path: "projects/$project",
   params: namedParams("project"),
   staticData: { crumbControl: ProjectCrumb, crumbParam: "project" },
-  component: Outlet,
+  component: ProjectFrame,
 });
 
 const projectIndexRoute = createRoute({
@@ -380,6 +394,7 @@ const routeTree = rootRoute.addChildren([
     userAuthenticationRoute,
     activityRoute,
     monitorRoute,
+    serversRoute,
     securityRoute,
     domainsRoute,
     createStudioRoutes(() => appRoute),

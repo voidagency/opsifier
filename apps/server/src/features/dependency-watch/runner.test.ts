@@ -26,7 +26,14 @@ describe("registry diagnostics", () => {
       const scan = () =>
         auditPair(
           { ...c.deps, tools },
-          { id: "check", log, signal: new AbortController().signal, phase: vi.fn(), handOver: vi.fn() },
+          {
+            id: "check",
+            log,
+            signal: new AbortController().signal,
+            phase: vi.fn(),
+            handOver: vi.fn(),
+            commit: vi.fn(),
+          },
           {
             root: { manager: "composer", directory: "." },
             manifest: "{}",

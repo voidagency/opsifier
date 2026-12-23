@@ -27,6 +27,8 @@ import {
   toast,
 } from "../../ui";
 import { useCurrentUser } from "../auth/session";
+import { isShown } from "../nodes/chosen";
+import { NodeField, onNode, useNodeForNew } from "../nodes/NodeField";
 import { projectQuery, projectsKey } from "../projects/api";
 import { servicePictogram } from "../services/serviceState";
 import { templatesApi } from "./api";
@@ -168,10 +170,13 @@ function ParamField({
 function ServiceFields({
   service,
   project,
+  node,
   form,
 }: {
   service: TemplateService;
   project: string;
+  /** Where the template goes: a database it uses has to be there already. */
+  node: string;
   form: ReturnType<typeof useForm<FormValues>>;
 }) {
   const { t } = useTranslation("templates");
@@ -179,7 +184,9 @@ function ServiceFields({
   const image = defaultImage(service);
   const existingChoices =
     service.kind === "database"
-      ? (data?.services ?? []).filter((candidate) => candidate.type === service.engine)
+      ? (data?.services ?? []).filter(
+          (candidate) => candidate.type === service.engine && isShown(node, candidate.node),
+        )
       : [];
   const usesExisting =
     service.kind === "database" && form.values[existingField(service.key)] !== NEW_DATABASE;
@@ -241,6 +248,7 @@ export function TemplateDialog({
   const language = i18n.language;
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const [node, setNode] = useNodeForNew(open);
 
   const form = useForm<FormValues>({
     t,
@@ -272,6 +280,7 @@ export function TemplateDialog({
         services,
         params,
         acknowledgeHostAccess: values.acknowledgeHostAccess === true,
+        ...onNode(node),
       });
       await queryClient.invalidateQueries({ queryKey: projectsKey });
       onOpenChange(false);
@@ -282,6 +291,16 @@ export function TemplateDialog({
       });
     },
   });
+
+  const chooseServer = (next: string) => {
+    setNode(next);
+    // A database picked on the server left behind can't be reached from the new one.
+    for (const service of template.services) {
+      if (service.kind === "database") {
+        form.set(existingField(service.key), NEW_DATABASE);
+      }
+    }
+  };
 
   const isAdmin = useCurrentUser()?.role === "admin";
   const hostAccess = requiresHostAccess(template);
@@ -328,8 +347,9 @@ export function TemplateDialog({
               )}
             </div>
           )}
+          <NodeField value={node} onChange={chooseServer} />
           {template.services.map((service) => (
-            <ServiceFields key={service.key} service={service} project={project} form={form} />
+            <ServiceFields key={service.key} service={service} project={project} node={node} form={form} />
           ))}
           {template.params.length > 0 && (
             <div className="grid gap-3 border-t pt-3">

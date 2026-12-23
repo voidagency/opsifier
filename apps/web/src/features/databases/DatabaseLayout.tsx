@@ -23,10 +23,12 @@ import {
 import { projectsKey } from "../projects/api";
 import { ConsoleButton, LogsButton } from "../service-runtime/RuntimeButtons";
 import { useActionFollower } from "../services/ActionFollower";
-import { serviceKey, serviceQuery, servicesApi } from "../services/api";
+import { serviceKey, servicesApi } from "../services/api";
+import { useServiceDetail } from "../services/detail";
 import { NotesDialog } from "../services/NotesDialog";
 import { RenameDialog } from "../services/RenameDialog";
 import { ServiceHeader, TabPictogram, tabLinkClass } from "../services/ServiceHeader";
+import { awayReason } from "../services/serviceState";
 import { databaseQuery } from "./api";
 import { databaseTabsFor } from "./tabs";
 
@@ -60,7 +62,7 @@ function DatabaseTabNav() {
 }
 
 function DatabaseToolbar({ detail }: { detail: ServiceDetail }) {
-  const { t } = useTranslation(["databases", "services", "common"]);
+  const { t } = useTranslation(["databases", "services", "nodes", "common"]);
   const { project, service } = useDatabaseParams();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -97,7 +99,7 @@ function DatabaseToolbar({ detail }: { detail: ServiceDetail }) {
     await navigate({ to: "/projects/$project", params: { project } });
   };
 
-  const busyReason = busy ? t("services:toolbar.busy") : undefined;
+  const busyReason = awayReason(detail, t) ?? (busy ? t("services:toolbar.busy") : undefined);
 
   return (
     <>
@@ -171,11 +173,7 @@ function DatabaseToolbar({ detail }: { detail: ServiceDetail }) {
 export function DatabaseLayout() {
   const { t } = useTranslation("databases");
   const { project, service } = useDatabaseParams();
-  const {
-    data: detail,
-    error,
-    refetch,
-  } = useQuery({ ...serviceQuery(project, service), refetchInterval: 3000 });
+  const { detail, error, refetch } = useServiceDetail(project, service);
   const [renaming, setRenaming] = useState(false);
   useDocumentTitle(service);
 

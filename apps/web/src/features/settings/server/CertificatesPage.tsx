@@ -21,7 +21,9 @@ import {
   toast,
   type VisualState,
 } from "../../../ui";
-import { certificatesApi, certificatesQuery } from "./api";
+import { keyOn, useServerNode } from "../../nodes/chosen";
+import { ServerScope } from "../../nodes/ServerScope";
+import { certificatesQuery, removeCertificate } from "./api";
 
 const certStates: Record<CertificateState, VisualState> = {
   valid: "running",
@@ -80,7 +82,8 @@ function CertificateRow({ certificate, onRemove }: { certificate: Certificate; o
 export function CertificatesPage() {
   const { t } = useTranslation(["settings-certificates", "common"]);
   const queryClient = useQueryClient();
-  const { data, isPending, isError, error, refetch } = useQuery(certificatesQuery);
+  const node = useServerNode();
+  const { data, isPending, isError, error, refetch } = useQuery(certificatesQuery(node));
   const [filter, setFilter] = useState<VisualState | null>(null);
   const [removing, setRemoving] = useState<Certificate | null>(null);
 
@@ -96,14 +99,15 @@ export function CertificatesPage() {
     if (removing === null) {
       return false;
     }
-    await certificatesApi.remove(removing.id, removing.domain);
-    await queryClient.invalidateQueries({ queryKey: ["certificates"] });
+    await removeCertificate(node, removing.id, removing.domain);
+    await queryClient.invalidateQueries({ queryKey: keyOn(node, ["certificates"]) });
     toast.success(t("removed"));
     return true;
   };
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5 px-4 py-6 md:px-6 lg:px-8">
+      <ServerScope />
       <div>
         <h2 className="text-md font-medium">{t("title")}</h2>
         <p className="mt-1 max-w-[60ch] text-sm text-muted">{t("description")}</p>

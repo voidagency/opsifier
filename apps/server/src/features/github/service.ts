@@ -8,6 +8,7 @@ import {
   type SaveGithubOauthAppRequest,
 } from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
+import type { DbHandle } from "../../core/db";
 import { AppError, badRequest, forbidden } from "../../core/errors";
 import { getSetting, putSetting } from "../system/repo";
 import {
@@ -52,7 +53,10 @@ interface PendingConnection {
 
 const pendingConnections = new Map<string, PendingConnection>();
 
-function readStored(deps: Pick<AppDeps, "db">): StoredToken | null {
+/** The panel's own database, or one change to it under way. */
+type Storing = Pick<AppDeps, "secrets" | "now"> & { db: DbHandle };
+
+function readStored(deps: { db: DbHandle }): StoredToken | null {
   return (getSetting(deps.db, TOKEN_KEY) as StoredToken | undefined) ?? null;
 }
 
@@ -60,9 +64,29 @@ export function isGithubConfigured(deps: Pick<AppDeps, "db">): boolean {
   return readStored(deps) !== null;
 }
 
-export function getGithubToken(deps: Pick<AppDeps, "db" | "secrets">): string | null {
+export function getGithubToken(deps: Pick<Storing, "db" | "secrets">): string | null {
   const stored = readStored(deps);
   return stored === null ? null : deps.secrets.unseal(stored.sealed, TOKEN_CONTEXT);
+}
+
+/** The token as a node of this panel is given it, in the clear. The app that granted it stays here. */
+export function shareGithubToken(
+  deps: Pick<AppDeps, "db" | "secrets">,
+): { token: string; login: string; method: "token" | "oauth" } | null {
+  const stored = readStored(deps);
+  const token = getGithubToken(deps);
+  return stored === null || token === null
+    ? null
+    : { token, login: stored.login, method: stored.method ?? "token" };
+}
+
+/** On a node: takes the token its panel uses, or lets go of the one it had. */
+export function receiveGithubToken(deps: Storing, shared: ReturnType<typeof shareGithubToken>): void {
+  if (shared === null) {
+    deleteSetting(deps.db, TOKEN_KEY);
+  } else if (getGithubToken(deps) !== shared.token || readStored(deps)?.login !== shared.login) {
+    storeToken(deps, shared.token, shared.login, shared.method);
+  }
 }
 
 function readOauthApp(deps: Pick<AppDeps, "db">): StoredOauthApp | null {
@@ -101,12 +125,7 @@ export async function saveGithubToken(
   return getGithubStatus(deps);
 }
 
-function storeToken(
-  deps: Pick<AppDeps, "db" | "secrets" | "now">,
-  token: string,
-  login: string,
-  method: "token" | "oauth",
-): void {
+function storeToken(deps: Storing, token: string, login: string, method: "token" | "oauth"): void {
   const updatedAt = new Date(deps.now());
   const stored: StoredToken = {
     sealed: deps.secrets.seal(token, TOKEN_CONTEXT),
@@ -223,17 +242,22 @@ export async function completeOauthConnection(
   return { ok: true };
 }
 
-export function requireGithubToken(deps: Pick<AppDeps, "db" | "secrets">): string {
+export function requireGithubToken(deps: Pick<AppDeps, "db" | "secrets" | "config">): string {
   const token = getGithubToken(deps);
   if (token === null) {
-    throw badRequest("github_token_missing", "Save a GitHub token in Settings first.");
+    throw deps.config.link === null
+      ? badRequest("github_token_missing", "Save a GitHub token in Settings first.")
+      : badRequest(
+          "github_not_given",
+          "This server was not given the panel's GitHub account. An administrator can give it under Settings, Nodes.",
+        );
   }
   return token;
 }
 
 /** What the panel's token may do for this service: read and manage the one repository it was granted. */
 export function requireTokenFor(
-  deps: Pick<AppDeps, "db" | "secrets">,
+  deps: Pick<AppDeps, "db" | "secrets" | "config">,
   source: { repository: string; tokenRepository: string | null },
 ): string {
   const token = requireGithubToken(deps);
@@ -263,7 +287,7 @@ function matches(name: string, query: string): boolean {
 }
 
 export async function searchRepositories(
-  deps: Pick<AppDeps, "db" | "secrets">,
+  deps: Pick<AppDeps, "db" | "secrets" | "config">,
   query: string,
 ): Promise<GithubRepositoryList> {
   const token = requireGithubToken(deps);
@@ -279,7 +303,7 @@ export async function searchRepositories(
 }
 
 export async function searchBranches(
-  deps: Pick<AppDeps, "db" | "secrets">,
+  deps: Pick<AppDeps, "db" | "secrets" | "config">,
   owner: string,
   repo: string,
   query: string,

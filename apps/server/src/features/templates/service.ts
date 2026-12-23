@@ -541,12 +541,15 @@ export async function listInstalls(deps: AppDeps, project: string): Promise<Temp
   };
 }
 
-function requireInstall(deps: Pick<AppDeps, "db">, project: string, id: string): InstallRow {
-  const row = deps.db
+export const findInstall = (deps: Pick<AppDeps, "db">, project: string, id: string): InstallRow | undefined =>
+  deps.db
     .select()
     .from(templateInstalls)
     .where(and(eq(templateInstalls.id, id), eq(templateInstalls.projectName, project)))
     .get();
+
+function requireInstall(deps: Pick<AppDeps, "db">, project: string, id: string): InstallRow {
+  const row = findInstall(deps, project, id);
   if (row === undefined) {
     throw notFound("This install does not exist.");
   }

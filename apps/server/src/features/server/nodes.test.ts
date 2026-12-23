@@ -46,7 +46,7 @@ const node = (overrides: Partial<NodeInfo>): NodeInfo => ({
 describe("the swarm's nodes", () => {
   it("shows the node the panel runs on, and the others the swarm has", async () => {
     context.docker.otherNodes = [
-      node({ id: "w1", hostname: "agadir", state: "down", availability: "drain" }),
+      node({ id: "w1", hostname: "a-worker", state: "down", availability: "drain" }),
     ];
 
     const answer = await nodes();
@@ -61,7 +61,7 @@ describe("the swarm's nodes", () => {
         address: "203.0.113.10",
       }),
       expect.objectContaining({
-        hostname: "agadir",
+        hostname: "a-worker",
         role: "worker",
         self: false,
         state: "down",

@@ -13,6 +13,7 @@ import { useTranslation } from "react-i18next";
 import { schemaErrors, useForm } from "../../lib/forms";
 import { Button, Dialog, Field, FormBanner, Input, Select, Switch, toast } from "../../ui";
 import { backupsApi, databasesQuery, destinationsQuery } from "./api";
+import { MissingHere } from "./MissingHere";
 
 export interface ConfigDialogProps {
   project: string;
@@ -229,21 +230,24 @@ export function ConfigDialog(props: ConfigDialogProps) {
             />
           </Field>
         )}
-        <Field
-          label={t("config.provider")}
-          hint={provider?.offHost === false ? t("config.providerLocalHint") : undefined}
-          error={form.errors.storageProviderId}
-        >
-          <Select
-            value={form.values.storageProviderId}
-            onValueChange={(value) => form.set("storageProviderId", value)}
-            options={(destinations?.options ?? []).map((option) => ({
-              value: option.id,
-              label: option.name,
-            }))}
-            placeholder={t("config.providerPlaceholder")}
-          />
-        </Field>
+        <div className="grid gap-1.5">
+          <Field
+            label={t("config.provider")}
+            hint={provider?.offHost === false ? t("config.providerLocalHint") : undefined}
+            error={form.errors.storageProviderId}
+          >
+            <Select
+              value={form.values.storageProviderId}
+              onValueChange={(value) => form.set("storageProviderId", value)}
+              options={(destinations?.options ?? []).map((option) => ({
+                value: option.id,
+                label: option.name,
+              }))}
+              placeholder={t("config.providerPlaceholder")}
+            />
+          </Field>
+          <MissingHere project={project} service={service} />
+        </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t("config.path")} hint={t("config.pathHint")} error={form.errors.path}>
             <Input {...form.field("path")} mono autoComplete="off" spellCheck={false} />

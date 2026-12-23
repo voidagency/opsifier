@@ -12,12 +12,24 @@ import {
 } from "../../ui";
 import { actionLabel } from "../activity/labels";
 
-type ServiceLike = Pick<ServiceSummary, "status" | "activeAction" | "replicas" | "runtimeUncertain">;
+type ServiceLike = Pick<
+  ServiceSummary,
+  "status" | "activeAction" | "replicas" | "runtimeUncertain" | "staleSince"
+>;
 
 /** Which state of the visual language a service is in. */
 export function serviceState(service: ServiceLike): VisualState {
   return stateFromService(service);
 }
+
+/** Why nothing can be asked of a service whose node can't be reached. Undefined while it can. */
+export const awayReason = (
+  service: Pick<ServiceSummary, "node" | "staleSince">,
+  t: TFunction,
+): string | undefined =>
+  service.staleSince == null
+    ? undefined
+    : t("away.title", { ns: "nodes", node: service.node ?? t("main", { ns: "nodes" }) });
 
 /** Where a state stands in reading order: problems first. Nothing at all comes last. */
 export function stateRank(state: VisualState | null): number {
@@ -66,6 +78,9 @@ export function serviceTypeLabel(type: string, t: TFunction): string {
 
 /** What a service's lamp says: its state's word, unless the status has a more exact one. */
 export function serviceStateLabel(service: ServiceLike, t: TFunction): string {
+  if (service.staleSince != null) {
+    return t("status.unreachable", { ns: "nodes" });
+  }
   if (service.activeAction !== null) {
     const { type } = service.activeAction;
     return t("activeAction", { ns: "services", label: actionLabel({ type, title: type }, t) });

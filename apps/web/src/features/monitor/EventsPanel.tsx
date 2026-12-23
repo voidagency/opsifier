@@ -22,6 +22,7 @@ import {
   TR,
   type VisualState,
 } from "../../ui";
+import { topicOn, useServerNode } from "../nodes/chosen";
 
 const MAX_ROWS = 300;
 
@@ -98,7 +99,7 @@ export function EventsPanel() {
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
 
-  useTopic<DockerEventFrame>(dockerEventsTopic, (payload) => {
+  useTopic<DockerEventFrame>(topicOn(useServerNode(), dockerEventsTopic), (payload) => {
     const parsed = dockerEventFrame.safeParse(payload);
     if (!parsed.success) {
       return;

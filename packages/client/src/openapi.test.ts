@@ -58,6 +58,12 @@ describe("what an operation is called", () => {
     }
   });
 
+  it("distinguishes a read-only batch from a confirmed profile change", () => {
+    expect(classifyOperation("POST", "/api/v1/maintenance/review")).toEqual({ kind: "read", risk: "medium" });
+    for (const path of ["/api/v1/maintenance/link", "/api/v1/maintenance/%6Cink/?mode=json"]) {
+      expect(classifyOperation("POST", path)).toEqual({ kind: "destructive", risk: "high" });
+    }
+  });
   it("is destructive for everything the server itself asks to confirm by name", () => {
     for (const [path, item] of Object.entries(document.paths)) {
       for (const [method, operation] of Object.entries(item)) {
@@ -90,6 +96,11 @@ describe("what an operation is called", () => {
     for (const path of [`${service}/environment/reveal`, `${service}/credentials/reveal`]) {
       expect(classifyOperation("POST", path), path).toEqual({ kind: "destructive", risk: "high" });
     }
+  });
+
+  it("is destructive for a project moved to another server, whose sites stop meanwhile, not for a file", () => {
+    expect(classifyOperation("POST", "/api/v1/projects/shop/move").kind).toBe("destructive");
+    expect(classifyOperation("POST", "/api/v1/ide/shop/dev/move").kind).toBe("change");
   });
 
   it("is destructive for a clone, which can replace files, and for commits that leave the server", () => {

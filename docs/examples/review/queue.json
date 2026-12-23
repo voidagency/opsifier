@@ -1,0 +1,31 @@
+{
+  "op": "queue",
+  "idlePasses": 0,
+  "lastFamily": null,
+  "rows": [
+    {
+      "ref": "case-1",
+      "trackerProject": "store",
+      "provider": "gitlab",
+      "repository": "examplelabs/shop",
+      "branch": "main",
+      "role": "staging",
+      "environment": "staging",
+      "service": "web",
+      "serviceId": "11111111-1111-4111-8111-111111111111",
+      "family": "release",
+      "priority": 1,
+      "since": "2026-01-01T00:00:00.000Z",
+      "rule": "stage",
+      "ruleVersion": "v1",
+      "revision": "r1",
+      "lastEvidence": null,
+      "due": null,
+      "blocker": "event",
+      "expectedEvent": "deploy.finished",
+      "mandate": "review-1",
+      "cursor": 0,
+      "attempts": 0
+    }
+  ]
+}

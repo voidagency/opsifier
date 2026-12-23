@@ -31,6 +31,7 @@ import {
 import { useCurrentUser } from "../../../auth/session";
 import { purposeQuery } from "../../../server-purpose/api";
 import { domainsQuery } from "../../api";
+import { useServiceNode } from "../../detail";
 import { basicAuthApi, basicAuthExceptionsQuery } from "./api";
 
 interface Values extends Record<string, unknown> {
@@ -197,7 +198,7 @@ export function ExceptionsSection({
   const { t } = useTranslation(["service-security", "common"]);
   const { data, isPending, isError, error, refetch } = useQuery(basicAuthExceptionsQuery(project, service));
   const domains = useQuery(domainsQuery(project, service));
-  const purpose = useQuery(purposeQuery);
+  const purpose = useQuery(purposeQuery(useServiceNode(project, service)));
   const admin = useCurrentUser()?.role === "admin";
   const [removing, setRemoving] = useState<BasicAuthException | null>(null);
 

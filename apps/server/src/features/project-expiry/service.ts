@@ -1,6 +1,8 @@
 import { EXPIRY_WARNING_HOURS, type ProjectSummary, type SetProjectExpiryRequest } from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
 import { AppError, conflict } from "../../core/errors";
+import type { ExpiryRemoval, ExpiryStep } from "../../core/link/protocol";
+import { removeFromNodes } from "../nodes/expiry";
 import { emitEvent } from "../notifications/service";
 import type { ProjectRow } from "../projects/repo";
 import { enqueueProjectDestroy, getProjectSummary } from "../projects/service";
@@ -28,6 +30,7 @@ const WAITING_CODES = new Set([
   "project_busy",
   "panel_updating",
   "panel_busy",
+  "project_moving",
 ]);
 
 export async function setProjectExpiry(
@@ -105,11 +108,39 @@ async function removeStep(deps: AppDeps, project: ProjectRow, expiresAt: Date): 
     );
   }
 
+  const removal = {
+    project: name,
+    since: project.createdAt.getTime(),
+    deleteVolumes: project.expiryDeletesVolumes,
+  };
+  const steps = [removeHoldings(deps, removal), ...(await removeFromNodes(deps, removal))];
+  const problems = steps.flatMap((step) => step.problems);
+  const destroying = activeProjectActions(deps.db, name, ["project.destroy"]).length > 0;
+  if (steps.every((step) => step.empty) && !destroying) {
+    try {
+      enqueueProjectDestroy(deps, name, name, undefined);
+    } catch (error) {
+      if (!waitsOnly(error)) {
+        problems.push(describe(error));
+      }
+    }
+  }
+  finishStep(deps, project, expiresAt, problems);
+}
+
+/**
+ * Goes as far as it can now with what this server holds of a project, and says what stands in the way.
+ * Services go first, then the volumes they kept.
+ */
+export function removeHoldings(deps: AppDeps, removal: ExpiryRemoval): ExpiryStep {
+  const { project: name, since, deleteVolumes } = removal;
   const problems: string[] = [];
-  const queued = activeProjectActions(deps.db, name, ["service.destroy", "volume.delete", "project.destroy"]);
-  const destroying = new Set(queued.filter((a) => a.type === "service.destroy").map((a) => a.serviceName));
+  const queued = activeProjectActions(deps.db, name, ["service.destroy", "volume.delete"]);
+  const underWay = (type: string) =>
+    new Set(queued.filter((action) => action.type === type).map((action) => action.serviceName));
 
   const services = listServiceRecords(deps.db, name);
+  const destroying = underWay("service.destroy");
   for (const record of services) {
     if (destroying.has(record.name)) {
       continue;
@@ -122,40 +153,30 @@ async function removeStep(deps: AppDeps, project: ProjectRow, expiresAt: Date): 
       }
     }
   }
-
-  if (services.length === 0 && project.expiryDeletesVolumes) {
-    const deleting = new Set(queued.filter((a) => a.type === "volume.delete").map((a) => a.serviceName));
-    // Only what this project kept: a project made later under the same name is not the one they were about.
-    const volumes = listRetainedVolumes(deps.db).filter(
-      (volume) => volume.projectName === name && volume.retainedAt.getTime() >= project.createdAt.getTime(),
-    );
-    for (const volume of volumes) {
-      if (deleting.has(volume.serviceName)) {
-        continue;
-      }
-      try {
-        enqueueRetainedVolumeDeletion(deps, volume.name, volume.name, undefined);
-      } catch (error) {
-        if (!waitsOnly(error)) {
-          problems.push(`${volume.name}: ${describe(error)}`);
-        }
-      }
-    }
-    if (volumes.length > 0) {
-      return finishStep(deps, project, expiresAt, problems);
-    }
+  if (services.length > 0) {
+    return { problems, empty: false };
   }
 
-  if (services.length === 0 && !queued.some((a) => a.type !== "service.destroy")) {
+  // Only what this project kept: a project made later under the same name is not the one they were about.
+  const volumes = deleteVolumes
+    ? listRetainedVolumes(deps.db).filter(
+        (volume) => volume.projectName === name && volume.retainedAt.getTime() >= since,
+      )
+    : [];
+  const deleting = underWay("volume.delete");
+  for (const volume of volumes) {
+    if (deleting.has(volume.serviceName)) {
+      continue;
+    }
     try {
-      enqueueProjectDestroy(deps, name, name, undefined);
+      enqueueRetainedVolumeDeletion(deps, volume.name, volume.name, undefined);
     } catch (error) {
       if (!waitsOnly(error)) {
-        problems.push(describe(error));
+        problems.push(`${volume.name}: ${describe(error)}`);
       }
     }
   }
-  finishStep(deps, project, expiresAt, problems);
+  return { problems, empty: volumes.length === 0 && deleting.size === 0 };
 }
 
 function finishStep(deps: AppDeps, project: ProjectRow, expiresAt: Date, problems: string[]): void {

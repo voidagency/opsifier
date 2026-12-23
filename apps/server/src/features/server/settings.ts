@@ -50,7 +50,8 @@ export function panelHosts(deps: AppDeps): string[] {
  * one that needs a certificate of its own: Traefik would ask for a single certificate covering both.
  */
 export async function writePanelRoutes(deps: AppDeps): Promise<void> {
-  const hosts = panelHosts(deps);
+  // A node has no interface to open: people reach it through its panel.
+  const hosts = deps.config.link === null ? panelHosts(deps) : [];
   const address = registeredDomain(deps.db);
   const underAddress = (host: string) => address !== null && isCoveredByWildcard(host, address);
   await deps.proxy.writeBase({

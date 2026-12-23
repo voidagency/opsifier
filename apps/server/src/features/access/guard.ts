@@ -6,6 +6,7 @@ import type { AppDeps, AppEnv } from "../../core/context";
 import type { DbHandle } from "../../core/db";
 import type { TaskAccess } from "../../core/docker";
 import { AppError, forbidden, notFound } from "../../core/errors";
+import { cameOverLink } from "../../core/link";
 import { PROXY_PAGES_PREFIX } from "../../core/proxy";
 import type { TopicGuard } from "../../core/realtime";
 import { findAction } from "../actions/repo";
@@ -141,12 +142,16 @@ export function requireHostAccessForTask(access: Access, task: TaskAccess, ownFi
   refuseUnlessHost(access, taskReachesServer(task, ownFiles), SERVICE_REACHES_SERVER);
 }
 
-/** A project's variables go to each of its services, so one service reaching the server is enough. */
+/**
+ * A project's variables go to each of its services, so one service reaching the server is enough, and so
+ * is one that reaches the node it runs on.
+ */
 export function requireHostAccessForProject(
   access: Access,
   records: ReadonlyArray<Pick<ServiceRecord, "spec">>,
+  reachesNode: boolean,
 ): void {
-  refuseUnlessHost(access, records.some(reachesServer), PROJECT_REACHES_SERVER);
+  refuseUnlessHost(access, reachesNode || records.some(reachesServer), PROJECT_REACHES_SERVER);
 }
 
 function assertWriteAllowed(access: Access, method: string): void {
@@ -281,6 +286,8 @@ export function strictTransport(deps: AppDeps): MiddlewareHandler<AppEnv> {
 export function guardPanelHost(deps: AppDeps): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     if (
+      // What a panel passes on to this node names that panel, which has checked it already.
+      cameOverLink(c) ||
       c.req.path.startsWith(PROXY_PAGES_PREFIX) ||
       isLoopback(peerOf(c)) ||
       isPanelHostAllowed(deps, c.req.header("host"))
@@ -347,9 +354,9 @@ export function createTopicGuard(deps: Pick<AppDeps, "db">): TopicGuard {
       if (user.role === "admin") {
         return true;
       }
-      const entry = payload as Pick<ActionShape, "projectName" | "actorEmail">;
+      const entry = payload as ActionShape;
       return entry.projectName === null
-        ? entry.actorEmail === user.email
+        ? entry.node == null && entry.actorEmail === user.email
         : roleFor(user, entry.projectName) !== null;
     },
   };

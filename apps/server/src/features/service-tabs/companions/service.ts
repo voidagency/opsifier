@@ -233,6 +233,27 @@ async function runEnable(
   ctx.log(`${tool} is available at https://${stored.host}/`);
 }
 
+/** Writes the routes of every web tool again. One that can't be written says so and the others carry on. */
+export async function rewriteCompanionRoutes(deps: AppDeps): Promise<void> {
+  for (const service of listServiceRecords(deps.db)) {
+    if (!isDatabaseRecord(service)) {
+      continue;
+    }
+    const target = { projectName: service.projectName, serviceName: service.name };
+    for (const [tool, stored] of Object.entries(service.spec.database.companions)) {
+      if (stored === undefined) {
+        continue;
+      }
+      try {
+        const compiled = compileFor(deps, target, service, tool as CompanionTool, stored);
+        await deps.proxy.writeService(target.projectName, compiled.routeName, compiled.proxyConfig);
+      } catch (error) {
+        deps.logger.warn({ err: error, target, tool }, "Could not rewrite the routes of a web tool");
+      }
+    }
+  }
+}
+
 /** Moves web tools with the server's address, so a released name does not take them down with it. */
 export async function rehostCompanions(deps: AppDeps, fromSuffix: string, toSuffix: string): Promise<void> {
   for (const service of listServiceRecords(deps.db)) {

@@ -1,13 +1,13 @@
 import type { MetricsPoint, SystemMetrics } from "@opsifier/contract";
 import { useQuery } from "@tanstack/react-query";
-import { Settings2 } from "lucide-react";
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatBytes, formatDateTime } from "../../lib/format";
-import { Button, Gauge, Lamp, Pictogram, type PictogramName, Skeleton, Tooltip } from "../../ui";
+import { Gauge, Lamp, Pictogram, type PictogramName, Skeleton } from "../../ui";
 import { useCurrentUser } from "../auth/session";
+import { useServerNode } from "../nodes/chosen";
+import { NodeTag } from "../nodes/NodeTag";
 import { systemHistoryQuery, systemMetricsQuery } from "./api";
-import { MetricsSettingsDialog } from "./MetricsSettingsDialog";
+import { MetricsSettingsButton } from "./MetricsSettingsDialog";
 import { refreshInterval, useMetricsPreferences } from "./preferences";
 import { TrendLine, type TrendPoint } from "./TrendLine";
 
@@ -194,15 +194,16 @@ export function SystemGauges() {
 function Gauges() {
   const { t, i18n } = useTranslation("monitor");
   const [preferences] = useMetricsPreferences();
-  const [configuring, setConfiguring] = useState(false);
-  const current = useQuery(systemMetricsQuery(refreshInterval(preferences.refresh)));
-  const history = useQuery(systemHistoryQuery(preferences.range, preferences.step));
+  const node = useServerNode();
+  const current = useQuery(systemMetricsQuery(node, refreshInterval(preferences.refresh)));
+  const history = useQuery(systemHistoryQuery(node, preferences.range, preferences.step));
 
   return (
     <section aria-label={t("gauges.label")} className="border-y">
       <div className="flex items-center justify-between border-b px-4 py-2">
         <div className="flex items-center gap-2">
           <h2 className="eyebrow">{t("gauges.title")}</h2>
+          <NodeTag node={node} />
           {current.data !== undefined && !current.data.docker.available && (
             <Lamp
               state="failed"
@@ -223,16 +224,7 @@ function Gauges() {
             </span>
           )}
         </div>
-        <Tooltip content={t("settings.open")}>
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label={t("settings.open")}
-            onClick={() => setConfiguring(true)}
-          >
-            <Settings2 aria-hidden="true" className="size-4" />
-          </Button>
-        </Tooltip>
+        <MetricsSettingsButton />
       </div>
       {current.isPending ? (
         <div className="grid gap-4 p-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -249,7 +241,6 @@ function Gauges() {
           <Readings current={current.data} history={history.data?.points ?? []} />
         </div>
       )}
-      <MetricsSettingsDialog open={configuring} onOpenChange={setConfiguring} />
     </section>
   );
 }

@@ -591,13 +591,15 @@ export async function deliverToChannel(
 
 const BACKUP_TYPES: ReadonlySet<string> = new Set(Object.values(backupActionTypes));
 
-function describeAction(row: ActionRow): PanelEvent | null {
+export function describeAction(row: ActionRow): PanelEvent | null {
   const succeeded = row.status === "succeeded";
   if (row.status === "cancelled") {
     return null;
   }
   const ended = succeeded ? "succeeded" : row.status === "uncertain" ? "may not have finished" : "failed";
   const where = row.serviceName === null ? (row.projectName ?? "") : `${row.projectName}/${row.serviceName}`;
+  // A service names one place already. What a server does for itself has to say which server.
+  const server = row.node === null || row.serviceName !== null ? "" : ` on ${row.node}`;
   if (isDeploymentAction(row.type)) {
     return {
       id: `action:${row.id}`,
@@ -610,7 +612,7 @@ function describeAction(row: ActionRow): PanelEvent | null {
     return {
       id: `action:${row.id}`,
       name: "backup",
-      title: `${row.title} ${ended}`,
+      title: `${row.title}${server} ${ended}`,
       body: succeeded ? "" : (row.error ?? ""),
     };
   }
@@ -618,7 +620,7 @@ function describeAction(row: ActionRow): PanelEvent | null {
     return {
       id: `action:${row.id}`,
       name: "dockerCleanup",
-      title: `${row.title} ${succeeded ? "finished" : ended}`,
+      title: `${row.title}${server} ${succeeded ? "finished" : ended}`,
       body: succeeded ? "" : (row.error ?? ""),
     };
   }
@@ -679,12 +681,18 @@ async function checkForUpdate(deps: AppDeps): Promise<void> {
 }
 
 export function startNotifications(deps: AppDeps): void {
-  const unsubscribe = deps.actions.onFinished((row) => {
+  const tell = (row: ActionRow) => {
     const event = describeAction(row);
     if (event !== null) {
       emitEvent(deps, event);
     }
-  });
+  };
+  const listening = [deps.actions.onFinished(tell), deps.actions.onMirroredFinished(tell)];
+  const unsubscribe = () => {
+    for (const stop of listening) {
+      stop();
+    }
+  };
   const timer = setInterval(() => {
     void checkDiskThresholds(deps).catch((error: unknown) => {
       deps.logger.warn({ err: error }, "Could not check disk usage");

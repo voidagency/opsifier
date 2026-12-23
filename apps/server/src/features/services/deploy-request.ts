@@ -6,6 +6,15 @@ export interface DeployRequest {
   force?: boolean;
   /** Build exactly this commit, instead of what the source's ref points at. */
   commit?: string;
+  /** Run exactly this image of a registry, instead of what the saved name means by now. */
+  exactly?: ExactImage;
+}
+
+/** An image that ran, on this server or another: the name it was asked for under, and what that was. */
+export interface ExactImage {
+  image: string;
+  /** `repository@sha256:…` */
+  digest: string;
 }
 
 type RequestedRun = ActionRun & { request: DeployRequest };

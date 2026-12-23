@@ -46,7 +46,7 @@ import { checkAnswering } from "./availability";
 import { type CompiledService, qualifiedName } from "./compile";
 import type { MountFile } from "./compile/mounts";
 import { builtImageName, heldImageName } from "./compile/names";
-import { type DeployRequest, deployRun, joinDeployRun } from "./deploy-request";
+import { type DeployRequest, deployRun, type ExactImage, joinDeployRun } from "./deploy-request";
 import { assertDeploySpace, buildDiskNeed, imageDiskNeed } from "./disk-check";
 import { assertImageAllowed } from "./foreign-images";
 import { firstPortInUse, PortInUseError } from "./host-ports";
@@ -455,6 +455,30 @@ function requestedRefOf(source: StoredSource, commit: string | undefined): strin
   return source.type === "git" || source.type === "github" ? (commit ?? source.ref) : null;
 }
 
+/**
+ * Pulls an image with the service's credentials: the one its saved name means now, or exactly one that is
+ * known already. That one keeps the name it was deployed under, and is run by what it is.
+ */
+export async function pullExactly(
+  deps: AppDeps,
+  source: Extract<StoredSource, { type: "image" }>,
+  exactly: ExactImage | undefined,
+  ctx: Pick<ActionContext, "log" | "signal">,
+): Promise<{ identity: ImageIdentity; pinned: string }> {
+  const asked = exactly?.digest ?? source.image;
+  ctx.log(`Pulling image ${asked}`);
+  await deps.docker.pullImage(asked, {
+    registryAuth: registryAuthFor(deps, source),
+    signal: ctx.signal,
+    onProgress: logPullProgress(ctx),
+  });
+  const found = await resolveImage(deps, asked, { fromRegistry: true });
+  return {
+    identity: exactly === undefined ? found : { ...found, ref: exactly.image },
+    pinned: pinnedReference(found),
+  };
+}
+
 /** Pull or build, roll out, and only then report success: after the new tasks have proved they stay up. */
 export async function runDeploy(
   deps: AppDeps,
@@ -500,15 +524,10 @@ export async function runDeploy(
   const registryAuth = registryAuthFor(deps, plan.source);
   let builtCommit: string | null = null;
   let identity: ImageIdentity;
+  let pinned: string;
   if (plan.source.type === "image") {
     ctx.phase("pull");
-    ctx.log(`Pulling image ${plan.source.image}`);
-    await deps.docker.pullImage(plan.source.image, {
-      registryAuth,
-      signal: ctx.signal,
-      onProgress: logPullProgress(ctx),
-    });
-    identity = await resolveImage(deps, plan.source.image, { fromRegistry: true });
+    ({ identity, pinned } = await pullExactly(deps, plan.source, options.exactly, ctx));
   } else {
     ctx.phase("build");
     const built = await buildServiceImage(deps, target, record, ctx, {
@@ -518,10 +537,11 @@ export async function runDeploy(
     plan = planDeployment(deps, target, record, forceUpdate, built.gitSha);
     builtCommit = built.gitSha;
     identity = await resolveImage(deps, built.image, { fromRegistry: false });
+    pinned = pinnedReference(identity);
   }
 
   // From here on the deployment deals in this answer, whatever a tag comes to mean in the meantime.
-  const swarmSpec = withImage(plan.swarmSpec, pinnedReference(identity));
+  const swarmSpec = withImage(plan.swarmSpec, pinned);
   ctx.log(`${identity.ref} is ${identity.digest ?? identity.id}`);
   if (identity.revision !== null) {
     ctx.log(`OCI revision ${identity.revision}`);
@@ -593,7 +613,7 @@ async function logDatabaseAvailability(
   }
 }
 
-async function runStop(deps: AppDeps, target: ServiceTarget, ctx: ActionContext): Promise<void> {
+export async function runStop(deps: AppDeps, target: ServiceTarget, ctx: ActionContext): Promise<void> {
   const name = qualifiedName(target.projectName, target.serviceName);
   const swarm = await requireSwarmService(deps, target);
 
@@ -622,17 +642,12 @@ export async function pullPinned(
   ctx: ActionContext,
   source: Extract<StoredSource, { type: "image" }>,
   swarmSpec: SwarmServiceSpec,
+  exactly?: ExactImage,
 ): Promise<SwarmServiceSpec> {
   assertImageAllowed(source.image, target.projectName);
-  ctx.log(`Pulling image ${source.image}`);
-  await deps.docker.pullImage(source.image, {
-    registryAuth: registryAuthFor(deps, source),
-    signal: ctx.signal,
-    onProgress: logPullProgress(ctx),
-  });
-  const identity = await resolveImage(deps, source.image, { fromRegistry: true });
+  const { identity, pinned } = await pullExactly(deps, source, exactly, ctx);
   ctx.log(`${identity.ref} is ${identity.digest ?? identity.id}`);
-  return withImage(swarmSpec, pinnedReference(identity));
+  return withImage(swarmSpec, pinned);
 }
 
 /**
@@ -651,7 +666,7 @@ function assertRunningImageAllowed(target: ServiceTarget, spec: SwarmServiceSpec
   }
 }
 
-async function runStart(deps: AppDeps, target: ServiceTarget, ctx: ActionContext): Promise<void> {
+export async function runStart(deps: AppDeps, target: ServiceTarget, ctx: ActionContext): Promise<void> {
   const record = requireService(deps, target);
   const name = qualifiedName(target.projectName, target.serviceName);
   const existing = await inspectOwnedService(deps, target);
@@ -803,6 +818,14 @@ async function removeBuiltImages(
   }
 }
 
+export interface RemovalOptions {
+  /**
+   * The service goes on, on another server: what GitHub tells it of a push stays in place, and this
+   * takes its routes away by itself, since this server may have to pass its visitors on.
+   */
+  leaving?: { removeRoutes: () => Promise<void> };
+}
+
 /**
  * Removes a service from Docker, the proxy and the database, with the files that only made sense for
  * it. Named volumes and backups stay: deleting those is always a separate decision.
@@ -811,10 +834,11 @@ export async function removeServiceEverywhere(
   deps: AppDeps,
   target: ServiceTarget,
   log: (line: string) => void,
+  { leaving }: RemovalOptions = {},
 ): Promise<void> {
   const record = findService(deps.db, target.projectName, target.serviceName);
   const source = record?.spec.source;
-  if (source?.type === "github" && source.webhookId !== null) {
+  if (leaving === undefined && source?.type === "github" && source.webhookId !== null) {
     await deleteRepositoryHook(deps, source.repository, source.webhookId);
   }
   if (record?.spec.compose != null) {
@@ -823,7 +847,7 @@ export async function removeServiceEverywhere(
     await removeOwnedService(deps, target, log);
   }
   log("Removing the routes");
-  await deps.proxy.removeService(target.projectName, target.serviceName);
+  await (leaving?.removeRoutes() ?? deps.proxy.removeService(target.projectName, target.serviceName));
   if (record !== undefined && isDatabaseRecord(record)) {
     await removeAllCompanions(deps, target, record, log);
   }

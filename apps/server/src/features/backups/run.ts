@@ -50,7 +50,7 @@ const PROGRESS_INTERVAL_MS = 10_000;
 /** Beyond the estimate below, room for the file system's own overhead. */
 export const SPACE_MARGIN_BYTES = 128 * 1024 * 1024;
 /** Dumps compress well, so half the size of the data is enough to start. A full disk is caught anyway. */
-const SPACE_RATIO = 0.5;
+export const SPACE_RATIO = 0.5;
 
 export const MANIFEST_SUFFIX = ".manifest.json";
 export const manifestPathOf = (remotePath: string): string => `${remotePath}${MANIFEST_SUFFIX}`;
@@ -310,6 +310,24 @@ export function assertDisk(needed: number, free: number): void {
   }
 }
 
+async function readSize(
+  deps: AppDeps,
+  target: ServiceTarget,
+  plan: ExecPlan,
+  credentials: EngineCredentials,
+  signal: AbortSignal,
+): Promise<number> {
+  const lines = await queryEngine(
+    deps,
+    serviceNameOf(target),
+    plan,
+    "Could not read the size of the database",
+    secretsOf(credentials),
+    signal,
+  );
+  return Number(lines.find((line) => /^\d+$/.test(line)) ?? 0);
+}
+
 async function checkSpaceForDump(
   deps: AppDeps,
   target: ServiceTarget,
@@ -320,15 +338,7 @@ async function checkSpaceForDump(
   if (plan === null) {
     return;
   }
-  const lines = await queryEngine(
-    deps,
-    serviceNameOf(target),
-    plan,
-    "Could not read the size of the database",
-    secretsOf(credentials),
-    ctx.signal,
-  );
-  const estimate = Number(lines.find((line) => /^\d+$/.test(line)) ?? 0);
+  const estimate = await readSize(deps, target, plan, credentials, ctx.signal);
   const free = await freeBytes(deps.config.dataDir);
   ctx.log(`Data to export: about ${humanSize(estimate)}. Free disk space: ${humanSize(free)}`);
   assertDisk(estimate * SPACE_RATIO + SPACE_MARGIN_BYTES, free);
@@ -437,6 +447,19 @@ export async function exportInstanceToFile(
     throw new Error(detail === undefined ? reason : `${reason} ${detail}`);
   });
   return { file, bytes: dumped.sizeBytes };
+}
+
+/** How much a running database holds, as its engine counts it. Null for an engine that has no export. */
+export async function instanceBytes(
+  deps: AppDeps,
+  target: ServiceTarget,
+  signal: AbortSignal,
+): Promise<number | null> {
+  const record = requireDatabase(deps, target);
+  const ops = backupOpsFor(record.spec.database.engine);
+  const credentials = credentialsOf(deps, record);
+  const plan = ops === null ? null : (serverExportOps(ops, "instance").sizeBytes?.(credentials) ?? null);
+  return plan === null ? null : readSize(deps, target, plan, credentials, signal);
 }
 
 /** The words for a scope, as an Action's log says it. */

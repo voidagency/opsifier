@@ -4,6 +4,8 @@ import { and, desc, eq, gt, inArray, isNull, lte, ne, or, sql } from "drizzle-or
 import { nanoid } from "nanoid";
 import { type Db, type DbHandle, isStorageFailure } from "../db";
 import { apiTokens, sessions, users } from "../db/schema";
+import { unauthorized } from "../errors";
+import type { LinkActor } from "../link";
 
 const SESSION_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const API_TOKEN_PREFIX = "opsifier_";
@@ -30,7 +32,13 @@ export const holdsHostAdmin = (user: Pick<UserRow, "isOwner" | "hostAdmin">): bo
   user.isOwner || user.hostAdmin;
 
 export type Principal =
-  | { kind: "session"; sessionId: string; user: UserRow }
+  | {
+      kind: "session";
+      sessionId: string;
+      user: UserRow;
+      /** On a node: its panel asked this person who they are for this very request. */
+      proved?: boolean;
+    }
   | {
       kind: "token";
       tokenId: string;
@@ -317,6 +325,54 @@ export function findTokenPrincipal(db: Db, token: string, now: number): Principa
     level: row.token.level,
     projects: row.token.projects ?? null,
   };
+}
+
+/** On a panel: whom it says a request is for, when it passes one on to a node. */
+export function toLinkActor(principal: Principal | null): LinkActor {
+  if (principal === null) {
+    return { kind: "none" };
+  }
+  return principal.kind === "session"
+    ? { kind: "session", user: principal.user.id, session: principal.sessionId, proved: principal.proved }
+    : {
+        kind: "token",
+        user: principal.user.id,
+        token: principal.tokenId,
+        name: principal.tokenName,
+        level: principal.level,
+        projects: principal.projects,
+      };
+}
+
+/**
+ * On a node, the account the panel says it is asking for, as this engine knows it. The panel already
+ * checked its credential; what it may do here is worked out again from the copy of its rights.
+ */
+export function findLinkPrincipal(db: DbHandle, actor: LinkActor | null): Principal | null {
+  if (actor === null) {
+    throw unauthorized("unknown_actor", "This request does not say whom it is for.");
+  }
+  if (actor.kind === "panel" || actor.kind === "none") {
+    return null;
+  }
+  const user = db
+    .select()
+    .from(users)
+    .where(and(eq(users.id, actor.user), isNull(users.deactivatedAt)))
+    .get();
+  if (user === undefined) {
+    throw unauthorized("unknown_actor", "This server does not know the account behind this request.");
+  }
+  return actor.kind === "session"
+    ? { kind: "session", sessionId: actor.session, user, proved: actor.proved === true }
+    : {
+        kind: "token",
+        tokenId: actor.token,
+        tokenName: actor.name,
+        user,
+        level: actor.level,
+        projects: actor.projects,
+      };
 }
 
 export function revokeApiToken(db: DbHandle, tokenId: string): void {

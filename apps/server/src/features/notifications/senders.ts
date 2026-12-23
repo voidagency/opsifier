@@ -141,15 +141,21 @@ export async function sendDiscord(
   message: OutgoingMessage,
   options: SenderOptions,
 ): Promise<string> {
-  return postOk(webhookUrl, JSON.stringify({ content: plainText(message).slice(0, 1900) }), {}, options);
+  // What a program printed may well hold `@everyone`. It is quoted here, and calls nobody.
+  const body = { content: plainText(message).slice(0, 1900), allowed_mentions: { parse: [] } };
+  return postOk(webhookUrl, JSON.stringify(body), {}, options);
 }
+
+/** The three characters Slack asks to have escaped: they are what makes a mention or a named link. */
+const forSlack = (text: string) =>
+  text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 export async function sendSlack(
   webhookUrl: string,
   message: OutgoingMessage,
   options: SenderOptions,
 ): Promise<string> {
-  return postOk(webhookUrl, JSON.stringify({ text: plainText(message) }), {}, options);
+  return postOk(webhookUrl, JSON.stringify({ text: forSlack(plainText(message)) }), {}, options);
 }
 
 export async function sendTelegram(
@@ -232,7 +238,7 @@ function smtpEncode(message: OutgoingMessage, from: string, to: readonly string[
     "Content-Type: text/plain; charset=utf-8",
     "Content-Transfer-Encoding: 8bit",
     "",
-    message.body.replace(/\r?\n/g, "\r\n").replace(/^\./gm, ".."),
+    message.body.replace(/\r\n?|\n/g, "\r\n").replace(/^\./gm, ".."),
     ".",
     "",
   ].join("\r\n");

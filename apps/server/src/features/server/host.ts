@@ -11,7 +11,7 @@ import {
   type TerminalServerFrame,
   terminalClientFrame,
 } from "@opsifier/contract";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { type RawData, WebSocket } from "ws";
 import { type ActionContext, type ActionRow, toActionEntry } from "../../core/actions";
 import { HOST_ADMIN_ONLY, holdsHostAdmin } from "../../core/auth";
@@ -35,7 +35,7 @@ import { getDailyCleanup, writePanelRoutes } from "./settings";
 
 const MAX_LISTING_ENTRIES = 500;
 const MAX_FRAME_BYTES = 64 * 1024;
-const HOST_CONSOLE_PATH = "/api/v1/terminal/host";
+export const HOST_CONSOLE_PATH = "/api/v1/terminal/host";
 
 /** The server's own record of its reboots: written by the helper, it needs no panel or database. */
 const REBOOT_LOG_FILE = "host-reboots.log";
@@ -182,10 +182,9 @@ export function unusableServerIp(ip: string): string | null {
 
 /**
  * The server's address becomes `next`. The setting and the hostnames generated from the old address move in
- * one transaction, custom ones staying as they are, then the routes are written again: also when nothing
- * changed, which finishes a move that stopped after the database.
+ * one transaction, custom ones staying as they are. The routes are for the caller to write.
  */
-async function moveServerIp(deps: AppDeps, next: string): Promise<boolean> {
+function takeServerIp(deps: AppDeps, next: string): boolean {
   const previous = getSetting(deps.db, SERVER_IP_KEY);
   const changed = previous !== next;
   if (changed) {
@@ -216,6 +215,12 @@ async function moveServerIp(deps: AppDeps, next: string): Promise<boolean> {
       }
     });
   }
+  return changed;
+}
+
+/** Writes the routes again also when nothing changed, which finishes a move that stopped after the database. */
+async function moveServerIp(deps: AppDeps, next: string): Promise<boolean> {
+  const changed = takeServerIp(deps, next);
   await writePanelRoutes(deps);
   await rewriteAllRoutes(deps);
   return changed;
@@ -223,6 +228,21 @@ async function moveServerIp(deps: AppDeps, next: string): Promise<boolean> {
 
 const addressTitle = (changed: boolean, ip: string) =>
   changed ? `Server address is now ${ip}` : `Server address is still ${ip}`;
+
+/**
+ * At a start, before the routes are written: the configuration sets another address than the one that was
+ * known, as after the installer ran again with `--server-ip`. Generated hostnames follow it, as anywhere else.
+ */
+export function followConfiguredIp(deps: AppDeps): void {
+  const known = getSetting(deps.db, SERVER_IP_KEY);
+  if (deps.config.serverIp === undefined || typeof known !== "string") {
+    return;
+  }
+  const next = canonicalIp(deps.config.serverIp);
+  if (canonicalIp(known) !== next && takeServerIp(deps, next)) {
+    deps.actions.record({ type: "server.set-ip", title: addressTitle(true, next) });
+  }
+}
 
 /**
  * Hostnames generated from the old address follow it. Custom ones are not touched. A private address found
@@ -293,18 +313,27 @@ export function ipOfHostHeader(header: string | undefined): string | null {
   return isIP(candidate) === 0 ? null : canonicalIp(candidate);
 }
 
-/**
- * At the claim, the address the owner opened the panel at becomes the server's, when it is a public IP and
- * the server only knew a private one, or none: on a cloud server behind NAT, that is the one address known to
- * reach it, and every name generated from it, under sslip.io, then works from the first app. An address that
- * is already public is kept, and one set in the configuration always wins. It never stops the claim.
- */
-export async function adoptClaimAddress(
+/** At the claim, the address the owner opened the panel at becomes the server's, as {@link adoptAddress} says. */
+export const adoptClaimAddress = (
   deps: AppDeps,
   hostHeader: string | undefined,
   actorEmail: string | undefined,
+): Promise<void> =>
+  adoptAddress(deps, ipOfHostHeader(hostHeader), "the address the panel was opened at", actorEmail);
+
+/**
+ * An address this server was just reached at becomes its own, when it is a public IP and the server only knew
+ * a private one, or none: on a cloud server behind NAT, that is the one address known to reach it, and every
+ * name generated from it, under sslip.io, then works from the first app. An address that is already public is
+ * kept, and one set in the configuration always wins. It never stops what it is a part of.
+ */
+export async function adoptAddress(
+  deps: AppDeps,
+  ip: string | null,
+  /** What it is known as, for the activity. */
+  known: string,
+  actorEmail: string | undefined,
 ): Promise<void> {
-  const ip = ipOfHostHeader(hostHeader);
   if (
     ip === null ||
     isPrivateAddress(ip) ||
@@ -324,15 +353,12 @@ export async function adoptClaimAddress(
     // The address is taken once the database has it: only writing the routes failed, and the next start or
     // change of address writes them again.
     changed = getSetting(deps.db, SERVER_IP_KEY) === ip && stored !== ip;
-    deps.logger.warn(
-      { err: error },
-      "Took the address the panel was opened at, but could not write its routes",
-    );
+    deps.logger.warn({ err: error }, `Took ${known}, but could not write its routes`);
   }
   if (changed) {
     deps.actions.record({
       type: "server.set-ip",
-      title: `Server address is now ${ip}, the address the panel was opened at`,
+      title: `Server address is now ${ip}, ${known}`,
       actorEmail,
     });
   }
@@ -519,7 +545,8 @@ export async function finishInterruptedReboots(
   const rows = deps.db
     .select()
     .from(actions)
-    .where(and(eq(actions.type, "server.reboot"), eq(actions.status, "running")))
+    // A node that is rebooting says itself how that went.
+    .where(and(eq(actions.type, "server.reboot"), eq(actions.status, "running"), isNull(actions.node)))
     .all();
   if (rows.length === 0) {
     return;

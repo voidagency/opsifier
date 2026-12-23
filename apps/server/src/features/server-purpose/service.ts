@@ -28,8 +28,10 @@ import {
   type RewritePlan,
   type RoutingFile,
 } from "../../core/proxy";
+import { relayedRoutes } from "../service-tabs/domains/repo";
 import { auditRoutingFiles, type ProtectionPlan, protectRoutingFile } from "../services/compile/protection";
 import { findService, listServiceRecords } from "../services/repo";
+import { heldRelay } from "../site-relay/node-routes";
 import { type GateRemembering, gateRemembering, gateTokens, gateUsersOf } from "./gate";
 import { type ProtectionState, readProtection, type StoredUser, saveProtection } from "./repo";
 
@@ -53,7 +55,18 @@ function generatePassword(): string {
 const routingFileOf = ({ project, service }: { project: string; service: string }) =>
   `${project}__${service}.yaml`;
 
-function planFor(file: string, state: ProtectionState, remembering: GateRemembering | null): ProtectionPlan {
+/**
+ * Visitors a node's panel passes on have given the panel's password already, when its server asks for
+ * one. When it doesn't, this server's own purpose holds for them as for anybody.
+ */
+const passesRelayed = (db: DbHandle): boolean => heldRelay(db)?.gated === true;
+
+function planFor(
+  file: string,
+  state: ProtectionState,
+  remembering: GateRemembering | null,
+  passRelayed: boolean,
+): ProtectionPlan {
   const users = gateUsersOf(state);
   // One moment for the whole file, so that all its routes take the same weeks.
   const now = remembering?.now() ?? 0;
@@ -61,6 +74,7 @@ function planFor(file: string, state: ProtectionState, remembering: GateRemember
     enabled: isProtectedPurpose(state.purpose),
     users,
     exemptions: state.allowlist.filter((entry) => routingFileOf(entry) === file),
+    passRelayed,
     remember:
       remembering === null || users.length === 0
         ? null
@@ -81,7 +95,8 @@ export function protectionGuard(
   remembering: GateRemembering | null = null,
 ): ProxyGuard {
   return {
-    apply: (file, config) => protectRoutingFile(file, config, planFor(file, readProtection(db), remembering)),
+    apply: (file, config) =>
+      protectRoutingFile(file, config, planFor(file, readProtection(db), remembering, passesRelayed(db))),
     forget(file) {
       const state = readProtection(db);
       const allowlist = state.allowlist.filter((entry) => routingFileOf(entry) !== file);
@@ -97,7 +112,7 @@ export async function reconcileProtection(deps: AppDeps): Promise<void> {
   const state = readProtection(deps.db);
   const remembering = gateRemembering(deps);
   const failed = await deps.proxy.reconcile((file, config) =>
-    protectRoutingFile(file, config, planFor(file, state, remembering)),
+    protectRoutingFile(file, config, planFor(file, state, remembering, passesRelayed(deps.db))),
   );
   if (failed.length === 0) {
     return;
@@ -132,7 +147,11 @@ export async function refreshGateCookies(deps: AppDeps): Promise<void> {
   }
   const remembering = gateRemembering(deps);
   const failed = await deps.proxy.reconcile((file, config) =>
-    protectRoutingFile(file, config, planFor(file, readProtection(deps.db), remembering)),
+    protectRoutingFile(
+      file,
+      config,
+      planFor(file, readProtection(deps.db), remembering, passesRelayed(deps.db)),
+    ),
   );
   if (failed.length > 0) {
     deps.logger.warn({ files: failed }, "Could not bring some routing files to this week's gate cookie");
@@ -158,9 +177,13 @@ function routeOwner(file: string): { project: string; service: string } {
 
 const domainOrder: Record<ProtectedDomain["status"], number> = { exposed: 0, protected: 1, public: 2 };
 
-function describeState(state: ProtectionState, files: readonly RoutingFile[]): ServerPurposeState {
+function describeState(
+  state: ProtectionState,
+  files: readonly RoutingFile[],
+  passRelayed: boolean,
+): ServerPurposeState {
   const protection = isProtectedPurpose(state.purpose);
-  const audit = auditRoutingFiles(files, protection);
+  const audit = auditRoutingFiles(files, protection, passRelayed);
   const domains = audit.domains
     .map<ProtectedDomain>((domain) => ({
       host: domain.host,
@@ -194,14 +217,15 @@ function describeState(state: ProtectionState, files: readonly RoutingFile[]): S
 }
 
 export async function getServerPurposeState(deps: AppDeps): Promise<ServerPurposeState> {
-  return describeState(readProtection(deps.db), await deps.proxy.readAll());
+  return describeState(readProtection(deps.db), await deps.proxy.readAll(), passesRelayed(deps.db));
 }
 
 /** A change to the state, carried out over every routing file as one. */
 function planChange(deps: AppDeps, before: ProtectionState, after: ProtectionState): RewritePlan {
   return {
     protecting: isProtectedPurpose(after.purpose) && !isProtectedPurpose(before.purpose),
-    render: (file, config) => protectRoutingFile(file, config, planFor(file, after, gateRemembering(deps))),
+    render: (file, config) =>
+      protectRoutingFile(file, config, planFor(file, after, gateRemembering(deps), passesRelayed(deps.db))),
     commit: () => saveProtection(deps.db, after, new Date(deps.now())),
     revert: () => saveProtection(deps.db, before, new Date(deps.now())),
   };
@@ -298,7 +322,7 @@ export async function setServerPurpose(
         return planChange(deps, before, before);
       }
       if (purpose === "production") {
-        const { confirmation } = describeState(before, await deps.proxy.readAll());
+        const { confirmation } = describeState(before, await deps.proxy.readAll(), passesRelayed(deps.db));
         requireConfirmation(request.confirm, confirmation);
       }
       changed = true;
@@ -437,13 +461,23 @@ export async function removeProtectionUser(
   );
 }
 
+/** Services of nodes whose visitors come through this server, and so past its password. */
+function servicesPassedOn(db: DbHandle): Array<{ project: string; service: string }> {
+  const found = new Map(
+    relayedRoutes(db).flatMap(({ project, service }) =>
+      project === null || service === null ? [] : [[`${project}/${service}`, { project, service }] as const],
+    ),
+  );
+  return [...found.values()];
+}
+
 export function getAllowlist(deps: AppDeps): AllowlistState {
   return {
     entries: readProtection(deps.db).allowlist,
-    services: listServiceRecords(deps.db).map((record) => ({
-      project: record.projectName,
-      service: record.name,
-    })),
+    services: [
+      ...listServiceRecords(deps.db).map((record) => ({ project: record.projectName, service: record.name })),
+      ...servicesPassedOn(deps.db),
+    ],
   };
 }
 
@@ -454,7 +488,10 @@ export async function addAllowlistEntry(
 ): Promise<AllowlistEntry> {
   const { project, service, kind, value } = request;
   const path = request.kind === "method" ? request.path : undefined;
-  if (findService(deps.db, project, service) === undefined) {
+  const known =
+    findService(deps.db, project, service) !== undefined ||
+    servicesPassedOn(deps.db).some((one) => one.project === project && one.service === service);
+  if (!known) {
     throw notFound("This service does not exist.");
   }
   const entry: AllowlistEntry = {

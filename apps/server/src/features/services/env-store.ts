@@ -6,7 +6,7 @@ import { projects, services } from "../../core/db/schema";
 /** Sealing contexts: a value sealed for one purpose cannot be opened for another. */
 export const ENV_CONTEXT = "environment";
 export const BUILD_SECRET_CONTEXT = "build-secret";
-const RETIRED_CONTEXT = "retired-values";
+export const RETIRED_CONTEXT = "retired-values";
 
 type Sealing = Pick<AppDeps, "secrets">;
 

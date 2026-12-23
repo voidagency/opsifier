@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useForm } from "../../lib/forms";
 import { Button, Dialog, Field, FormBanner, Input, toast } from "../../ui";
+import { NodeField, onNode, useNodeForNew } from "../nodes/NodeField";
 import { projectsKey } from "../projects/api";
 import { servicesApi } from "./api";
 
@@ -20,6 +21,7 @@ export function CreateServiceDialog({
   const { t } = useTranslation("services");
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const [node, setNode] = useNodeForNew(open);
 
   const form = useForm({
     t,
@@ -32,7 +34,7 @@ export function CreateServiceDialog({
       return { name: name === "" ? t("create.required") : t("create.invalid") };
     },
     onSubmit: async ({ name }) => {
-      await servicesApi.create(project, { name, type: "app" });
+      await servicesApi.create(project, { name, type: "app", ...onNode(node) });
       await queryClient.invalidateQueries({ queryKey: projectsKey });
       onOpenChange(false);
       toast.success(t("create.created", { name }));
@@ -74,6 +76,7 @@ export function CreateServiceDialog({
         <Field label={t("create.name")} hint={t("create.nameHint")} error={form.errors.name}>
           <Input {...form.field("name")} mono autoFocus autoComplete="off" spellCheck={false} />
         </Field>
+        <NodeField value={node} onChange={setNode} />
       </div>
     </Dialog>
   );

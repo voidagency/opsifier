@@ -1,5 +1,5 @@
 import { deployActionType, type ServiceDetail } from "@opsifier/contract";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useNavigate } from "@tanstack/react-router";
 import { ExternalLink, MoreHorizontal, Play, Rocket, RotateCw, Square } from "lucide-react";
 import { useState } from "react";
@@ -25,10 +25,12 @@ import { projectsKey } from "../projects/api";
 import { useOpenSite } from "../server-purpose/open-site";
 import { ConsoleButton, LogsButton } from "../service-runtime/RuntimeButtons";
 import { useActionFollower } from "./ActionFollower";
-import { serviceKey, serviceQuery, servicesApi, useServiceParams } from "./api";
+import { serviceKey, servicesApi, useServiceParams } from "./api";
+import { useServiceDetail } from "./detail";
 import { NotesDialog } from "./NotesDialog";
 import { RenameDialog } from "./RenameDialog";
 import { ServiceHeader, TabPictogram, tabLinkClass } from "./ServiceHeader";
+import { awayReason } from "./serviceState";
 import { serviceTabs } from "./tabs";
 
 function TabNav({ project, service }: { project: string; service: string }) {
@@ -56,12 +58,12 @@ function TabNav({ project, service }: { project: string; service: string }) {
 }
 
 export function ServiceToolbar({ detail }: { detail: ServiceDetail }) {
-  const { t } = useTranslation(["services", "activity", "common"]);
+  const { t } = useTranslation(["services", "activity", "nodes", "common"]);
   const { project, service } = useServiceParams();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const follow = useActionFollower();
-  const openSite = useOpenSite();
+  const openSite = useOpenSite(detail.node ?? null);
   const openUrl = detail.primaryUrl;
   const [notesOpen, setNotesOpen] = useState(false);
   const [destroyOpen, setDestroyOpen] = useState(false);
@@ -106,7 +108,7 @@ export function ServiceToolbar({ detail }: { detail: ServiceDetail }) {
     await navigate({ to: "/projects/$project", params: { project } });
   };
 
-  const busyReason = busy ? t("toolbar.busy") : undefined;
+  const busyReason = awayReason(detail, t) ?? (busy ? t("toolbar.busy") : undefined);
   const startStopReason = deployed ? busyReason : t("toolbar.notDeployed");
 
   return (
@@ -217,11 +219,7 @@ export function ServiceToolbar({ detail }: { detail: ServiceDetail }) {
 export function ServiceLayout() {
   const { t } = useTranslation("services");
   const { project, service } = useServiceParams();
-  const {
-    data: detail,
-    error,
-    refetch,
-  } = useQuery({ ...serviceQuery(project, service), refetchInterval: 3000 });
+  const { detail, error, refetch } = useServiceDetail(project, service);
   const [renaming, setRenaming] = useState(false);
   useDocumentTitle(service);
 

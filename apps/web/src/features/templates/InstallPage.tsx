@@ -25,6 +25,7 @@ import {
   useDocumentTitle,
 } from "../../ui";
 import { servicePageLink } from "../databases/links";
+import { NodeTag } from "../nodes/NodeTag";
 import { projectsKey } from "../projects/api";
 import { useOpenSite } from "../server-purpose/open-site";
 import { useActionFollower } from "../services/ActionFollower";
@@ -102,8 +103,8 @@ function ComponentRow({
   project: string;
 }) {
   const { t } = useTranslation(["templates", "services", "visual", "activity"]);
-  const openSite = useOpenSite();
   const { service, url } = component;
+  const openSite = useOpenSite(service.node ?? null);
   return (
     <li className="grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-x-3 border-b py-3 last:border-b-0">
       <Lamp
@@ -119,7 +120,10 @@ function ComponentRow({
         >
           {service.name}
         </Link>
-        <p className="truncate text-xs text-muted">{serviceStateLabel(service, t)}</p>
+        <p className="flex min-w-0 items-center gap-2 text-xs text-muted">
+          <span className="truncate">{serviceStateLabel(service, t)}</span>
+          <NodeTag node={service.node} staleSince={service.staleSince} />
+        </p>
       </div>
       {url !== null && (
         <a

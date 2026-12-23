@@ -4,6 +4,8 @@ import { Check, Copy, Search } from "lucide-react";
 import { type ComponentType, Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import { useCurrentUser } from "../../features/auth/session";
+import { isShown, useChosenNode, useNodes, useServerNode } from "../../features/nodes/chosen";
+import { NodeSwitcher } from "../../features/nodes/NodeSwitcher";
 import { PanelVersion } from "../../features/panel-update/PanelVersion";
 import { projectsQuery } from "../../features/projects/api";
 import { ServerPurposeIndicator } from "../../features/server-purpose/ProtectionIndicator";
@@ -26,7 +28,7 @@ import {
   useDocumentTitle,
 } from "../../ui";
 import { setPaletteOpen } from "../commands";
-import { systemInfoQuery } from "./systemInfo";
+import { systemInfoOn } from "./systemInfo";
 import { UserMenu } from "./UserMenu";
 
 const primaryNav = [
@@ -69,23 +71,43 @@ function PrimaryNav({ className }: { className?: string }) {
   );
 }
 
-/** How the whole server is doing, on every screen: one lamp, and how many problems there are. */
+/** How what the pages show is doing, on every screen: one lamp, and how many problems there are. */
 function ServerHealth() {
-  const { t } = useTranslation(["shell", "visual"]);
+  const { t, i18n } = useTranslation(["shell", "visual", "nodes"]);
   const { data } = useQuery({ ...projectsQuery, refetchInterval: 15_000 });
-  const counts = serviceCounts(data?.projects.flatMap((project) => project.services) ?? []);
-  const overall = overallState(counts);
+  const node = useChosenNode();
+  const away = useNodes()
+    .filter(({ name, status }) => (status === "unreachable" || status === "blocked") && isShown(node, name))
+    .map(({ name }) => name);
+  const counts = serviceCounts(
+    (data?.projects ?? []).flatMap(({ services }) =>
+      services.filter((service) => isShown(node, service.node)),
+    ),
+  );
+  const problems = problemCount(counts);
+  // What runs on a node nobody can ask is neither fine nor failing.
+  const overall = problems === 0 && away.length > 0 ? "unknown" : overallState(counts);
   if (overall === null) {
     return null;
   }
 
-  const problems = problemCount(counts);
-  const label =
+  const label = [
     problems > 0
       ? t("visual:health.problems", { count: problems })
-      : overall === "running"
-        ? t("visual:health.allClear")
-        : t(`visual:${stateLanguage[overall].labelKey}`);
+      : away.length > 0
+        ? null
+        : overall === "running"
+          ? t("visual:health.allClear")
+          : t(`visual:${stateLanguage[overall].labelKey}`),
+    away.length === 0
+      ? null
+      : t("nodes:away.nodes", {
+          count: away.length,
+          nodes: new Intl.ListFormat(i18n.language).format(away),
+        }),
+  ]
+    .filter((part) => part !== null)
+    .join(" · ");
 
   return (
     <Tooltip content={label}>
@@ -108,7 +130,7 @@ interface Crumb {
   to: string;
 }
 
-function Breadcrumb() {
+function Breadcrumb({ className }: { className?: string }) {
   const { t } = useTranslation("shell");
   const matches = useMatches();
   const crumbs = matches.flatMap((match): Crumb[] => {
@@ -129,7 +151,7 @@ function Breadcrumb() {
   useDocumentTitle(crumbs.at(-1)?.label);
 
   return (
-    <nav aria-label={t("breadcrumb")} className="min-w-0 overflow-x-clip">
+    <nav aria-label={t("breadcrumb")} className={cn("min-w-0 overflow-x-clip", className)}>
       <ol className="flex min-w-0 items-center gap-1.5 text-base">
         {crumbs.map((crumb, index) => {
           const isLast = index === crumbs.length - 1;
@@ -183,7 +205,7 @@ function PaletteTrigger() {
 
 function ServerIpButton() {
   const { t } = useTranslation("shell");
-  const { data } = useQuery(systemInfoQuery);
+  const { data } = useQuery(systemInfoOn(useServerNode()));
   const ip = data?.serverIp ?? null;
   const { copied, copy } = useCopy(ip ?? "");
 
@@ -215,14 +237,32 @@ function ServerIpButton() {
   );
 }
 
+/** From which width everything fits on one row: the choice of a node takes some of it. */
+const oneRow = {
+  bar: "xl:grid xl:grid-cols-[minmax(0,1fr)_auto_auto] xl:gap-6 min-[106.25rem]:grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)]",
+  brand: "xl:hidden min-[90rem]:block",
+  crumbs: "",
+  inline: "hidden xl:flex",
+  below: "xl:hidden",
+};
+const oneRowWithNodes: typeof oneRow = {
+  bar: "min-[125rem]:grid min-[125rem]:grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] min-[125rem]:gap-6",
+  brand: "",
+  // A phone has no room left for them, and each page starts with its own title.
+  crumbs: "hidden sm:block",
+  inline: "hidden min-[125rem]:flex",
+  below: "min-[125rem]:hidden",
+};
+
 export function TopBar() {
   const { t } = useTranslation("shell");
+  const row = useNodes().length > 0 ? oneRowWithNodes : oneRow;
   // Someone who only has the Studio, a designer, sees the Studio and their own account, nothing else.
   const studioOnly = useStudioOnly();
   const panelUi = studioOnly === false;
   return (
     <header className="brand-bar z-30 shrink-0 border-b bg-bg">
-      <div className="flex h-11 items-center gap-3 px-4 md:px-6 xl:grid xl:grid-cols-[minmax(0,1fr)_auto_auto] xl:gap-6 min-[106.25rem]:grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)]">
+      <div className={cn("flex h-11 items-center gap-3 px-4 md:px-6", row.bar)}>
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <Link
             to={studioOnly === true ? "/studio" : "/"}
@@ -230,14 +270,15 @@ export function TopBar() {
             className="flex shrink-0 items-center gap-2 rounded-sm"
           >
             <Mark />
-            <span className="hidden font-semibold text-base tracking-[-0.005em] sm:block xl:hidden min-[90rem]:block">
+            <span className={cn("hidden font-semibold text-base tracking-[-0.005em] sm:block", row.brand)}>
               Opsifier
             </span>
           </Link>
           {panelUi && <ServerHealth />}
-          <Breadcrumb />
+          {panelUi && <NodeSwitcher />}
+          <Breadcrumb className={row.crumbs} />
         </div>
-        {panelUi && <PrimaryNav className="hidden xl:flex" />}
+        {panelUi && <PrimaryNav className={row.inline} />}
         <div className="flex items-center justify-end gap-1">
           {panelUi && (
             <>
@@ -251,7 +292,9 @@ export function TopBar() {
         </div>
       </div>
       {panelUi && (
-        <PrimaryNav className="flex overflow-x-auto border-t px-4 [scrollbar-width:none] md:px-6 xl:hidden" />
+        <PrimaryNav
+          className={cn("flex overflow-x-auto border-t px-4 [scrollbar-width:none] md:px-6", row.below)}
+        />
       )}
     </header>
   );

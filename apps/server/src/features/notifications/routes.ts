@@ -131,7 +131,8 @@ const deliveriesRoute = createRoute({
 
 export const feature: Feature = {
   boot(deps) {
-    if (deps.config.environment !== "test") {
+    // The channels are the panel's, which also tells of what happens on its nodes.
+    if (deps.config.environment !== "test" && deps.config.link === null) {
       startNotifications(deps);
     }
   },

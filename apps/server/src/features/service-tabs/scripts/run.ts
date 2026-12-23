@@ -8,7 +8,7 @@ import {
   type ScriptRunStatus,
   type ScriptSpec,
 } from "@opsifier/contract";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { type ActionContext, type ActionRow, currentSource, runAs } from "../../../core/actions";
 import type { AppDeps } from "../../../core/context";
@@ -837,15 +837,19 @@ export async function settleAfterRestart(deps: AppDeps): Promise<void> {
   }
   await settleLeftoverRuns(deps);
   // A row can end up concluded here and its Action still running if the panel died between the two.
-  for (const action of deps.db.select().from(actions).where(eq(actions.status, "running")).all()) {
-    if (action.type === SCRIPT_ACTION_TYPE) {
-      const run = findRunById(deps.db, action.id);
-      if (run === undefined || run.status !== "running") {
-        deps.actions.conclude(action.id, {
-          status: run === undefined ? "failed" : actionStatusOf(run.status),
-          error: run?.note ?? undefined,
-        });
-      }
+  const unfinished = deps.db
+    .select()
+    .from(actions)
+    // Those of a node go on there, and that node says how they end.
+    .where(and(eq(actions.type, SCRIPT_ACTION_TYPE), eq(actions.status, "running"), isNull(actions.node)))
+    .all();
+  for (const action of unfinished) {
+    const run = findRunById(deps.db, action.id);
+    if (run === undefined || run.status !== "running") {
+      deps.actions.conclude(action.id, {
+        status: run === undefined ? "failed" : actionStatusOf(run.status),
+        error: run?.note ?? undefined,
+      });
     }
   }
 }

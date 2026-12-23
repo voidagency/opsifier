@@ -51,9 +51,9 @@ export function TourHost() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const admin = user?.role === "admin";
   const panelUi = user !== null && studioOnly === false;
-  const purpose = useQuery({ ...purposeQuery, enabled: panelUi && admin });
+  const purpose = useQuery({ ...purposeQuery(null), enabled: panelUi && admin });
   const system = useQuery({ ...systemInfoQuery, enabled: panelUi });
-  const domains = useQuery({ ...serviceDomainQuery, enabled: panelUi && admin });
+  const domains = useQuery({ ...serviceDomainQuery(null), enabled: panelUi && admin });
 
   useOfferOnce(
     "panel",

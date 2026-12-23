@@ -35,7 +35,9 @@
     "confirm": "Update the panel",
     "noNotes": "This release has no notes.",
     "migrations": "Data changes",
-    "safety": "The panel's database and key are saved first. If the new version does not start, Swarm brings the old one back and the saved data is restored."
+    "safety": "The panel's database and key are saved first. If the new version does not start, Swarm brings the old one back and the saved data is restored.",
+    "nodes_one": "Your node follows by itself once this version is running for good.",
+    "nodes_other": "Your {{count}} nodes follow by themselves, one after the other, once this version is running for good."
   },
   "rollback": {
     "open": "Go back to {{version}}",
@@ -44,7 +46,14 @@
     "title": "Go back to version {{version}}",
     "description": "The panel restarts into the earlier version. Your data stays as it is, and your services keep running.",
     "descriptionData": "This also restores the data saved on {{at}}: changes made in the panel since then are lost. Your services keep running.",
-    "confirm": "Go back"
+    "confirm": "Go back",
+    "nodes_one": "Your node keeps the version it has. Take it back too in Settings, Nodes.",
+    "nodes_other": "Your {{count}} nodes keep the version they have. Take them back too in Settings, Nodes.",
+    "node": {
+      "title": "Take {{node}} back to version {{version}}",
+      "description": "The engine of {{node}} restarts into the earlier version. What was set up there stays as it is, and its services keep running.",
+      "descriptionData": "The engine of {{node}} restarts into the earlier version, with the data it saved on {{at}}: what was changed there since then is lost. Its services keep running."
+    }
   },
   "restart": {
     "title": "Updating to {{version}}",

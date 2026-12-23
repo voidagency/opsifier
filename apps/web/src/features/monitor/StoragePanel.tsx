@@ -20,6 +20,7 @@ import {
   THead,
   TR,
 } from "../../ui";
+import { useServerNode } from "../nodes/chosen";
 import { storageQuery } from "./api";
 import { KeptVolumes } from "./KeptVolumes";
 
@@ -138,7 +139,7 @@ function DockerUsage({ report }: { report: StorageReport }) {
 /** Where each service's data lives and how much of it there is, biggest first. */
 export function StoragePanel() {
   const { t } = useTranslation(["monitor", "common"]);
-  const { data, isPending, isError, error, refetch } = useQuery(storageQuery);
+  const { data, isPending, isError, error, refetch } = useQuery(storageQuery(useServerNode()));
   const [sort, setSort] = useState<Sort>({ column: "sizeBytes", direction: "desc" });
 
   const rows = useMemo(() => {

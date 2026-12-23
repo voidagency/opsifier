@@ -33,7 +33,7 @@ describe("the nodes page", () => {
           {
             ...NODE,
             id: "w1",
-            hostname: "agadir",
+            hostname: "a-worker",
             role: "worker",
             leader: false,
             self: false,
@@ -48,7 +48,7 @@ describe("the nodes page", () => {
     });
     renderApp("/settings/server/nodes");
 
-    expect(await screen.findByText("Cluster nodes", { selector: "h2" })).toBeTruthy();
+    expect(await screen.findByText("Docker cluster", { selector: "h2" })).toBeTruthy();
     expect(screen.getByText("2 nodes · 1 manager · 1 worker")).toBeTruthy();
 
     const [, first, second] = screen.getAllByRole("row");
@@ -61,7 +61,7 @@ describe("the nodes page", () => {
     expect(within(second as HTMLElement).getByText("Down")).toBeTruthy();
     expect(within(second as HTMLElement).getByText("· Drained")).toBeTruthy();
     expect(within(second as HTMLElement).getByText("1 core · 16 GB")).toBeTruthy();
-    expect(screen.getByText(/only shows the nodes/)).toBeTruthy();
+    expect(screen.getByText(/This list is read only/)).toBeTruthy();
   });
 
   it("is in the server's settings", async () => {

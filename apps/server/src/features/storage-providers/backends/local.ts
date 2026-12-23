@@ -30,7 +30,17 @@ function denied(error: unknown, path: string): StorageError {
 
 /** A folder on this server. Nothing can leave it: symbolic links are never followed out of the root. */
 export class LocalBackend implements StorageBackend {
-  constructor(private readonly root: string) {}
+  /** `lost` says why nothing more is to be written there. What is there already can still be read. */
+  constructor(
+    private readonly root: string,
+    private readonly lost: string | null = null,
+  ) {}
+
+  private assertKept(): void {
+    if (this.lost !== null) {
+      throw new StorageError("denied", this.lost);
+    }
+  }
 
   /** The real path of a remote path's parent, once it is certain that it stays inside the root. */
   private async resolveDirectory(remotePath: string, create: boolean): Promise<string> {
@@ -58,6 +68,7 @@ export class LocalBackend implements StorageBackend {
   }
 
   async check(signal?: AbortSignal): Promise<void> {
+    this.assertKept();
     try {
       await mkdir(this.root, { recursive: true, mode: DIRECTORY_MODE });
       await (await opendir(this.root)).close();
@@ -76,6 +87,7 @@ export class LocalBackend implements StorageBackend {
   }
 
   async upload(localPath: string, remotePath: string, options: TransferOptions = {}): Promise<void> {
+    this.assertKept();
     let target: string;
     try {
       target = await this.resolveDirectory(remotePath, true);

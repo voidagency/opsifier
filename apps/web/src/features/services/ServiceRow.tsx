@@ -5,6 +5,7 @@ import { cn } from "../../lib/cn";
 import { formatRelativeTime } from "../../lib/format";
 import { GaugeBar, Lamp, Pictogram, Tooltip, WakeStrip } from "../../ui";
 import { servicePageLink } from "../databases/links";
+import { NodeTag } from "../nodes/NodeTag";
 import { cpuReading, memoryReading, type ServiceResources, shareOfLimit } from "../service-runtime/resources";
 import { servicePictogram, serviceState, serviceStateLabel, serviceTypeLabel } from "./serviceState";
 
@@ -136,6 +137,7 @@ export function ServiceRow({
       >
         {service.name}
       </Link>
+      <NodeTag node={service.node} staleSince={service.staleSince} />
       <ResourceMeter serviceName={service.name} resources={resources} />
       <span className="flex w-full items-center gap-x-4 pl-14 md:w-auto md:pl-0">
         <span className="inline-flex md:w-20">

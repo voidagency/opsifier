@@ -1,4 +1,10 @@
-import type { ActionStatus, DeployOutcome, ScriptRunStatus, ServiceStatus } from "@opsifier/contract";
+import type {
+  ActionStatus,
+  DeployOutcome,
+  NodeStatus,
+  ScriptRunStatus,
+  ServiceStatus,
+} from "@opsifier/contract";
 import type { LampStatus } from "../StatusLamp";
 
 /**
@@ -93,6 +99,8 @@ export interface ServiceStateInput {
   replicas?: { running: number; desired: number };
   /** Set while nobody can say what the service is really running. */
   runtimeUncertain?: unknown;
+  /** Set while the server it is on can't be reached: the rest is what was last known of it. */
+  staleSince?: string | null | undefined;
 }
 
 /**
@@ -104,7 +112,11 @@ export function stateFromService({
   activeAction,
   replicas,
   runtimeUncertain,
+  staleSince,
 }: ServiceStateInput): VisualState {
+  if (staleSince !== undefined && staleSince !== null) {
+    return "unknown";
+  }
   if (activeAction !== undefined && activeAction !== null) {
     return "progress";
   }
@@ -132,6 +144,18 @@ export function stateFromAction(status: ActionStatus): VisualState {
     cancelled: "stopped",
     // The panel does not know how it ended, and someone should go and look.
     uncertain: "unknown",
+  };
+  return states[status];
+}
+
+/** Out of reach, nobody can say what runs on a node, as for its services. `blocked` waits for a person. */
+export function stateFromNode(status: NodeStatus): VisualState {
+  const states: Record<NodeStatus, VisualState> = {
+    waiting: "stopped",
+    connecting: "progress",
+    connected: "running",
+    unreachable: "unknown",
+    blocked: "failed",
   };
   return states[status];
 }

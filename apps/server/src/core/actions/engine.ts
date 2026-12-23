@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -11,7 +11,7 @@ import {
   isDeploymentAction,
   resourceName,
 } from "@opsifier/contract";
-import { and, desc, eq, inArray, lt, notInArray } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, notInArray, type SQL } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import type { Logger } from "pino";
 import { type Db, isDatabaseFailure, type StorageHealth } from "../db";
@@ -32,6 +32,8 @@ const MAX_ERROR_CHARS = 2000;
 /** How many of the newest Actions are kept, with their logs. */
 export const RETAINED_ACTIONS = 1000;
 const RETENTION_INTERVAL_MS = 60 * 60 * 1000;
+/** How many a node may add before its oldest go, without waiting for the next hour. */
+const MIRRORED_BEFORE_PRUNING = 100;
 
 const RESTARTED_WHILE_RUNNING = "The panel restarted while this action was running.";
 const RESTARTED_DURING_DEPLOYMENT =
@@ -65,6 +67,11 @@ export interface ActionContext {
    * {@link ActionEngine.claimInterrupted} and concludes it.
    */
   handOver(): void;
+  /**
+   * The work can no longer be cancelled: what it set out to do is done, and only its tidying up is left.
+   * It then ends as it ends, whatever was asked meanwhile.
+   */
+  commit(): void;
 }
 
 export type ActionRun = (ctx: ActionContext) => void | Promise<void>;
@@ -85,6 +92,11 @@ export interface EnqueueInput {
   join?: (waiting: ActionRun) => ActionRun;
 }
 
+/** An Action of a node, as it stands there. What a deployment put in place is only known on that node. */
+export type MirroredAction = Omit<ActionRow, "seq" | "node" | "deployment">;
+
+const FINAL_STATUSES: ReadonlySet<string> = new Set(["succeeded", "failed", "cancelled", "uncertain"]);
+
 export type RecordInput = Omit<EnqueueInput, "run" | "join"> & {
   status?: "succeeded" | "failed";
   error?: string;
@@ -93,6 +105,9 @@ export type RecordInput = Omit<EnqueueInput, "run" | "join"> & {
 export interface ActionPublisher {
   publish(topic: string, payload: unknown): void;
 }
+
+/** Says why something can't be queued now, or null. Asked in the tick it would be queued in. */
+export type ActionGuard = (input: Pick<EnqueueInput, "type" | "projectName" | "serviceName">) => Error | null;
 
 /** What an Action's output has to hide, depending on what it is about. */
 export type ActionRedaction = (scope: Pick<ActionRow, "projectName" | "serviceName">) => Redactor;
@@ -140,6 +155,8 @@ interface Job {
   /** Who asked for it, which is who a nested Action is on behalf of too. */
   source: ActionSource;
   handedOver: boolean;
+  /** Past the point where cancelling would undo anything. */
+  committed: boolean;
   controller: AbortController;
   log: ActionLogFile | null;
   done: Promise<void>;
@@ -164,6 +181,7 @@ export function toActionEntry(row: ActionRow): ActionEntry {
     origin: originOf(row),
     originDetail: row.originDetail,
     hasLog: row.hasLog,
+    node: row.node,
     phase: row.phase,
     createdAt: row.createdAt.toISOString(),
     startedAt: row.startedAt?.toISOString() ?? null,
@@ -217,8 +235,13 @@ export class ActionEngine {
   private handedOver: Job | null = null;
   private retentionTimer: NodeJS.Timeout | undefined;
   private redaction: ActionRedaction | undefined;
+  private guard: ActionGuard | undefined;
   private readonly interruptedClaims: Array<(row: ActionRow) => boolean> = [];
   private readonly finishListeners = new Set<(row: ActionRow) => void>();
+  private readonly mirroredFinishListeners = new Set<(row: ActionRow) => void>();
+  private readonly announceListeners = new Set<(row: ActionRow) => void>();
+  /** Copied from each node since its oldest last went. */
+  private readonly mirrored = new Map<string, number>();
   /** Outcomes the database refused. The row still says `running`, so {@link current} is what is shown. */
   private readonly heldOutcomes = new Map<string, HeldOutcome>();
 
@@ -245,6 +268,11 @@ export class ActionEngine {
     this.redaction = redaction;
   }
 
+  /** For a feature that keeps others from starting anything while it is at work on the same thing. */
+  refuseWith(guard: ActionGuard): void {
+    this.guard = guard;
+  }
+
   /** A failure to work out what to hide is worth a log line, but never worth stopping the work. */
   private redactorFor(row: ActionRow): Redactor {
     try {
@@ -258,13 +286,14 @@ export class ActionEngine {
   /**
    * Call once at boot, before anything is enqueued. Whatever was in flight when the last
    * process died can never finish, because its closure died with it. A deployment caught running
-   * has no recorded end: Docker may have finished it, so it is uncertain rather than failed.
+   * has no recorded end: Docker may have finished it, so it is uncertain rather than failed. What
+   * runs on a node goes on there whatever happens to this process, and that node says how it ends.
    */
   recover(): number {
     const stranded = this.db
       .select()
       .from(actions)
-      .where(inArray(actions.status, ["running", "queued"]))
+      .where(and(inArray(actions.status, ["running", "queued"]), isNull(actions.node)))
       .all()
       .filter((row) => !this.interruptedClaims.some((claim) => claim(row)));
 
@@ -310,28 +339,18 @@ export class ActionEngine {
 
   /**
    * Deletes the rows and log files of everything older than the newest {@link RETAINED_ACTIONS}.
-   * Queued and running actions count towards that number but are never removed, however old.
+   * Queued and running actions count towards that number but are never removed, however old. Each node
+   * has that many of its own, so that a busy one does not push out what the others did.
    */
   async prune(): Promise<number> {
-    const oldestKept = this.db
-      .select({ seq: actions.seq })
-      .from(actions)
-      .orderBy(desc(actions.seq))
-      .limit(1)
-      .offset(RETAINED_ACTIONS - 1)
-      .get();
-    if (oldestKept === undefined) {
-      return 0;
-    }
-
     const removed = this.db
-      .delete(actions)
-      .where(and(lt(actions.seq, oldestKept.seq), notInArray(actions.status, ["queued", "running"])))
-      .returning({ id: actions.id, hasLog: actions.hasLog })
-      .all();
+      .selectDistinct({ node: actions.node })
+      .from(actions)
+      .all()
+      .flatMap(({ node }) => this.pruneRows(node === null ? isNull(actions.node) : eq(actions.node, node)));
 
     for (const row of removed) {
-      if (row.hasLog) {
+      if (row.hasLog && row.node === null) {
         await rm(this.logPath(row.id), { force: true }).catch((error: unknown) => {
           this.logger.warn({ err: error, actionId: row.id }, "Could not delete an action log");
         });
@@ -341,6 +360,82 @@ export class ActionEngine {
       this.logger.info({ count: removed.length }, "Pruned old actions");
     }
     return removed.length;
+  }
+
+  private pruneRows(whose: SQL): Array<Pick<ActionRow, "id" | "hasLog" | "node">> {
+    const oldestKept = this.db
+      .select({ seq: actions.seq })
+      .from(actions)
+      .where(whose)
+      .orderBy(desc(actions.seq))
+      .limit(1)
+      .offset(RETAINED_ACTIONS - 1)
+      .get();
+    return oldestKept === undefined
+      ? []
+      : this.db
+          .delete(actions)
+          .where(
+            and(whose, lt(actions.seq, oldestKept.seq), notInArray(actions.status, ["queued", "running"])),
+          )
+          .returning({ id: actions.id, hasLog: actions.hasLog, node: actions.node })
+          .all();
+  }
+
+  /**
+   * Copies an Action of a node into this panel's list, as it stands there. Its log stays on that node,
+   * and only that node can stop it. An Action of this server, or of another node, is never written over.
+   */
+  mirror(node: string, copy: MirroredAction): void {
+    const before = this.db.select().from(actions).where(eq(actions.id, copy.id)).get();
+    if (before !== undefined && before.node !== node) {
+      this.logger.warn({ actionId: copy.id, node }, "A node sent an action under the id of another server's");
+      return;
+    }
+    const row = this.db
+      .insert(actions)
+      .values({ ...copy, node })
+      .onConflictDoUpdate({ target: actions.id, set: { ...copy, node } })
+      .returning()
+      .get();
+    // Whoever follows this one listens to the node itself, which sends its log along.
+    this.safePublish(actionsTopic, toActionEntry(row));
+    if (FINAL_STATUSES.has(row.status) && !FINAL_STATUSES.has(before?.status ?? "")) {
+      this.tell(this.mirroredFinishListeners, row);
+    }
+    if (before === undefined) {
+      this.countMirrored(node);
+    }
+  }
+
+  private countMirrored(node: string): void {
+    const count = (this.mirrored.get(node) ?? 0) + 1;
+    if (count >= MIRRORED_BEFORE_PRUNING) {
+      this.pruneRows(eq(actions.node, node));
+    }
+    this.mirrored.set(node, count % MIRRORED_BEFORE_PRUNING);
+  }
+
+  /** The same as {@link onFinished}, for what ran on a node: only for telling people, never for working on it. */
+  onMirroredFinished(listener: (row: ActionRow) => void): () => void {
+    this.mirroredFinishListeners.add(listener);
+    return () => this.mirroredFinishListeners.delete(listener);
+  }
+
+  /** Calls `listener` with every Action of this server, each time something about it changes. */
+  onAnnounced(listener: (row: ActionRow) => void): () => void {
+    this.announceListeners.add(listener);
+    return () => this.announceListeners.delete(listener);
+  }
+
+  private tell(listeners: ReadonlySet<(row: ActionRow) => void>, row: ActionRow): void {
+    for (const listener of listeners) {
+      try {
+        listener(row);
+      } catch (error) {
+        this.logger.warn({ err: error, actionId: row.id }, "An action listener failed");
+      }
+    }
   }
 
   /** Calls `listener` once for each Action that reaches a final status. Failures are logged and ignored. */
@@ -355,6 +450,10 @@ export class ActionEngine {
       throw serviceUnavailable("shutting_down", "The panel is shutting down.");
     }
     this.storage.assertWritable();
+    const refusal = this.guard?.(input) ?? null;
+    if (refusal !== null) {
+      throw refusal;
+    }
     const key = this.queueKey(input);
     const joined = this.joinWaiting(key, input);
     if (joined !== null) {
@@ -378,6 +477,7 @@ export class ActionEngine {
       joined: 0,
       source,
       handedOver: false,
+      committed: false,
       controller: new AbortController(),
       log: null,
       done,
@@ -411,6 +511,19 @@ export class ActionEngine {
     return this.finish(id, outcome.status, outcome.error ?? null);
   }
 
+  /**
+   * Puts back an Action that this database has never heard of, when it was restored from a copy saved
+   * before that Action began. It goes on under its own id, with the log it has on disk, until
+   * {@link conclude}. Does nothing for one that is there.
+   */
+  reinstate(id: string, input: Omit<RecordInput, "status" | "error">, startedAt: Date): void {
+    if (this.db.select({ id: actions.id }).from(actions).where(eq(actions.id, id)).get() === undefined) {
+      this.announce(
+        this.insert(input, "running", null, { id, startedAt, hasLog: existsSync(this.logPath(id)) }),
+      );
+    }
+  }
+
   /** Corrects what an entry made with {@link record} says it is, once that is known for certain. */
   retitle(id: string, title: string): void {
     this.announce(this.db.update(actions).set({ title }).where(eq(actions.id, id)).returning().get());
@@ -441,6 +554,9 @@ export class ActionEngine {
     const job = this.running.get(id);
     if (job === undefined) {
       throw conflict("action_finished", "This action has already finished.");
+    }
+    if (job.committed) {
+      throw conflict("action_past_cancelling", "It is too late to cancel this: what it does is done.");
     }
     if (!job.controller.signal.aborted) {
       job.log?.write(stamp(this.now(), "Cancellation requested"));
@@ -591,6 +707,7 @@ export class ActionEngine {
     input: Omit<EnqueueInput, "run" | "join">,
     status: ActionStatus,
     error: string | null,
+    known: Partial<Pick<ActionRow, "id" | "startedAt" | "hasLog">> = {},
   ): ActionRow {
     if (input.type === "" || input.title === "") {
       throw new TypeError("An action needs a type and a title.");
@@ -614,6 +731,7 @@ export class ActionEngine {
         createdAt: now,
         startedAt: finished ? now : null,
         finishedAt: finished ? now : null,
+        ...known,
       })
       .returning()
       .get();
@@ -741,6 +859,9 @@ export class ActionEngine {
         job.handedOver = true;
         this.handedOver = job;
       },
+      commit: () => {
+        job.committed = true;
+      },
     };
 
     let failure: string | null = null;
@@ -772,7 +893,7 @@ export class ActionEngine {
       // Whatever this changed outside the panel happened, and the panel could not note it down.
       status = "uncertain";
       failure = `The panel could not save its state while this was running (${failure}). How far it got is not known, so check what it was working on.`;
-    } else if (job.controller.signal.aborted) {
+    } else if (job.controller.signal.aborted && !(job.committed && failure === null)) {
       status = this.stopping ? "failed" : "cancelled";
       failure = this.stopping ? SHUT_DOWN : null;
     }
@@ -815,13 +936,7 @@ export class ActionEngine {
   private recordOutcome(id: string, outcome: HeldOutcome): ActionRow {
     const row = this.db.update(actions).set(outcome).where(eq(actions.id, id)).returning().get();
     this.announce(row);
-    for (const listener of this.finishListeners) {
-      try {
-        listener(row);
-      } catch (error) {
-        this.logger.warn({ err: error, actionId: id }, "An action listener failed");
-      }
-    }
+    this.tell(this.finishListeners, row);
     return row;
   }
 
@@ -844,6 +959,7 @@ export class ActionEngine {
     const entry = toActionEntry(row);
     this.publishEvent(row.id, { kind: "status", action: entry });
     this.safePublish(actionsTopic, entry);
+    this.tell(this.announceListeners, row);
   }
 
   private publishEvent(id: string, event: ActionStreamEvent): void {

@@ -276,6 +276,18 @@ function toDriverError(what: string, error: unknown): DockerDriverError {
   return new DockerDriverError(`${what}: ${detail}`, apiError.statusCode, { cause: error });
 }
 
+/** Docker has no plain words for an image that exists, and not for the processor of this server. */
+function pullError(ref: string, error: DockerDriverError): DockerDriverError {
+  const platform = /no matching manifest for ([\w/.-]+)/.exec(error.message)?.[1];
+  return platform === undefined
+    ? error
+    : new DockerDriverError(
+        `The image ${ref} is not made for this server's processor (${platform}). Use one that is, or run it on a server with another processor.`,
+        error.statusCode,
+        { cause: error },
+      );
+}
+
 /** What Docker said, whichever way the client reports it. */
 function messageOf(error: unknown): string {
   return (error as DockerApiError).json?.message ?? (error as DockerApiError).message ?? "";
@@ -899,7 +911,9 @@ export class DockerodeDriver implements DockerDriver {
           auth?: unknown,
         ) => Promise<Readable>
       ).call(this.docker, ref, {}, undefined, options.registryAuth),
-    );
+    ).catch((error: DockerDriverError) => {
+      throw pullError(ref, error);
+    });
 
     const abort = () => stream.destroy(options.signal?.reason as Error | undefined);
     options.signal?.addEventListener("abort", abort, { once: true });
@@ -916,7 +930,7 @@ export class DockerodeDriver implements DockerDriver {
       this.reportPullLine(pending, options);
     } catch (error) {
       options.signal?.throwIfAborted();
-      throw toDriverError("pull image", error);
+      throw pullError(ref, toDriverError("pull image", error));
     } finally {
       options.signal?.removeEventListener("abort", abort);
     }

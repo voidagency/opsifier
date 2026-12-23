@@ -276,8 +276,9 @@ export const feature: Feature = {
   },
 
   ready(deps) {
-    // Tests drive the schedule themselves: nothing starts on a timer there.
-    if (deps.config.environment === "test") {
+    // Tests drive the schedule themselves: nothing starts on a timer there. Nor on a node, whose
+    // surveys and alerts nobody would read: its services are scanned when somebody asks.
+    if (deps.config.environment === "test" || deps.config.link !== null) {
       return;
     }
     announceMissedSchedules(deps, deps.now());

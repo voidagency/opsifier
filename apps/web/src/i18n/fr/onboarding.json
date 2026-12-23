@@ -73,6 +73,10 @@
         "title": "Les projets",
         "body": "Un projet regroupe les services qui travaillent ensemble : ils partagent un réseau privé et leurs variables."
       },
+      "servers": {
+        "title": "Plusieurs serveurs",
+        "body": "Ce panneau pilote plusieurs serveurs. Affichez-les tous, ou un seul : les listes, ce que vous créez et l'adresse de la page suivent."
+      },
       "domains": {
         "title": "Toutes les adresses",
         "body": "Tous les noms auxquels répond ce panneau. Chaque nouveau service en reçoit un sous {{base}}, en HTTPS, et vous pouvez ajouter vos propres domaines à tout moment."
@@ -114,6 +118,10 @@
       "tabs": {
         "title": "Tout le reste",
         "body": "Source, environnement, domaines, stockage, sauvegardes et le reste : un onglet par partie."
+      },
+      "siblings": {
+        "title": "Le reste du projet",
+        "body": "Ses autres services, avec leur voyant. Un clic en ouvre un autre, sur la même section."
       }
     }
   }

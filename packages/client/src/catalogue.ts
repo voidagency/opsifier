@@ -11,7 +11,7 @@ export type OperationRisk = "low" | "medium" | "high";
  * read, it can't be unread.
  */
 const DESTRUCTIVE_ENDING =
-  /\/(?:stop|restore|discard-earlier-copy|resolve|rollback|reboot|disconnect|rotate|reveal|remove)$|\/import\/(?:sql|files)(?:\/upload)?$|\/box\/repository\/(?:clone|push)$|\/docker\/cleanup\/[^/]+$|\/(?:panel|proxy)\/restart$|\/system\/update$/;
+  /\/(?:stop|restore|discard-earlier-copy|resolve|rollback|reboot|disconnect|rotate|reveal|remove)$|\/import\/(?:sql|files)(?:\/upload)?$|\/box\/repository\/(?:clone|push)$|\/docker\/cleanup\/[^/]+$|\/projects\/[^/]+\/move$|\/(?:panel|proxy)\/restart$|\/(?:system|nodes\/[^/]+)\/update$/;
 
 /** Reads that can return a secret: an environment, a credential. */
 const SENSITIVE_READ = /\/(?:env|environment|env-file|credentials|basic-auth)$/;
@@ -44,6 +44,8 @@ export function classifyOperation(
 ): { kind: OperationKind; risk: OperationRisk } {
   const verb = method.toUpperCase();
   const routed = routedPath(path);
+  if (verb === "POST" && routed === ROUTES.review.path) return { kind: "read", risk: "medium" };
+  if (verb === "POST" && routed === ROUTES.linkTarget.path) return { kind: "destructive", risk: "high" };
   if (verb === "GET" || verb === "HEAD") {
     return { kind: "read", risk: SENSITIVE_READ.test(routed) ? "medium" : "low" };
   }

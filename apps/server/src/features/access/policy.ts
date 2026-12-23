@@ -44,6 +44,7 @@ const SERVER_SETTINGS_ROOTS = new Set([
   "certificates",
   "server-purpose",
   "storage-providers",
+  "maintenance",
 ]);
 
 /**
@@ -98,6 +99,10 @@ function projectRequirement(method: string, project: string, rest: readonly stri
   }
   if (rest[0] === "duplicate") {
     // A new project, with everything this one holds: what creating a project takes.
+    return ADMIN;
+  }
+  if (rest[0] === "move") {
+    // To another server of the panel, which decides who else is served there: an administrator's.
     return ADMIN;
   }
   if (rest[0] === "expiry") {
@@ -180,6 +185,41 @@ function studioRequirement(method: string, project: string, rest: readonly strin
   return ADMIN;
 }
 
+/** Under `server`, what each server has of its own: not the panel's address, nor its versions. */
+const SERVER_SECTIONS = new Set([
+  "overview",
+  "docker",
+  "disk",
+  "daily-cleanup",
+  "releases-kept",
+  "reboot",
+  "proxy",
+  "service-domain",
+  "capacity-gate",
+  "backup",
+]);
+
+/** The routes about one server, which a panel also has for each of its nodes, under `nodes/{node}/`. */
+export function isServerPage([root, section]: readonly string[]): boolean {
+  switch (root) {
+    case "monitor":
+    case "certificates":
+    case "domains":
+    case "retained-volumes":
+      return true;
+    case "server":
+      return section !== undefined && SERVER_SECTIONS.has(section);
+    case "server-purpose":
+      return section !== "open";
+    case "settings":
+      return section === "monitoring";
+    case "system":
+      return section === "info" || section === "storage" || section === "update";
+    default:
+      return false;
+  }
+}
+
 export function requirementFor(method: string, path: string): Requirement {
   const prefix = "/api/v1/";
   if (!path.startsWith(prefix)) {
@@ -205,6 +245,19 @@ export function requirementFor(method: string, path: string): Requirement {
       return OPEN;
     case "ide":
       return OWN_CREDENTIAL;
+    case "node-join":
+      // A server that joins signs each message with the code of the command it was given.
+      return OWN_CREDENTIAL;
+    case "link":
+      // Between the panel and the engine of a node, through the socket only the panel's key opens.
+      return OWN_CREDENTIAL;
+    case "nodes":
+      // The pages of a node take what the same pages of the panel's own server take.
+      if (isServerPage(rest)) {
+        return requirementFor(method, `${prefix}${tail}`);
+      }
+      // Anyone signed in may know where their services run; the handler keeps to those.
+      return rest.length === 0 && isSafeMethod(method) ? OPEN : SERVER_ADMIN;
     case "me":
       return SESSION;
     case "actions":

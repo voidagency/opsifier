@@ -2,6 +2,7 @@ import { z } from "zod";
 import { resourceName } from "./common";
 import { MAX_COMPOSE_CHARS } from "./compose";
 import { databaseEngine } from "./databases";
+import { nodeChoice } from "./panel-nodes";
 import { routePath } from "./service-tabs/domains";
 import { buildConfig, buildPath, gitRef, gitRemoteUrl, imageReference } from "./service-tabs/source";
 import { isCleanAbsolutePath } from "./service-tabs/storage";
@@ -610,6 +611,8 @@ export const installTemplateRequest = z
     params: z.record(documentKey, templateValue).default({}),
     /** Someone has read that this template can control the server. */
     acknowledgeHostAccess: z.boolean().default(false),
+    /** One node for all of its services: they find each other on its network. */
+    node: nodeChoice,
   })
   .strict();
 export type InstallTemplateRequest = z.input<typeof installTemplateRequest>;

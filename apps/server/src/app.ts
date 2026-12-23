@@ -6,17 +6,21 @@ import { secureHeaders } from "hono/secure-headers";
 import { authenticate, originGuard, requireAuthentication, SESSION_COOKIE } from "./core/auth";
 import type { ApiApp, AppDeps, AppEnv, Feature } from "./core/context";
 import { createErrorHandler, errorBody, notFoundHandler, validationHook } from "./core/errors";
+import { cameOverLink } from "./core/link";
+import { ownPagePolicy } from "./core/page-policy";
 import { PROXY_PAGES_PREFIX } from "./core/proxy";
 import * as featureModules from "./features";
 import { authorizeRequests, guardPanelHost, strictTransport } from "./features/access/guard";
 import { refuseDemoChanges } from "./features/demo";
-import { OPEN_SITE_PATH, ownPagePolicy } from "./features/server-purpose/gate";
+import { relayToNodes } from "./features/nodes/relay";
+import { refuseWhileMoving } from "./features/project-move/hold";
 import { noindexPanelResponses } from "./features/server-purpose/routes";
 import { INSPECTOR_PATH, SNAPSHOT_PATH } from "./features/studio/preview";
 import { requireTwoFactorSetup } from "./features/two-factor-policy/service";
 
 const API_PREFIX = "/api/v1";
 const OPENAPI_PATH = `${API_PREFIX}/openapi.json`;
+const HEALTH_PATH = `${API_PREFIX}/health`;
 const MAX_BODY_BYTES = 1024 * 1024;
 
 export const features: Feature[] = Object.values(featureModules);
@@ -38,6 +42,17 @@ function logRequests(deps: Pick<AppDeps, "logger">): MiddlewareHandler<AppEnv> {
       deps.logger.debug(entry, "Request");
     }
   };
+}
+
+/**
+ * A node's engine answers the panel that manages it, and that panel only. To the rest of the server it is
+ * what stands behind its proxy's own pages, and what Docker asks whether it is well.
+ */
+function onlyOverLink(): MiddlewareHandler<AppEnv> {
+  return async (c, next) =>
+    cameOverLink(c) || c.req.path.startsWith(PROXY_PAGES_PREFIX) || c.req.path === HEALTH_PATH
+      ? next()
+      : notFoundHandler(c);
 }
 
 const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -95,6 +110,9 @@ export function createApp(deps: AppDeps, featureList: Feature[] = features): Api
   app.notFound(notFoundHandler);
 
   app.use("*", logRequests(deps));
+  if (deps.config.link !== null) {
+    app.use("*", onlyOverLink());
+  }
   // Project previews load the Studio's inspector from their own addresses, and the inspector what takes
   // a screenshot of the page, so they are the files another site may load. They hold code and nothing
   // else. Set around the headers below, which would otherwise keep them to the panel's own pages.
@@ -104,9 +122,10 @@ export function createApp(deps: AppDeps, featureList: Feature[] = features): Api
       c.header("Cross-Origin-Resource-Policy", "cross-origin");
     });
   }
-  // The hop that opens a protected site sends a form to that site, which the panel's own pages may not
-  // do: its page names a policy of its own, for that one site, set around the headers below.
-  app.use(OPEN_SITE_PATH, ownPagePolicy());
+  // Two kinds of answer name a policy of their own, set around the headers below. The hop that opens a
+  // protected site sends a form to that site, which the panel's own pages may not do; and what a node
+  // answered is never a page of the panel, whatever a browser is made to think of it.
+  app.use(`${API_PREFIX}/*`, ownPagePolicy());
   app.use(
     "*",
     secureHeaders({
@@ -161,6 +180,9 @@ export function createApp(deps: AppDeps, featureList: Feature[] = features): Api
   app.use(`${API_PREFIX}/*`, refuseChangesWhileStorageFails(deps));
   if (deps.config.demo !== null) {
     app.use(`${API_PREFIX}/*`, refuseDemoChanges());
+  } else if (deps.config.link === null) {
+    app.use(`${API_PREFIX}/*`, refuseWhileMoving(deps));
+    app.use(`${API_PREFIX}/*`, relayToNodes(deps));
   }
 
   for (const feature of featureList) {
@@ -183,7 +205,7 @@ export function createApp(deps: AppDeps, featureList: Feature[] = features): Api
     security: [{ session: [] }, { bearer: [] }],
   });
 
-  if (deps.config.webDir !== undefined) {
+  if (deps.config.webDir !== undefined && deps.config.link === null) {
     serveWebApp(app, deps.config.webDir);
   }
 

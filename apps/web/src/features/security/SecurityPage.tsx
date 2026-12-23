@@ -39,6 +39,7 @@ import {
   toast,
 } from "../../ui";
 import { useCurrentUser } from "../auth/session";
+import { LeftOutOfPanel } from "../nodes/LeftOut";
 import { SeverityCounts } from "../services/tabs/vulnerabilities/Severity";
 import { allExceptionsQuery, formatDay, securityApi, securityKey, securityOverviewQuery } from "./api";
 import { ExceptionsTable } from "./ServiceWatch";
@@ -592,6 +593,7 @@ export function SecurityPage() {
         ) : (
           <>
             <Notices overview={data} />
+            <LeftOutOfPanel />
             <Totals overview={data} />
             <section className="grid gap-4">
               <SectionIntro

@@ -22,7 +22,8 @@ import {
   TR,
   toast,
 } from "../../ui";
-import { retainedVolumesApi, retainedVolumesQuery } from "./api";
+import { useServerNode } from "../nodes/chosen";
+import { deleteRetainedVolume, retainedVolumesQuery } from "./api";
 
 const kindPictograms: Record<RetainedVolume["kind"], PictogramName> = {
   app: "volume",
@@ -34,16 +35,17 @@ const kindPictograms: Record<RetainedVolume["kind"], PictogramName> = {
 export function KeptVolumes() {
   const { t, i18n } = useTranslation(["monitor", "common"]);
   const queryClient = useQueryClient();
-  const { data, isPending, isError, error, refetch } = useQuery(retainedVolumesQuery);
+  const node = useServerNode();
+  const { data, isPending, isError, error, refetch } = useQuery(retainedVolumesQuery(node));
   const [deleting, setDeleting] = useState<RetainedVolume | null>(null);
 
   const confirmDelete = async () => {
     if (deleting === null) {
       return;
     }
-    await retainedVolumesApi.delete(deleting.name);
+    await deleteRetainedVolume(node, deleting.name);
     toast({ title: t("kept.deleting", { name: deleting.name }) });
-    await queryClient.invalidateQueries({ queryKey: retainedVolumesQuery.queryKey });
+    await queryClient.invalidateQueries({ queryKey: retainedVolumesQuery(node).queryKey });
   };
 
   return (

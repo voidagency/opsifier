@@ -21,6 +21,7 @@ import {
 import { useOpenSite } from "../../../server-purpose/open-site";
 import { DomainProtectionLamp } from "../../../server-purpose/ProtectionIndicator";
 import { domainsQuery, serviceKey, useServiceParams } from "../../api";
+import { useServiceNode } from "../../detail";
 import { basicAuthExceptionsQuery } from "../security/api";
 import { domainsApi, domainTlsQuery } from "./api";
 import { DomainDialog } from "./DomainDialog";
@@ -63,6 +64,7 @@ function CertificateState({ domain, tls }: { domain: DomainEntry; tls: DomainTls
 
 function DomainRow({
   domain,
+  node,
   tls,
   exempt,
   onEdit,
@@ -70,6 +72,8 @@ function DomainRow({
   onMakePrimary,
 }: {
   domain: DomainEntry;
+  /** The node that serves it, or null for the panel's own server. */
+  node: string | null;
   tls: DomainTlsState | undefined;
   /** An exception of the service's basic auth names this domain. */
   exempt: boolean;
@@ -78,7 +82,7 @@ function DomainRow({
   onMakePrimary: () => void;
 }) {
   const { t } = useTranslation("service-domains");
-  const openSite = useOpenSite();
+  const openSite = useOpenSite(node);
   return (
     <li className="grid grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1 border-b py-2.5 last:border-b-0 sm:grid-cols-[auto_auto_minmax(0,1fr)_auto]">
       <CertificateState domain={domain} tls={tls} />
@@ -100,7 +104,12 @@ function DomainRow({
       <span className="grid min-w-0 gap-0.5">
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <span className="flex min-w-0 items-center gap-2">
-            <DomainProtectionLamp host={domain.host} path={domain.path} wildcard={domain.wildcard} />
+            <DomainProtectionLamp
+              node={node}
+              host={domain.host}
+              path={domain.path}
+              wildcard={domain.wildcard}
+            />
             <MonoValue
               value={domain.url}
               copy
@@ -153,6 +162,7 @@ export function DomainsTab({ composeServices }: { composeServices?: readonly str
   const { t } = useTranslation(["service-domains", "common"]);
   const { project, service } = useServiceParams();
   const queryClient = useQueryClient();
+  const node = useServiceNode(project, service);
   const { data, isPending, isError, error, refetch } = useQuery(domainsQuery(project, service));
   // What the proxy really holds. A panel that can't say falls back to what the domain is set up to do.
   const { data: tls } = useQuery(domainTlsQuery);
@@ -218,6 +228,7 @@ export function DomainsTab({ composeServices }: { composeServices?: readonly str
               <DomainRow
                 key={domain.id}
                 domain={domain}
+                node={node}
                 tls={tlsById.get(domain.id)}
                 exempt={exempt.has(domain.id)}
                 onEdit={() => setPending({ kind: "edit", domain })}

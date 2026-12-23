@@ -15,10 +15,17 @@ import { CredentialsShownOnce } from "./CredentialsShownOnce";
 import { purposeLook } from "./purpose";
 
 /**
- * Asks what this server is for, the first time an administrator signs in, until it has been chosen.
- * Until then the server is protected, so putting this off costs nothing.
+ * Asks what a server is for, the first time an administrator signs in or looks at a new node, until it
+ * has been chosen. Until then the server is protected, so putting this off costs nothing.
  */
-export function FirstUsePrompt({ state }: { state: ServerPurposeState }) {
+export function FirstUsePrompt({
+  node,
+  state,
+}: {
+  /** The node it is about, or null for the panel's own server. */
+  node: string | null;
+  state: ServerPurposeState;
+}) {
   const { t } = useTranslation(["server-purpose", "common"]);
   const queryClient = useQueryClient();
   const user = useCurrentUser();
@@ -32,8 +39,8 @@ export function FirstUsePrompt({ state }: { state: ServerPurposeState }) {
     setError(null);
     setPending(purpose);
     try {
-      const result = await purposeApi.set(purpose, confirm);
-      await refreshPurpose(queryClient);
+      const result = await purposeApi(node).set(purpose, confirm);
+      await refreshPurpose(queryClient, node);
       setCredentials(result.credentials);
     } catch (failure) {
       if (purpose === "production") {
@@ -50,7 +57,7 @@ export function FirstUsePrompt({ state }: { state: ServerPurposeState }) {
       <Dialog
         open
         onOpenChange={() => undefined}
-        title={t("firstUse.credentialsTitle")}
+        title={node === null ? t("firstUse.credentialsTitle") : t("firstUse.credentialsTitleNode", { node })}
         size="md"
         footer={
           <Button variant="primary" onClick={() => setCredentials(null)}>
@@ -76,7 +83,7 @@ export function FirstUsePrompt({ state }: { state: ServerPurposeState }) {
             setLater(true);
           }
         }}
-        title={t("firstUse.title")}
+        title={node === null ? t("firstUse.title") : t("firstUse.titleNode", { node })}
         description={t("firstUse.description")}
         size="lg"
         footer={

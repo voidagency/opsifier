@@ -112,16 +112,23 @@ export function filterVisible<T>(
       });
 }
 
-/** A signed-in person sees their own account's events alongside their projects' ones. */
+/**
+ * A signed-in person sees their own account's events alongside their projects' ones. Accounts are this
+ * panel's: whatever a node does beside its projects is for administrators, whoever it says did it.
+ */
 export function canSeeAction(
   access: Access,
-  action: Pick<ActionEntry, "projectName" | "actorEmail">,
+  action: Pick<ActionEntry, "projectName" | "actorEmail" | "node">,
 ): boolean {
   if (access.projects === null) {
     return true;
   }
   if (action.projectName === null) {
-    return access.principal.kind === "session" && action.actorEmail === access.principal.user.email;
+    return (
+      action.node == null &&
+      access.principal.kind === "session" &&
+      action.actorEmail === access.principal.user.email
+    );
   }
   return canSeeProject(access, action.projectName);
 }

@@ -20,6 +20,8 @@ export interface ConfirmDialogProps {
   tone?: "danger" | "primary";
   /** When set, the confirm button stays off until exactly this text has been typed. */
   confirmText?: string;
+  /** Why nothing can be confirmed for now. The button says so, and no text is asked for. */
+  unavailable?: string;
   /** For a dialog that has to show more than a sentence. Small otherwise. */
   size?: DialogProps["size"];
   /**
@@ -39,6 +41,7 @@ export function ConfirmDialog({
   cancelLabel,
   tone = "danger",
   confirmText,
+  unavailable,
   size = "sm",
   onConfirm,
 }: ConfirmDialogProps) {
@@ -54,7 +57,7 @@ export function ConfirmDialog({
     }
   }, [open]);
 
-  const armed = confirmText === undefined || typed === confirmText;
+  const armed = unavailable === undefined && (confirmText === undefined || typed === confirmText);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -91,7 +94,13 @@ export function ConfirmDialog({
           <Button variant="ghost" disabled={pending} onClick={() => onOpenChange(false)}>
             {cancelLabel ?? t("actions.cancel")}
           </Button>
-          <Button type="submit" variant={tone} disabled={!armed} pending={pending}>
+          <Button
+            type="submit"
+            variant={tone}
+            disabled={unavailable === undefined && !armed}
+            disabledReason={unavailable}
+            pending={pending}
+          >
             {confirmLabel}
           </Button>
         </>
@@ -99,7 +108,7 @@ export function ConfirmDialog({
     >
       <div className="grid gap-4">
         {children}
-        {confirmText !== undefined && (
+        {confirmText !== undefined && unavailable === undefined && (
           <Field
             label={
               <>

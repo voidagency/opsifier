@@ -23,7 +23,6 @@ import type {
   SaveSourceRequest,
   ServiceDetail,
   ServiceLogLine,
-  ServiceStatus,
   ServiceSummary,
   SetProjectExpiryRequest,
 } from "@opsifier/contract";
@@ -43,6 +42,7 @@ import { INVENTORY_COMMAND } from "./inventory";
 import { findLink, removeLink, writeLink } from "./link";
 import { MAINTENANCE_COMMAND } from "./maintenance";
 import type { MessageKey } from "./messages";
+import { chosenNode, NODES_COMMAND, nodeColumn, nodeField, nodeOption, projectsOn } from "./nodes";
 import { OPERATE_COMMANDS } from "./operate";
 import { MANIFEST_COMMAND, PROFILE_COMMAND } from "./project-profile";
 import { PUBLICATION_COMMAND } from "./publication";
@@ -62,6 +62,7 @@ import {
   namesService,
   noMoreArguments,
   type OptionSpec,
+  onlyFlags,
   originOf,
   parseTarget,
   positiveInteger,
@@ -82,60 +83,85 @@ import { sleep } from "./wait";
 export type { Command, CommandContext, CommandResult, OptionSpec } from "./shared";
 export { GLOBAL_FLAGS };
 
-const stateWord = (context: CommandContext, state: ServiceStatus) =>
-  context.t(`state.${state}` as MessageKey);
+const stateWord = (context: CommandContext, { status, staleSince }: ServiceSummary) =>
+  context.t(staleSince == null ? (`state.${status}` as MessageKey) : "state.away");
 
-function serviceRows(context: CommandContext, services: readonly ServiceSummary[]): string[][] {
-  return [...services]
-    .sort((a, b) => bySeverity(a.status, b.status) || a.name.localeCompare(b.name))
-    .map((service) => [
-      service.projectName,
-      service.name,
-      service.type,
-      stateWord(context, service.status),
-      `${service.replicas.running}/${service.replicas.desired}`,
-      formatTime(service.lastDeployedAt),
-      service.activeAction?.type ?? "",
-    ]);
-}
-
+/** The services, problems first, then a line for each of these projects that has none. */
 function servicesTable(
   context: CommandContext,
   services: readonly ServiceSummary[],
-  rows: string[][] = serviceRows(context, services),
+  empty: readonly ProjectSummary[] = [],
 ): string {
   const statusFor = new Map(
     services.map((service) => [`${service.projectName}/${service.name}`, service.status]),
   );
+  const node = nodeColumn(context, services);
+  const stateColumn = 3 + node.header.length;
   return renderTable(
     [
       context.t("col.project"),
       context.t("col.service"),
+      ...node.header,
       context.t("col.type"),
       context.t("col.state"),
       context.t("col.replicas"),
       context.t("col.lastDeploy"),
       context.t("col.work"),
     ],
-    rows,
+    [
+      ...[...services]
+        .sort((a, b) => bySeverity(a.status, b.status) || a.name.localeCompare(b.name))
+        .map((service) => [
+          service.projectName,
+          service.name,
+          ...node.of(service),
+          service.type,
+          stateWord(context, service),
+          `${service.replicas.running}/${service.replicas.desired}`,
+          formatTime(service.lastDeployedAt),
+          service.activeAction?.type ?? "",
+        ]),
+      ...empty.map((project) => [project.name, "-", ...node.of(null), "", "", "", "", ""]),
+    ],
     (padded, row, column) => {
       const status = statusFor.get(`${row[0]}/${row[1]}`);
-      return column === 3 && status !== undefined ? context.styles.state(status, padded) : padded;
+      return column === stateColumn && status !== undefined ? context.styles.state(status, padded) : padded;
     },
   );
 }
 
-function projectsText(context: CommandContext, projects: readonly ProjectSummary[]): string {
-  if (projects.length === 0) {
-    return context.t("empty.projects");
-  }
-  const services = projects.flatMap((project) => project.services);
-  const empty = projects.filter((project) => project.services.length === 0);
-  const rows = [
-    ...serviceRows(context, services),
-    ...empty.map((project) => [project.name, "-", "", "", "", "", ""]),
-  ];
-  return servicesTable(context, services, rows);
+/** Every project, or what they have on the server `--node` names. */
+async function everyProject(context: CommandContext): Promise<CommandResult> {
+  const node = await chosenNode(context);
+  const list = await context.api.projects();
+  const projects = projectsOn(node, list.projects);
+  return {
+    data: node === undefined ? list : { ...list, projects },
+    text: () =>
+      projects.length === 0
+        ? context.t(node === undefined ? "empty.projects" : "empty.onNode", { node: node ?? "" })
+        : servicesTable(
+            context,
+            projects.flatMap((project) => project.services),
+            projects.filter((project) => project.services.length === 0),
+          ),
+  };
+}
+
+/** One project, or what it has on the server `--node` names. */
+async function oneProject(context: CommandContext, name: string): Promise<CommandResult> {
+  const node = await chosenNode(context);
+  const whole = await context.api.project(name);
+  const project = projectsOn(node, [whole])[0] ?? { ...whole, services: [] };
+  return {
+    data: project,
+    text: () =>
+      project.services.length > 0
+        ? servicesTable(context, project.services)
+        : whole.services.length === 0
+          ? context.t("empty.project")
+          : context.t("empty.onNode", { node: node ?? "" }),
+  };
 }
 
 /** `45s`, `15m`, `2h`, `1d`, or a plain number of seconds, as the API takes it. */
@@ -380,6 +406,7 @@ export const COMMANDS: readonly Command[] = [
       "create <project>/<service> --dockerfile ./Dockerfile",
       "create <project>/<service> --database postgres",
       "create <project>/<service> --box drupal [--with-database mariadb] [--deploy [--wait]]",
+      "create <project>/<service> --image nginx:1.27 --node <node>",
       "create <project> --expires 7d",
     ],
     options: {
@@ -392,6 +419,7 @@ export const COMMANDS: readonly Command[] = [
       box: { type: "string", description: "flag.box" },
       "with-database": { type: "string", description: "flag.withDatabase" },
       "database-name": { type: "string", description: "flag.databaseName" },
+      node: { type: "string", description: "flag.onNode" },
       ...expiryOptions,
       link: { type: "boolean", description: "flag.link" },
       deploy: { type: "boolean", description: "flag.deployCreated" },
@@ -465,57 +493,47 @@ export const COMMANDS: readonly Command[] = [
     name: "projects",
     group: "everyday",
     args: "",
-    async run(context) {
+    options: nodeOption,
+    run(context) {
       noMoreArguments(context, 0);
-      const list = await context.api.projects();
-      return { data: list, text: () => projectsText(context, list.projects) };
+      return everyProject(context);
     },
   },
   {
     name: "services",
     group: "everyday",
     args: "<project>",
-    async run(context) {
+    options: nodeOption,
+    run(context) {
       const name = argument(context, 0, "<project>");
       noMoreArguments(context, 1);
-      const project = await context.api.project(name);
-      return {
-        data: project,
-        text: () =>
-          project.services.length === 0
-            ? context.t("empty.project")
-            : servicesTable(context, project.services),
-      };
+      return oneProject(context, name);
     },
   },
+  NODES_COMMAND,
   {
     name: "status",
     group: "everyday",
     args: "[<project> | <project>/<service>]",
+    options: nodeOption,
     async run(context) {
       const value = context.positionals[0];
       noMoreArguments(context, 1);
       if (value === undefined) {
-        const list = await context.api.projects();
-        return { data: list, text: () => projectsText(context, list.projects) };
+        return everyProject(context);
       }
       if (!value.includes("/")) {
-        const project = await context.api.project(value);
-        return {
-          data: project,
-          text: () =>
-            project.services.length === 0
-              ? context.t("empty.project")
-              : servicesTable(context, project.services),
-        };
+        return oneProject(context, value);
       }
       const target = targetOf(context);
+      onlyFlags(context, "status <project>/<service>", []);
       const service = await context.api.service(target);
       return {
         data: service,
         text: () => {
-          const heading = `${label(target)}  ${context.styles.state(service.status, stateWord(context, service.status))}  ${service.replicas.running}/${service.replicas.desired}`;
+          const heading = `${label(target)}  ${context.styles.state(service.status, stateWord(context, service))}  ${service.replicas.running}/${service.replicas.desired}`;
           const fields: Array<[string, string]> = [
+            ...nodeField(context, service),
             [context.t("field.type"), service.type],
             [context.t("field.source"), sourceText(service.source)],
             [context.t("field.address"), service.primaryUrl ?? "-"],
@@ -777,6 +795,7 @@ export const COMMANDS: readonly Command[] = [
       service: { type: "string", description: "flag.service" },
       status: { type: "string", description: "flag.status" },
       type: { type: "string", description: "flag.type" },
+      ...nodeOption,
       limit: { type: "string", short: "n", description: "flag.limit" },
       cursor: { type: "string", description: "flag.cursor" },
     },
@@ -788,6 +807,7 @@ export const COMMANDS: readonly Command[] = [
         serviceName: flags.service as string | undefined,
         status: flags.status as ActionEntry["status"] | undefined,
         type: flags.type as string | undefined,
+        node: await chosenNode(context),
         limit: flags.limit === undefined ? undefined : positiveInteger(context, flags.limit as string),
         cursor: flags.cursor as string | undefined,
       });
@@ -809,6 +829,7 @@ export const COMMANDS: readonly Command[] = [
             [context.t("col.action"), `${action.title} (${action.type})`],
             [context.t("col.status"), action.status],
             [context.t("col.target"), targetText(action)],
+            ...nodeField(context, action),
             [context.t("field.by"), `${action.actorEmail ?? "-"} (${action.origin})`],
             [context.t("field.created"), formatTime(action.createdAt)],
             [context.t("field.started"), formatTime(action.startedAt)],
@@ -1256,7 +1277,7 @@ async function create(context: CommandContext): Promise<CommandResult> {
   }
   const expiry = expiryFlag(context);
   if (!value.includes("/")) {
-    if (sources.length > 0 || flags.link === true || flags.deploy === true) {
+    if (sources.length > 0 || flags.link === true || flags.deploy === true || flags.node !== undefined) {
       throw usage(t("usage.projectOnly", { project: value }));
     }
     const project = await context.api.createProject(value, expiry);
@@ -1277,7 +1298,8 @@ async function create(context: CommandContext): Promise<CommandResult> {
     throw usage(t("usage.deployWithoutSource"));
   }
   checkDeployFlags(context);
-  const newBox = box === undefined ? undefined : boxRequest(context, target.service, box);
+  const node = await chosenNode(context);
+  const newBox = box === undefined ? undefined : { ...boxRequest(context, target.service, box), node };
   const source: SaveSourceRequest | undefined =
     image !== undefined
       ? { type: "image", image }
@@ -1299,10 +1321,10 @@ async function create(context: CommandContext): Promise<CommandResult> {
       newBox !== undefined
         ? await context.api.box.create(target.project, newBox)
         : engine !== undefined
-          ? await context.api.createDatabase(target, engine as CreateDatabaseRequest["engine"])
+          ? await context.api.createDatabase(target, engine as CreateDatabaseRequest["engine"], node)
           : source !== undefined
-            ? await context.api.defineService(target, source)
-            : await context.api.createService(target);
+            ? await context.api.defineService(target, source, node)
+            : await context.api.createService(target, node);
   } catch (error) {
     // The panel leaves nothing behind when it refuses a service, and neither does this command: the
     // project it made for it goes too.
@@ -1331,6 +1353,7 @@ async function create(context: CommandContext): Promise<CommandResult> {
             engine: database.engine,
           }),
         ]),
+    ...(service.node == null ? [] : [t("create.onNode", { node: service.node })]),
     ...(flags.link === true ? [t("create.linked", { target: label(target) })] : []),
   ];
   if (flags.deploy === true) {
@@ -1438,11 +1461,13 @@ function actionsText(context: CommandContext, items: readonly ActionEntry[], emp
   if (items.length === 0) {
     return context.t(empty);
   }
+  const node = nodeColumn(context, items);
   return renderTable(
     [
       context.t("col.status"),
       context.t("col.action"),
       context.t("col.target"),
+      ...node.header,
       context.t("col.started"),
       context.t("col.id"),
     ],
@@ -1450,6 +1475,7 @@ function actionsText(context: CommandContext, items: readonly ActionEntry[], emp
       item.status,
       item.type,
       targetText(item),
+      ...node.of(item),
       formatTime(item.startedAt ?? item.createdAt),
       item.id,
     ]),

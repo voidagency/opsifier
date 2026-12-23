@@ -79,6 +79,18 @@ const envSchema = z.object({
   OPSIFIER_HELPER_IMAGE: optional(z.string().optional()),
   /** Where the panel asks what the newest Docker engine is. */
   OPSIFIER_DOCKER_RELEASES_URL: optional(z.url().optional()),
+  /**
+   * On a node of another panel: the Unix socket its engine answers that panel on. The engine then serves
+   * nothing else than its sites' pages to anyone else, and has no interface nor accounts of its own.
+   */
+  OPSIFIER_LINK_SOCKET: optional(z.string().startsWith("/").max(100).optional()),
+  /** Which node of that panel this server is, so that it can't take one for another. */
+  OPSIFIER_NODE_ID: optional(
+    z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{1,32}$/)
+      .optional(),
+  ),
   /** The address service, the one call home. `off`, or anything that isn't a URL, keeps it from being made. */
   OPSIFIER_NAMES_URL: optional(z.string().optional()),
   /** Where the vulnerability scanner fetches its database, comma-separated, when not from its own sources. */
@@ -160,6 +172,8 @@ export interface Config {
   trustedProxies: BlockList;
   serverIp: string | undefined;
   logLevel: string;
+  /** Set on a node: where the panel that manages this server reaches its engine. Null on a panel. */
+  link: { socket: string; nodeId: string } | null;
   /**
    * Set for a public demonstration: the simulated driver, sample data rebuilt at every start, no
    * call to anything outside, and no change but the operations on services. Null everywhere else.
@@ -256,6 +270,13 @@ function parseDemo(values: z.output<typeof envSchema>): DemoConfig | null {
   };
 }
 
+function requireNodeId(id: string | undefined): string {
+  if (id === undefined) {
+    throw new ConfigError("OPSIFIER_LINK_SOCKET goes with OPSIFIER_NODE_ID, which says which node this is.");
+  }
+  return id;
+}
+
 /** Reads the environment once at boot. Every problem is reported together. */
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
   const parsed = envSchema.safeParse(env);
@@ -274,6 +295,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   );
   const configuredOrigins = (values.OPSIFIER_ALLOWED_ORIGINS ?? []).map(parseOrigin);
   const demo = parseDemo(values);
+  const link =
+    demo !== null || values.OPSIFIER_LINK_SOCKET === undefined
+      ? null
+      : { socket: values.OPSIFIER_LINK_SOCKET, nodeId: requireNodeId(values.OPSIFIER_NODE_ID) };
 
   return {
     environment,
@@ -298,8 +323,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     helperImage: values.OPSIFIER_HELPER_IMAGE,
     // A demonstration calls nothing outside, whatever else is configured.
     dockerReleasesUrl: demo !== null ? null : (values.OPSIFIER_DOCKER_RELEASES_URL ?? DOCKER_RELEASES_URL),
+    // A node is updated by its panel, right after the panel itself.
     releasesUrl:
-      demo !== null || values.OPSIFIER_RELEASES_URL === "off"
+      demo !== null || link !== null || values.OPSIFIER_RELEASES_URL === "off"
         ? null
         : (values.OPSIFIER_RELEASES_URL ?? PANEL_RELEASES_URL),
     updateVerifyMs: (values.OPSIFIER_UPDATE_VERIFY_SECONDS ?? DEFAULT_UPDATE_VERIFY_SECONDS) * 1000,
@@ -314,6 +340,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     serverIp: values.OPSIFIER_SERVER_IP,
     logLevel:
       values.OPSIFIER_LOG_LEVEL ?? (environment === "test" ? "silent" : isProduction ? "info" : "debug"),
+    link,
     demo,
   };
 }

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { MAX_DOMAINS_PER_SERVICE, resourceName } from "./common";
 import { envText } from "./env";
+import { nodeChoice } from "./panel-nodes";
 import { saveDomainRequest } from "./service-tabs/domains";
 import { resourcesSpec } from "./service-tabs/resources";
 import { saveSourceRequest } from "./service-tabs/source";
@@ -19,5 +20,6 @@ export const serviceDefinitionRequest = z.strictObject({
   resources: resourcesSpec.optional(),
   /** Starts a deployment once everything is saved. */
   deploy: z.boolean().default(false),
+  node: nodeChoice,
 });
 export type ServiceDefinitionRequest = z.input<typeof serviceDefinitionRequest>;

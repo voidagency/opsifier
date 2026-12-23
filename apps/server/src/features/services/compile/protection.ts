@@ -8,6 +8,8 @@ import {
   PANEL_SERVICE,
   PROXY_PAGES_PREFIX,
   REDIRECT_HTTPS_MIDDLEWARE,
+  RELAY_FILE,
+  RELAYED_ENTRY_POINT,
   SERVICE_AUTH_PREFIX,
   STUDIO_GUEST_ROUTER_PREFIX,
   STUDIO_SIGNIN_PREFIX,
@@ -88,6 +90,8 @@ export interface ProtectionPlan {
    * password itself, and asks again for every request that comes without it.
    */
   remember?: GateRemember | null;
+  /** On a node: the panel's proxy has asked the visitors it passes on for the password already. */
+  passRelayed?: boolean;
 }
 
 export interface GateRemember {
@@ -109,6 +113,10 @@ interface Router extends Record<string, unknown> {
   priority?: number;
   ruleSyntax?: string;
 }
+
+/** A route only for visitors the panel's proxy passes on to this node. */
+const isRelayed = ({ entryPoints }: Router): boolean =>
+  entryPoints?.length === 1 && entryPoints[0] === RELAYED_ENTRY_POINT;
 
 /** Outside its quoted values, a rule this module reasons about holds only these: no comment, no other quote. */
 const PLAIN_RULE_CHARACTER = /[A-Za-z0-9_\s(),&|!]/;
@@ -426,6 +434,10 @@ export function protectServiceConfig(input: unknown, plan: ProtectionPlan): Rout
   const users = serviceUsers(definitions);
 
   for (const [name, router] of Object.entries(config.http.routers)) {
+    if (plan.passRelayed === true && isRelayed(router)) {
+      routers[name] = router;
+      continue;
+    }
     const chain = router.middlewares ?? [];
     const own = ownUsers(chain, definitions);
     const gate = gateFor(name, router, own, users, plan, added);
@@ -543,6 +555,10 @@ export function protectBaseConfig(input: unknown, plan: ProtectionPlan): Routing
 
 /** The one entry point: whatever is about to reach the proxy, under the given plan. */
 export function protectRoutingFile(file: string, input: unknown, plan: ProtectionPlan): RoutingConfig {
+  if (file === RELAY_FILE) {
+    // The panel's proxy alone gets in there, and only as far as this one's own routes, protected below.
+    return asConfig(input);
+  }
   return file === BASE_FILE ? protectBaseConfig(input, plan) : protectServiceConfig(input, plan);
 }
 
@@ -635,10 +651,15 @@ function isBounded(name: string, router: Router, sibling: Router | undefined): b
   );
 }
 
-function auditServiceFile(file: string, input: unknown, shared: Record<string, unknown>): AuditedDomain[] {
+function auditServiceFile(
+  file: string,
+  input: unknown,
+  shared: Record<string, unknown>,
+  passRelayed: boolean,
+): AuditedDomain[] {
   const config = asConfig(input);
   const byName = config.http?.routers ?? {};
-  const routers = Object.entries(byName);
+  const routers = Object.entries(byName).filter(([, router]) => !passRelayed || !isRelayed(router));
   const own = config.http?.middlewares ?? {};
   const robots = new Set(
     routers
@@ -685,6 +706,7 @@ function auditServiceFile(file: string, input: unknown, shared: Record<string, u
 export function auditRoutingFiles(
   files: readonly { file: string; config: unknown }[],
   enabled: boolean,
+  passRelayed = false,
 ): RoutingAudit {
   const unreadable: string[] = [];
   const readable = files.filter(({ file, config }) => {
@@ -702,7 +724,7 @@ export function auditRoutingFiles(
     .filter(({ file }) => file !== BASE_FILE)
     .flatMap(({ file, config }) => {
       try {
-        return auditServiceFile(file, config, shared);
+        return auditServiceFile(file, config, shared, passRelayed);
       } catch {
         unreadable.push(file);
         return [];

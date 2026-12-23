@@ -5,14 +5,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { keepSessionBinding } from "../../lib/session-binding";
-import { purposeKey } from "./api";
+import { purposeQuery } from "./api";
 import { useOpenSite } from "./open-site";
 
 const SITE = "https://shop-web.203.0.113.10.sslip.io/reports?week=3";
 const HOP = `/api/v1/server-purpose/open?url=${encodeURIComponent(SITE)}`;
 
-function SiteLink() {
-  const openSite = useOpenSite();
+function SiteLink({ node }: { node: string | null }) {
+  const openSite = useOpenSite(node);
   return (
     <a href={SITE} target="_blank" rel="noreferrer noopener" onClick={(event) => openSite(event, SITE)}>
       Open
@@ -30,12 +30,16 @@ const state = (protection: boolean): ServerPurposeState => ({
   confirmation: "PUBLIC 0",
 });
 
-function renderLink(protection: boolean): HTMLElement {
+/** Each server has a purpose of its own: `protection` is the panel's, `onNode` that of the node `edge`. */
+function renderLink(protection: boolean, onNode?: boolean): HTMLElement {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Number.POSITIVE_INFINITY } } });
-  client.setQueryData(purposeKey, state(protection));
+  client.setQueryData(purposeQuery(null).queryKey, state(protection));
+  if (onNode !== undefined) {
+    client.setQueryData(purposeQuery("edge").queryKey, state(onNode));
+  }
   render(
     <QueryClientProvider client={client}>
-      <SiteLink />
+      <SiteLink node={onNode === undefined ? null : "edge"} />
     </QueryClientProvider>,
   );
   return screen.getByRole("link", { name: "Open" });
@@ -72,6 +76,15 @@ describe("a link to one of the server's sites", () => {
     fireEvent.click(renderLink(true));
 
     expect(opened).toHaveBeenCalledWith(`${HOP}&binding=b1nd`, "_blank", "noopener,noreferrer");
+  });
+
+  it("goes by the server the site is on", () => {
+    fireEvent.click(renderLink(true, false));
+    expect(opened).not.toHaveBeenCalled();
+    cleanup();
+
+    fireEvent.click(renderLink(false, true));
+    expect(opened).toHaveBeenCalledWith(HOP, "_blank", "noopener,noreferrer");
   });
 
   it("leaves a click with a key held, another button and a site in production to the browser", () => {

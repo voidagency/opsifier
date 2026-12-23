@@ -11,23 +11,31 @@ import {
 } from "@opsifier/contract";
 import { queryOptions } from "@tanstack/react-query";
 import { api } from "../../lib/api";
+import { keyOn, pathOn } from "../nodes/chosen";
 
 export const monitorKey = ["monitor"] as const;
 
-export const systemMetricsQuery = (refreshMs: number | false) =>
+/** Each server is measured on its own: a node, or the panel's own with null. */
+type Server = string | null;
+
+export const systemMetricsQuery = (node: Server, refreshMs: number | false) =>
   queryOptions({
-    queryKey: ["monitor", "system"] as const,
-    queryFn: ({ signal }) => api.get("/monitor/system", { schema: systemMetrics, signal }),
+    queryKey: keyOn(node, ["monitor", "system"]),
+    queryFn: ({ signal }) => api.get(pathOn(node, "/monitor/system"), { schema: systemMetrics, signal }),
     refetchInterval: refreshMs,
     refetchIntervalInBackground: false,
     retry: false,
   });
 
-export const systemHistoryQuery = (range: MetricsRange, step: MetricsStep) =>
+export const systemHistoryQuery = (node: Server, range: MetricsRange, step: MetricsStep) =>
   queryOptions({
-    queryKey: ["monitor", "history", range, step] as const,
+    queryKey: keyOn(node, ["monitor", "history", range, step]),
     queryFn: ({ signal }) =>
-      api.get("/monitor/system/history", { schema: metricsHistory, query: { range, step }, signal }),
+      api.get(pathOn(node, "/monitor/system/history"), {
+        schema: metricsHistory,
+        query: { range, step },
+        signal,
+      }),
     refetchInterval: 40_000,
     retry: false,
   });
@@ -49,37 +57,42 @@ export const serviceHistoryQuery = (
     retry: false,
   });
 
-export const trendsQuery = queryOptions({
-  queryKey: ["monitor", "trends"] as const,
-  queryFn: ({ signal }) => api.get("/monitor/services/trends", { schema: servicesTrends, signal }),
-  refetchInterval: 60_000,
-  retry: false,
-});
+export const trendsQuery = (node: Server) =>
+  queryOptions({
+    queryKey: keyOn(node, ["monitor", "trends"]),
+    queryFn: ({ signal }) =>
+      api.get(pathOn(node, "/monitor/services/trends"), { schema: servicesTrends, signal }),
+    refetchInterval: 60_000,
+    retry: false,
+  });
 
-export const retainedVolumesQuery = queryOptions({
-  queryKey: ["monitor", "retained-volumes"] as const,
-  queryFn: ({ signal }) => api.get("/retained-volumes", { schema: retainedVolumeList, signal }),
-  refetchInterval: 5_000,
-  retry: false,
-});
+export const retainedVolumesQuery = (node: Server) =>
+  queryOptions({
+    queryKey: keyOn(node, ["monitor", "retained-volumes"]),
+    queryFn: ({ signal }) =>
+      api.get(pathOn(node, "/retained-volumes"), { schema: retainedVolumeList, signal }),
+    refetchInterval: 5_000,
+    retry: false,
+  });
 
-export const retainedVolumesApi = {
-  delete: (name: string) =>
-    api.delete(`/retained-volumes/${encodeURIComponent(name)}`, {
-      body: { confirm: name },
-      schema: actionEntry,
-    }),
-};
+export const deleteRetainedVolume = (node: Server, name: string) =>
+  api.delete(pathOn(node, `/retained-volumes/${encodeURIComponent(name)}`), {
+    body: { confirm: name },
+    schema: actionEntry,
+  });
 
-export const storageQuery = queryOptions({
-  queryKey: ["monitor", "storage"] as const,
-  queryFn: ({ signal }) => api.get("/monitor/storage", { schema: storageReport, signal }),
-  refetchInterval: 5_000,
-  retry: false,
-});
+export const storageQuery = (node: Server) =>
+  queryOptions({
+    queryKey: keyOn(node, ["monitor", "storage"]),
+    queryFn: ({ signal }) => api.get(pathOn(node, "/monitor/storage"), { schema: storageReport, signal }),
+    refetchInterval: 5_000,
+    retry: false,
+  });
 
-export const monitoringSettingsQuery = queryOptions({
-  queryKey: ["monitor", "settings"] as const,
-  queryFn: ({ signal }) => api.get("/settings/monitoring", { schema: monitoringOverview, signal }),
-  retry: false,
-});
+export const monitoringSettingsQuery = (node: Server) =>
+  queryOptions({
+    queryKey: keyOn(node, ["monitor", "settings"]),
+    queryFn: ({ signal }) =>
+      api.get(pathOn(node, "/settings/monitoring"), { schema: monitoringOverview, signal }),
+    retry: false,
+  });

@@ -6,6 +6,7 @@ import type {
 } from "@opsifier/contract";
 import { asPerson } from "./accounts";
 import { formatTime, renderTable } from "./format";
+import { warnLeftOut } from "./nodes";
 import {
   argument,
   type Command,
@@ -142,6 +143,7 @@ async function duplicate(context: CommandContext): Promise<CommandResult> {
   const source = argument(context, 0, "<project>");
   const name = oneArgument(context, 1, "<new name>");
   const expiry = expiryFlag(context);
+  warnLeftOut(context, (await context.api.project(source)).services);
   const action = await context.api.duplicateProject(source, {
     name,
     data: flags["no-data"] === true ? "none" : "copy",

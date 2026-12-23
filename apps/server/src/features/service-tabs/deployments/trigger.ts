@@ -200,4 +200,6 @@ export function revokeTriggersOfAccount(
     }
   }
   revokeBoxIdeTokensOfAccount(db, userId, now);
+  // This account's services on other servers hear of it from here.
+  db.update(users).set({ issuedRevokedAt: now }).where(eq(users.id, userId)).run();
 }

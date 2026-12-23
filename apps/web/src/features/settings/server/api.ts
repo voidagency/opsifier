@@ -45,100 +45,125 @@ import {
 } from "@opsifier/contract";
 import { queryOptions } from "@tanstack/react-query";
 import { api } from "../../../lib/api";
+import { keyOn, pathOn } from "../../nodes/chosen";
 
 export const serverKey = ["server"] as const;
 
-export const serverOverviewQuery = queryOptions({
-  queryKey: ["server", "overview"] as const,
-  queryFn: ({ signal }) => api.get("/server/overview", { schema: serverOverview, signal }),
-  refetchInterval: 30_000,
-});
+/** What is about one server takes the node it is, or null for the panel's own. */
+type Server = string | null;
+
+export const serverOverviewQuery = (node: Server) =>
+  queryOptions({
+    queryKey: keyOn(node, ["server", "overview"]),
+    queryFn: ({ signal }) => api.get(pathOn(node, "/server/overview"), { schema: serverOverview, signal }),
+    refetchInterval: 30_000,
+  });
 
 export const panelDomainQuery = queryOptions({
   queryKey: ["server", "panel-domain"] as const,
   queryFn: ({ signal }) => api.get("/server/panel-domain", { schema: panelDomainSettings, signal }),
 });
 
-export const serviceDomainQuery = queryOptions({
-  queryKey: ["server", "service-domain"] as const,
-  queryFn: ({ signal }) => api.get("/server/service-domain", { schema: serviceDomainSettings, signal }),
-});
+export const serviceDomainQuery = (node: Server) =>
+  queryOptions({
+    queryKey: keyOn(node, ["server", "service-domain"]),
+    queryFn: ({ signal }) =>
+      api.get(pathOn(node, "/server/service-domain"), { schema: serviceDomainSettings, signal }),
+  });
 
 export const letsEncryptQuery = queryOptions({
   queryKey: ["server", "letsencrypt"] as const,
   queryFn: ({ signal }) => api.get("/server/letsencrypt-email", { schema: letsEncryptEmail, signal }),
 });
 
-export const trustedProxiesQuery = queryOptions({
-  queryKey: ["server", "trusted"] as const,
-  queryFn: ({ signal }) =>
-    api.get("/server/proxy/trusted-proxies", { schema: trustedProxiesSettings, signal }),
-});
-
-export const customConfigQuery = queryOptions({
-  queryKey: ["server", "custom-config"] as const,
-  queryFn: ({ signal }) => api.get("/server/proxy/custom-config", { schema: proxyCustomConfig, signal }),
-});
-
-export const proxyEnvQuery = queryOptions({
-  queryKey: ["server", "proxy-env"] as const,
-  queryFn: ({ signal }) => api.get("/server/proxy/environment", { schema: proxyEnvironmentSummary, signal }),
-});
-
-export const dashboardQuery = queryOptions({
-  queryKey: ["server", "dashboard"] as const,
-  queryFn: ({ signal }) => api.get("/server/proxy/dashboard", { schema: proxyDashboardStatus, signal }),
-});
-
-export const dockerUpdateQuery = queryOptions({
-  queryKey: ["server", "docker-update"] as const,
-  queryFn: ({ signal }) => api.get("/server/docker/update", { schema: dockerUpdateCheck, signal }),
-  retry: false,
-  staleTime: 0,
-});
-
-export const cleanupPreviewQuery = (kind: DockerCleanupKind) =>
+export const trustedProxiesQuery = (node: Server) =>
   queryOptions({
-    queryKey: ["server", "cleanup", kind] as const,
-    queryFn: ({ signal }) => api.get(`/server/docker/cleanup/${kind}`, { schema: cleanupPreview, signal }),
+    queryKey: keyOn(node, ["server", "trusted"]),
+    queryFn: ({ signal }) =>
+      api.get(pathOn(node, "/server/proxy/trusted-proxies"), { schema: trustedProxiesSettings, signal }),
+  });
+
+export const customConfigQuery = (node: Server) =>
+  queryOptions({
+    queryKey: keyOn(node, ["server", "custom-config"]),
+    queryFn: ({ signal }) =>
+      api.get(pathOn(node, "/server/proxy/custom-config"), { schema: proxyCustomConfig, signal }),
+  });
+
+export const proxyEnvQuery = (node: Server) =>
+  queryOptions({
+    queryKey: keyOn(node, ["server", "proxy-env"]),
+    queryFn: ({ signal }) =>
+      api.get(pathOn(node, "/server/proxy/environment"), { schema: proxyEnvironmentSummary, signal }),
+  });
+
+export const dashboardQuery = (node: Server) =>
+  queryOptions({
+    queryKey: keyOn(node, ["server", "dashboard"]),
+    queryFn: ({ signal }) =>
+      api.get(pathOn(node, "/server/proxy/dashboard"), { schema: proxyDashboardStatus, signal }),
+  });
+
+export const dockerUpdateQuery = (node: Server) =>
+  queryOptions({
+    queryKey: keyOn(node, ["server", "docker-update"]),
+    queryFn: ({ signal }) =>
+      api.get(pathOn(node, "/server/docker/update"), { schema: dockerUpdateCheck, signal }),
     retry: false,
     staleTime: 0,
   });
 
-export const diskQuery = (path: string) =>
+export const cleanupPreviewQuery = (node: Server, kind: DockerCleanupKind) =>
   queryOptions({
-    queryKey: ["server", "disk", path] as const,
-    queryFn: ({ signal }) => api.get("/server/disk", { schema: diskUsageListing, query: { path }, signal }),
+    queryKey: keyOn(node, ["server", "cleanup", kind]),
+    queryFn: ({ signal }) =>
+      api.get(pathOn(node, `/server/docker/cleanup/${kind}`), { schema: cleanupPreview, signal }),
+    retry: false,
+    staleTime: 0,
+  });
+
+export const diskQuery = (node: Server, path: string) =>
+  queryOptions({
+    queryKey: keyOn(node, ["server", "disk", path]),
+    queryFn: ({ signal }) =>
+      api.get(pathOn(node, "/server/disk"), { schema: diskUsageListing, query: { path }, signal }),
     retry: false,
     staleTime: 10_000,
   });
 
-export const serverApi = {
-  setDailyCleanup: (enabled: boolean) => api.put("/server/daily-cleanup", { body: { enabled } }),
-  setReleasesKept: (keep: number) => api.put("/server/releases-kept", { body: { keep } }),
+/** What only the panel itself has: its address, its name for its own server, and its restart. */
+export const panelApi = {
   savePanelDomain: (body: SavePanelDomainRequest) =>
     api.put("/server/panel-domain", { body, schema: panelDomainSettings }),
-  saveServiceDomain: (body: SaveServiceDomainRequest) =>
-    api.put("/server/service-domain", { body, schema: serviceDomainSettings }),
   saveEmail: (email: string) => api.put("/server/letsencrypt-email", { body: { email } }),
-  restartPanel: (confirm: string): Promise<ActionEntry> =>
+  restart: (confirm: string): Promise<ActionEntry> =>
     api.post("/server/panel/restart", { body: { confirm }, schema: actionEntry }),
   refreshIp: (): Promise<ActionEntry> => api.post("/server/panel/refresh-ip", { schema: actionEntry }),
   setIp: (ip: string): Promise<ActionEntry> =>
     api.put("/server/panel/ip", { body: { ip }, schema: actionEntry }),
-  reboot: (confirm: string): Promise<ActionEntry> =>
-    api.post("/server/reboot", { body: { confirm }, schema: actionEntry }),
-  saveTrusted: (body: TrustedProxiesSettings): Promise<ActionEntry> =>
-    api.put("/server/proxy/trusted-proxies", { body, schema: actionEntry }),
-  saveCustomConfig: (yaml: string) => api.put("/server/proxy/custom-config", { body: { yaml } }),
-  saveProxyEnv: (env: string) => api.put("/server/proxy/environment", { body: { env } }),
-  revealProxyEnv: () => api.post("/server/proxy/environment/reveal", { schema: proxyEnvironment }),
-  restartProxy: (confirm: string): Promise<ActionEntry> =>
-    api.post("/server/proxy/restart", { body: { confirm }, schema: actionEntry }),
-  openDashboard: () => api.post("/server/proxy/dashboard", { schema: proxyDashboard }),
-  closeDashboard: () => api.delete("/server/proxy/dashboard"),
-  runCleanup: (kind: DockerCleanupKind, confirm: string, items: string[]): Promise<ActionEntry> =>
-    api.post(`/server/docker/cleanup/${kind}`, { body: { confirm, items }, schema: actionEntry }),
+};
+
+export const serverApi = (node: Server) => {
+  const on = (path: string) => pathOn(node, `/server${path}`);
+  return {
+    setDailyCleanup: (enabled: boolean) => api.put(on("/daily-cleanup"), { body: { enabled } }),
+    setReleasesKept: (keep: number) => api.put(on("/releases-kept"), { body: { keep } }),
+    saveServiceDomain: (body: SaveServiceDomainRequest) =>
+      api.put(on("/service-domain"), { body, schema: serviceDomainSettings }),
+    reboot: (confirm: string): Promise<ActionEntry> =>
+      api.post(on("/reboot"), { body: { confirm }, schema: actionEntry }),
+    saveTrusted: (body: TrustedProxiesSettings): Promise<ActionEntry> =>
+      api.put(on("/proxy/trusted-proxies"), { body, schema: actionEntry }),
+    saveCustomConfig: (yaml: string) => api.put(on("/proxy/custom-config"), { body: { yaml } }),
+    saveProxyEnv: (env: string) => api.put(on("/proxy/environment"), { body: { env } }),
+    revealProxyEnv: () => api.post(on("/proxy/environment/reveal"), { schema: proxyEnvironment }),
+    restartProxy: (confirm: string): Promise<ActionEntry> =>
+      api.post(on("/proxy/restart"), { body: { confirm }, schema: actionEntry }),
+    openDashboard: () => api.post(on("/proxy/dashboard"), { schema: proxyDashboard }),
+    closeDashboard: () => api.delete(on("/proxy/dashboard")),
+    runCleanup: (kind: DockerCleanupKind, confirm: string, items: string[]): Promise<ActionEntry> =>
+      api.post(on(`/docker/cleanup/${kind}`), { body: { confirm, items }, schema: actionEntry }),
+  };
 };
 
 export const usersQuery = queryOptions({
@@ -199,28 +224,31 @@ export const notificationsApi = {
     api.put("/notifications/settings", { body: { allowPrivateDestinations } }),
 };
 
-export const certificatesQuery = queryOptions({
-  queryKey: ["certificates"] as const,
-  queryFn: ({ signal }) => api.get("/certificates", { schema: certificateList, signal }),
-});
+export const certificatesQuery = (node: Server) =>
+  queryOptions({
+    queryKey: keyOn(node, ["certificates"]),
+    queryFn: ({ signal }) => api.get(pathOn(node, "/certificates"), { schema: certificateList, signal }),
+  });
 
-export const certificatesApi = {
-  remove: (id: string, confirm: string): Promise<ActionEntry> =>
-    api.delete(`/certificates/${id}`, { body: { confirm }, schema: actionEntry }),
-};
+export const removeCertificate = (node: Server, id: string, confirm: string): Promise<ActionEntry> =>
+  api.delete(pathOn(node, `/certificates/${id}`), { body: { confirm }, schema: actionEntry });
 
-export const saveMonitoringSettings = (body: MonitoringSettings) =>
-  api.put("/settings/monitoring", { body, schema: monitoringOverview });
+export const saveMonitoringSettings = (node: Server, body: MonitoringSettings) =>
+  api.put(pathOn(node, "/settings/monitoring"), { body, schema: monitoringOverview });
 
-export const serverBackupQuery = queryOptions({
-  queryKey: [...serverKey, "backup"] as const,
-  queryFn: () => api.get("/server/backup", { schema: serverBackupState }),
-});
+export const serverBackupQuery = (node: Server) =>
+  queryOptions({
+    queryKey: keyOn(node, ["server", "backup"]),
+    queryFn: () => api.get(pathOn(node, "/server/backup"), { schema: serverBackupState }),
+  });
 
-export const serverBackupApi = {
-  save: (body: SaveServerBackupRequest) => api.put("/server/backup", { body, schema: serverBackupSaved }),
-  run: () => api.post("/server/backup/run", { schema: actionEntry }),
-  snapshots: () => api.get("/server/backup/snapshots", { schema: serverBackupSnapshots }),
-  revealKey: (body: RevealServerBackupKeyRequest) =>
-    api.post("/server/backup/key", { body, schema: serverBackupKey }),
+export const serverBackupApi = (node: Server) => {
+  const base = pathOn(node, "/server/backup");
+  return {
+    save: (body: SaveServerBackupRequest) => api.put(base, { body, schema: serverBackupSaved }),
+    run: () => api.post(`${base}/run`, { schema: actionEntry }),
+    snapshots: () => api.get(`${base}/snapshots`, { schema: serverBackupSnapshots }),
+    revealKey: (body: RevealServerBackupKeyRequest) =>
+      api.post(`${base}/key`, { body, schema: serverBackupKey }),
+  };
 };

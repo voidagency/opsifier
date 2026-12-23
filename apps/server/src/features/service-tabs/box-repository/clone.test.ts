@@ -118,6 +118,8 @@ describe("cloning into a box", () => {
     here.onExec.before = ({ command }) => {
       if (command.includes("switch")) {
         cancel.abort(new Error("Cancelled."));
+        // Before Docker starts it: how much a command stopped halfway has written is a matter of luck.
+        cancel.signal.throwIfAborted();
       }
     };
     await expect(

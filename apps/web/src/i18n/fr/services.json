@@ -35,6 +35,11 @@
     "switchProject": "Projet {{name}}. Changer de projet",
     "switchService": "Service {{name}}. Changer de service"
   },
+  "siblings": {
+    "label": "Services de {{project}}",
+    "fold": "Replier la liste des services",
+    "unfold": "Afficher la liste des services"
+  },
   "rows": {
     "wakeLabel_one": "{{count}} déploiement récent",
     "wakeLabel_other": "{{count}} déploiements récents",

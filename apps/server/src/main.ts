@@ -2,13 +2,19 @@ import { serve } from "@hono/node-server";
 import type { Logger } from "pino";
 import { runCommand } from "./bootstrap/cli";
 import { ConfigError, loadConfig, REQUEST_TIMEOUT_MS } from "./core/config";
+import { listenOnLink } from "./core/link/server";
 import { createLogger } from "./core/logger";
 import { SecretsError } from "./core/secrets";
+import { endStreams } from "./features/nodes/engine";
 import { createRuntime, type Runtime } from "./runtime";
 
 const FORCED_EXIT_MS = 15_000;
 
-function closeOnSignal(server: ReturnType<typeof serve>, runtime: Runtime, logger: Logger): void {
+type HttpServer = ReturnType<typeof serve>;
+
+const closed = (server: HttpServer): Promise<void> => new Promise((resolve) => server.close(() => resolve()));
+
+function closeOnSignal(servers: readonly HttpServer[], runtime: Runtime, logger: Logger): void {
   let closing = false;
   const shutdown = (signal: NodeJS.Signals) => {
     if (closing) {
@@ -20,17 +26,17 @@ function closeOnSignal(server: ReturnType<typeof serve>, runtime: Runtime, logge
     const forced = setTimeout(() => process.exit(1), FORCED_EXIT_MS);
     forced.unref();
 
-    // Open WebSockets count as connections: close() would otherwise wait for them forever.
+    // Open WebSockets count as connections: close() would otherwise wait for them forever. So does what
+    // a node tells its panel for as long as that one listens.
     runtime.deps.realtime.close();
-    server.close(() => {
-      runtime
-        .close()
-        .then(() => process.exit(0))
-        .catch((error: unknown) => {
-          logger.error({ err: error }, "Shutdown failed");
-          process.exit(1);
-        });
-    });
+    endStreams(runtime.deps);
+    Promise.all(servers.map(closed))
+      .then(() => runtime.close())
+      .then(() => process.exit(0))
+      .catch((error: unknown) => {
+        logger.error({ err: error }, "Shutdown failed");
+        process.exit(1);
+      });
   };
 
   process.on("SIGINT", shutdown);
@@ -65,8 +71,14 @@ async function main(): Promise<void> {
     server.requestTimeout = REQUEST_TIMEOUT_MS;
   }
 
-  runtime.deps.realtime.attach(server);
-  closeOnSignal(server, runtime, logger);
+  const servers: HttpServer[] = [server];
+  if (config.link === null) {
+    runtime.deps.realtime.attach(server);
+  } else {
+    servers.push(await listenOnLink(runtime, config.link.socket));
+    logger.info({ socket: config.link.socket }, "This server is a node: its panel reaches it here");
+  }
+  closeOnSignal(servers, runtime, logger);
 }
 
 const [command, ...args] = process.argv.slice(2);

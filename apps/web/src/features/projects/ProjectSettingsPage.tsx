@@ -24,8 +24,11 @@ import { Checks } from "../checks/Checks";
 import { TrackedDependencies } from "../dependency-watch/TrackedDependencies";
 import { Events } from "../events/Events";
 import { Maintenance } from "../maintenance/Maintenance";
+import { LeftOutOfProject } from "../nodes/LeftOut";
+import { useServers } from "../nodes/servers";
 import { DuplicateSection } from "../project-duplicate/DuplicateSection";
 import { ExpirySettings } from "../project-expiry/ExpirySettings";
+import { MoveSection } from "../project-move/MoveSection";
 import { ProjectProfile } from "../project-profile/ProjectProfile";
 import { Publication } from "../publication/Publication";
 import { Executions } from "../scenarios/Executions";
@@ -39,17 +42,23 @@ function Section({
   pictogram,
   title,
   description,
+  mainOnlyOf,
   children,
 }: {
   pictogram: PictogramName;
   title: ReactNode;
   description?: ReactNode;
+  /** The project, for a section that only knows its services on the panel's own server. */
+  mainOnlyOf?: string;
   children: ReactNode;
 }) {
   return (
     <section className="grid gap-x-10 gap-y-4 border-b px-4 py-6 last:border-b-0 md:px-6 lg:grid-cols-[minmax(0,260px)_minmax(0,640px)] lg:px-8">
       <SectionIntro pictogram={pictogram} title={title} description={description} />
-      <div className="min-w-0">{children}</div>
+      <div className="grid min-w-0 content-start gap-4">
+        {mainOnlyOf !== undefined && <LeftOutOfProject project={mainOnlyOf} />}
+        <div className="min-w-0">{children}</div>
+      </div>
     </section>
   );
 }
@@ -107,6 +116,7 @@ function SchemaSection({ project }: { project: string }) {
       pictogram="template"
       title={t("settings.schema.title")}
       description={t("settings.schema.description")}
+      mainOnlyOf={project}
     >
       {isPending ? (
         <Skeleton className="h-24" />
@@ -198,8 +208,9 @@ function DangerSection({ project }: { project: string }) {
 }
 
 export function ProjectSettingsPage() {
-  const { t } = useTranslation(["projects", "project-duplicate"]);
+  const { t } = useTranslation(["projects", "project-duplicate", "project-move"]);
   const { project } = route.useParams();
+  const severalServers = useServers().length > 1;
   // Who reaches a project is account administration, which only administrators can see or change.
   const administrator = useCurrentUser()?.role === "admin";
   useDocumentTitle(t("settings.pageTitle", { name: project }));
@@ -213,7 +224,12 @@ export function ProjectSettingsPage() {
       />
       <EnvironmentSection project={project} />
       <ExpirySection project={project} administrator={administrator} />
-      <Section pictogram="vulnerability" title={t("tracked.title")} description={t("tracked.description")}>
+      <Section
+        pictogram="vulnerability"
+        title={t("tracked.title")}
+        description={t("tracked.description")}
+        mainOnlyOf={project}
+      >
         <TrackedDependencies key={project} project={project} />
       </Section>
       {administrator && (
@@ -226,6 +242,7 @@ export function ProjectSettingsPage() {
           pictogram="settings"
           title={t("publication.title")}
           description={t("publication.description")}
+          mainOnlyOf={project}
         >
           <Publication project={project} key={project} />
         </Section>
@@ -235,21 +252,37 @@ export function ProjectSettingsPage() {
           pictogram="settings"
           title={t("maintenance.title")}
           description={t("maintenance.description")}
+          mainOnlyOf={project}
         >
           <Maintenance project={project} key={project} />
         </Section>
       )}
       {administrator && (
-        <Section pictogram="settings" title={t("checks.title")} description={t("checks.description")}>
+        <Section
+          pictogram="settings"
+          title={t("checks.title")}
+          description={t("checks.description")}
+          mainOnlyOf={project}
+        >
           <Checks project={project} key={project} />
         </Section>
       )}
       {administrator && (
-        <Section pictogram="settings" title={t("events.title")} description={t("events.description")}>
+        <Section
+          pictogram="settings"
+          title={t("events.title")}
+          description={t("events.description")}
+          mainOnlyOf={project}
+        >
           <Events project={project} key={project} />
         </Section>
       )}
-      <Section pictogram="activity" title={t("runs.title")} description={t("runs.description")}>
+      <Section
+        pictogram="activity"
+        title={t("runs.title")}
+        description={t("runs.description")}
+        mainOnlyOf={project}
+      >
         <Executions project={project} key={project} />
       </Section>
       <SchemaSection project={project} />
@@ -267,8 +300,18 @@ export function ProjectSettingsPage() {
           pictogram="duplicate"
           title={t("project-duplicate:section.title")}
           description={t("project-duplicate:section.description")}
+          mainOnlyOf={project}
         >
           <DuplicateSection project={project} />
+        </Section>
+      )}
+      {administrator && severalServers && (
+        <Section
+          pictogram="node"
+          title={t("project-move:section.title")}
+          description={t("project-move:section.description")}
+        >
+          <MoveSection project={project} />
         </Section>
       )}
       <DangerSection project={project} />

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -769,7 +770,17 @@ describe("the gate remembering a browser", () => {
       // The page may send its one form to that site and nowhere else, and run its one script only.
       const policy = page.headers.get("content-security-policy") ?? "";
       expect(policy).toContain(`form-action https://${host};`);
-      expect(policy).toMatch(/script-src 'sha256-[A-Za-z0-9+/]{43}=';/);
+      for (const [directive, element] of [
+        ["script-src", "script"],
+        ["style-src", "style"],
+      ]) {
+        const all = [...String(page.body).matchAll(new RegExp(`<${element}>([^]*?)</${element}>`, "g"))];
+        expect(all).toHaveLength(1);
+        const digest = createHash("sha256")
+          .update(all[0]?.[1] ?? "")
+          .digest("base64");
+        expect(policy).toContain(`${directive} 'sha256-${digest}';`);
+      }
       expect(policy).toContain("default-src 'none'");
       expect(page.headers.get("x-opsifier-page-policy")).toBeNull();
 

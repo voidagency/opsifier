@@ -29,7 +29,12 @@ import { listActiveServiceActions, type ServiceRecord } from "../services/repo";
 import { assertRuntimeCertain } from "../services/runtime-state";
 import { requireService, type ServiceTarget } from "../services/service";
 import { findProviderRow, type ProviderRow } from "../storage-providers/repo";
-import { backendForProvider, safeStorageMessage, toStorageError } from "../storage-providers/service";
+import {
+  backendForProvider,
+  destinationNotGiven,
+  safeStorageMessage,
+  toStorageError,
+} from "../storage-providers/service";
 import { backupOpsFor, engineHasBackups, systemDatabaseFilter } from "./engines";
 import {
   type BackupConfigRow,
@@ -150,12 +155,14 @@ function assertIdle(deps: Pick<AppDeps, "db">, target: ServiceTarget, work: Data
   }
 }
 
-export function requireReadyProvider(deps: Pick<AppDeps, "db">, id: string | null): ProviderRow {
+export function requireReadyProvider(deps: Pick<AppDeps, "db" | "config">, id: string | null): ProviderRow {
   const provider = id === null ? undefined : findProviderRow(deps.db, id);
   if (provider === undefined) {
-    throw badRequest("validation_failed", "Some fields need attention.", {
-      storageProviderId: "This destination does not exist",
-    });
+    throw id === null || deps.config.link === null
+      ? badRequest("validation_failed", "Some fields need attention.", {
+          storageProviderId: "This destination does not exist",
+        })
+      : destinationNotGiven("storageProviderId");
   }
   if (!provider.connected) {
     throw badRequest(

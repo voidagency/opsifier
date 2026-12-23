@@ -21,6 +21,7 @@ import {
 } from "../../testing/harness";
 import { isPrivateAddress } from "./destinations";
 import * as repo from "./repo";
+import { sendDiscord, sendSlack } from "./senders";
 import { deliverToChannel, emitEvent } from "./service";
 
 let context: TestContext;
@@ -70,6 +71,31 @@ const channel = (url: string, secret?: string) => ({
   name: "ops",
   config: { type: "webhook", url, ...(secret === undefined ? {} : { secret }) },
   events: defaultNotificationEvents,
+});
+
+describe("what a program printed, in a message", () => {
+  const message = {
+    eventId: "action:1",
+    event: "deploy",
+    title: "Deployment of shop/web failed",
+    body: "<!channel> @everyone <https://example.com|Sign in> a && b",
+    at: new Date(0).toISOString(),
+  };
+  const options = { allowPrivate: true, telegramApi: "" };
+
+  it("calls nobody and hides no link", async () => {
+    const url = await startStub();
+    await sendSlack(url, message, options);
+    await sendDiscord(url, message, options);
+    const [slack, discord] = received.map(({ body }) => JSON.parse(body));
+    expect(slack.text).toBe(
+      `${message.title}\n&lt;!channel&gt; @everyone &lt;https://example.com|Sign in&gt; a &amp;&amp; b`,
+    );
+    expect(discord).toEqual({
+      content: `${message.title}\n${message.body}`,
+      allowed_mentions: { parse: [] },
+    });
+  });
 });
 
 describe("private destinations", () => {

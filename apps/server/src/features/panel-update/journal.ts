@@ -27,6 +27,8 @@ export interface UpdateJournal {
   id: string;
   /** The Action showing this update. Whichever process concludes it reads it from here. */
   actionId: string | null;
+  /** Who started it. Missing from a journal written by a version that did not say. */
+  actorEmail?: string | null;
   kind: JournalKind;
   state: JournalState;
   fromVersion: string;

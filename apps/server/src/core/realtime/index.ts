@@ -6,6 +6,7 @@ import { parse as parseCookies } from "hono/utils/cookie";
 import type { Logger } from "pino";
 import { type RawData, WebSocket, WebSocketServer } from "ws";
 import {
+  findLinkPrincipal,
   findSessionPrincipal,
   isOriginAllowed,
   isSessionActive,
@@ -15,7 +16,8 @@ import {
 } from "../auth";
 import type { Config } from "../config";
 import type { Db } from "../db";
-import { errorBody } from "../errors";
+import { AppError, errorBody } from "../errors";
+import { ACTOR_HEADER, readActor } from "../link";
 
 export const REALTIME_PATH = "/api/v1/ws";
 
@@ -62,7 +64,11 @@ interface Client {
   socket: WebSocket;
   sessionId: string;
   userId: string;
+  /** Opened by the panel for somebody signed in there: it closes this one when that session ends. */
+  link: boolean;
   topics: Set<string>;
+  /** What stops each topic another server answers for. */
+  relayed: Map<string, () => void>;
   alive: boolean;
   violations: number;
 }
@@ -72,6 +78,13 @@ export type SocketAdmission =
   | { allowed: true; connect: (socket: WebSocket) => void }
   | { allowed: false; status: number; code: string; message: string };
 
+export interface AdmissionRequest {
+  url: URL;
+  principal: Extract<Principal, { kind: "session" }>;
+  /** Aborted when the client hangs up, whether or not it was answered by then. */
+  signal: AbortSignal;
+}
+
 /**
  * A WebSocket endpoint with its own protocol. It sits behind the same Origin and session checks as
  * the hub's own socket, and a connection ends with its session like any other.
@@ -80,7 +93,8 @@ export interface SocketRoute {
   matches(path: string): boolean;
   /** A frame larger than this closes the connection. */
   maxPayload: number;
-  admit(context: { url: URL; principal: Extract<Principal, { kind: "session" }> }): SocketAdmission;
+  /** Takes its time only when another server has to agree. */
+  admit(request: AdmissionRequest): SocketAdmission | Promise<SocketAdmission>;
 }
 
 /** What a provider publishes through. */
@@ -101,6 +115,26 @@ export interface TopicFeed {
 export interface TopicProvider {
   matches(topic: string): boolean;
   open(topic: string, channel: TopicChannel): TopicFeed;
+}
+
+/** One subscriber of a topic that another server answers for. */
+export interface TopicListener {
+  userId: string;
+  sessionId: string;
+  /** Stands for the connection. Its topics can share what is opened for it. */
+  connection: object;
+  send(payload: unknown): void;
+  /** Bytes still queued for this subscriber. Read less while this is high. */
+  pressure(): number;
+}
+
+/**
+ * Knows which topics are another server's. Every subscriber has a line of their own to it, so that it
+ * holds each of them to their rights too, and catches each of them up.
+ */
+export interface TopicRelay {
+  /** Gives back what stops it, or null for a topic of this server. */
+  open(topic: string, listener: TopicListener): (() => void) | null;
 }
 
 /** Decides who may listen to what. Without one, any session may subscribe to anything. */
@@ -138,6 +172,7 @@ export class RealtimeHub {
   private readonly feeds = new Map<string, TopicFeed>();
   private readonly heartbeat: NodeJS.Timeout;
   private guard: TopicGuard | undefined;
+  private relay: TopicRelay | undefined;
 
   constructor(options: RealtimeHubOptions) {
     this.db = options.db;
@@ -148,10 +183,10 @@ export class RealtimeHub {
     this.heartbeat.unref();
   }
 
-  /** Takes over WebSocket upgrades on the HTTP server. */
-  attach(server: Server | Http2Server | Http2SecureServer): void {
+  /** Takes over WebSocket upgrades on the HTTP server. `link` is for the socket a node's panel reaches. */
+  attach(server: Server | Http2Server | Http2SecureServer, options: { link?: boolean } = {}): void {
     server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
-      this.handleUpgrade(request, socket, head);
+      this.handleUpgrade(request, socket, head, options.link === true);
     });
   }
 
@@ -162,15 +197,24 @@ export class RealtimeHub {
     }
     const frame = JSON.stringify({ t: "data", topic, payload });
     for (const client of subscribers) {
-      if (this.guard?.deliver === undefined || this.guard.deliver(client.userId, topic, payload)) {
+      if (this.mayReceive(client, topic, payload)) {
         this.send(client, frame);
       }
     }
   }
 
+  private mayReceive(client: Client, topic: string, payload: unknown): boolean {
+    return this.guard?.deliver === undefined || this.guard.deliver(client.userId, topic, payload);
+  }
+
   /** Puts a check on subscriptions and frames. */
   setGuard(guard: TopicGuard): void {
     this.guard = guard;
+  }
+
+  /** Has the topics of other servers answered from there. */
+  setRelay(relay: TopicRelay): void {
+    this.relay = relay;
   }
 
   subscriberCount(topic: string): number {
@@ -223,7 +267,7 @@ export class RealtimeHub {
     }
   }
 
-  private handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void {
+  private handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer, link: boolean): void {
     // The connection is ours until the upgrade completes. A client hanging up must not crash us.
     socket.on("error", () => socket.destroy());
 
@@ -237,7 +281,7 @@ export class RealtimeHub {
       rejectUpgrade(socket, 400, "bad_request", "Expected a WebSocket upgrade.");
       return;
     }
-    const principal = this.authenticateUpgrade(request, socket);
+    const principal = link ? this.linkUpgrade(request) : this.authenticateUpgrade(request, socket);
     if (principal === undefined) {
       return;
     }
@@ -248,25 +292,50 @@ export class RealtimeHub {
 
     const { sessionId } = principal;
     if (custom !== undefined) {
+      const left = new AbortController();
+      socket.once("close", () => left.abort());
+      const answer = (admission: SocketAdmission) => {
+        if (!admission.allowed) {
+          rejectUpgrade(socket, admission.status, admission.code, admission.message);
+          return;
+        }
+        custom.server.handleUpgrade(request, socket, head, (webSocket) => {
+          this.track(webSocket, sessionId, principal.user.id, link);
+          admission.connect(webSocket);
+        });
+      };
       const admission = custom.route.admit({
         url: new URL(request.url ?? path, "http://panel.invalid"),
         principal,
+        signal: left.signal,
       });
-      if (!admission.allowed) {
-        rejectUpgrade(socket, admission.status, admission.code, admission.message);
-        return;
+      if (admission instanceof Promise) {
+        admission.then(answer).catch((error: unknown) => {
+          this.logger.error({ err: error, path }, "Could not open a WebSocket");
+          rejectUpgrade(socket, 500, "internal_error", "Something went wrong on the server.");
+        });
+      } else {
+        answer(admission);
       }
-      custom.server.handleUpgrade(request, socket, head, (webSocket) => {
-        this.track(webSocket, sessionId, principal.user.id);
-        admission.connect(webSocket);
-      });
       return;
     }
 
     this.server.handleUpgrade(request, socket, head, (webSocket) => {
-      const client = this.track(webSocket, sessionId, principal.user.id);
+      const client = this.track(webSocket, sessionId, principal.user.id, link);
       webSocket.on("message", (data, isBinary) => this.receive(client, data, isBinary));
     });
+  }
+
+  /** Whom the panel of this node opens a socket for. Null when it doesn't say, or not in a known way. */
+  private linkUpgrade(request: IncomingMessage): Principal | null {
+    try {
+      return findLinkPrincipal(this.db, readActor(request.headers[ACTOR_HEADER]));
+    } catch (error) {
+      if (error instanceof AppError) {
+        return null;
+      }
+      throw error;
+    }
   }
 
   /**
@@ -310,8 +379,17 @@ export class RealtimeHub {
   }
 
   /** Puts a connection under the heartbeat and the session checks. */
-  private track(socket: WebSocket, sessionId: string, userId: string): Client {
-    const client: Client = { socket, sessionId, userId, topics: new Set(), alive: true, violations: 0 };
+  private track(socket: WebSocket, sessionId: string, userId: string, link: boolean): Client {
+    const client: Client = {
+      socket,
+      sessionId,
+      userId,
+      link,
+      topics: new Set(),
+      relayed: new Map(),
+      alive: true,
+      violations: 0,
+    };
     this.clients.add(client);
 
     socket.on("pong", () => {
@@ -361,13 +439,33 @@ export class RealtimeHub {
       client.topics.add(topic);
       subscribers.add(client);
       this.topics.set(topic, subscribers);
-      if (isNew) {
+      if (isNew && !this.relayTopic(topic, client)) {
         this.feedTopic(topic, client);
       }
     } else {
       client.topics.delete(topic);
       this.removeFromTopic(topic, client);
     }
+  }
+
+  /** Whether another server answers for this topic. It then does, for as long as this one listens. */
+  private relayTopic(topic: string, client: Client): boolean {
+    const stop = this.relay?.open(topic, {
+      userId: client.userId,
+      sessionId: client.sessionId,
+      connection: client,
+      send: (payload) => {
+        if (this.mayReceive(client, topic, payload)) {
+          this.send(client, JSON.stringify({ t: "data", topic, payload }));
+        }
+      },
+      pressure: () => client.socket.bufferedAmount,
+    });
+    if (stop === undefined || stop === null) {
+      return false;
+    }
+    client.relayed.set(topic, stop);
+    return true;
   }
 
   /** Starts the topic's provider for its first subscriber, and catches up any later one. */
@@ -403,6 +501,8 @@ export class RealtimeHub {
   }
 
   private removeFromTopic(topic: string, client: Client): void {
+    client.relayed.get(topic)?.();
+    client.relayed.delete(topic);
     const subscribers = this.topics.get(topic);
     subscribers?.delete(client);
     if (subscribers?.size === 0) {
@@ -441,7 +541,7 @@ export class RealtimeHub {
   private beat(): void {
     for (const client of this.clients) {
       try {
-        if (!isSessionActive(this.db, client.sessionId, this.now())) {
+        if (!client.link && !isSessionActive(this.db, client.sessionId, this.now())) {
           client.socket.close(CLOSE_SESSION_ENDED, "Session ended");
           continue;
         }

@@ -16,6 +16,7 @@ export const tours: Record<TourId, readonly TourStep[]> = {
     { id: "welcome" },
     { id: "guide", target: "get-started" },
     { id: "project", target: "new-project" },
+    { id: "servers", target: "servers" },
     { id: "domains", target: "nav-domains" },
     { id: "activity", target: "activity-tape" },
     { id: "purpose", target: "purpose" },
@@ -29,6 +30,7 @@ export const tours: Record<TourId, readonly TourStep[]> = {
     { id: "open", target: "service-open" },
     { id: "logs", target: "service-logs" },
     { id: "tabs", target: "service-tabs" },
+    { id: "siblings", target: "service-siblings" },
   ],
 };
 

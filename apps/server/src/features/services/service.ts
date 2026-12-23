@@ -10,6 +10,8 @@ import {
 import type { AppDeps } from "../../core/context";
 import type { DockerDriverError } from "../../core/docker";
 import { AppError, badRequest, conflict, notFound } from "../../core/errors";
+import { namesElsewhere, runsElsewhere } from "../nodes/directory";
+import { movingOn } from "../project-move/repo";
 import { PROXY_SERVICE } from "../projects/network";
 import { findProject, type ProjectRow } from "../projects/repo";
 import { assertNoCompanions } from "../service-tabs/companions/service";
@@ -67,7 +69,10 @@ export function requireProject(deps: Pick<AppDeps, "db">, name: string): Project
 export function requireService(deps: Pick<AppDeps, "db">, target: ServiceTarget): ServiceRecord {
   const service = findService(deps.db, target.projectName, target.serviceName);
   if (service === undefined) {
-    throw notFound("This service does not exist.");
+    throw (
+      runsElsewhere(deps.db, target.projectName, target.serviceName) ??
+      notFound("This service does not exist.")
+    );
   }
   return service;
 }
@@ -81,15 +86,19 @@ export function assertNameFits(project: string, service: string): void {
   }
 }
 
-/** A project's services share one overlay network, and it has only so many addresses to give out. */
+/**
+ * A project's services share one overlay network, and it has only so many addresses to give out. Those
+ * on other servers count too, so that a project holds as many wherever they are.
+ */
 export function assertRoomForServices(deps: Pick<AppDeps, "db">, project: string, adding = 1): void {
-  if (countServices(deps.db, project) + adding > MAX_SERVICES_PER_PROJECT) {
+  const held = countServices(deps.db, project) + namesElsewhere(deps.db, project).length;
+  if (held + adding > MAX_SERVICES_PER_PROJECT) {
     throw conflict("too_many_services", "This project holds as many services as it can.");
   }
 }
 
 /** Everything a service answers to on its project's network, for having been copied included. */
-const namesOf = ({ projectName, name, copyOf }: ServiceIdentity): string[] => [
+const namesOf = ({ projectName, name, copyOf }: Omit<ServiceIdentity, "type">): string[] => [
   ...networkNames(projectName, name),
   name,
   ...formerNames(copyOf),
@@ -99,7 +108,8 @@ const namesOf = ({ projectName, name, copyOf }: ServiceIdentity): string[] => [
  * Every service is `<project>_<name>` and `<project>-<name>` on its project's network, and just
  * `<name>` there too. A copy also goes by the first two of what it was copied from. Those names mean
  * nothing outside that network. Whoever holds an address keeps it, so a name that would take one over
- * is refused, in terms that say nothing about whose it is.
+ * is refused, in terms that say nothing about whose it is. The project's services on other servers keep
+ * theirs too: a name says which server to ask, so it means one service only.
  */
 export function assertAddressFree(
   deps: Pick<AppDeps, "db">,
@@ -108,16 +118,18 @@ export function assertAddressFree(
 ): void {
   const everywhere = networkNames(target.projectName, target.serviceName);
   const inProject = [...everywhere, target.serviceName];
+  const { projectName } = target;
+  const others = [
+    ...listServiceIdentities(deps.db).filter((other) => other.projectName === projectName),
+    ...namesElsewhere(deps.db, projectName).map((name) => ({ projectName, name, copyOf: [] })),
+  ];
   const taken =
     everywhere.includes(PROXY_SERVICE) ||
-    listServiceIdentities(deps.db).some((other) => {
-      if (options.moving?.projectName === other.projectName && options.moving.serviceName === other.name) {
-        return false;
-      }
-      return (
-        other.projectName === target.projectName && inProject.some((name) => namesOf(other).includes(name))
-      );
-    });
+    others.some(
+      (other) =>
+        !(options.moving?.projectName === projectName && options.moving.serviceName === other.name) &&
+        inProject.some((name) => namesOf(other).includes(name)),
+    );
   if (taken) {
     throw conflict("address_taken", "This name can't be used: another service already answers to it.", {
       name: "Another service already answers to this name",
@@ -133,6 +145,10 @@ export async function writeProxyConfig(
 ): Promise<void> {
   if (spec.database !== null) {
     // A database has no routes, so it leaves the proxy's configuration exactly as it found it.
+    return;
+  }
+  if (movingOn(deps.db, null).passing.has(`${target.projectName}/${target.serviceName}`)) {
+    // Its visitors belong to the other server, and what passes them on to it is kept in the same file.
     return;
   }
   const project = requireProject(deps, target.projectName);

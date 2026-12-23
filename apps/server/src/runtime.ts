@@ -23,6 +23,7 @@ import { RealtimeHub } from "./core/realtime";
 import { createSecrets, type Secrets } from "./core/secrets";
 import { createTools, FakeTools, type ToolRunner } from "./core/tools";
 import { prepareDemoDirectory, seedDemoAccounts, startDemo } from "./features/demo";
+import { forgetPanel } from "./features/nodes/state";
 import { addressCertificatesGuard } from "./features/opsifier-address/certificates";
 import { restoreInterruptedUpdate } from "./features/panel-update/journal";
 import { gateRemembering } from "./features/server-purpose/gate";
@@ -30,6 +31,7 @@ import { protectionGuard } from "./features/server-purpose/service";
 import { simulatedBuilderLabels } from "./features/service-tabs/source/build/base-images";
 import { sealStoredVariables } from "./features/services/env-store";
 import { actionRedactor } from "./features/services/masking";
+import { relayedRoutesGuard } from "./features/site-relay/node-routes";
 import { SIGNIN_CHECK_PATH, studioSignInGuard } from "./features/studio/signin";
 
 export interface RuntimeOverrides {
@@ -100,13 +102,17 @@ function assembleRuntime(
     docker,
     proxy: new ProxyFiles(
       config.traefikDynamicDir,
-      studioSignInGuard(
+      relayedRoutesGuard(
         database.db,
-        `${config.panelUpstream ?? DEFAULT_PANEL_UPSTREAM_URL}${SIGNIN_CHECK_PATH}`,
-        addressCertificatesGuard(
+        config.link !== null,
+        studioSignInGuard(
           database.db,
-          config.namesUrl !== null,
-          protectionGuard(database.db, now, gateRemembering({ config, secrets, now })),
+          `${config.panelUpstream ?? DEFAULT_PANEL_UPSTREAM_URL}${SIGNIN_CHECK_PATH}`,
+          addressCertificatesGuard(
+            database.db,
+            config.namesUrl !== null,
+            protectionGuard(database.db, now, gateRemembering({ config, secrets, now })),
+          ),
         ),
       ),
     ),
@@ -152,6 +158,8 @@ function assembleRuntime(
       // A panel that cannot reach Docker must not pretend otherwise: the orchestrator restarts it.
       await deps.docker.ping();
       purgeExpiredSessions(deps.db, now());
+      // Before the panel looks for someone to claim it, for the same reason as the demonstration below.
+      forgetPanel(deps);
       await deps.proxy.writeBase({ panelUpstream: config.panelUpstream });
       // A demonstration has its accounts before the panel looks for someone to claim it.
       await seedDemoAccounts(deps);

@@ -26,6 +26,7 @@ import {
 import { sslipBase } from "../core/proxy/sslip";
 import type { ToolRunner } from "../core/tools";
 import { addressChallengeEnv } from "../features/opsifier-address/proxy-env";
+import { relayedEnv } from "../features/server/proxy";
 import type { AddressForProxy, SetupAddress } from "./address";
 import { LOCK_FILE, readRecord, SETUP_RUN_LABEL, SetupLedger } from "./ledger";
 import {
@@ -42,6 +43,8 @@ import {
   HTTP_PORT,
   HTTPS_PORT,
   MANAGED_LABEL,
+  type NodeLink,
+  nodeLinkOf,
   PANEL_PORT,
   PANEL_SWARM_SERVICE,
   PROXY_IMAGE,
@@ -50,6 +53,7 @@ import {
   panelServiceSpec,
   proxyContainerSpec,
   SHARED_NETWORK,
+  withRole,
 } from "./specs";
 
 const OWN_SERVICES = [PANEL_SWARM_SERVICE, PROXY_SWARM_SERVICE];
@@ -69,6 +73,8 @@ export interface SetupOptions {
   image: string;
   /** `OPSIFIER_NAMES_URL` as it was given, to hand on to the panel. */
   namesUrl?: string;
+  /** Makes this server a node of another panel, or with null a panel of its own. Left out, it stays what it is. */
+  link?: NodeLink | null;
 }
 
 export interface SetupTiming {
@@ -114,6 +120,8 @@ export interface SetupResult {
   urls: string[];
   /** False when the panel already has an administrator, and the URLs carry no code. */
   firstRun: boolean;
+  /** Set on a node, which has no address of its own to open: its panel is elsewhere. */
+  link: NodeLink | null;
   serverAddress: string | null;
   changed: string[];
 }
@@ -254,7 +262,8 @@ async function ensureSwarm(options: SetupOptions, deps: SetupDeps, ledger: Setup
 async function assertPortsAvailable(
   deps: SetupDeps,
   proxyExists: boolean,
-  panelExists: boolean,
+  /** False when the panel already holds its port, or is a node, which publishes none. */
+  needsPanelPort: boolean,
 ): Promise<void> {
   for (const service of await deps.docker.listServices()) {
     if (OWN_SERVICES.includes(service.name)) {
@@ -269,7 +278,7 @@ async function assertPortsAvailable(
       );
     }
   }
-  const expected = [...(proxyExists ? [] : [HTTP_PORT, HTTPS_PORT]), ...(panelExists ? [] : [PANEL_PORT])];
+  const expected = [...(proxyExists ? [] : [HTTP_PORT, HTTPS_PORT]), ...(needsPanelPort ? [PANEL_PORT] : [])];
   for (const port of expected) {
     if (await (deps.isPortTaken ?? isPortTaken)(port)) {
       throw new SetupError(`Port ${port} is already in use on this server. Free it and run this again.`);
@@ -329,6 +338,7 @@ async function waitForSubnets(network: NetworkInfo, deps: SetupDeps): Promise<Ne
 async function ensureService(
   wanted: SwarmServiceSpec,
   env: Record<string, string> | undefined,
+  link: NodeLink | null,
   network: NetworkInfo,
   deps: SetupDeps,
   changed: string[],
@@ -356,7 +366,7 @@ async function ensureService(
     return;
   }
 
-  const converged = converge(existing.spec, wanted, {
+  const converged = converge(withRole(existing.spec, link), wanted, {
     networkId: network.id,
     networkName: network.name,
     env,
@@ -549,11 +559,30 @@ function buildUrls(ip: string | null, token: string | null, addressDomain: strin
   return [direct, named ?? `https://${generatedDomain(ip)}${suffix}`];
 }
 
+/** What a proxy that is already there has to start with besides what it has. */
+function proxyEnvToAdd(
+  deps: Pick<SetupDeps, "dataDir">,
+  address: AddressForProxy | null,
+  node: boolean,
+): Record<string, string> | undefined {
+  if (address === null && !node) {
+    return undefined;
+  }
+  return {
+    ...(address === null ? {} : addressChallengeEnv(`${deps.dataDir}/traefik`, null, address.challenge)),
+    ...(node ? relayedEnv() : {}),
+  };
+}
+
 /**
  * Picks up the address this server already has, or settles for sslip.io. Nothing in here can fail an
  * install or hold it up: a failure of any kind, or a step that takes too long, is the same as having none.
  */
-async function resolveAddress(deps: SetupDeps, ledger: SetupLedger): Promise<AddressForProxy | null> {
+async function resolveAddress(
+  deps: SetupDeps,
+  ledger: SetupLedger,
+  node: boolean,
+): Promise<AddressForProxy | null> {
   if (deps.address === undefined) {
     return null;
   }
@@ -567,7 +596,7 @@ async function resolveAddress(deps: SetupDeps, ledger: SetupLedger): Promise<Add
     }, addressMs);
   });
   try {
-    return await Promise.race([deps.address.ensure({ log: deps.log }), deadline]);
+    return await Promise.race([deps.address.ensure({ log: deps.log, node }), deadline]);
   } catch (error) {
     deps.log(
       `Address: could not read it (${error instanceof Error ? error.message : String(error)}), so generated names use sslip.io.`,
@@ -597,6 +626,7 @@ export async function runSetup(options: SetupOptions, deps: SetupDeps): Promise<
     const swarmBefore = await deps.docker.swarmInfo();
     let proxyBefore = false;
     let panelBefore: ServiceInfo | null = null;
+    let link = options.link ?? null;
     if (swarmBefore.state === "active" && swarmBefore.isManager) {
       await assertNothingInTheWay(options, deps);
       const [legacyProxy, proxyContainer, panel] = await Promise.all([
@@ -606,7 +636,11 @@ export async function runSetup(options: SetupOptions, deps: SetupDeps): Promise<
       ]);
       proxyBefore = legacyProxy !== null || proxyContainer?.state === "running";
       panelBefore = panel;
-      await assertPortsAvailable(deps, proxyBefore, panelBefore !== null);
+      const linkBefore = panel !== null && isOwned(panel) ? nodeLinkOf(panel.spec) : null;
+      link = options.link === undefined ? linkBefore : options.link;
+      // A node gives its port up, so one that becomes a panel has to find it free.
+      const hasPanelPort = panel !== null && linkBefore === null;
+      await assertPortsAvailable(deps, proxyBefore, link === null && !hasPanelPort);
     }
 
     ledger = SetupLedger.begin(deps.dataDir, options.image);
@@ -621,7 +655,7 @@ export async function runSetup(options: SetupOptions, deps: SetupDeps): Promise<
     mkdirSync(join(deps.dataDir, "traefik", "dynamic"), { recursive: true, mode: 0o755 });
     chmodSync(join(deps.dataDir, "traefik"), 0o755);
 
-    const address = await resolveAddress(deps, ledger);
+    const address = await resolveAddress(deps, ledger, link !== null);
 
     ledger.phase("proxy");
     await pullProxyImage(deps, ledger);
@@ -631,8 +665,9 @@ export async function runSetup(options: SetupOptions, deps: SetupDeps): Promise<
         image: PROXY_IMAGE,
         networkId: network.name,
         addressChallenge: address?.challenge,
+        node: link !== null,
       }),
-      address === null ? undefined : addressChallengeEnv(`${deps.dataDir}/traefik`, null, address.challenge),
+      proxyEnvToAdd(deps, address, link !== null),
       network,
       deps,
       changed,
@@ -647,20 +682,33 @@ export async function runSetup(options: SetupOptions, deps: SetupDeps): Promise<
       trustedProxies: subnets,
       serverIp: options.serverIp,
       namesUrl: options.namesUrl,
+      link,
     };
-    await ensureService(panelServiceSpec(panelInputs), panelEnv(panelInputs), network, deps, changed, ledger);
+    await ensureService(
+      panelServiceSpec(panelInputs),
+      panelEnv(panelInputs),
+      link,
+      network,
+      deps,
+      changed,
+      ledger,
+    );
 
     ledger.phase("waiting");
     deps.log("Waiting for the proxy and the panel to start");
     await waitForProxy(deps);
     await waitForRunning(PANEL_SWARM_SERVICE, deps);
-    const token = existsSync(deps.setupTokenFile) || panelBefore === null ? await waitForToken(deps) : null;
+    const claimable =
+      link === null &&
+      (existsSync(deps.setupTokenFile) || panelBefore === null || nodeLinkOf(panelBefore.spec) !== null);
+    const token = claimable ? await waitForToken(deps) : null;
 
     ledger.phase("complete");
     const serverAddress = options.serverIp ?? swarm.nodeAddr ?? null;
     return {
-      urls: buildUrls(serverAddress, token, address?.domain ?? null),
+      urls: link === null ? buildUrls(serverAddress, token, address?.domain ?? null) : [],
       firstRun: token !== null,
+      link,
       serverAddress,
       changed,
     };

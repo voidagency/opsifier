@@ -18,8 +18,11 @@ import type { RegisteredAddress } from "./clean-setup";
  * that is a request someone approves, made from Settings once the panel is running.
  */
 export interface SetupAddress {
-  /** Resolves to the address to use. Null means sslip.io. Whatever goes wrong must end up as null. */
-  ensure(input: { log(line: string): void }): Promise<AddressForProxy | null>;
+  /**
+   * Resolves to the address to use. Null means sslip.io. Whatever goes wrong must end up as null.
+   * `node` is for a server another panel manages: it has no settings of its own to send anyone to.
+   */
+  ensure(input: { log(line: string): void; node: boolean }): Promise<AddressForProxy | null>;
 }
 
 export interface AddressForProxy {
@@ -34,13 +37,14 @@ interface SetupConfig {
   dataDir: Config["dataDir"];
 }
 
-const NO_ADDRESS = "Address: generated names use sslip.io. You can ask for a ready-made address in Settings.";
+const NO_ADDRESS = "Address: generated names use sslip.io.";
 
 export function createSetupAddress(config: SetupConfig): SetupAddress {
   return {
-    async ensure({ log }) {
+    async ensure({ log, node }) {
+      const noAddress = node ? NO_ADDRESS : `${NO_ADDRESS} You can ask for a ready-made address in Settings.`;
       if (!existsSync(config.databaseFile)) {
-        log(NO_ADDRESS);
+        log(noAddress);
         return null;
       }
       const handle = openDatabase(config.databaseFile, null);
@@ -50,7 +54,9 @@ export function createSetupAddress(config: SetupConfig): SetupAddress {
           const traefikDir = join(config.dataDir, "traefik");
           const secrets = createSecrets(config.secretKeyFile, { allowCreate: false });
           await writeAddressSecret(traefikDir, secrets.unseal(existing.sealedSecret, ADDRESS_SECRET_CONTEXT));
-          log(`Address: keeping ${existing.domain}. Release it in Settings to go back to sslip.io.`);
+          log(
+            `Address: keeping ${existing.domain}.${node ? "" : " Release it in Settings to go back to sslip.io."}`,
+          );
           return {
             domain: existing.domain,
             challenge: {
@@ -60,7 +66,7 @@ export function createSetupAddress(config: SetupConfig): SetupAddress {
             },
           };
         }
-        log(NO_ADDRESS);
+        log(noAddress);
         return null;
       } catch {
         // A failure here is never a failure of the install: generated names simply stay on sslip.io.

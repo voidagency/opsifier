@@ -1,13 +1,36 @@
 import { ClientError } from "@opsifier/client";
-import { maintenanceRequest } from "@opsifier/contract";
+import { linkRequest, maintenanceRequest, reviewRequest } from "@opsifier/contract";
 import { asPerson } from "./accounts";
-import { argument, type Command, noMoreArguments, usage } from "./shared";
+import {
+  argument,
+  type Command,
+  noMoreArguments,
+  readTextFile,
+  requireYes,
+  usage,
+  yesOption,
+} from "./shared";
 export const MAINTENANCE_COMMAND: Command = {
   name: "readiness",
   group: "everyday",
+  options: yesOption,
   args: "preview <project>",
-  verbs: ["preview", "evaluate", "show", "invalidate", "restore", "start", "status", "cancel", "resume"],
+  verbs: [
+    "review",
+    "link",
+    "preview",
+    "evaluate",
+    "show",
+    "invalidate",
+    "restore",
+    "start",
+    "status",
+    "cancel",
+    "resume",
+  ],
   more: [
+    "readiness review <file>",
+    "readiness link <file> --yes",
     "readiness start <project> <order> <plan>",
     "readiness status <project> <id>",
     "readiness resume <project> <id>",
@@ -20,6 +43,29 @@ export const MAINTENANCE_COMMAND: Command = {
   async run(c) {
     const op = argument(c, 0, "operation"),
       project = argument(c, 1, "project");
+    if (op === "review" || op === "link") {
+      noMoreArguments(c, 2);
+      const text = await readTextFile(c, project);
+      let raw: unknown;
+      try {
+        if (Buffer.byteLength(text) > 256 * 1024) throw Error();
+        raw = JSON.parse(text);
+      } catch {
+        throw usage(c.t("profile.invalid"));
+      }
+      const { api } = await asPerson(c);
+      if (op === "link") {
+        const parsed = linkRequest.safeParse(raw);
+        if (!parsed.success) throw usage(c.t("profile.invalid"));
+        requireYes(c, c.t("confirm.linkTarget"));
+        const data = await api.linkTarget(parsed.data);
+        return { data, text: () => JSON.stringify(data, null, 2) };
+      }
+      const parsed = reviewRequest.safeParse(raw);
+      if (!parsed.success) throw usage(c.t("profile.invalid"));
+      const data = await api.review(parsed.data);
+      return { data, text: () => JSON.stringify(data, null, 2) };
+    }
     noMoreArguments(c, op === "preview" ? 2 : op === "start" ? 4 : 3);
     const input = maintenanceRequest.safeParse(
       op === "start"

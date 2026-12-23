@@ -224,7 +224,7 @@ export function ProviderDialog({ kind, editing, redirectUrl, onClose, onSaved }:
               mono
               autoComplete="off"
               spellCheck={false}
-              placeholder="/srv/backups"
+              placeholder="/var/lib/opsifier/backups/weekly"
             />
           </Field>
         )}

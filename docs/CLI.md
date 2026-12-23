@@ -125,6 +125,7 @@ opsifier open
 | Everything at a glance, problems first | `opsifier status`                                                       |
 | One project's services                 | `opsifier services shop`                                                |
 | One service in detail                  | `opsifier status shop/web`                                              |
+| The panel's other servers              | `opsifier nodes`                                                        |
 | Recent logs                            | `opsifier logs shop/web`                                                |
 | Logs of the last hour, only errors     | `opsifier logs shop/web --since 1h --level error`                       |
 | Search logs                            | `opsifier logs shop/web --grep timeout -n 50`                           |
@@ -210,6 +211,28 @@ Changes apply at the next deployment. `--deploy` deploys the service as soon as 
 ### The address
 
 `opsifier open` prints the service's primary address. At a terminal it is a link most terminals open with a click. The command line starts no other program, browsers included: on a Mac, `open "$(opsifier open shop/web --text)"` does that.
+
+## Several servers
+
+A panel can manage other servers beside its own, which it calls nodes. A project can have services on several of them, and a command finds a service by its name alone, wherever it runs.
+
+```sh
+opsifier nodes                                      # the nodes, their state and their version
+opsifier create shop/front --image nginx:1.27 --node edge --deploy --wait
+opsifier status --node edge                         # only what is on that node
+opsifier services shop --node main                  # only what is on the panel's own server
+opsifier actions --node edge -n 20
+```
+
+`--node` says where `create` puts a service, and narrows `projects`, `services`, `status` and `actions` to one server. `main` is the panel's own, where `create` puts things when nothing else is said. Keep an app and its database on the same server: services on different ones only reach each other through their public domains. As soon as something listed is on a node, a column says where each line is. In JSON it is the `node` of each service and action, `null` for the panel's own server.
+
+When a node can't be reached, what runs on it goes on running. Its services stay in the lists as `out of reach`, which in JSON is a `staleSince` with the time, and a command about one of them stops with `node_unreachable`. `opsifier nodes` says since when, and tells an administrator why.
+
+Copying a project and the security watch only cover the services of the panel's own server for now. `opsifier duplicate` and `opsifier security` name the ones they leave out.
+
+`opsifier api GET "/projects/shop/move?to=edge"` says what moving a project to another server would do, and what stands in the way. `opsifier api POST /projects/shop/move -d '{"to": "edge", "confirm": "shop"}' --yes` moves it, and answers with an Action to follow with `opsifier action <id>`. See [Move a project to another server](NODES.md#6-move-a-project-to-another-server).
+
+Adding a node gives a command to run on the other server. That takes an administrator signed in, and so does updating or removing one: do it in the panel, under **Settings, Nodes**, or from a terminal [as yourself](#sign-in-as-a-person), with `opsifier api POST /nodes --person -d '{"name": "edge"}'`.
 
 ## Projects that don't stay
 
@@ -507,7 +530,7 @@ A file of this machine is sent as it is read, up to 4 GiB. `--provider` names a 
 
 ## Output for scripts and agents
 
-When standard output is not a terminal, every command prints JSON: exactly what the API answered, so a script written against the API works unchanged, and `opsifier projects | jq .` does what you expect. At a terminal it prints tables, and `--json` or `--text` choose one or the other. Following logs as JSON prints one log line per line. Some answers are long, a box's above all, since it holds its whole Dockerfile: `--text` says the same in a few lines.
+When standard output is not a terminal, every command prints JSON: exactly what the API answered, so a script written against the API works unchanged, and `opsifier projects | jq .` does what you expect. At a terminal it prints tables, and `--json` or `--text` choose one or the other. With `--node`, a list keeps the API's shape and has only what is on that server. Following logs as JSON prints one log line per line. Some answers are long, a box's above all, since it holds its whole Dockerfile: `--text` says the same in a few lines.
 
 What a command says on the way, such as a warning or the progress of a wait, goes to standard error.
 
@@ -658,3 +681,5 @@ See [Maintenance evidence](READINESS.md) for the trusted input files, runtime ch
 A successful `preview` exits 0 even when `preparation.state` is `blocked`. Read `preparation.reason`, `prerequisite`, `role` and `nextAction`. A `review` state allows human review only. The preview always has `preparation.authorized=false`. For older servers inspect `preview.blockers` and never infer authorization from an empty list.
 
 `opsifier readiness evaluate shop missing --json` records a decision. Exit 1 preserves the JSON report on stdout for a failed, unknown or invalidated result. Exit 0 satisfies only the evaluated criterion. Inspect `decisions[0]`, including its expiry and latest invalidation. For log criteria use `values.events` and `values.requests` for the selected count and population. Older HTTP reports may have only `values.errors` for 5xx. See the [local examples and expected results](READINESS.md#reproduce-without-a-server).
+
+See [Maintenance review](REVIEW.md) for read-only JSON batches and individually confirmed profile links.

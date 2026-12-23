@@ -1,0 +1,69 @@
+{
+  "button": "Move",
+  "buttonOf": "Move {{project}} from {{from}}",
+  "moving": "On its way to {{to}}",
+  "dialog": {
+    "title": "Move {{project}}",
+    "description": "Everything this project has on {{from}} goes to another server: services, settings, domains and data.",
+    "to": "To",
+    "toHint": "The server it will run on.",
+    "checking": "Checking both servers…",
+    "again": "Check again",
+    "submit": "Move to {{to}}",
+    "nowhere": "No other server takes new services right now.",
+    "blocked": "Put right what stands in the way first.",
+    "unread": "The check isn't over yet."
+  },
+  "plan": {
+    "services": "What goes",
+    "files": "{{size}} of files and data to copy.",
+    "room": "{{size}} of files and data to copy. {{to}} has {{free}} free.",
+    "blockers": "To put right first",
+    "warnings": "What will change",
+    "away": "The project's sites are away while its data is copied, then answer at the same addresses from {{to}}.",
+    "back": "If a step fails, everything runs on {{from}} again as before.",
+    "kept": "The original volumes stay on {{from}}. Delete them from Monitor once you are sure you no longer need them."
+  },
+  "notice": {
+    "title": "{{project}} is on its way to {{to}}",
+    "description": "Nothing in it can be changed until it is there. If a step fails, everything runs on {{from}} again as before.",
+    "follow": "Follow the move"
+  },
+  "section": {
+    "title": "Change servers",
+    "description": "Move this project to another server with its data, its domains and its settings.",
+    "nothing": "This project has nothing to move yet.",
+    "on_one": "{{count}} service on {{server}}",
+    "on_other": "{{count}} services on {{server}}"
+  },
+  "blocker": {
+    "busy": "Something is under way in this project ({{action}}). Wait until it has ended.",
+    "compose": "{{service}} is a Compose stack. A stack can't be moved.",
+    "box": "{{service}} is a box. A box can't be moved.",
+    "studio": "{{service}} belongs to an app of the Studio, which only works on this server.",
+    "reaches_server": "{{service}} was given a folder of its server, or rights over it.",
+    "unsettled": "{{service}} has to be running or stopped. Its state: {{status}}.",
+    "database_stopped": "{{service}} is stopped, so its data can't be read. Start it.",
+    "volume_entry": "The volume {{volume}} of {{service}} holds a link or a special file, which can't be copied: {{path}}.",
+    "name_taken": "The other server already has a service {{service}} in this project.",
+    "address_taken": "The other server already answers on {{address}}.",
+    "port_taken": "Port {{port}} of the other server is taken.",
+    "volume_kept": "The other server still keeps a volume {{volume}} of an earlier {{service}}. Delete it there, from Monitor.",
+    "disk": "The other server is short of room: this takes {{needed}}, and it has {{free}} left.",
+    "disk_here": "The server it leaves is short of room to export its databases: this takes {{needed}}, and it has {{free}} left.",
+    "github": "{{service}} comes from GitHub, and the other server has no access to it. Give it that access in Settings, Nodes.",
+    "relay": "This server can't pass visitors on to {{node}}: its port 443 doesn't answer in its name. Check its firewall."
+  },
+  "warning": {
+    "starts_empty": "{{service}} starts empty: what this kind of database holds can't be exported.",
+    "rebuilt": "{{service}} is built again there, from the same code.",
+    "processor": "{{service}} changes to another kind of processor. If its image only exists for the old one, it will run slower, or not at all.",
+    "port": "Port {{port}} will open on the other server, and no longer on this one.",
+    "pending_changes": "{{service}} has settings that were saved but never deployed. They will be in force.",
+    "web_tools": "The web tools of {{service}} don't come along. Open them again afterwards.",
+    "backup_destination": "The backups of {{service}} to {{destination}} stop: the other server doesn't have this destination.",
+    "proxy_settings": "{{host}} uses settings of this server's proxy. The other one has to know them too.",
+    "name_leads_away": "{{address}} leads straight to {{server}}. Point this name to the new server.",
+    "purpose": "The two servers have different purposes: not the same people can see the sites."
+  }
+}

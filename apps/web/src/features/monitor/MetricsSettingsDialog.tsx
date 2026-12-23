@@ -1,6 +1,8 @@
 import { metricsRanges, metricsSteps } from "@opsifier/contract";
+import { Settings2 } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, Dialog, Field, Segmented } from "../../ui";
+import { Button, Dialog, Field, Segmented, Tooltip } from "../../ui";
 import { refreshChoices, useMetricsPreferences } from "./preferences";
 
 interface MetricsSettingsDialogProps {
@@ -9,7 +11,7 @@ interface MetricsSettingsDialogProps {
 }
 
 /** Applies as you click: there is nothing to save or get wrong. */
-export function MetricsSettingsDialog({ open, onOpenChange }: MetricsSettingsDialogProps) {
+function MetricsSettingsDialog({ open, onOpenChange }: MetricsSettingsDialogProps) {
   const { t } = useTranslation("monitor");
   const [preferences, update] = useMetricsPreferences();
 
@@ -51,5 +53,21 @@ export function MetricsSettingsDialog({ open, onOpenChange }: MetricsSettingsDia
         </Field>
       </div>
     </Dialog>
+  );
+}
+
+/** How the readings refresh and what their curves cover, for every place that shows some. */
+export function MetricsSettingsButton() {
+  const { t } = useTranslation("monitor");
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Tooltip content={t("settings.open")}>
+        <Button size="icon-sm" variant="ghost" aria-label={t("settings.open")} onClick={() => setOpen(true)}>
+          <Settings2 aria-hidden="true" className="size-4" />
+        </Button>
+      </Tooltip>
+      <MetricsSettingsDialog open={open} onOpenChange={setOpen} />
+    </>
   );
 }

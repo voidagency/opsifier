@@ -14,6 +14,8 @@ import { findAction } from "../actions/repo";
 import { backupOpsFor } from "../backups/engines";
 import { hasRunningTask } from "../backups/service";
 import { isDatabaseRecord, pickVolumeName } from "../databases/service";
+import { listNodeServices } from "../nodes/directory";
+import { assertTakesNew } from "../nodes/panel-server";
 import { deleteProject, findProject, updateProjectEnv } from "../projects/repo";
 import { createProject } from "../projects/service";
 import type { DomainRow } from "../service-tabs/domains/repo";
@@ -60,6 +62,8 @@ interface DuplicatePlan {
   deploy: boolean;
   /** Databases first, since what connects to them comes after. */
   services: PlannedService[];
+  /** What the project has on nodes, in words: none of it comes along. */
+  leftOut: string[];
 }
 
 /** A source that was never deployed, or that was stopped, stays that way in the copy. */
@@ -242,6 +246,7 @@ export async function duplicateProject(
   actorEmail: string | undefined,
 ): Promise<ActionRow> {
   requireProject(deps, sourceName);
+  assertTakesNew(deps, null);
   // Said first: every other check would only find the same name in use.
   if (findProject(deps.db, request.name) !== undefined) {
     throw conflict("project_exists", "A project with this name already exists.", {
@@ -270,6 +275,9 @@ export async function duplicateProject(
     deploy: request.deploy,
     services: records.map((record) =>
       planService(record, request.data, !IDLE.has(summarize(deps, record, live, active).status)),
+    ),
+    leftOut: listNodeServices(deps.db, { project: sourceName }).map(
+      ({ name, nodeName }) => `${name} is on ${nodeName}, and is not copied`,
     ),
   };
 
@@ -338,7 +346,7 @@ async function runDuplicate(
   ctx: ActionContext,
 ): Promise<void> {
   ctx.log(`Copying ${plan.source} into ${plan.copy}`);
-  for (const note of plan.services.flatMap((service) => service.notes)) {
+  for (const note of [...plan.leftOut, ...plan.services.flatMap((service) => service.notes)]) {
     ctx.log(note);
   }
   if (plan.data === "none") {

@@ -1,5 +1,13 @@
-import type { ServerBackupSaved, ServerBackupSnapshots, ServerBackupState } from "@opsifier/contract";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type {
+  ActionEntry,
+  ServerBackupSaved,
+  ServerBackupSnapshots,
+  ServerBackupState,
+} from "@opsifier/contract";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FakeTools, ToolRequest, ToolResult } from "../../core/tools";
 import {
   apiErrorOf,
@@ -11,13 +19,18 @@ import {
   TEST_PASSWORD,
   type TestContext,
 } from "../../testing/harness";
+import { whyNotKept } from "../storage-providers/kept-folder";
 import { BUILT_IN_PROVIDER_ID } from "../storage-providers/service";
-import { nextRunAt } from "./service";
+import { nextRunAt, startServerBackupSchedule } from "./service";
+
+vi.mock("../storage-providers/kept-folder", () => ({ whyNotKept: vi.fn(() => null) }));
 
 let context: TestContext;
 let cookie: string;
 let restic: ToolRequest[];
 let failNext: string | null;
+/** What the last backup says of the panel it is of. */
+let setupRecord: unknown;
 
 const SNAPSHOT = "4f1c0b2a9d8e7f60aabbccddeeff00112233445566778899aabbccddeeff0011";
 
@@ -33,6 +46,8 @@ function answer(request: ToolRequest): ToolResult | undefined {
     return { exitCode: 1, tail: ["Fatal: unable to open repository"] };
   }
   if (verb === "backup") {
+    const staging = request.args.find((arg) => arg.endsWith("server-backup/staging")) ?? "";
+    setupRecord = JSON.parse(readFileSync(join(staging, "state", "setup-state.json"), "utf8"));
     request.onLine?.(JSON.stringify({ message_type: "status", percent_done: 0.5 }));
     request.onLine?.(
       JSON.stringify({
@@ -63,6 +78,7 @@ beforeEach(async () => {
   cookie = await setupAdmin(context.app);
   restic = [];
   failNext = null;
+  vi.mocked(whyNotKept).mockReturnValue(null);
   (context.deps.tools as FakeTools).handler = async (request) => answer(request);
 });
 
@@ -118,6 +134,7 @@ describe("the server backup", () => {
     // The server's own name, which updates of the panel do not change, not its container's.
     expect(backup?.args).toEqual(expect.arrayContaining(["--host", "fake-node"]));
     expect(backup?.args.some((arg) => arg.endsWith("server-backup/staging"))).toBe(true);
+    expect(setupRecord).toMatchObject({ version: context.deps.config.version });
     const forget = restic.find((request) => request.args[0] === "forget");
     expect(forget?.args).toEqual(
       expect.arrayContaining(["--keep-daily", "14", "--keep-weekly", "8", "--prune"]),
@@ -174,6 +191,59 @@ describe("the server backup", () => {
     });
     const refused = await api("/server/backup", "PUT", { ...SETTINGS, providerId: created.body.id });
     expect(refused.status).toBeGreaterThanOrEqual(400);
+  });
+
+  it("refuses a folder that would go away with the panel's container", async () => {
+    vi.mocked(whyNotKept).mockReturnValue("It would be lost.");
+    const refused = await api("/server/backup", "PUT", SETTINGS);
+    expect(refused.status).toBe(400);
+    expect(apiErrorOf(refused)).toMatchObject({ code: "destination_not_kept", message: "It would be lost." });
+    expect(restic).toEqual([]);
+
+    // One chosen before this was refused: the day's backup fails, and says why.
+    vi.mocked(whyNotKept).mockReturnValue(null);
+    await api("/server/backup", "PUT", SETTINGS);
+    vi.mocked(whyNotKept).mockReturnValue("It would be lost.");
+    const started = await api<{ id: string }>("/server/backup/run", "POST");
+    expect(await waitForAction(started.body.id)).toMatchObject({
+      status: "failed",
+      error: "It would be lost.",
+    });
+  });
+
+  it("fails once for the day when it can't be made, and not again every minute", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "opsifier-server-backup-"));
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const fields = { kind: "local", name: "disk" };
+      const disk = await api<{ id: string }>("/storage-providers", "POST", { ...fields, path: folder });
+      await api("/server/backup", "PUT", { ...SETTINGS, providerId: disk.body.id });
+      const moved = await api(`/storage-providers/${disk.body.id}`, "PUT", {
+        ...fields,
+        path: join(folder, "elsewhere"),
+      });
+      expect(moved.status).toBe(200);
+
+      const stop = startServerBackupSchedule(context.deps);
+      const backups = async () =>
+        (await api<{ items: ActionEntry[] }>("/actions?limit=50")).body.items.filter(
+          ({ type }) => type === "backup.server",
+        );
+      vi.advanceTimersByTime(60_000);
+      const [first] = await backups();
+      expect(await waitForAction(first?.id ?? "")).toMatchObject({
+        status: "failed",
+        error: "The destination changed: save the backup's settings again.",
+      });
+      const state = await api<ServerBackupState>("/server/backup");
+      expect(state.body.lastRun).toMatchObject({ actionId: first?.id, status: "failed" });
+      vi.advanceTimersByTime(5 * 60_000);
+      expect(await backups()).toHaveLength(1);
+      stop();
+    } finally {
+      vi.useRealTimers();
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   it("runs every day at its time, in UTC", () => {

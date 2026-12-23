@@ -1,4 +1,4 @@
-import { type ServicesMetrics, servicesMetrics, servicesMetricsTopic } from "@opsifier/contract";
+import { MAIN_NODE, type ServicesMetrics, servicesMetrics, servicesMetricsTopic } from "@opsifier/contract";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -20,6 +20,8 @@ import {
   type VisualState,
 } from "../../ui";
 import { useCurrentUser } from "../auth/session";
+import { isShown, topicOn, useNodeAway, useServerNode } from "../nodes/chosen";
+import { ServerScope } from "../nodes/ServerScope";
 import { projectsQuery } from "../projects/api";
 import { serviceHistoryQuery, trendsQuery } from "./api";
 import { EventsPanel } from "./EventsPanel";
@@ -107,7 +109,7 @@ function ServiceHistoryDialog({
 function ServicesPanel({ filter, reading }: { filter: VisualState | null; reading: ServicesMetrics | null }) {
   const { t, i18n } = useTranslation("monitor");
   const { data } = useQuery(projectsQuery);
-  const { data: trends } = useQuery(trendsQuery);
+  const { data: trends } = useQuery(trendsQuery(useServerNode()));
   const [selected, setSelected] = useState<{ project: string; service: string } | null>(null);
 
   const states = useMemo(() => {
@@ -166,31 +168,11 @@ function ServicesPanel({ filter, reading }: { filter: VisualState | null; readin
   );
 }
 
-/** What every task on the server is using. Sampled only while this page is open and on screen. */
+/** What every task on one server is using, the one the pages show. */
 export function MonitorPage() {
   const { t } = useTranslation("monitor");
   const user = useCurrentUser();
-  const [reading, setReading] = useState<ServicesMetrics | null>(null);
-  const [filter, setFilter] = useState<VisualState | null>(null);
-  const visible = usePageVisible();
-  const { data } = useQuery(projectsQuery);
-
-  useTopic<ServicesMetrics>(visible ? servicesMetricsTopic : null, (payload) => {
-    const sample = servicesMetrics.safeParse(payload).data;
-    if (sample !== undefined) {
-      setReading(sample);
-    }
-  });
-
-  const counts = useMemo(
-    () =>
-      countStates(
-        (data?.projects ?? []).flatMap((project) =>
-          project.services.map((service) => stateFromService(service)),
-        ),
-      ),
-    [data],
-  );
+  const node = useServerNode();
 
   if (user !== null && user.role !== "admin") {
     return (
@@ -205,10 +187,48 @@ export function MonitorPage() {
 
   return (
     <>
-      <PageHeader title={t("title")} description={t("description")} />
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 px-4 py-6 md:px-6 lg:px-8">
-        <HealthSummary counts={counts} selected={filter} onSelect={setFilter} />
-        <SystemGauges />
+      <PageHeader title={t("title")} description={t("description")} actions={<ServerScope />} />
+      {/* Another server starts from nothing: no figure of the last one stays on screen. */}
+      <ServerFigures key={node} node={node} />
+    </>
+  );
+}
+
+/** Sampled only while this is open and on screen. */
+function ServerFigures({ node }: { node: string | null }) {
+  const { t } = useTranslation(["monitor", "nodes"]);
+  const away = useNodeAway();
+  const [reading, setReading] = useState<ServicesMetrics | null>(null);
+  const [filter, setFilter] = useState<VisualState | null>(null);
+  const visible = usePageVisible();
+  const { data } = useQuery(projectsQuery);
+
+  useTopic<ServicesMetrics>(visible ? topicOn(node, servicesMetricsTopic) : null, (payload) => {
+    const sample = servicesMetrics.safeParse(payload).data;
+    if (sample !== undefined) {
+      setReading(sample);
+    }
+  });
+
+  const counts = useMemo(
+    () =>
+      countStates(
+        (data?.projects ?? []).flatMap((project) =>
+          project.services
+            .filter((service) => isShown(node ?? MAIN_NODE, service.node))
+            .map((service) => stateFromService(service)),
+        ),
+      ),
+    [data, node],
+  );
+
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6 px-4 py-6 md:px-6 lg:px-8">
+      <HealthSummary counts={counts} selected={filter} onSelect={setFilter} />
+      <SystemGauges />
+      {away !== null ? (
+        <ErrorState message={t("nodes:away.server", { node: away })} />
+      ) : (
         <Tabs defaultValue="services">
           <TabsList>
             <TabsTrigger value="services">{t("tabs.services")}</TabsTrigger>
@@ -225,7 +245,7 @@ export function MonitorPage() {
             <StoragePanel />
           </TabsContent>
         </Tabs>
-      </div>
-    </>
+      )}
+    </div>
   );
 }

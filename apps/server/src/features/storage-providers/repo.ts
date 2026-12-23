@@ -1,5 +1,5 @@
 import { eq, inArray, isNotNull, sql } from "drizzle-orm";
-import type { Db, DbHandle } from "../../core/db";
+import type { DbHandle } from "../../core/db";
 import { backupConfigs, storageProviders } from "../../core/db/schema";
 
 export type ProviderRow = typeof storageProviders.$inferSelect;
@@ -49,7 +49,7 @@ export function providerUsageCounts(db: DbHandle): Map<string, number> {
 }
 
 /** A deleted provider leaves its configurations with nowhere to go, so they stop running. */
-export function detachConfigsFromProvider(db: Db, ids: readonly string[], now: Date): void {
+export function detachConfigsFromProvider(db: DbHandle, ids: readonly string[], now: Date): void {
   if (ids.length === 0) {
     return;
   }

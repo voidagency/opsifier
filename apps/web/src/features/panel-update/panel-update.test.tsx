@@ -3,6 +3,7 @@ import "../../testing/browser-stubs";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { installFakeServer, renderApp, resetApp, SIGNED_IN, withStatus } from "../../testing/appHarness";
+import { managedNode } from "../../testing/nodes";
 
 const status = (overrides: Record<string, unknown> = {}) => ({
   activeVersion: "1.0.0",
@@ -220,5 +221,27 @@ describe("the panel's version", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Go back to 0.9.0" }));
 
     expect(await screen.findByText(/changes made in the panel since then are lost/)).toBeTruthy();
+    expect(screen.queryByText(/nodes? keep/)).toBeNull();
+  });
+
+  it("says what becomes of the nodes, forward and back", async () => {
+    installFakeServer({
+      ...base,
+      "GET /nodes": { nodes: [managedNode(), managedNode({ id: "n2", name: "far" })] },
+      "GET /system/update": status({
+        latest: release,
+        updateAvailable: true,
+        rollback: { version: "0.9.0", restoresData: false, savedAt: "2026-11-07T00:00:00.000Z" },
+      }),
+    });
+    renderApp("/");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Update to 1.1.0" }));
+    expect(await screen.findByText(/^Your 2 nodes follow by themselves, one after the other/)).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+
+    fireEvent.click(await screen.findByRole("button", { name: "v1.0.0" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Go back to 0.9.0" }));
+    expect(await screen.findByText(/^Your 2 nodes keep the version they have/)).toBeTruthy();
   });
 });
