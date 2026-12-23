@@ -330,6 +330,20 @@
       "when": 1797969274868,
       "tag": "0046_servers",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "6",
+      "when": 1798028400000,
+      "tag": "0047_alerts",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "6",
+      "when": 1798032000000,
+      "tag": "0048_imported_certificates",
+      "breakpoints": true
     }
   ]
 }

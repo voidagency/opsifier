@@ -1,10 +1,11 @@
 # Opsifier documentation
 
-Opsifier is an open-source, self-hosted control panel that deploys apps and databases on your own server from a web interface, using Docker Swarm and Traefik. It is in early development and not ready for production yet.
+Opsifier is an open-source, self-hosted control panel that deploys apps and databases on your own server from a web interface, using Docker Swarm and Traefik. It is before 1.0 and usable in production: [Run a server in production](PRODUCTION.md) says what to set up first, and what it doesn't do.
 
 ## Guides
 
 - [Install on a server](INSTALL.md): requirements, the one-line installer, its options, and the first steps after it.
+- [Run a server in production](PRODUCTION.md): what to set up first, what is told when something breaks, and what Opsifier doesn't do.
 - [Deploy your first app](FIRST-APP.md): a project, an app from an image or a repository, its domain, a database, and going back to an earlier version.
 - [Run a database](DATABASES.md): Postgres, MySQL, MariaDB, MongoDB and Redis, their credentials, a public port, web admin tools and new versions.
 - [Domains and HTTPS](DOMAINS.md): default addresses, your own domains, certificates, paths, wildcards and destinations outside the panel.

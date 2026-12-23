@@ -21,6 +21,10 @@ export const domainsOverviewQuery = queryOptions({
 export const addressOf = (overview: DomainsOverview | undefined, node: string | null): string | null =>
   (node === null ? overview?.serverIp : overview?.nodes?.find(({ name }) => name === node)?.serverIp) ?? null;
 
+/** The address a node's domains can lead to as well: the panel's own server passes their visitors on. */
+export const passedOnBy = (overview: DomainsOverview | undefined, node: string | null): string | null =>
+  node === null ? null : addressOf(overview, null);
+
 export const overviewApi = {
   /** A custom domain belongs to the server that answers for it: a node, or the panel's own with null. */
   createCustom: (node: string | null, body: SaveCustomDomainRequest) =>

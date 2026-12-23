@@ -29,6 +29,7 @@ import { listServiceRecords } from "../services/repo";
 import { getSetting, putSetting } from "../system/repo";
 import { readOwnedBuildCache, removalOrder } from "./build-cache";
 import { formatSize, readDockerDisk } from "./disk";
+import { findLeftBehind, isFetching, isNamedBy, panelImages, rememberRepositories } from "./fetched-images";
 
 const OWNED_IMAGES_KEY = "owned_image_ids";
 const MAX_OWNED_IMAGES = 1024;
@@ -182,8 +183,8 @@ export function rememberOwnedImages(deps: Pick<AppDeps, "db" | "now">, images: r
  * The images a service still needs to start, whether or not anything runs them now. A built image
  * exists only on this server, so a stopped service whose image is gone could not come back.
  */
-function ownedImageRefs(deps: Pick<AppDeps, "db">): Set<string> {
-  const refs = new Set<string>();
+function ownedImageRefs(deps: Pick<AppDeps, "db" | "config">): Set<string> {
+  const refs = new Set<string>(panelImages(deps));
   for (const record of listServiceRecords(deps.db)) {
     const { source } = record.spec;
     if (source?.type === "image") {
@@ -193,8 +194,9 @@ function ownedImageRefs(deps: Pick<AppDeps, "db">): Set<string> {
       refs.add(builtImageName(record.projectName, record.name));
     }
     if (record.deployed !== null) {
-      // What it last ran, which saved settings may have moved away from.
+      // What it last ran, which saved settings may have moved away from, or its name to another image.
       refs.add(record.deployed.image);
+      refs.add(record.deployed.imageId);
     }
   }
   // A version kept for going back has no other claim to its image, and must never lose it.
@@ -222,6 +224,8 @@ const imageLabel = (image: ImageInfo) =>
 /** A cleanup item, with what removing it means for the driver. Only `CleanupItem` reaches the API. */
 interface PlannedItem extends CleanupItem {
   references?: string[];
+  /** It came from a registry: a deployment could be about to start from it, having found it here. */
+  fetched?: boolean;
 }
 
 interface Plan extends Omit<CleanupPreview, "items"> {
@@ -257,31 +261,71 @@ async function planCleanup(deps: AppDeps, kind: DockerCleanupKind): Promise<Plan
   if (browser !== null) {
     refs.add(browser.name);
   }
-  const usedImageIds = new Set(containers.map((container) => container.imageId));
+  // Scaled to none, a service has no container to show for its image. It may not even be the panel's.
+  for (const { spec } of swarmServices) {
+    refs.add(spec.TaskTemplate.ContainerSpec.Image);
+  }
+  const projectSet = new Set(listProjects(deps.db).map((project) => project.name));
+  const repositories = rememberRepositories(deps, containers);
   const items: PlannedItem[] = [];
   const retained: CleanupPreview["retained"] = [];
   let foreignCount = 0;
 
+  // First, since Docker keeps an image for as long as a container of it is there, stopped or not.
+  const going = new Set<string>();
+  if (kind === "system") {
+    const liveServiceNames = new Set(swarmServices.map((service) => service.name));
+    for (const container of containers) {
+      if (container.state === "running" || container.state === "restarting" || container.state === "paused") {
+        continue;
+      }
+      const serviceName = container.labels["com.docker.swarm.service.name"];
+      const owned =
+        container.labels["opsifier.helper"] !== undefined ||
+        (serviceName !== undefined &&
+          (projectSet.has(serviceName.split("_", 1)[0] ?? "") || liveServiceNames.has(serviceName)));
+      if (!owned) {
+        if (!isSwarmManaged(container.labels)) {
+          foreignCount += 1;
+        }
+        continue;
+      }
+      going.add(container.id);
+      items.push({
+        id: `container:${container.id}`,
+        type: "container",
+        label: container.name || container.id.slice(0, 12),
+        sizeBytes: container.sizeBytes,
+      });
+    }
+  }
+
+  const usedImageIds = new Set(containers.filter(({ id }) => !going.has(id)).map(({ imageId }) => imageId));
   if (kind === "images" || kind === "system") {
+    const unused = images.filter((image) => !usedImageIds.has(image.id) && !isNamedBy(image, refs));
+    const leftBehind = await findLeftBehind(deps, unused, repositories);
     for (const image of images) {
-      const ownTags = image.tags.filter((tag) => tag.startsWith(OWN_IMAGE_PREFIX) || refs.has(tag));
+      const left = leftBehind.get(image.id);
+      const ownTags = image.tags.filter((tag) => tag.startsWith(OWN_IMAGE_PREFIX));
       if (usedImageIds.has(image.id)) {
         if (isOwnedImage(image, knownIds, refs)) {
           retained.push({ label: imageLabel(image), reason: "in-use" });
         }
-      } else if (!isOwnedImage(image, knownIds, refs)) {
-        foreignCount += 1;
-      } else if (image.tags.some((tag) => refs.has(tag))) {
-        // Its service could be started again at any moment.
+      } else if (isNamedBy(image, refs)) {
+        // Its service could be started again at any moment, or the panel go back to it.
         retained.push({ label: imageLabel(image), reason: "rollback" });
+      } else if (left === undefined && !isOwnedImage(image, knownIds, refs)) {
+        foreignCount += 1;
       } else {
-        // Only the panel's own tags are removed. An image other tags still point to stays where it is.
+        // Only the panel's own names are removed. An image other tags still point to stays where it is.
+        const references = [...ownTags, ...(left?.references ?? [])];
         items.push({
           id: `image:${image.id}`,
           type: "image",
-          label: imageLabel(image),
+          label: ownTags.length > 0 || left === undefined ? imageLabel(image) : left.label,
           sizeBytes: image.sizeBytes,
-          references: ownTags.length > 0 ? ownTags : [image.id],
+          references: references.length > 0 ? references : [image.id],
+          fetched: left !== undefined,
         });
       }
     }
@@ -306,31 +350,6 @@ async function planCleanup(deps: AppDeps, kind: DockerCleanupKind): Promise<Plan
   }
 
   if (kind === "system") {
-    const projectSet = new Set(listProjects(deps.db).map((project) => project.name));
-    const liveServiceNames = new Set(swarmServices.map((service) => service.name));
-    for (const container of containers) {
-      if (container.state === "running" || container.state === "restarting" || container.state === "paused") {
-        continue;
-      }
-      const serviceName = container.labels["com.docker.swarm.service.name"];
-      const owned =
-        container.labels["opsifier.helper"] !== undefined ||
-        (serviceName !== undefined &&
-          (projectSet.has(serviceName.split("_", 1)[0] ?? "") || liveServiceNames.has(serviceName)));
-      if (!owned) {
-        if (!isSwarmManaged(container.labels)) {
-          foreignCount += 1;
-        }
-        continue;
-      }
-      items.push({
-        id: `container:${container.id}`,
-        type: "container",
-        label: container.name || container.id.slice(0, 12),
-        sizeBytes: container.sizeBytes,
-      });
-    }
-
     const projectNetworks = await deps.docker.listNetworks();
     for (const network of projectNetworks) {
       const project = projectOfNetwork(network.name);
@@ -374,6 +393,9 @@ async function removeSelected(
     ctx.signal.throwIfAborted();
     const [type, id = ""] = splitItemId(item.id);
     try {
+      if (item.fetched === true && isFetching(deps)) {
+        throw new Error("a deployment is under way, and may need it");
+      }
       if (type === "image") {
         for (const reference of item.references ?? [id]) {
           await deps.docker.removeImage(reference);

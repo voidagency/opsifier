@@ -238,7 +238,9 @@ export class ActionEngine {
   private guard: ActionGuard | undefined;
   private readonly interruptedClaims: Array<(row: ActionRow) => boolean> = [];
   private readonly finishListeners = new Set<(row: ActionRow) => void>();
-  private readonly mirroredFinishListeners = new Set<(row: ActionRow) => void>();
+  private readonly elsewhereListeners = new Set<(row: ActionRow) => void>();
+  /** What {@link recover} concluded, until {@link tellInterrupted}. */
+  private interrupted: ActionRow[] = [];
   private readonly announceListeners = new Set<(row: ActionRow) => void>();
   /** Copied from each node since its oldest last went. */
   private readonly mirrored = new Map<string, number>();
@@ -304,11 +306,18 @@ export class ActionEngine {
         : row.status === "running"
           ? RESTARTED_WHILE_RUNNING
           : RESTARTED_WHILE_QUEUED;
-      this.db
-        .update(actions)
-        .set({ status: uncertain ? "uncertain" : "failed", error: reason, finishedAt: new Date(this.now()) })
-        .where(eq(actions.id, row.id))
-        .run();
+      this.interrupted.push(
+        this.db
+          .update(actions)
+          .set({
+            status: uncertain ? "uncertain" : "failed",
+            error: reason,
+            finishedAt: new Date(this.now()),
+          })
+          .where(eq(actions.id, row.id))
+          .returning()
+          .get(),
+      );
       if (row.hasLog) {
         this.appendToClosedLog(
           row.id,
@@ -401,7 +410,7 @@ export class ActionEngine {
     // Whoever follows this one listens to the node itself, which sends its log along.
     this.safePublish(actionsTopic, toActionEntry(row));
     if (FINAL_STATUSES.has(row.status) && !FINAL_STATUSES.has(before?.status ?? "")) {
-      this.tell(this.mirroredFinishListeners, row);
+      this.tell(this.elsewhereListeners, row);
     }
     if (before === undefined) {
       this.countMirrored(node);
@@ -416,10 +425,20 @@ export class ActionEngine {
     this.mirrored.set(node, count % MIRRORED_BEFORE_PRUNING);
   }
 
-  /** The same as {@link onFinished}, for what ran on a node: only for telling people, never for working on it. */
-  onMirroredFinished(listener: (row: ActionRow) => void): () => void {
-    this.mirroredFinishListeners.add(listener);
-    return () => this.mirroredFinishListeners.delete(listener);
+  /**
+   * The same as {@link onFinished}, for what did not run here: what a node did, what could not start,
+   * what the last restart cut short. Only for telling people, never for working on it.
+   */
+  onEndedElsewhere(listener: (row: ActionRow) => void): () => void {
+    this.elsewhereListeners.add(listener);
+    return () => this.elsewhereListeners.delete(listener);
+  }
+
+  /** Tells what the last restart cut short. Call once at boot, when those who tell people listen. */
+  tellInterrupted(): void {
+    for (const row of this.interrupted.splice(0)) {
+      this.tell(this.elsewhereListeners, row);
+    }
   }
 
   /** Calls `listener` with every Action of this server, each time something about it changes. */
@@ -444,8 +463,13 @@ export class ActionEngine {
     return () => this.finishListeners.delete(listener);
   }
 
-  /** Stores the action and returns its row at once. The work starts on a later tick. */
-  enqueue(input: EnqueueInput): ActionRow {
+  /** For work that changes something before it asks for its Action: throws what {@link enqueue} would, now. */
+  assertCanEnqueue(input: Pick<EnqueueInput, "type" | "projectName" | "serviceName">): void {
+    this.assertOpen(input);
+    this.assertAdmissible(this.queueKey(input), input);
+  }
+
+  private assertOpen(input: Pick<EnqueueInput, "type" | "projectName" | "serviceName">): void {
     if (this.stopping) {
       throw serviceUnavailable("shutting_down", "The panel is shutting down.");
     }
@@ -454,6 +478,11 @@ export class ActionEngine {
     if (refusal !== null) {
       throw refusal;
     }
+  }
+
+  /** Stores the action and returns its row at once. The work starts on a later tick. */
+  enqueue(input: EnqueueInput): ActionRow {
+    this.assertOpen(input);
     const key = this.queueKey(input);
     const joined = this.joinWaiting(key, input);
     if (joined !== null) {
@@ -497,6 +526,10 @@ export class ActionEngine {
     const status = input.status ?? "succeeded";
     const row = this.insert(input, status, input.error ?? null);
     this.announce(row);
+    if (status === "failed") {
+      // Nothing ran, so there is nothing to work on. Somebody has to hear of it all the same.
+      this.tell(this.elsewhereListeners, row);
+    }
     return row;
   }
 
@@ -664,7 +697,7 @@ export class ActionEngine {
   }
 
   /** Checked in the same tick as the insert: there is nothing to race with. */
-  private assertAdmissible(key: string | null, input: EnqueueInput): void {
+  private assertAdmissible(key: string | null, input: Pick<EnqueueInput, "type">): void {
     if (this.handedOver !== null) {
       throw conflict("panel_restarting", "The panel is restarting. Try again once it is back.");
     }
@@ -676,7 +709,7 @@ export class ActionEngine {
     }
   }
 
-  private queueKey(input: EnqueueInput): string | null {
+  private queueKey(input: Pick<EnqueueInput, "projectName" | "serviceName">): string | null {
     if (input.projectName !== undefined) {
       resourceName.parse(input.projectName);
     }

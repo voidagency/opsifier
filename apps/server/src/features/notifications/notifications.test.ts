@@ -9,8 +9,8 @@ import type {
 } from "@opsifier/contract";
 import { defaultNotificationEvents } from "@opsifier/contract";
 import { eq } from "drizzle-orm";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { notificationChannels } from "../../core/db/schema";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { actions as actionRows, notificationChannels } from "../../core/db/schema";
 import {
   apiErrorOf,
   call,
@@ -19,10 +19,18 @@ import {
   TEST_ORIGIN,
   type TestContext,
 } from "../../testing/harness";
+import { markRestore } from "../server-backup/testing";
 import { isPrivateAddress } from "./destinations";
 import * as repo from "./repo";
 import { sendDiscord, sendSlack } from "./senders";
-import { deliverToChannel, emitEvent } from "./service";
+import {
+  deliverToChannel,
+  emitEvent,
+  LATER_DELAYS_MS,
+  retryDeliveries,
+  startNotifications,
+  stopNotifications,
+} from "./service";
 
 let context: TestContext;
 let cookie: string;
@@ -159,7 +167,7 @@ describe("private destinations", () => {
     );
     expect(received).toHaveLength(0);
     const delivery = repo.listDeliveries(context.deps.db)[0];
-    expect(delivery?.status).toBe("failed");
+    expect(delivery?.status).toBe("pending");
     expect(delivery?.lastError).toContain("private");
   });
 });
@@ -592,20 +600,160 @@ describe("delivery", () => {
     expect(received).toHaveLength(1);
   });
 
-  it("gives up after its retries without touching what it reports on", async () => {
+  const deliver = async (event: { id: string; title: string; body: string }) => {
     await allowPrivate();
     const url = await startStub();
-    respond = (res) => res.writeHead(500).end("nope");
     const created = await post<NotificationChannel>("/api/v1/notifications/channels", channel(url));
     const row = repo.findChannel(context.deps.db, created.body.id) as repo.ChannelRow;
-    await deliverToChannel(
-      context.deps,
-      row,
-      { id: "evt-fail", name: "deploy", title: "x", body: "" },
-      { sleep: async () => {} },
-    );
-    const delivery = repo.listDeliveries(context.deps.db)[0];
-    expect(delivery).toMatchObject({ status: "failed", attempts: 3 });
+    await deliverToChannel(context.deps, row, { ...event, name: "deploy" }, { sleep: async () => {} });
+    return created.body.id;
+  };
+  const newest = () => repo.listDeliveries(context.deps.db)[0];
+
+  it("tries for a day, further and further apart, then gives up", async () => {
+    respond = (res) => res.writeHead(500).end("nope");
+    await deliver({ id: "evt-fail", title: "x", body: "" });
+    expect(newest()).toMatchObject({ status: "pending", attempts: 3, lastError: expect.any(String) });
+    expect(received).toHaveLength(3);
+
+    for (const [done, delay] of LATER_DELAYS_MS.entries()) {
+      context.advance(delay - 1000);
+      await retryDeliveries(context.deps);
+      expect(received).toHaveLength(3 + done);
+      context.advance(1000);
+      await retryDeliveries(context.deps);
+      expect(received).toHaveLength(4 + done);
+    }
+    expect(newest()).toMatchObject({ status: "failed", attempts: 3 + LATER_DELAYS_MS.length });
+    expect(LATER_DELAYS_MS.reduce((sum, delay) => sum + delay, 0)).toBeGreaterThan(23 * 3_600_000);
+
+    context.advance(24 * 3_600_000);
+    await retryDeliveries(context.deps);
+    expect(received).toHaveLength(3 + LATER_DELAYS_MS.length);
+  });
+
+  it("reaches a channel that was away once it is back, and says when it happened", async () => {
+    respond = (res, attempt) => res.writeHead(attempt < 5 ? 500 : 200).end();
+    await deliver({ id: "evt-late", title: "Backup of shop/db failed", body: "No space left." });
+    context.advance(60_000);
+    await retryDeliveries(context.deps);
+    context.advance(10 * 60_000);
+    await retryDeliveries(context.deps);
+
+    expect(newest()).toMatchObject({ status: "sent", attempts: 5, lastError: null });
+    const { body } = JSON.parse(received.at(-1)?.body ?? "{}") as { body: string };
+    expect(body).toMatch(/^No space left\.\nTold late: this was on \d{4}-\d\d-\d\d at \d\d:\d\d UTC/);
+  });
+
+  it("goes out when the panel can't write it down, and only once", async () => {
+    await allowPrivate();
+    const url = await startStub();
+    await post("/api/v1/notifications/channels", channel(url));
+    vi.spyOn(repo, "insertDelivery").mockImplementation(() => {
+      throw new Error("database or disk is full");
+    });
+    const event = { id: "disk:full", name: "deploy" as const, title: "Disk full", body: "" };
+    emitEvent(context.deps, event, { sleep: async () => {} });
+    emitEvent(context.deps, event, { sleep: async () => {} });
+    await vi.waitFor(() => expect(received).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(received).toHaveLength(1);
+    vi.restoreAllMocks();
+  });
+
+  it("does not go out again when the panel could not write down that it was taken", async () => {
+    vi.spyOn(repo, "updateDelivery").mockImplementation(() => {
+      throw new Error("database or disk is full");
+    });
+    await deliver({ id: "evt-taken", title: "Disk full", body: "" });
+    for (let minute = 0; minute < 3; minute += 1) {
+      context.advance(60_000);
+      await retryDeliveries(context.deps);
+    }
+    expect(received).toHaveLength(1);
+    expect(newest()).toMatchObject({ status: "pending" });
+
+    vi.restoreAllMocks();
+    context.advance(60_000);
+    await retryDeliveries(context.deps);
+    expect(received).toHaveLength(1);
+    expect(newest()).toMatchObject({ status: "sent", attempts: 1 });
+  });
+
+  it("waits for the end of a whole server's restore, which says what did not come back", async () => {
+    await allowPrivate();
+    await post("/api/v1/notifications/channels", channel(await startStub()));
+    const { actions } = context.deps;
+    startNotifications(context.deps);
+    const work = async (type: string, title: string, run: () => Promise<void>) => {
+      const { id } = actions.enqueue({ type, title, run });
+      const status = () =>
+        context.deps.db.select().from(actionRows).where(eq(actionRows.id, id)).get()?.status;
+      await vi.waitFor(() => expect(["queued", "running"]).not.toContain(status()));
+    };
+    markRestore(context.deps, "running");
+    await work("service.deploy", "Deploy shop/web", async () => {});
+    await work("service.deploy", "Deploy shop/api", async () => {
+      throw new Error("no such image");
+    });
+    await work("backup.restore-server", "Bring the server back from the backup of old", async () => {
+      markRestore(context.deps, "failed");
+      throw new Error("The server is back, except for 1 thing(s): shop/api");
+    });
+    await vi.waitFor(() => expect(received).toHaveLength(1));
+    expect(JSON.parse(received[0]?.body ?? "")).toMatchObject({
+      title: "Bring the server back from the backup of old failed",
+      body: "The server is back, except for 1 thing(s): shop/api",
+    });
+  });
+
+  it("is left to the next start for what stopping the panel cuts short, and goes out once then", async () => {
+    await allowPrivate();
+    await post("/api/v1/notifications/channels", channel(await startStub()));
+    const { actions } = context.deps;
+    startNotifications(context.deps);
+    let begun = () => {};
+    const running = new Promise<void>((resolve) => {
+      begun = resolve;
+    });
+    actions.enqueue({
+      type: "service.deploy",
+      title: "Deploy shop/web",
+      projectName: "shop",
+      serviceName: "web",
+      run: ({ signal }) =>
+        new Promise((_, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason));
+          begun();
+        }),
+    });
+    await running;
+
+    // The order in which the panel closes.
+    stopNotifications(context.deps);
+    await actions.stop();
+    expect(newest()).toMatchObject({
+      title: "Deployment of shop/web failed",
+      status: "pending",
+      attempts: 0,
+    });
+    expect(received).toEqual([]);
+
+    context.advance(60_000);
+    await retryDeliveries(context.deps);
+    await retryDeliveries(context.deps);
+    expect(received.map(({ body }) => JSON.parse(body).body)).toEqual([
+      "Deploy shop/web\nThe panel shut down while this action was running.",
+    ]);
+  });
+
+  it("forgets a message whose channel was deleted meanwhile", async () => {
+    respond = (res) => res.writeHead(500).end();
+    const id = await deliver({ id: "evt-gone", title: "x", body: "" });
+    repo.deleteChannel(context.deps.db, id);
+    context.advance(60_000);
+    await retryDeliveries(context.deps);
+    expect(newest()).toMatchObject({ status: "failed", lastError: "This channel was deleted." });
     expect(received).toHaveLength(3);
   });
 });

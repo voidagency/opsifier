@@ -10,7 +10,7 @@ const en = {
   meta: {
     title: "Opsifier: an open-source control panel for your own server",
     description:
-      "Self-hosted, open-source control panel that deploys apps and databases on your own server, with Docker Swarm and Traefik. Apache 2.0, early development.",
+      "Self-hosted, open-source control panel that deploys apps and databases on your own server, with Docker Swarm and Traefik. Apache 2.0.",
     /** The structured data's description, worded as the README's first sentence and llms.txt. */
     definition:
       "Opsifier is an open-source, self-hosted control panel that deploys apps and databases on your own server from a web interface, using Docker Swarm and Traefik.",
@@ -37,7 +37,7 @@ const en = {
     primary: "Read the code on GitHub",
     secondary: "See what it runs",
     demo: "Try the demo",
-    early: "Early development. Not ready for production yet.",
+    early: "Before 1.0, usable in production.",
     scroll: "Scroll to deploy",
     boardLabel:
       "A board of status lights. As you scroll, every light settles on running and the summary reads All clear.",
@@ -117,7 +117,7 @@ const en = {
   },
   status: {
     title: "Where it stands.",
-    body: "Opsifier is in early development. Expect breaking changes, and don't put anything on it yet that you can't afford to lose.",
+    body: "Opsifier is before 1.0 and usable in production, for sites that can live on one server each. A new version can still change how something works: its release notes say what.",
     worksTitle: "Works today",
     works: [
       "A one-line installer",
@@ -357,7 +357,7 @@ const fr: Content = {
     primary: "Lire le code sur GitHub",
     secondary: "Voir ce qu'il fait tourner",
     demo: "Essayer la démo",
-    early: "Développement précoce. Pas encore prêt pour la production.",
+    early: "Avant la 1.0, utilisable en production.",
     scroll: "Faites défiler pour déployer",
     boardLabel:
       "Un tableau de voyants. Au défilement, chaque voyant se stabilise sur En marche et le résumé indique Tout va bien.",
@@ -437,7 +437,7 @@ const fr: Content = {
   },
   status: {
     title: "Où il en est.",
-    body: "Opsifier est en développement précoce. Attendez-vous à des changements incompatibles, et n'y mettez encore rien que vous ne puissiez vous permettre de perdre.",
+    body: "Opsifier n'en est pas encore à la 1.0 et s'utilise en production, pour des sites qui peuvent tenir chacun sur un serveur. Une nouvelle version peut encore changer un fonctionnement : ses notes de version le disent.",
     worksTitle: "Fonctionne aujourd'hui",
     works: [
       "L'installation en une ligne",

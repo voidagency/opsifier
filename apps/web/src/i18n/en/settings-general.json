@@ -40,13 +40,14 @@
     "title": "Service domain",
     "description": "The domain new services get a hostname under.",
     "hint": "New services are published as project-service under this domain.",
-    "dns": "This needs a wildcard DNS record, *.your-domain.com, pointing at this server."
+    "dns": "This needs a wildcard DNS record, *.your-domain.com, pointing at this server.",
+    "dnsNode": "This needs a wildcard DNS record, *.your-domain.com, pointing at this server, or at the panel's own, which passes visitors on."
   },
   "letsEncrypt": {
     "title": "Let's Encrypt",
     "description": "Who certificate authorities contact. Applied at the next proxy restart.",
     "email": "Email",
-    "emailHint": "Let's Encrypt warns this address before a certificate expires."
+    "emailHint": "Let's Encrypt no longer writes before a certificate expires: a notification channel tells you."
   },
   "logs": {
     "panel": "Panel logs",
@@ -94,11 +95,11 @@
     "nothing": "Nothing to remove.",
     "remove_one": "Remove {{count}} item",
     "remove_other": "Remove {{count}} items",
-    "summary": "{{size}} to reclaim. Kept because in use or still needed: {{retained}}. Not created by the panel, left alone: {{foreign}}.",
+    "summary": "Up to {{size}} to reclaim: what several images share is counted for each. Kept because in use or still needed: {{retained}}. Not the panel's, left alone: {{foreign}}.",
     "images": {
       "menu": "Clean images",
       "title": "Clean images",
-      "description": "Images the panel built or a past service used, that nothing runs anymore. The image of any service that still exists stays, even when it is stopped."
+      "description": "Images nothing runs any more: those the panel built, and the earlier versions of what your services and the panel itself run, which can be fetched again. The image of any service that still exists stays, even when it is stopped, and so do the versions kept for going back."
     },
     "builder": {
       "menu": "Clean builder",
@@ -108,7 +109,7 @@
     "system": {
       "menu": "System prune",
       "title": "System prune",
-      "description": "Unused images and build cache of the panel's own, stopped containers of its services and leftover project networks. Volumes are never touched."
+      "description": "Images and build cache nothing uses any more, stopped containers of the panel's services and leftover project networks. Volumes are never touched."
     },
     "selectFirst": "Select what to remove first.",
     "typeFirst": "Type {{word}} to confirm.",

@@ -8,12 +8,15 @@ export function DomainPrerequisites({
   wildcard,
   https,
   serverIp,
+  passedOnBy,
 }: {
   host: string;
   wildcard: boolean;
   https: boolean;
   /** Where DNS records should point. Null while the server's address is unknown. */
   serverIp: string | null;
+  /** The other address they can point to, whose server passes visitors on. Null when there is none. */
+  passedOnBy: string | null;
 }) {
   const { t } = useTranslation("domains");
   const name = `${wildcard ? "*." : ""}${host.trim() === "" ? t("prerequisites.thisHost") : host.trim()}`;
@@ -28,7 +31,10 @@ export function DomainPrerequisites({
       <p className="eyebrow">{t("prerequisites.title")}</p>
       <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs text-muted">
         <dt>{t("prerequisites.dns")}</dt>
-        <dd className="m-0 min-w-0 break-words font-mono">{dns}</dd>
+        <dd className="m-0 grid min-w-0 gap-0.5">
+          <span className="break-words font-mono">{dns}</span>
+          {passedOnBy !== null && <span>{t("prerequisites.dnsPassedOn", { ip: passedOnBy })}</span>}
+        </dd>
         <dt>{t("prerequisites.ports")}</dt>
         <dd className="m-0">{https ? t("prerequisites.portsHttps") : t("prerequisites.portsHttp")}</dd>
         {https && (

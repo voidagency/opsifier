@@ -1,18 +1,75 @@
 {
   "title": "Certificates",
-  "description": "What the proxy holds. It asks for them by itself as domains need them.",
+  "description": "What the proxy holds. It asks for them by itself as domains need them, except for names you imported one for.",
   "emptyTitle": "No certificates yet",
-  "emptyDescription": "A certificate appears here once a domain with HTTPS has been issued one.",
+  "emptyDescription": "A certificate appears here once a domain with HTTPS has been issued one, or once you import your own.",
   "unknownIssuer": "Unknown issuer",
+  "imported": "Imported",
+  "startsOn": "valid from {{date}}",
   "expiry": "Time left",
   "remove": "Remove",
   "removed": "Certificate removed, proxy restarting",
+  "removedImported": "Certificate removed",
   "removeTitle": "Remove this certificate?",
   "removeDescription": "The proxy forgets it and restarts. A new one is requested the next time it's needed.",
+  "removeImportedDescription": "The proxy stops serving it, without a restart, and asks for one itself for the names a site still uses.",
   "state": {
     "valid": "Valid",
     "expiring": "Expiring soon",
     "expired": "Expired",
     "unreadable": "Unreadable"
+  },
+  "import": {
+    "action": "Import a certificate",
+    "title": "Import a certificate",
+    "description": "One you have for a site or for the panel, from your company's authority or bought elsewhere. Nothing renews it: import the next one before it ends.",
+    "server": "It goes to {{server}}. Import it on the server its names lead to: that is the one visitors reach.",
+    "certificate": "Certificate",
+    "certificateHint": "The site's and those of its authority, as PEM text, in any order. Several files can be chosen at once.",
+    "certificateFile": "Choose the certificate's files",
+    "key": "Private key",
+    "keyHint": "The one the certificate was requested with, as PEM text, without a password. Kept encrypted, and never shown again.",
+    "keyFile": "Choose the key's file",
+    "required": "Paste the text here, or choose its file.",
+    "tooLong": "Too large: {{limit}} at most.",
+    "fileUnreadable": "This file can't be read.",
+    "check": "Check",
+    "checkFirst": "Check it first, to see what it is and what changes with it.",
+    "submit": "Import",
+    "found": "What was read",
+    "names": "Names",
+    "issuer": "Issued by",
+    "starts": "Valid from",
+    "ends": "Valid until",
+    "warnings": {
+      "intermediate_missing": {
+        "title": "The intermediate certificate is missing",
+        "hint": "Browsers will refuse the site, even if it looks right on a few machines. Add the certificate of the authority that signed this one, unless your company's signs without an intermediate."
+      },
+      "expires_soon": {
+        "title": "It ends within 30 days",
+        "hint": "Nothing renews it. Ask for the next one now, and import it in its place."
+      },
+      "not_yet_valid": {
+        "title": "It isn't valid yet",
+        "hint": "Browsers refuse it until {{date}}. Import it from then on instead, so that its names keep the certificate they have in the meantime."
+      },
+      "self_signed": {
+        "title": "No authority signed it",
+        "hint": "It is self-signed: browsers warn against the site on every device where it wasn't installed as trusted."
+      }
+    },
+    "overlaps": {
+      "title": "One imported earlier has some of these names",
+      "hint": "The one for {{names}} stays, and the proxy may go on serving it for {{common}}. Remove it if this one is to take over."
+    },
+    "replaces": "Replaces the one imported earlier for {{names}}, which ends on {{date}}.",
+    "takesOver": "Takes the place of the one the proxy asked for: {{names}}.",
+    "left": "The proxy asks for a new one for {{names}} if needed.",
+    "noRestart": "The proxy reads it by itself, without a restart.",
+    "restart": "The proxy restarts after the import",
+    "restartHint": "Every site of this server is unreachable for a few seconds.",
+    "done": "Certificate imported",
+    "doneRestarting": "Certificate imported, proxy restarting"
   }
 }

@@ -24,6 +24,7 @@ import {
   reachedAt,
   SEQ_HEADER,
 } from "../../core/link/protocol";
+import { readHealth } from "../alerts/health";
 import { panelUpdates } from "../panel-update/service";
 import { removeHoldings } from "../project-expiry/service";
 import { adoptAddress } from "../server/host";
@@ -238,6 +239,11 @@ export function registerEngine(app: ApiApp, deps: AppDeps, link: { socket: strin
   app.get(`${LINK_PREFIX}/services`, async (c) => {
     assertPanel(c);
     return c.json({ services: await listLinkServices(deps) });
+  });
+
+  app.get(`${LINK_PREFIX}/health`, async (c) => {
+    assertPanel(c);
+    return c.json(await readHealth(deps));
   });
 
   app.get(`${LINK_PREFIX}/events`, (c) => {

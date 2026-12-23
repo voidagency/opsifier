@@ -3,6 +3,7 @@ import { DockerodeDriver } from "./dockerode";
 import type { DockerDriver } from "./driver";
 import { FakeDriver } from "./fake";
 
+export { withinDeadline } from "./deadline";
 export { DockerodeDriver } from "./dockerode";
 export * from "./driver";
 export {

@@ -45,6 +45,7 @@ export default defineConfig({
             { label: "Overview", slug: "docs" },
             { label: "Install on a server", slug: "docs/install" },
             { label: "Deploy your first app", slug: "docs/first-app" },
+            { label: "Run a server in production", slug: "docs/production" },
           ],
         },
         {

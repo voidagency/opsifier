@@ -200,11 +200,15 @@ describe("the domains tab", () => {
 
     expect(await screen.findByText("A record: app.example.test → 203.0.113.10")).toBeTruthy();
     expect(screen.getByText("80 and 443 open to the internet")).toBeTruthy();
-    expect(screen.getByText("Issued automatically once DNS and port 80 are right.")).toBeTruthy();
+    expect(
+      screen.getByText("Issued automatically once DNS and port 80 are right, unless you imported one."),
+    ).toBeTruthy();
 
     fireEvent.click(screen.getByRole("switch", { name: /HTTPS/ }));
     expect(screen.getByText("80 open to the internet")).toBeTruthy();
-    expect(screen.queryByText("Issued automatically once DNS and port 80 are right.")).toBeNull();
+    expect(
+      screen.queryByText("Issued automatically once DNS and port 80 are right, unless you imported one."),
+    ).toBeNull();
   });
 
   it("says what the DNS record needs even when the server's address is unknown", async () => {
@@ -323,7 +327,9 @@ describe("the domains tab", () => {
     fireEvent.click(within(dialog()).getByRole("button", { name: "Add" }));
 
     expect(
-      await screen.findByText("A wildcard certificate needs a named resolver that can do DNS challenges."),
+      await screen.findByText(
+        "A wildcard certificate needs a named resolver that can do DNS challenges. If you imported one, name letsencrypt.",
+      ),
     ).toBeTruthy();
     expect(server.calls.filter((entry) => entry.method === "POST")).toHaveLength(0);
   });

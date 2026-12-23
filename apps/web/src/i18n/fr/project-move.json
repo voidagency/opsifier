@@ -63,6 +63,7 @@
     "web_tools": "Les outils web de {{service}} ne suivent pas. Rouvrez-les ensuite.",
     "backup_destination": "Les sauvegardes de {{service}} vers {{destination}} s'arrêtent : l'autre serveur n'a pas cette destination.",
     "proxy_settings": "{{host}} utilise des réglages du proxy de ce serveur. L'autre doit les connaître aussi.",
+    "imported_certificate": "Le certificat importé pour {{host}} reste sur le serveur quitté. Importez-le aussi sur l'autre avant que ce nom y mène.",
     "name_leads_away": "{{address}} mène directement à {{server}}. Faites pointer ce nom vers le nouveau serveur.",
     "purpose": "Les deux serveurs n'ont pas le même rôle : ce ne sont pas les mêmes personnes qui voient les sites."
   }

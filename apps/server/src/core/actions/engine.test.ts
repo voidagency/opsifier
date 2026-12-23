@@ -870,6 +870,16 @@ describe("record", () => {
     expect(row.finishedAt).toBeInstanceOf(Date);
     expect(existsSync(join(directory, "actions", `${row.id}.log`))).toBe(false);
   });
+
+  it("lets those who tell people know of what failed, and nobody of the rest", () => {
+    const [told, worked] = [vi.fn(), vi.fn()];
+    engine.onEndedElsewhere(told);
+    engine.onFinished(worked);
+    engine.record({ type: "auth.login", title: "Signed in" });
+    const row = engine.record({ type: "backup.volume", title: "x", status: "failed", error: "why" });
+    expect(told).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: row.id, error: "why" }));
+    expect(worked).not.toHaveBeenCalled();
+  });
 });
 
 describe("recovery at boot", () => {
@@ -926,6 +936,26 @@ describe("recovery at boot", () => {
 
   it("does nothing when nothing was interrupted", () => {
     expect(createEngine().recover()).toBe(0);
+  });
+
+  it("tells of what it concluded once somebody listens, and only once", async () => {
+    const hang = deferred();
+    const running = engine.enqueue({ ...service, title: "interrupted", run: () => hang.promise });
+    await until(() => statusOf(running.id)?.status === "running");
+
+    const rebooted = createEngine();
+    rebooted.recover();
+    const [told, worked] = [vi.fn(), vi.fn()];
+    rebooted.onEndedElsewhere(told);
+    rebooted.onFinished(worked);
+    rebooted.tellInterrupted();
+    rebooted.tellInterrupted();
+
+    expect(told).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: running.id, status: "failed" }),
+    );
+    expect(worked).not.toHaveBeenCalled();
+    hang.resolve();
   });
 });
 

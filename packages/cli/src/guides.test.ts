@@ -18,6 +18,45 @@ const GUIDES = [
 /** The files the guides name, as if they were in the folder the commands run in. */
 const FILES = ["resources.json", "build.sh", "dump.sql", "dump.sql.gz", "photos.zip"];
 
+/** Those the command line reads before it asks the panel anything, so what is in them has to be right. */
+const READ_FIRST = {
+  "request.json": {
+    key: "shop-test",
+    service: "box",
+    kind: "security-fix-composer",
+    branchId: "0123456789abcdefghijk",
+    advisory: "DEMO-2026-0101",
+    update: {
+      folder: ".",
+      manager: "composer",
+      packages: [{ name: "example/image-tools", to: "exact", version: "1.4.3" }],
+    },
+  },
+  "profile.json": {
+    autonomy: "paused",
+    decidedOn: "2025-01-01",
+    decisionSource: "Change 123",
+    approvers: { role: "admin", userIds: [] },
+    windows: [],
+    blackouts: [],
+    targets: [{ role: "staging", origin: "https://example.org", hosting: "other", accessRef: "staging" }],
+    branches: ["0123456789abcdefghijk"],
+    trackerProjects: ["shop"],
+    supervisor: "Operations",
+    host: "Host",
+    cdn: null,
+    hazards: [],
+  },
+  ".opsifier.yml": {
+    version: 1,
+    roots: [{ directory: ".", manager: "npm" }],
+    tests: ["npm test"],
+    checks: { pages: [{ path: "/" }] },
+    build: { kind: "docker", dockerfile: "Dockerfile", tag: "release-{sha}" },
+    minimum: [],
+  },
+};
+
 const PANEL = "http://127.0.0.1:9";
 let folder: string;
 let cli: TestedCli;
@@ -27,6 +66,9 @@ beforeAll(async () => {
   const project = join(folder, "project");
   await mkdir(project);
   await Promise.all(FILES.map((file) => writeFile(join(project, file), "{}")));
+  for (const [file, content] of Object.entries(READ_FIRST)) {
+    await writeFile(join(project, file), JSON.stringify(content));
+  }
   const branchExample = (await read("docs/CLI.md"))
     .split("### Tracked dependencies")[1]
     ?.split("```json")[1]
@@ -42,7 +84,14 @@ afterAll(() => rm(folder, { recursive: true, force: true }));
 
 const read = (guide: string) => readFile(join(REPOSITORY, guide), "utf8");
 
-/** What a guide gives to run: the lines of its shell examples, and the commands of its tables. */
+/** A sentence can speak of a command without giving one to run: "`opsifier box set` changes it". */
+function isOnlyNamed(command: string): boolean {
+  const [, name, ...rest] = command.split(/\s+/);
+  const verbs: readonly string[] = COMMANDS.find((each) => each.name === name)?.verbs ?? [];
+  return rest.every((word) => verbs.includes(word));
+}
+
+/** What a guide gives to run: the lines of its shell examples, and the commands of its tables and sentences. */
 function commandsOf(markdown: string): string[] {
   let inShell = false;
   const found = markdown.split("\n").flatMap((line) => {
@@ -53,7 +102,8 @@ function commandsOf(markdown: string): string[] {
     if (inShell) {
       return line.split("&&");
     }
-    return line.startsWith("|") ? [...line.matchAll(/`([^`]+)`/g)].map(([, command = ""]) => command) : [];
+    const quoted = [...line.matchAll(/`([^`]+)`/g)].map(([, command = ""]) => command);
+    return line.startsWith("|") ? quoted : quoted.filter((command) => !isOnlyNamed(command));
   });
   // A line with a <placeholder> is a form, not something to run.
   return found.map((line) => line.trim()).filter((line) => /^opsifier [^<]*$/.test(line));

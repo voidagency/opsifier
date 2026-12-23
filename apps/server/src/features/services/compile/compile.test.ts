@@ -292,7 +292,7 @@ describe("the deploy settings compiler", () => {
     });
     expect(compiled.RollbackConfig).toMatchObject({ Order: "stop-first", FailureAction: "pause" });
     expect(compiled.task.RestartPolicy).toEqual({
-      Condition: "on-failure",
+      Condition: "any",
       Delay: 5_000_000_000,
       MaxAttempts: 0,
     });

@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
+import { rmSync } from "node:fs";
 import { copyFile, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import {
   backupActionTypes,
   type SaveServerBackupRequest,
@@ -11,15 +12,18 @@ import {
   type ServerBackupState,
   serverRestore,
 } from "@opsifier/contract";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { ActionContext } from "../../core/actions";
 import type { AppDeps } from "../../core/context";
-import { badRequest, conflict } from "../../core/errors";
+import { openDatabase } from "../../core/db";
+import { actions } from "../../core/db/schema";
+import { AppError, badRequest, conflict } from "../../core/errors";
 import { Redactor, ToolNotFoundError } from "../../core/tools";
 import { exportInstanceToFile } from "../backups/run";
 import { isDatabaseRecord } from "../databases/service";
-import { listServiceRecords } from "../services/repo";
+import { helperImage } from "../server/disk";
+import { isAnyActive, listServiceRecords } from "../services/repo";
 import { findProviderRow, listProviderRows, type ProviderRow } from "../storage-providers/repo";
 import {
   destinationNotGiven,
@@ -28,6 +32,7 @@ import {
   whyLost,
 } from "../storage-providers/service";
 import { getSetting, putSetting } from "../system/repo";
+import { listStackVolumes, stageStackVolumes } from "./stack-volumes";
 
 const SETTINGS_KEY = "server_backup";
 const KEY_CONTEXT = "server-backup-key";
@@ -36,7 +41,10 @@ export const REPOSITORY_FOLDER = "opsifier-server";
 const TAG = "opsifier";
 const RESTIC_TIMEOUT_MS = 12 * 60 * 60 * 1000;
 const QUICK_TIMEOUT_MS = 2 * 60 * 1000;
-const PRUNE_EVERY_MS = 7 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const PRUNE_EVERY_MS = 7 * DAY_MS;
+/** Refusals that say nothing of the backup itself, and are over in a moment: the next minute tries again. */
+const PASSING: ReadonlySet<string> = new Set(["panel_updating", "panel_restarting"]);
 
 const stored = z.object({
   enabled: z.boolean().default(false),
@@ -72,6 +80,27 @@ function read(deps: Pick<AppDeps, "db">): Stored {
   return stored.parse(getSetting(deps.db, SETTINGS_KEY) ?? {});
 }
 
+/**
+ * In the copy of the panel's state, the backup that makes it is still at work. A server brought back from
+ * that copy would take it for one a restart cut short, and tell people that it failed.
+ */
+function concludeIn(copy: string, { now }: Pick<AppDeps, "now">, actionId: string): void {
+  const { db, close } = openDatabase(copy, null);
+  try {
+    const finishedAt = new Date(now());
+    db.update(actions).set({ status: "succeeded", finishedAt }).where(eq(actions.id, actionId)).run();
+    const { lastRun } = read({ db });
+    if (lastRun !== null) {
+      write(
+        { db, now },
+        { lastRun: { ...lastRun, status: "succeeded", finishedAt: finishedAt.toISOString() } },
+      );
+    }
+  } finally {
+    close();
+  }
+}
+
 function write(deps: Pick<AppDeps, "db" | "now">, changes: Partial<Stored>): Stored {
   const next = { ...read(deps), ...changes };
   putSetting(deps.db, SETTINGS_KEY, next, new Date(deps.now()));
@@ -84,11 +113,15 @@ export const writeServerBackup = write;
 /** While a restore runs, a backup would only copy a server half put back. */
 const restoring = (settings: Stored): boolean => settings.restore?.status === "running";
 
+/** Whether this server is being brought back from a backup: until that is over, what is missing is on its way. */
+export const isBeingRestored = (deps: Pick<AppDeps, "db">): boolean => restoring(read(deps));
+
 /**
  * At boot, before anything runs: a run the last process left `running` was cut short by its end,
  * and would otherwise hold the schedule back for good.
  */
 export function settleInterruptedRun(deps: AppDeps): void {
+  rmSync(helperEnvFile(deps), { force: true });
   const { lastRun } = read(deps);
   if (lastRun?.status === "running") {
     write(deps, {
@@ -107,7 +140,18 @@ export function nextRunAt(time: string, now: number): number {
   const [hours, minutes] = time.split(":").map(Number) as [number, number];
   const day = new Date(now);
   const due = Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), hours, minutes);
-  return due > now ? due : due + 24 * 60 * 60 * 1000;
+  return due > now ? due : due + DAY_MS;
+}
+
+/** When the daily backup came round, for as long as it has not started since. Null when none is waited for. */
+export function dueSince(deps: Pick<AppDeps, "db" | "now">): number | null {
+  const settings = read(deps);
+  if (!settings.enabled || settings.sealedKey === null || restoring(settings)) {
+    return null;
+  }
+  const lastDue = nextRunAt(settings.time, deps.now()) - DAY_MS;
+  const lastStart = settings.lastRun === null ? 0 : Date.parse(settings.lastRun.startedAt);
+  return lastStart >= lastDue || settings.lastRun?.status === "running" ? null : lastDue;
 }
 
 function usableTarget(deps: AppDeps, provider: ProviderRow): ResticTarget | null {
@@ -137,11 +181,82 @@ export function serverBackupState(deps: AppDeps): ServerBackupState {
   };
 }
 
+interface ResticOptions {
+  ctx?: ActionContext;
+  timeoutMs?: number;
+  /** Docker volumes to read as well, and where: the panel can't see them, so restic runs beside it. */
+  volumes?: ReadonlyArray<{ name: string; path: string }>;
+}
+
 interface Restic {
-  run(
-    args: readonly string[],
-    options?: { ctx?: ActionContext; timeoutMs?: number; quiet?: boolean },
-  ): Promise<string[]>;
+  run(args: readonly string[], options?: ResticOptions): Promise<string[]>;
+}
+
+/** What restic needs to know, for one run beside the panel. Read then deleted before restic starts. */
+const helperEnvFile = (deps: Pick<AppDeps, "config">): string =>
+  join(deps.config.dataDir, "server-backup", "helper.env");
+
+/** Reads the settings from that file rather than from the container, where Docker would show them. */
+const WITH_ENV_FILE = 'set -a; . "$1"; set +a; rm -f "$1"; shift; exec "$@"';
+
+/** restic takes its lock back when it is told to stop. Killed, it leaves it there, in the way of what comes next. */
+const STOP_GRACE_SECONDS = 5;
+
+/** A lock whose owner can't be seen from here is only taken for a dead one's after half an hour. */
+const LOCKED = /repository is already locked/i;
+const LOCKED_DETAIL =
+  "another backup is using this repository, or one was cut short there less than half an hour ago";
+
+const shellQuoted = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`;
+
+/**
+ * restic in a container of the panel's image, which sees the data directory where the panel does and
+ * the volumes given, read-only. What it wrote, line by line, and how it ended.
+ */
+async function runResticBeside(
+  deps: AppDeps,
+  repository: string,
+  env: Readonly<Record<string, string>>,
+  args: readonly string[],
+  options: ResticOptions,
+  onLine: (line: string) => void,
+): Promise<{ exitCode: number | null; tail: string[] }> {
+  const { dataDir } = deps.config;
+  const image = await helperImage(deps);
+  if (image === null) {
+    throw new Error("The panel can't tell which image it runs, so it can't read the volumes of its stacks.");
+  }
+  const file = helperEnvFile(deps);
+  await writeFile(
+    file,
+    Object.entries(env)
+      .map(([name, value]) => `${name}=${shellQuoted(value)}\n`)
+      .join(""),
+    { mode: 0o600 },
+  );
+  // A repository on this server's own disk, outside the data directory, has to be seen from there.
+  const elsewhere = isAbsolute(repository) && relative(dataDir, repository).startsWith("..");
+  const timeout = AbortSignal.timeout(options.timeoutMs ?? QUICK_TIMEOUT_MS);
+  try {
+    const { exitCode, stdout, stderr } = await deps.docker.runHelper({
+      image,
+      command: ["/bin/sh", "-c", WITH_ENV_FILE, "sh", file, "restic", ...args],
+      binds: [
+        `${dataDir}:${dataDir}`,
+        ...(elsewhere ? [`${repository}:${repository}`] : []),
+        ...(options.volumes ?? []).map(({ name, path }) => `${name}:${path}:ro,nocopy`),
+      ],
+      signal: options.ctx === undefined ? timeout : AbortSignal.any([options.ctx.signal, timeout]),
+      stopGraceSeconds: STOP_GRACE_SECONDS,
+    });
+    const lines = (text: string) => text.split("\n").filter((line) => line !== "");
+    for (const line of lines(stdout)) {
+      onLine(line);
+    }
+    return { exitCode, tail: lines(stderr) };
+  } finally {
+    await rm(file, { force: true });
+  }
 }
 
 /** restic, pointed at one repository with one key. Every line of its output passes through the redactor. */
@@ -156,26 +271,34 @@ function resticFor(deps: AppDeps, target: ResticTarget, password: string): Resti
   return {
     async run(args, options = {}) {
       const lines: string[] = [];
-      let result: Awaited<ReturnType<AppDeps["tools"]["run"]>>;
+      const env = {
+        PATH: "/usr/local/bin:/usr/bin:/bin",
+        HOME: cacheDir,
+        RESTIC_CACHE_DIR: cacheDir,
+        RESTIC_REPOSITORY: target.repository,
+        RESTIC_PASSWORD: password,
+        // Said sixty times a second otherwise, and kept.
+        RESTIC_PROGRESS_FPS: "0.1",
+        ...target.env,
+      };
+      let result: { exitCode: number | null; tail: readonly string[] };
       try {
-        result = await deps.tools.run({
-          command: "restic",
-          args,
-          env: {
-            PATH: "/usr/local/bin:/usr/bin:/bin",
-            HOME: cacheDir,
-            RESTIC_CACHE_DIR: cacheDir,
-            RESTIC_REPOSITORY: target.repository,
-            RESTIC_PASSWORD: password,
-            ...target.env,
-          },
-          redact,
-          signal: options.ctx?.signal,
-          timeoutMs: options.timeoutMs ?? QUICK_TIMEOUT_MS,
-          onLine: (line) => {
-            lines.push(line);
-          },
-        });
+        result =
+          options.volumes === undefined || options.volumes.length === 0
+            ? await deps.tools.run({
+                command: "restic",
+                args,
+                env,
+                redact,
+                signal: options.ctx?.signal,
+                timeoutMs: options.timeoutMs ?? QUICK_TIMEOUT_MS,
+                onLine: (line) => {
+                  lines.push(line);
+                },
+              })
+            : await runResticBeside(deps, target.repository, env, args, options, (line) => {
+                lines.push(redact.apply(line));
+              });
       } catch (error) {
         if (error instanceof ToolNotFoundError) {
           throw new Error("restic is not installed in this panel's image.");
@@ -183,9 +306,10 @@ function resticFor(deps: AppDeps, target: ResticTarget, password: string): Resti
         throw error;
       }
       if (result.exitCode !== 0) {
-        const detail =
-          result.tail.filter((line) => !line.startsWith("{")).at(-1) ?? `exit code ${result.exitCode}`;
-        throw new Error(`restic ${args[0]} failed: ${detail}`);
+        const detail = result.tail.some((line) => LOCKED.test(line))
+          ? LOCKED_DETAIL
+          : (result.tail.filter((line) => !line.startsWith("{")).at(-1) ?? `exit code ${result.exitCode}`);
+        throw new Error(`restic ${args[0]} failed: ${redact.apply(detail)}`);
       }
       return lines;
     },
@@ -359,6 +483,7 @@ async function runServerBackup(deps: AppDeps, ctx: ActionContext): Promise<void>
     // `VACUUM INTO` is one consistent copy, however busy the database is.
     const copy = join(staging, "state", "opsifier.db");
     deps.db.run(sql.raw(`VACUUM INTO '${copy.replaceAll("'", "''")}'`));
+    concludeIn(copy, deps, ctx.id);
     await copyFile(deps.config.secretKeyFile, join(staging, "state", "secret.key"));
     // Setup wrote down what it installed. What runs now is what a restore needs, at least.
     const setup = await readFile(join(dataDir, "setup-state.json"), "utf8")
@@ -371,9 +496,19 @@ async function runServerBackup(deps: AppDeps, ctx: ActionContext): Promise<void>
     );
     ctx.log("Panel state copied: its database, its key and its setup record.");
 
-    let skipped = 0;
+    const missing: string[] = [];
+    const stopped: string[] = [];
     for (const record of listServiceRecords(deps.db).filter(isDatabaseRecord)) {
       const label = `${record.projectName}/${record.name}`;
+      if (record.applied === null) {
+        ctx.log(`${label}: never deployed, so there is nothing to export.`);
+        continue;
+      }
+      if (record.spec.stopped) {
+        stopped.push(label);
+        ctx.log(`${label}: stopped, so this backup holds none of its data.`);
+        continue;
+      }
       const folder = join(staging, "dumps", record.projectName);
       await mkdir(folder, { recursive: true, mode: 0o700 });
       try {
@@ -389,12 +524,29 @@ async function runServerBackup(deps: AppDeps, ctx: ActionContext): Promise<void>
             : `${label}: ${humanSize(dumped.bytes)} exported.`,
         );
       } catch (error) {
-        skipped += 1;
+        ctx.signal.throwIfAborted();
+        missing.push(label);
         ctx.log(`${label}: not exported, ${error instanceof Error ? error.message : String(error)}`);
       }
     }
 
+    const stacks = await listStackVolumes(deps);
+    const volumes = await stageStackVolumes(staging, stacks.held);
+    if (volumes.length > 0) {
+      ctx.log(
+        `Volumes of Compose stacks, copied as they are while the stacks run: ${volumes.map(({ name }) => name).join(", ")}`,
+      );
+    }
+    for (const { name, reason } of stacks.leftOut) {
+      ctx.log(`${name}: left out, ${reason}.`);
+    }
+    for (const place of stacks.nameless) {
+      ctx.log(`${place}: left out, its volume has no name to be found by. Name it in the stack's file.`);
+    }
+
     ctx.phase("upload");
+    // A backup cut short, by a restart for one, leaves its lock in the repository. Only such a one goes.
+    await restic.run(["unlock"], { ctx });
     // The Action logs too: without them, every entry under Activity would have lost its output.
     const paths = [staging, join(dataDir, "traefik"), join(dataDir, "projects"), deps.config.actionsDir];
     const present: string[] = [];
@@ -406,7 +558,7 @@ async function runServerBackup(deps: AppDeps, ctx: ActionContext): Promise<void>
     const host = await serverName(deps);
     const lines = await restic.run(
       ["backup", "--json", "--tag", TAG, "--host", host, "--exclude-caches", ...present],
-      { ctx, timeoutMs: RESTIC_TIMEOUT_MS },
+      { ctx, timeoutMs: RESTIC_TIMEOUT_MS, volumes },
     );
     const summary = lines
       .map((line) => {
@@ -429,6 +581,8 @@ async function runServerBackup(deps: AppDeps, ctx: ActionContext): Promise<void>
     ctx.log(
       `Snapshot ${snapshotId?.slice(0, 8) ?? "?"}: ${processedBytes === null ? "?" : humanSize(processedBytes)} read, ${addedBytes === null ? "?" : humanSize(addedBytes)} added.`,
     );
+    // It is there from now on, however the rest goes.
+    run({ snapshotId, addedBytes, processedBytes });
 
     ctx.phase("retention");
     const keep = [
@@ -441,24 +595,49 @@ async function runServerBackup(deps: AppDeps, ctx: ActionContext): Promise<void>
     ];
     const prune =
       settings.lastPruneAt === null || deps.now() - Date.parse(settings.lastPruneAt) >= PRUNE_EVERY_MS;
-    if (settings.keepDaily + settings.keepWeekly + settings.keepMonthly > 0) {
-      await restic.run(["forget", "--tag", TAG, ...keep, ...(prune ? ["--prune"] : [])], {
-        ctx,
-        timeoutMs: RESTIC_TIMEOUT_MS,
-      });
-      if (prune) {
-        write(deps, { lastPruneAt: new Date(deps.now()).toISOString() });
-      }
-      ctx.log(prune ? "Old snapshots forgotten and their data removed." : "Old snapshots forgotten.");
+    const problems: string[] = [];
+    // What was sent is kept either way. A server that has lost a database was not backed up, though.
+    if (missing.length > 0) {
+      problems.push(
+        `Everything was backed up except ${missing.join(", ")}: ${missing.length === 1 ? "this database" : "these databases"} could not be exported. The log says why.`,
+      );
     }
-
+    if (settings.keepDaily + settings.keepWeekly + settings.keepMonthly > 0) {
+      try {
+        await restic.run(["forget", "--tag", TAG, ...keep, ...(prune ? ["--prune"] : [])], {
+          ctx,
+          timeoutMs: RESTIC_TIMEOUT_MS,
+        });
+        if (prune) {
+          write(deps, { lastPruneAt: new Date(deps.now()).toISOString() });
+        }
+        ctx.log(prune ? "Old snapshots forgotten and their data removed." : "Old snapshots forgotten.");
+      } catch (error) {
+        ctx.signal.throwIfAborted();
+        problems.push(
+          `The snapshot was sent, but the old ones could not be forgotten: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+    if (problems.length > 0) {
+      throw new Error(problems.join(" "));
+    }
+    const notes = [
+      ...(stopped.length === 0
+        ? []
+        : [
+            `Stopped when it ran, so none of ${stopped.length === 1 ? "its" : "their"} data is in it: ${stopped.join(", ")}.`,
+          ]),
+      ...(stacks.nameless.length === 0
+        ? []
+        : [
+            `Not in it, since a volume without a name can't be put back: ${stacks.nameless.join(", ")}. Name it in the stack's file.`,
+          ]),
+    ];
     run({
       status: "succeeded",
       finishedAt: new Date(deps.now()).toISOString(),
-      snapshotId,
-      addedBytes,
-      processedBytes,
-      error: skipped === 0 ? null : `${skipped} database(s) could not be exported: see the log.`,
+      error: notes.length === 0 ? null : notes.join(" "),
     });
   } catch (error) {
     run({
@@ -479,6 +658,10 @@ export function startServerBackup(deps: AppDeps, actorEmail: string | undefined)
       "restore_running",
       "This server is being brought back from a backup. Back it up once that is done.",
     );
+  }
+  // Two at once would empty each other's folder, and send what is left of it.
+  if (isAnyActive(deps.db, [backupActionTypes.server])) {
+    throw conflict("server_backup_running", "A backup of this server is already under way.");
   }
   requireDestination(deps, settings.providerId);
   keyOf(deps, settings);
@@ -518,28 +701,51 @@ export async function listServerSnapshots(deps: AppDeps): Promise<ServerBackupSn
   };
 }
 
+/** Starts the daily backup if it is due. One that can't start counts as the day's, and is told as failed. */
+function startDueServerBackup(deps: AppDeps): void {
+  // One may be waiting for its turn, behind other work, since the last minute or since somebody asked.
+  if (dueSince(deps) === null || isAnyActive(deps.db, [backupActionTypes.server])) {
+    return;
+  }
+  try {
+    startServerBackup(deps, undefined);
+  } catch (error) {
+    // Anything else is the panel's own trouble of the moment: the next minute tries again.
+    if (!(error instanceof AppError) || error.status >= 500 || PASSING.has(error.code)) {
+      throw error;
+    }
+    const at = new Date(deps.now()).toISOString();
+    const row = deps.actions.record({
+      type: backupActionTypes.server,
+      title: "Back up the server",
+      status: "failed",
+      error: error.message,
+    });
+    write(deps, {
+      lastRun: {
+        actionId: row.id,
+        status: "failed",
+        startedAt: at,
+        finishedAt: at,
+        snapshotId: null,
+        addedBytes: null,
+        processedBytes: null,
+        error: error.message,
+      },
+    });
+  }
+}
+
 /**
  * Runs the daily backup when it is due: once a day, at its time, or at the first tick after it when the
  * panel was down then. A run started by hand after that time counts as the day's.
  */
 export function startServerBackupSchedule(deps: AppDeps): () => void {
   const timer = setInterval(() => {
-    const settings = read(deps);
-    if (!settings.enabled || settings.sealedKey === null || restoring(settings)) {
-      return;
-    }
-    const now = deps.now();
-    // The last time the schedule came round, at or before now.
-    const lastDue = nextRunAt(settings.time, now) - 24 * 60 * 60 * 1000;
-    const lastStart = settings.lastRun === null ? 0 : Date.parse(settings.lastRun.startedAt);
-    if (lastStart < lastDue && settings.lastRun?.status !== "running") {
-      try {
-        startServerBackup(deps, undefined);
-      } catch (error) {
-        deps.logger.warn(
-          `The scheduled server backup could not start: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
+    try {
+      startDueServerBackup(deps);
+    } catch (error) {
+      deps.logger.warn({ err: error }, "The scheduled server backup could not start");
     }
   }, 60_000);
   timer.unref();

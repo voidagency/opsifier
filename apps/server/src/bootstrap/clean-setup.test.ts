@@ -146,7 +146,7 @@ describe("what an interrupted setup leaves behind", () => {
         "the Swarm this setup started",
       ]),
     );
-    expect(log.join("\n")).toContain("clean-setup --yes");
+    expect(log.join("\n")).toContain("with --yes at its end");
     expect(await docker.inspectPlainContainer(PROXY_CONTAINER)).not.toBeNull();
     expect((await docker.swarmInfo()).state).toBe("active");
     expect(existsSync(stateFile())).toBe(true);

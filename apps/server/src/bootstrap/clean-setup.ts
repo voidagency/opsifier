@@ -329,7 +329,7 @@ export async function runCleanSetup(
     }
     if (!options.confirmed) {
       if (removed.length > 0) {
-        deps.log("Run clean-setup --yes to remove it.");
+        deps.log("Nothing was removed. Run the same command again with --yes at its end to remove it.");
       }
       return { removed, kept: plan.kept, confirmed: false };
     }

@@ -176,6 +176,7 @@
     "starting": "Démarrage du service",
     "retention": "Oubli des anciennes sauvegardes",
     "databases": "Remise en place des bases",
+    "volumes": "Remise en place des volumes des piles",
     "applications": "Redéploiement des applications",
     "scan-database": "Récupération de la base des vulnérabilités",
     "scan-export": "Lecture de l'image",

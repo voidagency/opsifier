@@ -16,6 +16,7 @@ import {
   cliProblems,
   type DockerDriver,
   DockerDriverError,
+  type EngineInfo,
   engineProblems,
   type NetworkInfo,
   type PlainContainerSpec,
@@ -192,7 +193,7 @@ function isOwned(service: ServiceInfo): boolean {
 }
 
 /** Everything Docker has to be able to do, found before anything changes. Only this can fail cleanly. */
-async function assertDockerUsable(deps: SetupDeps): Promise<void> {
+async function assertDockerUsable(deps: SetupDeps): Promise<EngineInfo> {
   try {
     await deps.docker.ping();
   } catch (error) {
@@ -211,6 +212,7 @@ async function assertDockerUsable(deps: SetupDeps): Promise<void> {
     );
   }
   deps.log(`Docker ${engine.version} (API ${engine.apiVersion}) on ${engine.operatingSystem}`);
+  return engine;
 }
 
 function describeSwarm(swarm: SwarmInfo): string {
@@ -622,7 +624,7 @@ export async function runSetup(options: SetupOptions, deps: SetupDeps): Promise<
     }
     const changed: string[] = [];
 
-    await assertDockerUsable(deps);
+    const engine = await assertDockerUsable(deps);
     const swarmBefore = await deps.docker.swarmInfo();
     let proxyBefore = false;
     let panelBefore: ServiceInfo | null = null;
@@ -683,6 +685,7 @@ export async function runSetup(options: SetupOptions, deps: SetupDeps): Promise<
       serverIp: options.serverIp,
       namesUrl: options.namesUrl,
       link,
+      selinux: engine.selinux,
     };
     await ensureService(
       panelServiceSpec(panelInputs),

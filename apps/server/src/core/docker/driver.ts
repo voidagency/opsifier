@@ -73,6 +73,11 @@ export interface DockerDriver {
   pullImage(ref: string, options?: PullOptions): Promise<void>;
   /** Null when this image is not on the daemon. */
   inspectImage(ref: string): Promise<ImageDetail | null>;
+  /**
+   * The repositories an image was fetched from, so where it can be fetched again. Empty for one that was
+   * built or loaded here, and for one Docker can't tell the origin of.
+   */
+  imageOrigins(id: string): Promise<string[]>;
   /** Gives an image already on this daemon one more name. */
   tagImage(ref: string, target: string): Promise<void>;
   /** The TCP ports an image's configuration declares. Empty when the image isn't on this daemon. */
@@ -313,6 +318,7 @@ export interface TaskInfo {
   message: string;
   error: string | null;
   createdAt: string;
+  /** When it came to the state it is in, says Docker, which can date an old task again when it restarts. */
   updatedAt: string;
   /** The task's CPU limit in cores. Left out when it has none. */
   cpuLimitCores?: number;
@@ -455,6 +461,10 @@ export interface EngineInfo {
    * they were built with, which is a second copy of them, when the older store has both in the same files.
    */
   containerdImages: boolean;
+  /** Docker leaves containers running while it restarts, a setting Swarm refuses to start with. */
+  liveRestore: boolean;
+  /** Docker confines its containers with SELinux, which keeps them from any folder not labelled for them. */
+  selinux: boolean;
 }
 
 export interface EngineEventOptions {
@@ -495,6 +505,8 @@ export interface ImageInfo {
   id: string;
   /** Repository tags. Empty for a dangling image. */
   tags: string[];
+  /** `repo@sha256:...`. A name to know it by, not a proof that a registry has it: see `imageOrigins`. */
+  digests?: string[];
   sizeBytes: number;
   labels: Record<string, string>;
   createdAt: string | null;
@@ -546,6 +558,8 @@ export interface PlainContainerInfo {
   startedAt: string | null;
   /** How many times Docker restarted it by its restart policy. */
   restartCount: number;
+  /** False when nothing stops its log from growing, as for a container made before these had a limit. */
+  logsBounded: boolean;
   env: string[];
   labels: Record<string, string>;
   binds: Array<{ source: string; target: string }>;
@@ -583,6 +597,8 @@ export interface ComposeContainerInfo {
    * by simulations that have none to report.
    */
   binds?: Array<{ source: string; rw: boolean }>;
+  /** Docker's volumes it mounts, by name, and where. Left out by simulations that have none to report. */
+  volumes?: Array<{ name: string; target: string }>;
 }
 
 /**
@@ -600,6 +616,8 @@ export interface HelperOptions {
   hostPid?: boolean;
   hostNetwork?: boolean;
   signal?: AbortSignal;
+  /** How long it may take to end by itself once `signal` aborts, for one with something to put away. Killed otherwise. */
+  stopGraceSeconds?: number;
 }
 
 export interface HelperResult {

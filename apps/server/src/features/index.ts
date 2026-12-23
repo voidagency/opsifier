@@ -1,5 +1,6 @@
 export { feature as access } from "./access/routes";
 export { feature as actions } from "./actions/routes";
+export { feature as alerts } from "./alerts/routes";
 export { feature as auth } from "./auth/routes";
 export { feature as backups } from "./backups/routes";
 export { feature as box } from "./box/routes";

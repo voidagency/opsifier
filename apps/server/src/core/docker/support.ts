@@ -7,7 +7,7 @@ export const MINIMUM_DOCKER_VERSION = "26.0.0";
 /** The Engine API that engine speaks. Unlike its version, this is what a daemon says it can do. */
 export const MINIMUM_DOCKER_API = "1.45";
 
-const CLI_PROBE_TIMEOUT_MS = 15_000;
+const CLI_PROBE_TIMEOUT_MS = 30_000;
 const WAY_OUT = "Upgrade or repair Docker, then try again. Nothing was changed.";
 
 /** Numeric comparison of the leading version numbers, so 9.0.0 sorts before 26.0.0. */
@@ -54,6 +54,12 @@ export function engineProblems(engine: EngineInfo, options: { settingUp?: boolea
   }
   if (!engine.swarmAvailable) {
     problems.push({ feature: "swarm", message: "This Docker has no Swarm mode." });
+  } else if (options.settingUp === true && engine.liveRestore) {
+    problems.push({
+      feature: "swarm",
+      message:
+        'Its live-restore option is on, and Swarm does not work with it: set "live-restore" to false in /etc/docker/daemon.json and reload Docker, which stops no container.',
+    });
   } else if (options.settingUp !== true && engine.swarm !== "active") {
     problems.push({ feature: "swarm", message: `Swarm is "${engine.swarm}" on this server, not active.` });
   } else if (options.settingUp !== true && !engine.swarmManager) {
@@ -184,6 +190,7 @@ const CHANGES_SOMETHING: Readonly<Record<Exclude<keyof DockerDriver, "kind">, bo
   removeVolume: true,
   pullImage: true,
   inspectImage: false,
+  imageOrigins: false,
   tagImage: true,
   imageExposedPorts: false,
   serviceStats: false,

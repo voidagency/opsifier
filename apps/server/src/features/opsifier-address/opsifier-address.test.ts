@@ -953,7 +953,10 @@ describe("the certificate of a route", () => {
     expect(routers["opsifier-panel"].rule).toBe(
       "Host(`panel.example.com`) || Host(`panel.203.0.113.10.sslip.io`)",
     );
-    expect(routers["opsifier-panel"].tls).toEqual({ certResolver: "letsencrypt" });
+    expect(routers["opsifier-panel"].tls).toEqual({
+      certResolver: "letsencrypt",
+      domains: [{ main: "panel.example.com" }, { main: "panel.203.0.113.10.sslip.io" }],
+    });
     expect(routers["opsifier-panel-address"].rule).toBe(`Host(\`panel.${DOMAIN}\`)`);
     expect(routers["opsifier-panel-address"].tls).toEqual({
       certResolver: ADDRESS_RESOLVER,

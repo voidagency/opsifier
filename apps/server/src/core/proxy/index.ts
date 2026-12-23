@@ -11,6 +11,11 @@ export const BASE_FILE = "_base.yaml";
 const DEFAULT_PANEL_UPSTREAM = "http://opsifier:3000";
 const DEFAULT_CERT_RESOLVER = "letsencrypt";
 const DEFAULT_FILE_MODE = 0o640;
+/** The certificates an administrator brought, with their private keys. */
+export const CERTIFICATES_FILE = "_certificates.yaml";
+
+/** However it comes to be written, what holds those keys is for the panel and the proxy alone. */
+const modeOf = (path: string): number => (basename(path) === CERTIFICATES_FILE ? 0o600 : DEFAULT_FILE_MODE);
 
 /** Where the panel answers with the pages the proxy shows in place of a site. Public, no session. */
 export const PROXY_PAGES_PREFIX = "/api/proxy-pages";
@@ -212,7 +217,12 @@ export function renderBaseConfig(input: BaseProxyConfig = {}): string {
         priority: PANEL_ROUTER_PRIORITY,
         entryPoints: ["websecure"],
         service: PANEL_SERVICE,
-        tls: { certResolver: input.certResolver ?? DEFAULT_CERT_RESOLVER },
+        // A certificate for each name. With one for them all, a name whose certificate was imported would
+        // be asked for again along with the others, and that one could be served in its place.
+        tls: {
+          certResolver: input.certResolver ?? DEFAULT_CERT_RESOLVER,
+          domains: group.map((main) => ({ main })),
+        },
       },
     };
   };
@@ -240,7 +250,7 @@ async function syncDirectory(directory: string): Promise<void> {
 }
 
 /** Writes a complete, flushed file under a name Traefik ignores. Nobody sees it until it is renamed. */
-async function writeTemporary(path: string, contents: string, mode = DEFAULT_FILE_MODE): Promise<string> {
+async function writeTemporary(path: string, contents: string, mode = modeOf(path)): Promise<string> {
   // Traefik's file provider ignores names that do not end in .yaml, .yml or .toml.
   const temporary = join(dirname(path), `.${basename(path)}.${randomBytes(6).toString("hex")}.tmp`);
   try {
@@ -263,11 +273,7 @@ async function writeTemporary(path: string, contents: string, mode = DEFAULT_FIL
  * Writes to a temporary file, then renames, so a reader only ever sees a complete file, and a disk
  * that fills up partway leaves the old one exactly as it was.
  */
-export async function writeFileAtomic(
-  path: string,
-  contents: string,
-  mode = DEFAULT_FILE_MODE,
-): Promise<void> {
+export async function writeFileAtomic(path: string, contents: string, mode = modeOf(path)): Promise<void> {
   const temporary = await writeTemporary(path, contents, mode);
   try {
     await rename(temporary, path);

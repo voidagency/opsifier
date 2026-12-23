@@ -1,10 +1,15 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
-import type { LookupFunction } from "node:net";
 import { connect as netConnect, type Socket } from "node:net";
 import { type TLSSocket, connect as tlsConnect } from "node:tls";
-import { DestinationError, resolveDestination } from "./destinations";
+import {
+  connectionFailure,
+  connectionTo,
+  DestinationError,
+  type ResolvedDestination,
+  resolveDestination,
+} from "./destinations";
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_RESPONSE_BYTES = 8 * 1024;
@@ -44,6 +49,17 @@ interface HttpResult {
   body: string;
 }
 
+/** The addresses a message may go to, all of them checked. */
+async function addressesOf(hostname: string, options: SenderOptions): Promise<ResolvedDestination[]> {
+  try {
+    return await resolveDestination(hostname, { allowPrivate: options.allowPrivate });
+  } catch (error) {
+    throw new DeliveryError(
+      error instanceof DestinationError ? error.message : "The destination could not be resolved.",
+    );
+  }
+}
+
 /** One POST, to an address already checked, with no redirect followed and a bounded answer. */
 export async function post(
   url: string,
@@ -53,28 +69,7 @@ export async function post(
   signal?: AbortSignal,
 ): Promise<HttpResult> {
   const target = new URL(url);
-  let destination: Awaited<ReturnType<typeof resolveDestination>>;
-  try {
-    destination = await resolveDestination(target.hostname, { allowPrivate: options.allowPrivate });
-  } catch (error) {
-    throw new DeliveryError(
-      error instanceof DestinationError ? error.message : "The destination could not be resolved.",
-    );
-  }
-
-  // The lookup always answers with the address that was checked, so DNS cannot change its mind.
-  const lookup: LookupFunction = (_hostname, lookupOptions, callback) => {
-    const done = callback as unknown as (
-      error: NodeJS.ErrnoException | null,
-      address: string | Array<{ address: string; family: number }>,
-      family?: number,
-    ) => void;
-    if ((lookupOptions as { all?: boolean }).all === true) {
-      done(null, [{ address: destination.address, family: destination.family }]);
-    } else {
-      done(null, destination.address, destination.family);
-    }
-  };
+  const addresses = await addressesOf(target.hostname, options);
 
   return new Promise<HttpResult>((resolve, reject) => {
     const transport = target.protocol === "https:" ? httpsRequest : httpRequest;
@@ -89,7 +84,7 @@ export async function post(
         },
         timeout: REQUEST_TIMEOUT_MS,
         signal,
-        lookup,
+        ...connectionTo(addresses),
       },
       (response) => {
         const chunks: Buffer[] = [];
@@ -112,7 +107,7 @@ export async function post(
       request.destroy(new DeliveryError("The destination did not answer in time."));
     });
     request.on("error", (error) => {
-      reject(error instanceof DeliveryError ? error : new DeliveryError(error.message));
+      reject(error instanceof DeliveryError ? error : new DeliveryError(connectionFailure(error)));
     });
     request.end(body);
   });
@@ -250,25 +245,22 @@ export async function sendSmtp(
   message: OutgoingMessage,
   options: SenderOptions,
 ): Promise<string> {
-  let destination: Awaited<ReturnType<typeof resolveDestination>>;
-  try {
-    destination = await resolveDestination(config.host, { allowPrivate: options.allowPrivate });
-  } catch (error) {
-    throw new DeliveryError(
-      error instanceof DestinationError ? error.message : "The destination could not be resolved.",
-    );
-  }
+  const connection = {
+    host: config.host,
+    port: config.port,
+    ...connectionTo(await addressesOf(config.host, options)),
+  };
 
   const smtps = config.port === 465;
   let socket: Socket | TLSSocket = smtps
-    ? tlsConnect({ host: destination.address, port: config.port, servername: config.host })
-    : netConnect({ host: destination.address, port: config.port, family: destination.family });
+    ? tlsConnect({ ...connection, servername: config.host })
+    : netConnect(connection);
   socket.setTimeout(SMTP_TIMEOUT_MS);
 
   return await new Promise<string>((resolve, reject) => {
     const fail = (error: Error) => {
       socket.destroy();
-      reject(error instanceof DeliveryError ? error : new DeliveryError(error.message));
+      reject(error instanceof DeliveryError ? error : new DeliveryError(connectionFailure(error)));
     };
     socket.on("error", fail);
     socket.on("timeout", () => fail(new DeliveryError("The mail server did not answer in time.")));

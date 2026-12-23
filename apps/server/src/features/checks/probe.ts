@@ -3,7 +3,7 @@ import { isIP } from "node:net";
 import { setTimeout as wait } from "node:timers/promises";
 import type { TLSSocket } from "node:tls";
 import type { CheckReport, ProjectManifest } from "@opsifier/contract";
-import { type ResolvedDestination, resolveDestination } from "../notifications/destinations";
+import { connectionTo, type ResolvedDestination, resolveDestination } from "../notifications/destinations";
 import { hash } from "../scenarios/engine";
 
 type Criteria = ProjectManifest["checks"];
@@ -20,7 +20,7 @@ export const read: Read = async (url, headers, signal, proxy) => {
   // Literal addresses bypass Node's lookup callback. Keep TLS and Host tied to the service name.
   if (proxy && (url.port || isIP(url.hostname.replace(/^\[|\]$/g, "")))) throw Error();
   if (!proxy && Object.keys(headers).some((name) => /^(authorization|cookie)$/i.test(name))) throw Error();
-  const endpoint = proxy ?? (await resolveDestination(url.hostname, { allowPrivate: false }));
+  const addresses = proxy ? [proxy] : await resolveDestination(url.hostname, { allowPrivate: false });
   signal.throwIfAborted();
   return new Promise<Page>((resolve, reject) => {
     const req = request(
@@ -30,8 +30,7 @@ export const read: Read = async (url, headers, signal, proxy) => {
         headers,
         signal,
         agent: false,
-        family: endpoint.family,
-        lookup: (_name, _opts, cb) => cb(null, endpoint.address, endpoint.family),
+        ...connectionTo(addresses),
       },
       (res) => {
         const cert = (res.socket as TLSSocket).getPeerCertificate();

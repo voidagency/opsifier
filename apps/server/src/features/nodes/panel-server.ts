@@ -22,6 +22,9 @@ function read(db: Db): Stored {
   return parsed.success ? parsed.data : { label: null, place: null, closed: false };
 }
 
+/** What people call the panel's own server. Null when nobody gave it a name. */
+export const ownServerName = (deps: Pick<AppDeps, "db">): string | null => read(deps.db).label;
+
 /** What people call the panel's own server, where it is and whether new services go on it. */
 export const panelServerOf = (deps: Pick<AppDeps, "db">, access: Access): PanelServer => ({
   ...read(deps.db),

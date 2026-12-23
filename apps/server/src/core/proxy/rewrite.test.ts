@@ -5,13 +5,14 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parse, stringify } from "yaml";
-import { BASE_FILE, ProxyFiles, type RewritePlan } from "./index";
+import { BASE_FILE, CERTIFICATES_FILE, ProxyFiles, type RewritePlan } from "./index";
 
 const failure = vi.hoisted(() => ({
   /** Throws to make a rename fail, so a failure can be placed exactly. */
@@ -226,6 +227,51 @@ describe("changing every routing file together", () => {
 
     expect(failed).toEqual(["shop__bad.yaml"]);
     expect(parse(readAll().a)).toMatchObject({ file: "shop__a.yaml" });
+  });
+});
+
+describe("the file that holds private keys", () => {
+  const modeOf = (name: string) => statSync(join(dynamicDir, name)).mode & 0o777;
+
+  it("is the panel's and the proxy's alone, however it is written, and so is its temporary file", async () => {
+    const modes: number[] = [];
+    failure.onRename = (to) => {
+      if (to.endsWith(CERTIFICATES_FILE)) {
+        modes.push(
+          ...temporaries()
+            .filter((name) => name.includes(CERTIFICATES_FILE))
+            .map(modeOf),
+        );
+      }
+    };
+    const written: number[] = [];
+    const keep = () => written.push(modeOf(CERTIFICATES_FILE));
+
+    await files.writeOwnFile(CERTIFICATES_FILE, { tls: "a key" });
+    keep();
+    await files.rewriteAll(() => plan());
+    keep();
+    await files.reconcile((file, config) => ({ again: file, was: config }));
+    keep();
+
+    expect(modes).toEqual([0o600, 0o600, 0o600]);
+    expect(written).toEqual([0o600, 0o600, 0o600]);
+    expect(modeOf("shop__a.yaml")).toBe(0o640);
+  });
+
+  it("stays so when it is put back after a change that failed", async () => {
+    await files.writeOwnFile(CERTIFICATES_FILE, { tls: "a key" });
+    const before = readFileSync(join(dynamicDir, CERTIFICATES_FILE), "utf8");
+    failure.onRename = (to) => {
+      if (to.endsWith("shop__a.yaml")) {
+        throw new Error("rename failed");
+      }
+    };
+
+    await expect(files.rewriteAll(() => plan())).rejects.toThrow("rename failed");
+
+    expect(readFileSync(join(dynamicDir, CERTIFICATES_FILE), "utf8")).toBe(before);
+    expect(modeOf(CERTIFICATES_FILE)).toBe(0o600);
   });
 });
 

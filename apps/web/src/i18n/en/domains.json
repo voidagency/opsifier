@@ -17,6 +17,8 @@
   "deleteDescription": "{{host}} stops answering right away.",
   "dnsHint": "DNS records must point at {{ip}}, with ports 80 and 443 open.",
   "dnsHintSeveral": "DNS records must point at the server that answers for the domain, with ports 80 and 443 open:",
+  "dnsPassedOn": "{{ip}} works as well: the panel's server passes visitors on.",
+  "dnsPassedOnSeveral": "A name that leads to the panel's server works for all of them: it passes visitors on.",
   "missingNodes_one": "{{nodes}} can't be reached: its domains are missing from this list. Its sites keep answering.",
   "missingNodes_other": "{{nodes}} can't be reached: their domains are missing from this list. Their sites keep answering.",
   "tls": {
@@ -69,7 +71,7 @@
     "upstreamNameHint": "The name on the upstream's certificate. Empty means the public hostname.",
     "upstreamCa": "Trusted certificate",
     "upstreamCaHint": "A private CA, or the self-signed certificate itself, in PEM. Empty means public authorities only.",
-    "wildcardUnverified": "HTTPS on a wildcard is not verified yet. It depends on your DNS-challenge resolver, and shows as working only once the proxy really holds the certificate.",
+    "wildcardUnverified": "HTTPS on a wildcard is not verified yet. It depends on your DNS-challenge resolver, or on a certificate you import, and shows as working only once the proxy really holds the certificate.",
     "chooseProjectFirst": "Choose a project first.",
     "lastServer": "A rule needs at least one server.",
     "weightHint": "Its share of the traffic.",
@@ -95,10 +97,11 @@
     "certificate": "Certificate",
     "thisHost": "this hostname",
     "dnsRecord": "{{type}} record: {{name}} → {{ip}}",
+    "dnsPassedOn": "or {{ip}}: the panel's server passes visitors on",
     "dnsUnknown": "A record for {{name}}, pointing at this server's address",
     "portsHttps": "80 and 443 open to the internet",
     "portsHttp": "80 open to the internet",
-    "certificateAuto": "Issued automatically once DNS and port 80 are right.",
-    "certificateWildcard": "Needs the DNS-challenge resolver named under SSL."
+    "certificateAuto": "Issued automatically once DNS and port 80 are right, unless you imported one.",
+    "certificateWildcard": "Needs the DNS-challenge resolver named under SSL. With one you imported, letsencrypt will do."
   }
 }

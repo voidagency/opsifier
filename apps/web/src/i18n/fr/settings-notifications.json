@@ -50,6 +50,9 @@
   "ownerOnly": "Seul le propriétaire peut modifier ce réglage.",
   "events": {
     "title": "Événements",
+    "serviceDown": "Services arrêtés ou qui redémarrent sans cesse",
+    "serverUnreachable": "Serveurs injoignables",
+    "certificateExpiring": "Certificats proches de leur fin",
     "deploy": "Déploiements",
     "backup": "Sauvegardes",
     "dockerCleanup": "Nettoyages Docker",
@@ -66,7 +69,7 @@
     "minPercent": "Au-delà de (%)",
     "cron": "Vérification",
     "cronHint": "Cinq champs cron.",
-    "minPercentHint": "Avertit quand l'utilisation dépasse ce pourcentage."
+    "minPercentHint": "Avertit quand l'utilisation dépasse ce pourcentage, et tout de suite à partir de 90 %."
   },
   "errors": {
     "required": "Requis"

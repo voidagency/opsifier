@@ -40,13 +40,14 @@
     "title": "Domaine des services",
     "description": "Le domaine sous lequel les nouveaux services obtiennent un nom.",
     "hint": "Les nouveaux services sont publiés en projet-service sous ce domaine.",
-    "dns": "Il faut un enregistrement DNS wildcard, *.votre-domaine.com, pointant vers ce serveur."
+    "dns": "Il faut un enregistrement DNS wildcard, *.votre-domaine.com, pointant vers ce serveur.",
+    "dnsNode": "Il faut un enregistrement DNS wildcard, *.votre-domaine.com, pointant vers ce serveur, ou vers celui du panneau, qui fait suivre les visiteurs."
   },
   "letsEncrypt": {
     "title": "Let's Encrypt",
     "description": "Le contact des autorités de certification. Appliqué au prochain redémarrage du proxy.",
     "email": "E-mail",
-    "emailHint": "Let's Encrypt prévient cette adresse avant l'expiration d'un certificat."
+    "emailHint": "Let's Encrypt n'écrit plus avant l'expiration d'un certificat : un canal de notification vous prévient."
   },
   "logs": {
     "panel": "Journaux du panneau",
@@ -94,11 +95,11 @@
     "nothing": "Rien à retirer.",
     "remove_one": "Retirer {{count}} élément",
     "remove_other": "Retirer {{count}} éléments",
-    "summary": "{{size}} à récupérer. Conservés car utilisés ou encore nécessaires : {{retained}}. Non créés par le panneau, laissés intacts : {{foreign}}.",
+    "summary": "Jusqu'à {{size}} à récupérer : ce que plusieurs images partagent est compté pour chacune. Conservés car utilisés ou encore nécessaires : {{retained}}. Étrangers au panneau, laissés intacts : {{foreign}}.",
     "images": {
       "menu": "Nettoyer les images",
       "title": "Nettoyer les images",
-      "description": "Les images construites par le panneau ou utilisées par un ancien service, que plus rien n'exécute. L'image de tout service qui existe encore reste, même s'il est arrêté."
+      "description": "Les images que plus rien n'exécute : celles que le panneau a construites, et les versions précédentes de ce qu'exécutent vos services et le panneau lui-même, qui peuvent être téléchargées à nouveau. L'image de tout service qui existe encore reste, même s'il est arrêté, tout comme les versions gardées pour revenir en arrière."
     },
     "builder": {
       "menu": "Nettoyer le builder",
@@ -108,7 +109,7 @@
     "system": {
       "menu": "Purge système",
       "title": "Purge système",
-      "description": "Images et cache de build inutilisés du panneau, conteneurs arrêtés de ses services et réseaux de projets orphelins. Les volumes ne sont jamais touchés."
+      "description": "Images et cache de build que plus rien n'utilise, conteneurs arrêtés des services du panneau et réseaux de projets orphelins. Les volumes ne sont jamais touchés."
     },
     "selectFirst": "Sélectionnez d'abord quoi supprimer.",
     "typeFirst": "Saisissez {{word}} pour confirmer.",

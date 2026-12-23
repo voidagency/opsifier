@@ -135,7 +135,8 @@ ENV NODE_ENV=production \
     OPSIFIER_VERSION=$OPSIFIER_VERSION \
     OPSIFIER_IMAGE=$OPSIFIER_IMAGE
 EXPOSE 3000
-# Swarm only considers the task running, and an update only starts counting, once this passes.
-HEALTHCHECK --interval=10s --timeout=5s --start-period=120s --retries=6 \
+# Swarm only considers the task running, and an update only starts counting, once this passes. Swarm also
+# stops a panel that fails it, and what it is doing with it: a server that is only busy is given its time.
+HEALTHCHECK --interval=10s --timeout=30s --start-period=120s --retries=6 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.OPSIFIER_PORT||3000)+'/api/v1/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
 ENTRYPOINT ["node", "/app/dist/main.js"]

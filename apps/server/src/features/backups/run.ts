@@ -51,6 +51,8 @@ const PROGRESS_INTERVAL_MS = 10_000;
 export const SPACE_MARGIN_BYTES = 128 * 1024 * 1024;
 /** Dumps compress well, so half the size of the data is enough to start. A full disk is caught anyway. */
 export const SPACE_RATIO = 0.5;
+/** One left uncompressed, as {@link exportInstanceToFile} leaves it, takes about as much as the data. */
+export const PLAIN_SPACE_RATIO = 1;
 
 export const MANIFEST_SUFFIX = ".manifest.json";
 export const manifestPathOf = (remotePath: string): string => `${remotePath}${MANIFEST_SUFFIX}`;
@@ -305,7 +307,7 @@ async function uploadBackup(
 export function assertDisk(needed: number, free: number): void {
   if (free < needed) {
     throw new Error(
-      `Not enough disk space to run this backup: about ${humanSize(needed)} is needed and ${humanSize(free)} is free.`,
+      `Not enough disk space: about ${humanSize(needed)} is needed and ${humanSize(free)} is free.`,
     );
   }
 }
@@ -334,6 +336,7 @@ async function checkSpaceForDump(
   plan: ExecPlan | null,
   credentials: EngineCredentials,
   ctx: ActionContext,
+  ratio = SPACE_RATIO,
 ): Promise<void> {
   if (plan === null) {
     return;
@@ -341,7 +344,7 @@ async function checkSpaceForDump(
   const estimate = await readSize(deps, target, plan, credentials, ctx.signal);
   const free = await freeBytes(deps.config.dataDir);
   ctx.log(`Data to export: about ${humanSize(estimate)}. Free disk space: ${humanSize(free)}`);
-  assertDisk(estimate * SPACE_RATIO + SPACE_MARGIN_BYTES, free);
+  assertDisk(estimate * ratio + SPACE_MARGIN_BYTES, free);
 }
 
 /** What one scope of an engine is written as. */
@@ -398,11 +401,6 @@ function scopedExport(
 }
 
 /**
- * Everything a database server holds, every database and its accounts, written to a plain file in
- * `directory`: what a backup of the whole server keeps. Left uncompressed where the panel would
- * compress it, so that restic finds what did not change. Null for an engine with no export.
- */
-/**
  * What a server backup calls a database's export: plain, since restic compresses and deduplicates
  * it, where the panel would otherwise have compressed it as it arrived.
  */
@@ -411,6 +409,12 @@ export function instanceExportName(serviceName: string, ops: EngineBackupOps): s
   return `${serviceName}${instance.gzipInPanel ? instance.extension.replace(/\.gz$/, "") : instance.extension}`;
 }
 
+/**
+ * Everything a database server holds, every database and its accounts, written to a plain file in
+ * `directory`: what a backup of the whole server keeps. Left uncompressed where the panel would
+ * compress it, so that restic finds what did not change. Null for an engine with no export. Refused when
+ * it may not fit: on a full disk, the databases themselves stop.
+ */
 export async function exportInstanceToFile(
   deps: AppDeps,
   target: ServiceTarget,
@@ -428,6 +432,8 @@ export async function exportInstanceToFile(
   const file = join(directory, instanceExportName(target.serviceName, ops));
   const redactor = redactorFor(credentials);
   const stderrTail: string[] = [];
+  const ratio = scoped.gzipInPanel ? PLAIN_SPACE_RATIO : SPACE_RATIO;
+  await checkSpaceForDump(deps, target, scoped.sizeBytes, credentials, ctx, ratio);
   const dumped = await dumpToFile(
     deps,
     serviceNameOf(target),

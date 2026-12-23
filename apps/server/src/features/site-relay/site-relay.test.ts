@@ -1,7 +1,11 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { DomainsOverview } from "@opsifier/contract";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { RELAY_FILE } from "../../core/proxy";
 import { apiErrorOf, call, setupAdmin, type TestContext } from "../../testing/harness";
 import { as, joinNode, startPanel, type TestEngine, until } from "../../testing/nodes";
+import { makeCertificate } from "../certificates/testing";
 import { nodesOf } from "../nodes/manager";
 import { seedProtection } from "../server-purpose/repo";
 import { putSetting } from "../system/repo";
@@ -98,6 +102,45 @@ describe("a site of a node whose name leads to the panel's server", () => {
       JSON.stringify(Object.values(routes).filter(({ rule }) => rule.includes("shop.example.com"))),
     ).not.toContain("certResolver");
     expect(await there(RELAY_FILE)).toHaveProperty("tcp");
+  });
+
+  it("has the certificate of the server its visitors reach", async () => {
+    const issued = async (at: TestContext, host: string) => {
+      const { certificate } = makeCertificate({ names: [host] });
+      mkdirSync(join(at.dataDir, "traefik"), { recursive: true });
+      writeFileSync(
+        join(at.dataDir, "traefik", "acme.json"),
+        JSON.stringify({
+          letsencrypt: {
+            Certificates: [
+              { domain: { main: host }, certificate: Buffer.from(certificate).toString("base64"), key: "" },
+            ],
+          },
+        }),
+      );
+    };
+    const states = async () => {
+      const { body } = await send<DomainsOverview>("GET", "/domains");
+      return Object.fromEntries(body.domains.map(({ host, tls }) => [host, tls]));
+    };
+    dns["shop.example.com"] = [HERE];
+    dns["direct.example.com"] = [NODE];
+    await addDomain("site", "shop.example.com");
+    await addDomain("site", "direct.example.com");
+    await settled();
+    expect(await states()).toMatchObject({
+      "shop.example.com": "pending",
+      "direct.example.com": "pending",
+    });
+
+    await issued(context, "shop.example.com");
+    await issued(engine.context, "direct.example.com");
+    expect(await states()).toMatchObject({ "shop.example.com": "issued", "direct.example.com": "issued" });
+
+    // What this server holds for a name that leads to the node is of no use to anybody.
+    await issued(context, "direct.example.com");
+    await issued(engine.context, "shop.example.com");
+    expect(await states()).toMatchObject({ "shop.example.com": "pending", "direct.example.com": "pending" });
   });
 
   it("stops being passed on once its name leads elsewhere, and not because DNS doesn't answer", async () => {

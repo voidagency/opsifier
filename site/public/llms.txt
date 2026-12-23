@@ -1,6 +1,6 @@
 # Opsifier
 
-> Opsifier is an open-source, self-hosted control panel that deploys apps and databases on your own server from a web interface, using Docker Swarm and Traefik. It is licensed under Apache 2.0, every feature is included and there are no paid tiers. Status: early development. Releases are published, but it is not ready for production yet, and breaking changes are expected.
+> Opsifier is an open-source, self-hosted control panel that deploys apps and databases on your own server from a web interface, using Docker Swarm and Traefik. It is licensed under Apache 2.0, every feature is included and there are no paid tiers. Status: before 1.0, usable in production for sites that can live on one server each. A new version can still change how something works: its release notes say what.
 
 Opsifier installs on one Linux server with a single command: Ubuntu or Debian, x86_64 or arm64, at least 2 GB of memory, and ports 80, 443 and 3000 free. The installer adds Docker when it is missing, sets up Swarm, Traefik and the panel, then prints a one-time link to create the first account. Docker Swarm runs the workloads, Traefik routes the traffic, and the panel keeps its state in one SQLite file. Each release is a multi-arch image at `ghcr.io/voidagency/opsifier`, and the panel offers new versions itself.
 

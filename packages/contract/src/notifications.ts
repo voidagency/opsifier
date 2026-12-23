@@ -26,6 +26,12 @@ export const notificationEvents = z.strictObject({
   scriptFailed: z.boolean().default(false),
   /** A survey, or a script's schedule, did not run in its time. */
   scheduleMissed: z.boolean().default(true),
+  /** A service that should run has stopped or keeps restarting, on any server, then runs again. */
+  serviceDown: z.boolean().default(true),
+  /** A node of this panel can't be reached, then answers again. */
+  serverUnreachable: z.boolean().default(true),
+  /** A certificate in use is close to its end, which one that renews itself never is. */
+  certificateExpiring: z.boolean().default(true),
   diskUsage: z.strictObject({
     enabled: z.boolean(),
     minPercent: z.number().int().min(1, "At least 1").max(100, "At most 100"),
@@ -56,6 +62,9 @@ export const defaultNotificationEvents: NotificationEvents = {
   depsCheckFailed: true,
   scriptFailed: false,
   scheduleMissed: true,
+  serviceDown: true,
+  serverUnreachable: true,
+  certificateExpiring: true,
   diskUsage: { enabled: true, minPercent: 80, cron: "0 2 * * *" },
 };
 

@@ -2,7 +2,7 @@
 
 Opsifier runs Postgres, MySQL, MariaDB, MongoDB and Redis as services of a project, each in its own container, with its data in a named volume. This guide adds one, connects an app to it, opens it to the outside when that is needed, and keeps it up to date.
 
-> **Early development.** Opsifier is not ready for production yet. Keep backups of anything you put in it.
+> **Back it up.** Each database runs on one server, with no copy elsewhere until you [set up its backups](BACKUPS.md).
 
 ## Add a database
 

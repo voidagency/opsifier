@@ -176,6 +176,7 @@
     "starting": "Starting the service",
     "retention": "Forgetting old backups",
     "databases": "Bringing the databases back",
+    "volumes": "Bringing the volumes of the stacks back",
     "applications": "Redeploying the applications",
     "scan-database": "Fetching the vulnerability database",
     "scan-export": "Reading the image",

@@ -2,15 +2,16 @@
 
 Opsifier installs on one Linux server with a single command. The installer checks the server, adds Docker when it is missing, sets up Docker Swarm, Traefik and the panel, then prints a one-time link to create the first account.
 
-> **Early development.** Releases are published, but Opsifier is not ready for production yet. Expect breaking changes, and don't put anything on it yet that you can't afford to lose.
+> **For sites that matter**, read [Run a server in production](PRODUCTION.md) too: what to set up before the first one, what happens when something breaks, and what Opsifier doesn't do.
 
 ## What the server needs
 
-- Linux on x86_64 or arm64. The installer is written for Ubuntu and Debian: it can only add Docker on those two.
+- Linux on x86_64 or arm64. The installer adds Docker by itself on Ubuntu and Debian. On the [Red Hat family](#on-the-red-hat-family), install Docker first.
 - At least 2 GB of memory.
 - Ports 80, 443 and 3000 free. Traefik takes 80 and 443, the panel takes 3000.
 - Root access, for example through `sudo`.
-- Docker 26 or later, or no Docker at all. The installer adds Docker from Docker's own repository when it is missing. It never upgrades a Docker that is already there: an older one stops it before anything has changed, with the reason.
+- Docker 26 or later, or no Docker at all. The installer adds Docker from Docker's own repository when it is missing. It never upgrades a Docker that is already there, nor changes its settings: an older one stops it before anything has changed, with the reason.
+- Docker's `live-restore` option off, as it is unless someone turned it on. Swarm doesn't work with it, so the installer stops there and says how to turn it off. Leave it off afterwards too: turned on later, Docker doesn't start any more, and every site of the server is down until it is off again.
 
 Whoever controls an Opsifier panel has root-equivalent access to its server through the Docker socket, so treat its accounts and API keys accordingly.
 
@@ -62,6 +63,17 @@ curl -fsSL https://raw.githubusercontent.com/voidagency/opsifier/main/scripts/in
 | `--join <address>`      | Makes this server a node of another panel, which gives the whole command: see [Several servers](NODES.md).         |
 | `--leave`               | Makes a node a panel of its own again. Its projects, services and backups stay.                                    |
 
+## On the Red Hat family
+
+Opsifier runs on Red Hat Enterprise Linux and the systems made from it, such as AlmaLinux and Rocky Linux, with SELinux enforcing. Install Docker first, [the way Docker documents it](https://docs.docker.com/engine/install/rhel/), then run the installer above.
+
+By default, Docker doesn't confine its containers with SELinux, and there is nothing else to do. When its `selinux-enabled` option is on, the installer:
+
+- labels `/var/lib/opsifier` so that containers may use it. Install `policycoreutils-python-utils` before you run it: the label then becomes a rule of the server's own policy, and is still there after the whole system is labelled again;
+- lets the panel out of that confinement, since a confined container can't talk to Docker. The proxy, which visitors reach, your apps and your databases stay confined.
+
+If you turn `selinux-enabled` on later, run the installer again: it does both, and leaves the rest as it is. Then restart Traefik from **Settings, General**, which confines the proxy as well: every site is away for a few seconds.
+
 ## If the install stops partway
 
 Run the same command again: it carries on from where it stopped. To undo it instead, look first, then remove:
@@ -95,4 +107,4 @@ The top bar shows the running version and offers new releases. An update saves t
 
 A [node](NODES.md), a server another panel manages, has two more: `/var/lib/opsifier-link`, with the key of that panel and the socket it opens, and `/etc/ssh/sshd_config.d/00-opsifier-link.conf`, the SSH settings of the account it signs in to.
 
-Backups made from the panel cover databases and volumes, not the panel's own data directory. Back that up with the panel stopped, and keep `secret.key` with it.
+The [server backup](BACKUPS.md#back-up-the-whole-server) copies what matters in there to another place, `secret.key` included, along with an export of each database.

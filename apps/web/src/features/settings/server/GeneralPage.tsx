@@ -1205,7 +1205,9 @@ function ServiceDomainCard() {
         >
           <Input {...form.field("customDomain")} mono placeholder="apps.example.com" autoCapitalize="none" />
         </Field>
-        <FormBanner tone="info">{t("serviceDomain.dns")}</FormBanner>
+        <FormBanner tone="info">
+          {t(node === null ? "serviceDomain.dns" : "serviceDomain.dnsNode")}
+        </FormBanner>
         <div>
           <Button type="submit" variant="primary" pending={form.pending}>
             {t("save")}

@@ -48,6 +48,16 @@ export function findDelivery(db: DbHandle, id: string): DeliveryRow | undefined 
   return db.select().from(notificationDeliveries).where(eq(notificationDeliveries.id, id)).get();
 }
 
+/** What has not reached its channel yet, oldest first. */
+export function listPendingDeliveries(db: DbHandle): DeliveryRow[] {
+  return db
+    .select()
+    .from(notificationDeliveries)
+    .where(eq(notificationDeliveries.status, "pending"))
+    .orderBy(asc(notificationDeliveries.createdAt))
+    .all();
+}
+
 export function listDeliveries(db: DbHandle, limit = 100): DeliveryRow[] {
   return db
     .select()

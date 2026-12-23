@@ -22,7 +22,7 @@ import {
   TabsTrigger,
   toast,
 } from "../../../../ui";
-import { addressOf } from "../../../domains/api";
+import { addressOf, passedOnBy } from "../../../domains/api";
 import { DomainPrerequisites, UpstreamCertificateFields } from "../../../domains/DomainPrerequisites";
 import { useServiceNode } from "../../detail";
 import { domainsApi, domainTlsQuery, exposedPortsQuery } from "./api";
@@ -317,6 +317,7 @@ function DomainForm({
               wildcard={form.values.wildcard}
               https={form.values.https}
               serverIp={addressOf(overview, node)}
+              passedOnBy={passedOnBy(overview, node)}
             />
             <fieldset className="m-0 grid gap-4 border-0 p-0">
               <legend className="eyebrow mb-1">{t("dialog.destination")}</legend>

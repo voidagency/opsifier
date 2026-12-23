@@ -346,6 +346,7 @@ export function DomainFormDialog({
               wildcard={form.values.wildcard}
               https={form.values.https}
               serverIp={addressOf(servedBy)}
+              passedOnBy={servedBy === null ? null : addressOf(null)}
             />
             {canManageCustom && (
               <Field label={t("form.destination")} hint={t("form.destinationHint")}>

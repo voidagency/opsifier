@@ -668,6 +668,16 @@ describe("the proxy", () => {
       expect(await overview()).toEqual({ state: "running", restartNeeded: false });
     });
 
+    it("says an earlier version left it with a log that never stops growing, until it restarts", async () => {
+      await startProxy();
+      const proxy = await context.docker.inspectPlainContainer(PROXY_CONTAINER);
+      context.docker.unboundedLogs.add(proxy?.id as string);
+      expect((await overview()).restartNeeded).toBe(true);
+
+      await restartProxy();
+      expect((await overview()).restartNeeded).toBe(false);
+    });
+
     it("says the owner's variables are saved but not applied, added or taken away", async () => {
       await startProxy();
       const env = "CF_DNS_API_TOKEN=abc123\nTRAEFIK_LOG_LEVEL=DEBUG\n";

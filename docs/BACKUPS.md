@@ -2,7 +2,7 @@
 
 Opsifier backs up its managed databases, and the named volumes of apps, to a destination you choose, on a schedule or by hand. This guide sends Postgres, MySQL, MariaDB or MongoDB backups to an S3-compatible bucket, then shows how to download and restore them, and how to bring in a SQL file or an archive made elsewhere. The same steps work with the other destinations: a folder on the server, SFTP, FTP, or a cloud drive connected through your own OAuth app.
 
-> **Early development.** Opsifier is not ready for production yet. Until it is, keep another copy of anything you can't afford to lose.
+> **Restore one before you need it.** A backup nobody has restored is only a hope. Try it on another database, or [on a spare server](#restore-a-whole-server) for a whole one.
 
 ## What you need
 
@@ -107,13 +107,19 @@ The app's image needs a shell and `tar`, which most have.
 
 ## Back up the whole server
 
-Under **Settings, Server, Server backup**, one switch backs up everything on the server every day: the panel's own state with its key, an export of every database server, taken the way a whole-server backup is in its **Backups** tab, and the files of every volume. It goes to an S3-compatible destination, or to the server's own disk, kept with [restic](https://restic.net): encrypted, deduplicated, and each run sends only what changed. Only the owner, and the administrators the owner lets manage the server, see this page.
+Under **Settings, Server, Server backup**, one switch backs up everything on the server every day: the panel's own state with its key, an export of every managed database server, taken the way a whole-server backup is in its **Backups** tab, and the files of every volume, those of Compose stacks included. It goes to an S3-compatible destination, or to the server's own disk, kept with [restic](https://restic.net): encrypted, deduplicated, and each run sends only what changed. Only the owner, and the administrators the owner lets manage the server, see this page.
 
 1. Pick the destination, the time in UTC, and how many daily, weekly and monthly backups to keep. Turn it on and save.
 2. The first save creates the repository at the destination, in `opsifier-server/`, and its **recovery key**, shown once. Keep it in a password manager, outside the server: without it no backup can be read, even by you. **Show the recovery key** shows it again once you have given your two-factor code, or your password.
 3. Note the **repository** shown under **Rebuild this server elsewhere**. With the recovery key and the destination's access keys, it is all a new server needs.
 
 **Back up now** runs one straight away, and **Backups kept** lists what the repository holds. Old backups are forgotten after each run, and their data is removed from the repository once a week.
+
+The exports are written on the server's own disk and stay there until the backup is sent: keep about as much room free as all the databases take. One that may not fit isn't started, so that a backup never fills the disk.
+
+A run fails when a database that runs could not be exported, and says which. Everything else is in the backup all the same, and it stays in the list. Set up a [notification channel](PRODUCTION.md#be-told-when-something-goes-wrong) to hear of a backup that failed, or that has not run for six hours after its time.
+
+The files of volumes are copied while the apps run. That suits uploads and documents, not a database: one that runs inside a Compose stack may come back unusable. Prefer a [managed database](DATABASES.md), whose export is always whole, or have the stack write a dump of its own into a volume.
 
 A destination on the server's own disk does not survive the loss of the server. Use it to go back in time, and an S3-compatible one to survive a disaster.
 
@@ -138,11 +144,11 @@ curl -fsSL https://raw.githubusercontent.com/voidagency/opsifier/main/scripts/in
 
 What happens:
 
-1. The image's `restore-backup` command downloads and decrypts the backup. It puts the panel's database, its `secret.key`, Traefik's certificates and every volume's files back in `/var/lib/opsifier`, and leaves each database's export in `/var/lib/opsifier/restore/dumps`.
+1. The image's `restore-backup` command downloads and decrypts the backup. It puts the panel's database, its `secret.key`, Traefik's certificates and every volume's files back in `/var/lib/opsifier`, and leaves each database's export and the volumes of Compose stacks in `/var/lib/opsifier/restore`.
 2. Setup runs as usual and starts the panel on that state. Sign in with the old server's accounts.
-3. The panel starts **Bring the server back from the backup**, under **Activity**. Each database's export is imported into a new volume, through a temporary server with no network, and the database is deployed onto it. Then every application that was running is deployed from its source, and any that failed is tried once more once the rest is up. **Settings, Server, Server backup** says how it went and lists anything that did not come back. An export that could not be imported stays in `restore/dumps`, and a volume that was already there is kept, never written to.
+3. The panel starts **Bring the server back from the backup**, under **Activity**. Each database's export is imported into a new volume, through a temporary server with no network, and the database is deployed onto it. The volumes of Compose stacks are made again with their files. Then every application that was running is deployed from its source, four at a time, and any that failed is tried once more once the rest is up. A stack whose files could not be put back is left stopped, so that it doesn't start on an empty volume. **Settings, Server, Server backup** says how it went and lists anything that did not come back. An export that could not be imported stays in `restore/dumps`, and a volume that was already there is kept, never written to.
 
-If the panel restarts in the middle, it carries on where it was, without importing a database twice. Then point your domains at the new server: the certificates come back with the backup, and renew as usual.
+Scheduled backups and scripts wait until it is over, and your notification channels get one message, at the end. If the panel restarts in the middle, it carries on where it was, without importing a database twice. Then point your domains at the new server: the certificates come back with the backup, and renew as usual.
 
 A server whose panel already has accounts is refused. With `--force`, that panel's state is moved into `/var/lib/opsifier/restore/previous-<time>` instead of being deleted, and the panel has to be stopped first, with `docker service scale opsifier=0`.
 
@@ -150,4 +156,4 @@ A server whose panel already has accounts is refused. With `--force`, that panel
 
 A database or volume backup holds that service and nothing else. The server backup holds the panel's own data as well, with `secret.key`: without that key, the secrets sealed in the panel's database can't be read.
 
-The server backup leaves out a database that was stopped when it ran, since its export needs it running: start it, or back it up from its **Backups** tab. It also leaves out Redis data, and folders of the server that a bind mount reaches outside `/var/lib/opsifier`.
+The server backup leaves out a database that was stopped when it ran, since its export needs it running: start it, or back it up from its **Backups** tab. It also leaves out Redis data, folders of the server that a bind mount reaches outside `/var/lib/opsifier`, and two kinds of volumes of a Compose stack: those that a driver keeps elsewhere, such as a network share, and those without a name, which nothing could put back in their place. The run says which ones. Give a volume a name in the stack's file to have it in the backup. One made outside the panel, which the file calls `external`, is in it as well.

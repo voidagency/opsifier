@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { FormBanner } from "../../ui";
 import { isShown } from "../nodes/chosen";
 import { useServerName } from "../nodes/servers";
+import { passedOnBy } from "./api";
 
 interface Props {
   overview: DomainsOverview;
@@ -36,7 +37,13 @@ export function DnsTargets({ overview, node }: Props) {
     return null;
   }
   if (targets.length === 1) {
-    return <p className="text-xs text-muted">{t("dnsHint", { ip: only.ip })}</p>;
+    const other = passedOnBy(overview, only.name === MAIN_NODE ? null : only.name);
+    return (
+      <p className="text-xs text-muted">
+        {t("dnsHint", { ip: only.ip })}
+        {other !== null && ` ${t("dnsPassedOn", { ip: other })}`}
+      </p>
+    );
   }
   return (
     <div className="grid gap-1 text-xs text-muted">
@@ -49,6 +56,7 @@ export function DnsTargets({ overview, node }: Props) {
           </div>
         ))}
       </dl>
+      <p>{t("dnsPassedOnSeveral")}</p>
     </div>
   );
 }

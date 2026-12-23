@@ -224,6 +224,24 @@ describe("setup on a server that already has something", () => {
     expect(repaired?.spec.TaskTemplate.ContainerSpec.Image).toBe("ghcr.io/example/opsifier:2.0.0");
   });
 
+  it("starts again a panel that was scaled to none, as putting a backup back asks for", async () => {
+    const docker = new FakeDriver({ swarmActive: false, tickMs: 1 });
+    writeToken();
+    await setup(docker);
+    const replicas = async () =>
+      (await docker.inspectService(PANEL_SWARM_SERVICE))?.spec.Mode?.Replicated?.Replicas;
+    const panel = await docker.inspectService(PANEL_SWARM_SERVICE);
+    await docker.updateService(PANEL_SWARM_SERVICE, {
+      ...(panel?.spec as SwarmServiceSpec),
+      Mode: { Replicated: { Replicas: 0 } },
+    });
+    expect(await replicas()).toBe(0);
+
+    expect((await setup(docker)).changed).toEqual([`updated ${PANEL_SWARM_SERVICE}`]);
+
+    expect(await replicas()).toBe(1);
+  });
+
   it("says when the panel has an administrator already", async () => {
     const docker = new FakeDriver({ swarmActive: false, tickMs: 1 });
     writeToken();
@@ -355,6 +373,11 @@ describe("setup on a server that already has something", () => {
         docker.engine = { ...docker.engine, swarmAvailable: false };
       }, /no Swarm mode/));
 
+    it("is refused while its live-restore option is on, which Swarm does not start with", () =>
+      refuses((docker) => {
+        docker.engine = { ...docker.engine, liveRestore: true };
+      }, /live-restore.*daemon\.json.*nothing has been changed/i));
+
     it("is refused when its CLI has no buildx or Compose, before anything changes", async () => {
       const docker = new FakeDriver({ swarmActive: false, tickMs: 1 });
       const tools = new FakeTools();
@@ -372,6 +395,39 @@ describe("setup on a server that already has something", () => {
       writeToken();
 
       await expect(setup(docker)).resolves.toBeDefined();
+    });
+  });
+
+  describe("a Docker that confines its containers with SELinux", () => {
+    const privilegesOf = async (docker: FakeDriver) =>
+      (await docker.inspectService(PANEL_SWARM_SERVICE))?.spec.TaskTemplate.ContainerSpec.Privileges;
+
+    it("lets the panel out, which drives Docker and writes every service's files, once and for all", async () => {
+      const docker = new FakeDriver({ swarmActive: false, tickMs: 1 });
+      docker.engine = { ...docker.engine, selinux: true };
+      writeToken();
+      await setup(docker);
+
+      expect(await privilegesOf(docker)).toEqual({ SELinuxContext: { Disable: true } });
+      expect((await setup(docker)).changed).toEqual([]);
+    });
+
+    it("lets out a panel installed before the option was on, and keeps its other privileges", async () => {
+      const docker = new FakeDriver({ swarmActive: false, tickMs: 1 });
+      writeToken();
+      await setup(docker);
+      expect(await privilegesOf(docker)).toBeUndefined();
+      const spec = (await docker.inspectService(PANEL_SWARM_SERVICE))?.spec as SwarmServiceSpec;
+      spec.TaskTemplate.ContainerSpec.Privileges = { NoNewPrivileges: false, SELinuxContext: null };
+      await docker.updateService(PANEL_SWARM_SERVICE, spec);
+
+      docker.engine = { ...docker.engine, selinux: true };
+      expect((await setup(docker)).changed).toEqual([`updated ${PANEL_SWARM_SERVICE}`]);
+
+      expect(await privilegesOf(docker)).toEqual({
+        NoNewPrivileges: false,
+        SELinuxContext: { Disable: true },
+      });
     });
   });
 
@@ -654,6 +710,15 @@ describe("the service specs", () => {
       binds: [{ source: "/var/lib/opsifier/traefik", target: "/var/lib/opsifier/traefik" }],
     });
     expect(spec.labels[MANAGED_LABEL]).toBe("true");
+  });
+
+  it("puts a limit to what the panel's log may take on the server", () => {
+    const spec = panelServiceSpec({ ...inputs, trustedProxies: [] });
+
+    expect(spec.TaskTemplate.LogDriver).toEqual({
+      Name: "json-file",
+      Options: { "max-file": "3", "max-size": "10m" },
+    });
   });
 
   it("lets the panel fall back to the version it replaced", () => {

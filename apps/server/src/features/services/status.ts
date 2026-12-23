@@ -96,6 +96,18 @@ function deriveStackStatus(
   });
 }
 
+/** How a service of this server stands, by what Docker said. */
+export function statusOf(
+  live: LiveState,
+  record: ServiceRecord,
+  now: number,
+): { status: ServiceStatus; replicas: ServiceSummary["replicas"] } {
+  const name = qualifiedName(record.projectName, record.name);
+  return record.spec.compose === null
+    ? deriveStatus(live, name, record.spec.stopped, now)
+    : deriveStackStatus(live, name, record);
+}
+
 const OUTCOMES: Record<string, DeployOutcome> = {
   queued: "running",
   running: "running",
@@ -129,7 +141,6 @@ export function summarize(
   live: LiveState,
   active: ActionIndex,
 ): ServiceSummary {
-  const name = qualifiedName(record.projectName, record.name);
   const deployments = listRecentDeployments(deps.db, deploymentActionTypes, record, WAKE_LENGTH);
   const action = active.get(`${record.projectName}/${record.name}`);
 
@@ -137,9 +148,7 @@ export function summarize(
     projectName: record.projectName,
     name: record.name,
     type: record.type,
-    ...(record.spec.compose === null
-      ? deriveStatus(live, name, record.spec.stopped, deps.now())
-      : deriveStackStatus(live, name, record)),
+    ...statusOf(live, record, deps.now()),
     activeAction: action === undefined ? null : { id: action.id, type: action.type },
     runtimeUncertain: runtimeUncertainty(deps, record),
     wake: deployments

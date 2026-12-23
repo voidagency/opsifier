@@ -2,7 +2,7 @@
 
 One panel can manage several servers. Install Opsifier on the first one, then add each of the others with a command. A project can have services on any of them, such as a CMS on one server and its front end on another, and you work on all of them in the same interface.
 
-> **Early development.** Opsifier is not ready for production yet. Try it on servers whose data you can afford to lose.
+> **Nodes are recent.** They came with 0.39.0, in December 2026. Start with a site that can wait before you move those that can't, and read [Run a server in production](PRODUCTION.md).
 
 ## How it works
 
@@ -63,7 +63,7 @@ The rest is the same as for any other service: its page, address in the panel, l
 Point the service's domain at the node, whose IP address the **Domains** page gives, or at the panel's own server. The panel looks up each domain, and passes on the visitors of those that lead to it, over an encrypted connection to the node's port 443. So a name for everything the panel serves, such as `*.apps.example.com`, also works for services on its nodes, and a project keeps its addresses when you [move it](#6-move-a-project-to-another-server).
 
 - The name that leads to the node itself is the shorter way, and doesn't depend on the panel's server.
-- A site passed on asks for the password its node asks for, and still sees each visitor's own IP address.
+- A site passed on asks for the password of the panel's server, or of its node when the panel's server is in production, and never for both. It still sees each visitor's own IP address.
 - A domain behind a service such as a CDN isn't recognised, since its name leads there. Point the CDN at the node.
 - A domain on the panel's server can only be used by one project, wherever that project runs.
 
@@ -114,7 +114,7 @@ What it doesn't move:
 - What a Redis database holds: it can't be exported, so Redis starts empty.
 - Backups already made: they stay where they are. A schedule goes on if the other server was given its destination.
 
-From the command line, `opsifier api GET "/projects/shop/move?to=edge"` says what would happen, and this moves the project:
+From the command line, `opsifier api GET /projects/shop/move -q to=edge` says what would happen, and this moves the project:
 
 ```sh
 opsifier api POST /projects/shop/move -d '{"to": "edge", "confirm": "shop"}' --yes
@@ -147,6 +147,8 @@ The node is back under its name, with its services, their files and their databa
 
 Nodes take the panel's version by themselves, one after the other, once the panel has run it for a moment without a problem. A node that doesn't start on the new version goes back to the one it had, says why under **Settings, Nodes**, and waits for you to try again.
 
+When the panel goes back to an earlier version, its nodes keep the newer one, and their sites keep running. Take each of them back too, under **Settings, Nodes**.
+
 Until a node has the panel's version, its services can be started, stopped, restarted and deployed, but not changed.
 
 ## Remove a node
@@ -172,7 +174,7 @@ You can also add it again, to the same panel or to another one. A panel takes in
 - Everything a project has on a server moves together: one service of it can't move alone. No server takes over when another one stops.
 - Nothing warns you when two nodes use the same domain: DNS decides which one answers.
 - Some functions only know the services on the panel's own server, and say so where they appear: copying a project, the nightly security watch, tracked branches, a project's exported schema, its publication, maintenance, checks and events. The Studio works on the panel's own server.
-- Deployments, backups and cleanups on a node are notified like any other. A node's disk filling up, a script that missed its time there, a vulnerability found by a scan there, or a node that can't be reached are not: look at **Settings, Nodes** and **Monitor**.
+- What happens on a node is [notified](PRODUCTION.md#be-told-when-something-goes-wrong) like the rest: its deployments, backups and cleanups, a service of it that is down, its disk filling up, a certificate close to its end, and the node itself when it can't be reached. A script that missed its time there, or a vulnerability found by a scan there, is not: look at the service's page.
 
 ## Security
 

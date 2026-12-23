@@ -1,7 +1,9 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseDetail, ServerBackupState } from "@opsifier/contract";
+import { and, eq, inArray } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { actions } from "../../core/db/schema";
 import { fakeEngine } from "../backups/testing";
 import { apiErrorOf, type DatabaseTestContext, PROJECT, setupDatabaseTests } from "../databases/testing";
 import { pendingRestoreFile, restoreDumpsDirectory } from "./pending";
@@ -104,6 +106,48 @@ describe("bringing a server back from its backup", () => {
       problems: [],
     });
     expect(state.body.restore?.finishedAt).not.toBeNull();
+  });
+
+  it("deploys a few applications at a time, so that a new server is not brought to its knees", async () => {
+    await freshServer();
+    fakeEngine(suite.context);
+    const names = Array.from({ length: 9 }, (_, index) => `app-${index}`);
+    for (const name of names) {
+      await suite.api(`/projects/${PROJECT}/services`, "POST", { name });
+      await suite.api(`/projects/${PROJECT}/services/${name}/source`, "PUT", { image: "nginx:alpine" });
+      expect((await suite.run(`/projects/${PROJECT}/services/${name}/deploy`)).status).toBe("succeeded");
+      await docker().removeService(`shop_${name}`);
+    }
+    const { actions: engine, db } = suite.context.deps;
+    const enqueue = engine.enqueue.bind(engine);
+    const underWay: number[] = [];
+    vi.spyOn(engine, "enqueue").mockImplementation((input) => {
+      const row = enqueue(input);
+      const active = and(eq(actions.type, "service.deploy"), inArray(actions.status, ["queued", "running"]));
+      underWay.push(db.select().from(actions).where(active).all().length);
+      return row;
+    });
+
+    expect((await restore()).status).toBe("succeeded");
+
+    expect(Math.max(...underWay)).toBe(4);
+    for (const name of [...names, "web"]) {
+      expect(await docker().inspectService(`shop_${name}`)).not.toBeNull();
+    }
+  });
+
+  it("goes on with the rest when Docker refuses something about one database", async () => {
+    await freshServer();
+    fakeEngine(suite.context);
+    vi.spyOn(docker(), "inspectVolume").mockRejectedValueOnce(new Error("the volume plugin is away"));
+
+    const action = await restore();
+
+    expect(action.error).toBe(
+      "The server is back, except for 1 thing(s): shop/db: the volume plugin is away",
+    );
+    expect(await docker().inspectService("shop_web")).not.toBeNull();
+    expect(existsSync(dumpFile())).toBe(true);
   });
 
   it("leaves a database it could not import undeployed, keeps its export, and still brings the rest back", async () => {

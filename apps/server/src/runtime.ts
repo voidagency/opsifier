@@ -9,6 +9,7 @@ import { type Config, ConfigError } from "./core/config";
 import type { ApiApp, AppDeps } from "./core/context";
 import { lockDataDirectory, openDatabase, StorageHealth } from "./core/db";
 import { users } from "./core/db/schema";
+import { giveUpReserveToStart } from "./core/db/storage-reserve";
 import {
   createDockerDriver,
   type DockerDriver,
@@ -77,6 +78,9 @@ function assembleRuntime(
   if (config.demo !== null) {
     // Before anything reads the directory: a demonstration starts from nothing every time.
     prepareDemoDirectory(config.dataDir);
+  }
+  if (giveUpReserveToStart(config.dataDir)) {
+    logger.warn("The panel's disk is full: it gave up the room it keeps aside, to be able to start");
   }
   restoreInterruptedUpdate(config, logger);
   const database = openDatabase(config.databaseFile);
@@ -168,6 +172,10 @@ function assembleRuntime(
       }
       for (const feature of features) {
         await feature.ready?.(deps);
+      }
+      deps.actions.tellInterrupted();
+      if (config.environment !== "test" && config.demo === null) {
+        storage.keepReserve();
       }
       stopDemo = await startDemo(deps, overrides.onDemoReset);
     },

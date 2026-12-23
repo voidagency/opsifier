@@ -17,7 +17,7 @@ import { templateInstalls } from "../../core/db/schema";
 import { ArchiveRefused, VolumeExtractor } from "../backups/archive";
 import { insertConfig, listConfigs, updateConfig } from "../backups/repo";
 import { importExportIntoVolume } from "../backups/restore";
-import { freeBytes, humanSize, SPACE_MARGIN_BYTES, SPACE_RATIO, volumeDirectory } from "../backups/run";
+import { freeBytes, humanSize, PLAIN_SPACE_RATIO, SPACE_MARGIN_BYTES, volumeDirectory } from "../backups/run";
 import { nextRunFrom } from "../backups/service";
 import { isDatabaseRecord, pickVolumeName } from "../databases/service";
 import { isGithubConfigured } from "../github/service";
@@ -115,7 +115,7 @@ export async function inspectArrivals(
       }
     }
     // What a database holds, and the export it is loaded from.
-    bytes += dataBytes * (1 + SPACE_RATIO);
+    bytes += dataBytes * (1 + PLAIN_SPACE_RATIO);
     for (const volume of volumes) {
       bytes += volume.bytes;
       if (!(await isVolumeFree(deps, target, volume.name))) {

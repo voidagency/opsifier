@@ -61,6 +61,8 @@ export const moveWarningCode = z.enum([
   "backup_destination",
   /** A domain names a middleware or a certificate resolver, which the other server's proxy has to know. */
   "proxy_settings",
+  /** A certificate somebody brought stays with the server the project leaves. */
+  "imported_certificate",
   /** A name that leads straight to the server the project leaves. */
   "name_leads_away",
   /** The two servers were given different purposes, so different people get in. */

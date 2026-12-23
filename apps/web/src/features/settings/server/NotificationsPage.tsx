@@ -323,6 +323,9 @@ function ChannelDialog({
           <legend className="text-sm font-medium">{t("events.title")}</legend>
           {(
             [
+              "serviceDown",
+              "serverUnreachable",
+              "certificateExpiring",
               "deploy",
               "backup",
               "dockerCleanup",

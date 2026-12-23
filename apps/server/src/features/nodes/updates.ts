@@ -85,7 +85,7 @@ export class NodeUpdates {
       () => clearInterval(timer),
       nodesOf(this.deps).onConnected(look),
       actions.onFinished(look),
-      actions.onMirroredFinished(look),
+      actions.onEndedElsewhere(look),
     );
   }
 

@@ -22,18 +22,24 @@ type SaveFields = z.output<typeof import("@opsifier/contract").saveCustomDomainR
 const CERT_RESOLVER = "letsencrypt";
 
 /** A wildcard route needs a wildcard certificate. Any other host has its own name, or its parent's wildcard. */
-function certificateCovers(certificate: Certificate, host: string, wildcard: boolean): boolean {
+export function certificateCovers(certificate: Certificate, host: string, wildcard: boolean): boolean {
   const names = [certificate.domain, ...certificate.sans];
   return wildcard
     ? names.includes(`*.${host}`)
     : names.includes(host) || names.includes(`*.${host.slice(host.indexOf(".") + 1)}`);
 }
 
+/** One that was imported ahead of its first day does nothing for a visitor yet. */
+export const hasBegun = ({ notBefore }: Certificate, now: number): boolean =>
+  notBefore === null || Date.parse(notBefore) <= now;
+
+/** What this server's proxy can serve at this moment. */
+export const certificatesInForce = async (deps: AppDeps): Promise<Certificate[]> =>
+  (await listCertificates(deps)).filter((one) => hasBegun(one, deps.now()));
+
 /** From the best certificate covering this host, because one good certificate is all a request needs. */
-function tlsStateFor(
-  https: boolean,
-  host: string,
-  wildcard: boolean,
+export function tlsStateFor(
+  { https, host, wildcard }: Pick<OverviewDomain, "https" | "host" | "wildcard">,
   certificates: readonly Certificate[],
 ): DomainTlsState {
   if (!https) {
@@ -67,13 +73,13 @@ function toCustomOverview(row: CustomRow, certificates: readonly Certificate[]):
     certificateResolver: row.certificateResolver,
     wildcard: row.wildcard,
     middlewares: row.middlewares,
-    tls: tlsStateFor(row.https, row.host, row.wildcard, certificates),
+    tls: tlsStateFor(row, certificates),
   };
 }
 
 /** Every domain the caller may see. Custom destinations belong to no project, so only admins do. */
 export async function listOverview(deps: AppDeps, access: Access): Promise<DomainsOverview> {
-  const certificates = await listCertificates(deps);
+  const certificates = await certificatesInForce(deps);
   const rows = deps.db.select().from(domains).orderBy(asc(domains.host), asc(domains.path)).all();
   const serviceEntries: OverviewDomain[] = rows
     .filter((row) => canSeeProject(access, row.projectName))
@@ -82,7 +88,7 @@ export async function listOverview(deps: AppDeps, access: Access): Promise<Domai
       destination: "service" as const,
       projectName: row.projectName,
       serviceName: row.serviceName,
-      tls: tlsStateFor(row.https, row.host, row.wildcard, certificates),
+      tls: tlsStateFor(row, certificates),
     }));
   const custom =
     access.projects === null ? listCustomRows(deps.db).map((row) => toCustomOverview(row, certificates)) : [];

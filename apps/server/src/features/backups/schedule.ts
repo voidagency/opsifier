@@ -1,5 +1,6 @@
 import { backupActionTypes } from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
+import { isBeingRestored } from "../server-backup/service";
 import { listActiveServiceActions } from "../services/repo";
 import { type BackupConfigRow, findUnresolvedRestore, listDueConfigs, updateConfig } from "./repo";
 import { enqueueConfiguredBackup, nextRunFrom } from "./service";
@@ -26,7 +27,8 @@ export interface SchedulerOptions {
  *
  * Missed runs are not replayed. However many occurrences a downtime covered, a configuration that
  * was due runs once, as soon as the boot delay has passed, and then returns to its schedule. A
- * service with other work in progress is left due until it is free again, so that runs never pile up.
+ * service with other work in progress is left due until it is free again, so that runs never pile up,
+ * and all of them until a server that is being brought back from a backup is there.
  */
 export class BackupScheduler {
   private timer: NodeJS.Timeout | undefined;
@@ -45,7 +47,14 @@ export class BackupScheduler {
   }
 
   start(): void {
-    this.timer = setInterval(() => this.tick(), this.tickMs);
+    this.timer = setInterval(() => {
+      try {
+        this.tick();
+      } catch (error) {
+        // A full disk, for one. What is due stays due, and the next pass tries again.
+        this.deps.logger.error({ err: error }, "Could not start the backups that are due");
+      }
+    }, this.tickMs);
     this.timer.unref();
   }
 
@@ -66,11 +75,10 @@ export class BackupScheduler {
 
     let due: BackupConfigRow[];
     try {
-      due = listDueConfigs(this.deps.db, new Date(now));
+      due = isBeingRestored(this.deps) ? [] : listDueConfigs(this.deps.db, new Date(now));
     } catch (error) {
-      // The database is already closed at the very end of shutdown, and nothing should run then.
-      this.stop();
-      this.deps.logger.debug({ err: error }, "The backup scheduler stopped");
+      // One read that fails must not be the last: this schedule is what keeps the data safe.
+      this.deps.logger.warn({ err: error }, "Could not look at which backups are due");
       return 0;
     }
 

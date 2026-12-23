@@ -1,6 +1,7 @@
 import type { ScriptSchedule } from "@opsifier/contract";
 import { nextCronOccurrence, parseCron } from "@opsifier/contract";
 import type { AppDeps } from "../../../core/context";
+import { isBeingRestored } from "../../server-backup/service";
 import { listServiceScripts } from "../../service-runtime/repo";
 import { deleteSchedule, listDueSchedules, type ScriptScheduleRow, saveSchedule } from "./repo";
 import { concludeUnstartedRun, runDeployHooks, settleLeftoverRuns, startAutomaticRun } from "./run";
@@ -24,7 +25,8 @@ export function nextRunOf(schedule: ScriptSchedule, after: number): number | nul
 /**
  * Runs scripts at their scheduled times. Nothing is kept in memory: the next due time of each is a
  * column, so schedules survive restarts by construction. A missed run is not replayed: a schedule due
- * while the panel was down runs once after the boot delay, then returns to its calendar.
+ * while the panel was down, or its server being brought back from a backup, runs once after that, then
+ * returns to its calendar.
  */
 export class ScriptScheduler {
   private timer: NodeJS.Timeout | undefined;
@@ -39,7 +41,14 @@ export class ScriptScheduler {
   }
 
   start(): void {
-    this.timer = setInterval(() => this.tick(), this.options.tickMs ?? TICK_MS);
+    this.timer = setInterval(() => {
+      try {
+        this.tick();
+      } catch (error) {
+        // A full disk, for one. What is due stays due, and the next pass tries again.
+        this.deps.logger.error({ err: error }, "Could not start the scripts that are due");
+      }
+    }, this.options.tickMs ?? TICK_MS);
     this.timer.unref();
   }
 
@@ -62,11 +71,10 @@ export class ScriptScheduler {
     }
     let due: ScriptScheduleRow[];
     try {
-      due = listDueSchedules(this.deps.db, new Date(now));
+      due = isBeingRestored(this.deps) ? [] : listDueSchedules(this.deps.db, new Date(now));
     } catch (error) {
-      // The database is already closed at the very end of shutdown, and nothing should run then.
-      this.stop();
-      this.deps.logger.debug({ err: error }, "The script scheduler stopped");
+      // One read that fails must not be the last: scripts would stop running for good, in silence.
+      this.deps.logger.warn({ err: error }, "Could not look at which scripts are due");
       return 0;
     }
     let started = 0;

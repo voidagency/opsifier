@@ -61,6 +61,14 @@ const DEFAULT_TAIL = 100;
 const UPDATE_ATTEMPTS = 3;
 const ENDED_POLL_MS = 100;
 
+/**
+ * What a plain container may keep of what it prints. The proxy writes a line for each request and is
+ * replaced once in months, so without a limit its log alone ends up filling the server's disk.
+ */
+const PLAIN_CONTAINER_LOGS = { Type: "json-file", Config: { "max-size": "50m", "max-file": "5" } };
+/** Docker's logging drivers that put no end to a log unless they are told to. */
+const UNBOUNDED_LOG_DRIVERS = new Set(["", "json-file"]);
+
 /** Set on every exec, and inherited by what it starts, so that the whole session can be found again. */
 const EXEC_MARKER = "OPSIFIER_EXEC_ID";
 
@@ -110,7 +118,13 @@ interface RawTask {
     };
     Resources?: { Limits?: { NanoCPUs?: number } };
   };
-  Status: { State: TaskState; Message?: string; Err?: string; ContainerStatus?: { ContainerID?: string } };
+  Status: {
+    Timestamp?: string;
+    State: TaskState;
+    Message?: string;
+    Err?: string;
+    ContainerStatus?: { ContainerID?: string };
+  };
 }
 
 interface RawVolume {
@@ -170,6 +184,8 @@ interface RawEngineInfo {
   Swarm?: { LocalNodeState?: string; ControlAvailable?: boolean };
   Plugins?: { Network?: string[] | null; Volume?: string[] | null };
   DriverStatus?: [name: string, value: string][] | null;
+  LiveRestoreEnabled?: boolean;
+  SecurityOptions?: string[] | null;
 }
 
 interface RawEngineEvent {
@@ -219,6 +235,7 @@ interface RawContainerDetail {
   HostConfig?: {
     Mounts?: Array<{ Type?: string; Source: string; Target: string }> | null;
     PortBindings?: Record<string, unknown> | null;
+    LogConfig?: { Type?: string; Config?: Record<string, string> | null };
   };
   NetworkSettings?: { Networks?: Record<string, { NetworkID?: string; IPAddress?: string }> | null };
 }
@@ -328,7 +345,7 @@ function toTaskInfo(raw: RawTask, serviceNames: ReadonlyMap<string, string>): Ta
     message: raw.Status.Message ?? "",
     error: raw.Status.Err ?? null,
     createdAt: raw.CreatedAt,
-    updatedAt: raw.UpdatedAt,
+    updatedAt: raw.Status.Timestamp ?? raw.UpdatedAt,
     ...(nanoCpus > 0 ? { cpuLimitCores: nanoCpus / 1e9 } : {}),
   };
 }
@@ -442,6 +459,9 @@ function toComposeContainer(container: Dockerode.ContainerInfo): ComposeContaine
     binds: (container.Mounts ?? [])
       .filter((mount) => mount.Type === "bind")
       .map((mount) => ({ source: mount.Source, rw: mount.RW })),
+    volumes: (container.Mounts ?? []).flatMap(({ Type, Name, Destination }) =>
+      Type === "volume" && Name !== undefined ? [{ name: Name, target: Destination }] : [],
+    ),
   };
 }
 
@@ -879,6 +899,36 @@ export class DockerodeDriver implements DockerDriver {
     });
   }
 
+  async imageOrigins(id: string): Promise<string[]> {
+    assertImageReference(id);
+    const image = await this.orNull("inspect image", () => this.docker.getImage(id).inspect());
+    const identity = (image as { Identity?: { Pull?: Array<{ Repository?: string }> } | null } | null)
+      ?.Identity;
+    if (identity != null) {
+      return (identity.Pull ?? []).flatMap(({ Repository }) => Repository ?? []);
+    }
+    const digests = image?.RepoDigests ?? [];
+    // The containerd store makes digests up for local builds too, so without an identity it says nothing.
+    if (digests.length === 0 || (await this.storesInContainerd())) {
+      return [];
+    }
+    return digests.map((digest) => digest.split("@", 1)[0] as string);
+  }
+
+  /** Asked once: Docker only changes its image store by restarting, and the panel restarts with it. */
+  private containerdStore: Promise<boolean> | undefined;
+
+  private storesInContainerd(): Promise<boolean> {
+    this.containerdStore ??= this.engineInfo().then(
+      ({ containerdImages }) => containerdImages,
+      (error: unknown) => {
+        this.containerdStore = undefined;
+        throw error;
+      },
+    );
+    return this.containerdStore;
+  }
+
   async tagImage(ref: string, target: string): Promise<void> {
     assertImageReference(ref);
     assertImageReference(target);
@@ -1019,6 +1069,9 @@ export class DockerodeDriver implements DockerDriver {
       containerdImages: (raw.DriverStatus ?? []).some(
         ([name, value]) => name === "driver-type" && value.startsWith("io.containerd."),
       ),
+      liveRestore: raw.LiveRestoreEnabled === true,
+      // Each option is a list of its own, as in "name=seccomp,profile=builtin".
+      selinux: (raw.SecurityOptions ?? []).some((option) => option.split(",").includes("name=selinux")),
     };
   }
 
@@ -1097,6 +1150,7 @@ export class DockerodeDriver implements DockerDriver {
     return images.map((image) => ({
       id: image.Id,
       tags: (image.RepoTags ?? []).filter((tag) => tag !== "<none>:<none>"),
+      digests: (image.RepoDigests ?? []).filter((digest) => digest !== "<none>@<none>"),
       sizeBytes: image.Size ?? 0,
       labels: image.Labels ?? {},
       createdAt: typeof image.Created === "number" ? new Date(image.Created * 1000).toISOString() : null,
@@ -1154,6 +1208,7 @@ export class DockerodeDriver implements DockerDriver {
             spec.ports.map((port) => [published(port), [{ HostPort: String(port) }]]),
           ),
           RestartPolicy: { Name: "unless-stopped", MaximumRetryCount: 0 },
+          LogConfig: PLAIN_CONTAINER_LOGS,
         },
       });
       return container.id;
@@ -1185,6 +1240,9 @@ export class DockerodeDriver implements DockerDriver {
         // Docker writes the zero time for a container that never started.
         startedAt: started === "" || started.startsWith("0001-") ? null : started,
         restartCount: raw.RestartCount ?? 0,
+        logsBounded:
+          !UNBOUNDED_LOG_DRIVERS.has(raw.HostConfig?.LogConfig?.Type ?? "") ||
+          raw.HostConfig?.LogConfig?.Config?.["max-size"] !== undefined,
         env: raw.Config?.Env ?? [],
         labels: raw.Config?.Labels ?? {},
         binds: (raw.HostConfig?.Mounts ?? [])
@@ -1297,11 +1355,21 @@ export class DockerodeDriver implements DockerDriver {
   async runHelper(options: HelperOptions): Promise<HelperResult> {
     assertImageReference(options.image);
     const container = await this.createHelper(options, { tty: false });
-    const stop = () => void container.remove({ force: true }).catch(() => undefined);
+    const stop = () => {
+      const { stopGraceSeconds } = options;
+      const stopped =
+        stopGraceSeconds === undefined
+          ? container.remove({ force: true })
+          : container.stop({ t: stopGraceSeconds });
+      void stopped.catch(() => undefined);
+    };
     options.signal?.addEventListener("abort", stop, { once: true });
     try {
       await container.start();
+      // Asked to stop while it was only being made, it didn't hear.
+      options.signal?.throwIfAborted();
       const { StatusCode } = (await container.wait()) as { StatusCode?: number };
+      options.signal?.throwIfAborted();
       const logs = (await container.logs({ stdout: true, stderr: true, follow: false })) as unknown as Buffer;
       const parser = new DockerLogParser({ timestamps: false });
       let stdout = "";
@@ -1359,7 +1427,10 @@ export class DockerodeDriver implements DockerDriver {
     const create = () =>
       this.docker.createContainer({
         Image: options.image,
-        Cmd: options.command,
+        // The panel's image starts the panel: a helper runs this command and nothing before it.
+        Entrypoint: options.command,
+        Cmd: [],
+        Healthcheck: { Test: ["NONE"] },
         Tty: how.tty,
         OpenStdin: how.tty,
         AttachStdin: how.tty,
@@ -1368,6 +1439,8 @@ export class DockerodeDriver implements DockerDriver {
         Labels: { [HELPER_LABEL]: "true" },
         HostConfig: {
           AutoRemove: false,
+          // Where Docker confines its containers with SELinux, one could not read the server's files.
+          SecurityOpt: ["label=disable"],
           Privileged: options.privileged === true,
           ...(options.hostPid === true ? { PidMode: "host" } : {}),
           ...(options.hostNetwork === true ? { NetworkMode: "host" } : {}),

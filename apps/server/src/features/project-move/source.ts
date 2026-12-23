@@ -13,11 +13,13 @@ import {
   freeBytes,
   humanSize,
   instanceBytes,
+  PLAIN_SPACE_RATIO,
   SPACE_MARGIN_BYTES,
-  SPACE_RATIO,
   volumeDirectory,
 } from "../backups/run";
+import { listCertificates } from "../certificates/service";
 import { isDatabaseRecord } from "../databases/service";
+import { certificateCovers } from "../domains/service";
 import { listExceptions } from "../security-watch/repo";
 import { readProtection } from "../server-purpose/repo";
 import { listDomainRows } from "../service-tabs/domains/service";
@@ -94,6 +96,7 @@ export async function surveyProject(
     });
   }
 
+  const brought = (await listCertificates(deps)).filter(({ imported }) => imported);
   const services: SurveyedService[] = [];
   let exports = 0;
   for (const record of listServiceRecords(db, project).sort(byDependency)) {
@@ -145,7 +148,7 @@ export async function surveyProject(
 
     // Not worth stopping for: the engine is asked again when its data is exported.
     const dataBytes = exported ? ((await instanceBytes(deps, target, ctx.signal).catch(() => null)) ?? 0) : 0;
-    exports += dataBytes * SPACE_RATIO;
+    exports += dataBytes * PLAIN_SPACE_RATIO;
 
     const volumes: SurveyedService["volumes"] = [];
     for (const volume of volumesOf(record)) {
@@ -184,6 +187,17 @@ export async function surveyProject(
         {
           host,
         },
+      );
+    }
+
+    const secured = domains.filter(
+      ({ https, host, wildcard }) => https && brought.some((one) => certificateCovers(one, host, wildcard)),
+    );
+    for (const host of new Set(secured.map((domain) => domain.host))) {
+      warn(
+        "imported_certificate",
+        `The certificate imported for ${host} stays on this server. Import it on the other one too, before ${host} leads there.`,
+        { host },
       );
     }
 

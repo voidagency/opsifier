@@ -1,4 +1,3 @@
-import { statfs } from "node:fs/promises";
 import { hostname } from "node:os";
 import type {
   NotificationChannel,
@@ -13,9 +12,7 @@ import {
   backupActionTypes,
   defaultNotificationEvents,
   isDeploymentAction,
-  nextCronOccurrence,
   notificationEvents,
-  parseCron,
   rollbackActionType,
 } from "@opsifier/contract";
 import { nanoid } from "nanoid";
@@ -26,6 +23,7 @@ import type { AppDeps } from "../../core/context";
 import { badRequest, notFound } from "../../core/errors";
 import { assertOwner } from "../access/service";
 import { panelUpdates } from "../panel-update/service";
+import { isBeingRestored } from "../server-backup/service";
 import { getSetting, putSetting } from "../system/repo";
 import { DestinationError, resolveDestination } from "./destinations";
 import * as repo from "./repo";
@@ -43,9 +41,12 @@ import {
 
 const SETTINGS_KEY = "notification_settings";
 const SECRETS_CONTEXT = "notification-channel";
-/** Bounded retries: 1s, then 5s, then give up after a third attempt. */
+const MINUTE_MS = 60_000;
+/** Tried again at once: after a second, then five. */
 export const RETRY_DELAYS_MS = [1000, 5000];
-const DISK_CHECK_INTERVAL_MS = 60_000;
+/** Then further and further apart, for a day in all: a channel that was away hears of it once it is back. */
+export const LATER_DELAYS_MS = [1, 5, 15, 60, 120, 240, 360, 600].map((minutes) => minutes * MINUTE_MS);
+const MAX_ATTEMPTS = 1 + RETRY_DELAYS_MS.length + LATER_DELAYS_MS.length;
 
 type Config = Record<string, unknown>;
 
@@ -527,66 +528,171 @@ export function emitEvent(deps: AppDeps, event: PanelEvent, options: DeliverOpti
   }
 }
 
+type Delivery = Pick<repo.DeliveryRow, "id" | "eventId" | "event" | "title" | "body" | "createdAt">;
+
+/** Past this, a message says when what it tells of happened: it may no longer be so. */
+const LATE_MS = 10 * 60_000;
+
+function outgoing(deps: AppDeps, delivery: Delivery): OutgoingMessage {
+  const at = delivery.createdAt.toISOString();
+  const late = deps.now() - delivery.createdAt.getTime() >= LATE_MS;
+  const note = `Told late: this was on ${at.slice(0, 16).replace("T", " at ")} UTC, and this channel could not be reached since.`;
+  return {
+    eventId: delivery.eventId,
+    event: delivery.event,
+    title: delivery.title,
+    body: late ? `${delivery.body}${delivery.body === "" ? "" : "\n"}${note}` : delivery.body,
+    at,
+  };
+}
+
+/** Writes how a delivery goes. A panel that can't write, on a full disk for one, goes on telling people. */
+function noteDelivery(
+  deps: AppDeps,
+  id: string,
+  changes: Parameters<typeof repo.updateDelivery>[2],
+): boolean {
+  try {
+    repo.updateDelivery(deps.db, id, { ...changes, updatedAt: new Date(deps.now()) });
+    return true;
+  } catch (error) {
+    deps.logger.warn({ err: error, deliveryId: id }, "Could not write down how a notification went");
+    return false;
+  }
+}
+
+/** Notes that a channel took one. Until that can be written, it is this that keeps it from going out again. */
+function noteSent(deps: AppDeps, id: string, attempts: number): void {
+  const taken = setFor(sent, deps);
+  taken.add(id);
+  if (noteDelivery(deps, id, { status: "sent", attempts, lastError: null })) {
+    taken.delete(id);
+  }
+}
+
+/** One try. Says whether the channel took it. */
+async function attemptDelivery(
+  deps: AppDeps,
+  channel: repo.ChannelRow,
+  delivery: Delivery,
+  attempt: number,
+): Promise<boolean> {
+  const secrets = unsealSecrets(deps, channel);
+  try {
+    await dispatch(channel.config, secrets, outgoing(deps, delivery), senderOptions(deps));
+  } catch (error) {
+    const reason = redact(error instanceof Error ? error.message : "Delivery failed.", allSecrets(secrets));
+    noteDelivery(deps, delivery.id, {
+      status: attempt >= MAX_ATTEMPTS ? "failed" : "pending",
+      attempts: attempt,
+      lastError: reason.slice(0, 500),
+    });
+    return false;
+  }
+  noteSent(deps, delivery.id, attempt);
+  return true;
+}
+
+/** Deliveries this process is busy with, by id, and those it could not write down, by event and channel. */
+const underWay = new WeakMap<AppDeps, Set<string>>();
+const unwritten = new WeakMap<AppDeps, Set<string>>();
+/** Those a channel took and the database does not know of yet, by id. */
+const sent = new WeakMap<AppDeps, Set<string>>();
+
+function setFor(map: WeakMap<AppDeps, Set<string>>, deps: AppDeps): Set<string> {
+  const known = map.get(deps) ?? new Set<string>();
+  map.set(deps, known);
+  return known;
+}
+
 export async function deliverToChannel(
   deps: AppDeps,
   channel: repo.ChannelRow,
   event: PanelEvent,
   options: DeliverOptions = {},
 ): Promise<void> {
-  const deliveryId = nanoid();
-  const timestamp = new Date(deps.now());
-  const inserted = repo.insertDelivery(deps.db, {
-    id: deliveryId,
+  const createdAt = new Date(deps.now());
+  const delivery: Delivery = {
+    id: nanoid(),
     eventId: event.id,
-    channelId: channel.id,
-    channelName: channel.name,
     event: event.name,
     title: event.title,
     body: event.body,
-    status: "pending",
-    attempts: 0,
-    createdAt: timestamp,
-    updatedAt: timestamp,
-  });
-  if (!inserted) {
-    return;
+    createdAt,
+  };
+  try {
+    const inserted = repo.insertDelivery(deps.db, {
+      ...delivery,
+      channelId: channel.id,
+      channelName: channel.name,
+      status: "pending",
+      attempts: 0,
+      updatedAt: createdAt,
+    });
+    // A panel that is stopping would be cut off halfway, and send it again: its next start does it, once.
+    if (!inserted || deps.actions.isStopping()) {
+      return;
+    }
+  } catch (error) {
+    // The disk is full, for one, which is what this message may be about: it goes out all the same, once.
+    const key = `${event.id}\0${channel.id}`;
+    if (setFor(unwritten, deps).has(key)) {
+      return;
+    }
+    setFor(unwritten, deps).add(key);
+    deps.logger.warn(
+      { err: error, eventId: event.id },
+      "Could not write a notification down before sending it",
+    );
   }
 
-  const secrets = unsealSecrets(deps, channel);
-  const message: OutgoingMessage = {
-    eventId: event.id,
-    event: event.name,
-    title: event.title,
-    body: event.body,
-    at: timestamp.toISOString(),
-  };
   const sleep = options.sleep ?? defaultSleep;
-
-  for (let attempt = 1; attempt <= RETRY_DELAYS_MS.length + 1; attempt += 1) {
-    try {
-      await dispatch(channel.config, secrets, message, senderOptions(deps));
-      repo.updateDelivery(deps.db, deliveryId, {
-        status: "sent",
-        attempts: attempt,
-        lastError: null,
-        updatedAt: new Date(deps.now()),
-      });
-      return;
-    } catch (error) {
-      const reason = redact(error instanceof Error ? error.message : "Delivery failed.", allSecrets(secrets));
-      const final = attempt > RETRY_DELAYS_MS.length;
-      repo.updateDelivery(deps.db, deliveryId, {
-        status: final ? "failed" : "pending",
-        attempts: attempt,
-        lastError: reason.slice(0, 500),
-        updatedAt: new Date(deps.now()),
-      });
-      if (final) {
+  const busy = setFor(underWay, deps);
+  busy.add(delivery.id);
+  try {
+    for (let attempt = 1; attempt <= RETRY_DELAYS_MS.length + 1; attempt += 1) {
+      if (attempt > 1) {
+        await sleep(RETRY_DELAYS_MS[attempt - 2] as number);
+      }
+      if (await attemptDelivery(deps, channel, delivery, attempt)) {
         return;
       }
-      await sleep(RETRY_DELAYS_MS[attempt - 1] as number);
     }
+  } finally {
+    busy.delete(delivery.id);
   }
+}
+
+/**
+ * Tries again what a channel has not taken yet, and what the last process was in the middle of. Read
+ * from the database each time, so a restart forgets none of it, and a channel corrected since is used
+ * as it is now.
+ */
+export async function retryDeliveries(deps: AppDeps): Promise<void> {
+  const busy = setFor(underWay, deps);
+  const due = repo.listPendingDeliveries(deps.db).filter((row) => {
+    const wait = LATER_DELAYS_MS[Math.max(0, row.attempts - RETRY_DELAYS_MS.length - 1)] ?? 0;
+    return !busy.has(row.id) && row.updatedAt.getTime() + wait <= deps.now();
+  });
+  await Promise.all(
+    due.map(async (row) => {
+      if (setFor(sent, deps).has(row.id)) {
+        noteSent(deps, row.id, row.attempts + 1);
+        return;
+      }
+      const channel = row.channelId === null ? undefined : repo.findChannel(deps.db, row.channelId);
+      if (channel === undefined) {
+        noteDelivery(deps, row.id, { status: "failed", lastError: "This channel was deleted." });
+        return;
+      }
+      busy.add(row.id);
+      try {
+        await attemptDelivery(deps, channel, row, row.attempts + 1);
+      } finally {
+        busy.delete(row.id);
+      }
+    }),
+  );
 }
 
 const BACKUP_TYPES: ReadonlySet<string> = new Set(Object.values(backupActionTypes));
@@ -627,43 +733,7 @@ export function describeAction(row: ActionRow): PanelEvent | null {
   return null;
 }
 
-async function checkDiskThresholds(deps: AppDeps): Promise<void> {
-  const channels = repo.listChannels(deps.db);
-  const now = deps.now();
-  for (const channel of channels) {
-    const events = notificationEvents.catch(defaultNotificationEvents).parse(channel.events);
-    if (!events.diskUsage.enabled) {
-      continue;
-    }
-    const last = channel.lastDiskCheckAt?.getTime() ?? channel.createdAt.getTime();
-    const next = nextCronOccurrence(parseCron(events.diskUsage.cron), last);
-    if (next === null || next > now) {
-      continue;
-    }
-    repo.updateChannel(deps.db, channel.id, { lastDiskCheckAt: new Date(now) });
-    const fs = await statfs(deps.config.dataDir).catch(() => null);
-    if (fs === null) {
-      continue;
-    }
-    const used = Number(fs.blocks - fs.bfree) * fs.bsize;
-    const total = used + Number(fs.bavail) * fs.bsize;
-    const percent = total > 0 ? (used / total) * 100 : 0;
-    if (percent >= events.diskUsage.minPercent) {
-      emitEvent(
-        deps,
-        {
-          id: `disk:${channel.id}:${next}`,
-          name: "diskUsage",
-          title: `Disk usage at ${percent.toFixed(0)}% on ${hostname()}`,
-          body: `${(used / 1024 ** 3).toFixed(1)} GB of ${(total / 1024 ** 3).toFixed(1)} GB used on ${deps.config.dataDir}`,
-        },
-        { channelId: channel.id },
-      );
-    }
-  }
-}
-
-const boots = new WeakMap<AppDeps, { unsubscribe: () => void; timer: NodeJS.Timeout }>();
+const timers = new WeakMap<AppDeps, NodeJS.Timeout>();
 /** Six hours in minute ticks. The panel's own check is what actually asks the release feed. */
 const UPDATE_CHECK_EVERY_TICKS = 360;
 let updateChecks = 0;
@@ -682,20 +752,18 @@ async function checkForUpdate(deps: AppDeps): Promise<void> {
 
 export function startNotifications(deps: AppDeps): void {
   const tell = (row: ActionRow) => {
-    const event = describeAction(row);
+    // Bringing a whole server back deploys everything it has. Its end says what did not come back.
+    const event = row.node === null && isBeingRestored(deps) ? null : describeAction(row);
     if (event !== null) {
       emitEvent(deps, event);
     }
   };
-  const listening = [deps.actions.onFinished(tell), deps.actions.onMirroredFinished(tell)];
-  const unsubscribe = () => {
-    for (const stop of listening) {
-      stop();
-    }
-  };
+  // For as long as there are Actions: the last to end are those that stopping the panel cuts short.
+  deps.actions.onFinished(tell);
+  deps.actions.onEndedElsewhere(tell);
   const timer = setInterval(() => {
-    void checkDiskThresholds(deps).catch((error: unknown) => {
-      deps.logger.warn({ err: error }, "Could not check disk usage");
+    void retryDeliveries(deps).catch((error: unknown) => {
+      deps.logger.warn({ err: error }, "Could not try again what a channel had not taken");
     });
     try {
       repo.pruneDeliveries(deps.db);
@@ -708,18 +776,14 @@ export function startNotifications(deps: AppDeps): void {
         deps.logger.debug({ err: error }, "Could not check for a panel update");
       });
     }
-  }, DISK_CHECK_INTERVAL_MS);
+  }, MINUTE_MS);
   timer.unref();
-  boots.set(deps, { unsubscribe, timer });
+  timers.set(deps, timer);
 }
 
 export function stopNotifications(deps: AppDeps): void {
-  const running = boots.get(deps);
-  if (running !== undefined) {
-    running.unsubscribe();
-    clearInterval(running.timer);
-    boots.delete(deps);
-  }
+  clearInterval(timers.get(deps));
+  timers.delete(deps);
 }
 
 export type { SaveNotificationChannelRequest, TestNotificationRequest };

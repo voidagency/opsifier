@@ -2,7 +2,7 @@
 
 This guide takes an empty Opsifier panel to a running app with its own HTTPS address, then shows how to deploy from a Git repository, connect a database and go back to an earlier version. It assumes the panel is installed: see [Install on a server](INSTALL.md).
 
-> **Early development.** Opsifier is not ready for production yet. Try it on a server whose data you can afford to lose.
+> **For sites that matter**, read [Run a server in production](PRODUCTION.md) before the first one.
 
 ## The quickest way: a sample app
 

@@ -50,6 +50,9 @@
   "ownerOnly": "Only the owner can change this.",
   "events": {
     "title": "Events",
+    "serviceDown": "Services that stop or keep restarting",
+    "serverUnreachable": "Servers that can't be reached",
+    "certificateExpiring": "Certificates close to their end",
     "deploy": "Deployments",
     "backup": "Backups",
     "dockerCleanup": "Docker cleanups",
@@ -66,7 +69,7 @@
     "minPercent": "Above (%)",
     "cron": "Check",
     "cronHint": "Five cron fields.",
-    "minPercentHint": "Warns when usage goes over this percentage."
+    "minPercentHint": "Warns when usage goes over this percentage, and at once from 90%."
   },
   "errors": {
     "required": "Required"

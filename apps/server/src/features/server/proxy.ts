@@ -327,14 +327,17 @@ function currentProxyEnv(deps: AppDeps, binds: ReadonlyArray<{ source?: string; 
 const CERTIFICATE_CONTACT = /^TRAEFIK_CERTIFICATESRESOLVERS_(?:LETSENCRYPT|OPSIFIER)_ACME_EMAIL=/;
 
 /**
- * Whether the proxy runs with other settings than it would start with now. A new version of the panel
- * leaves it as it is, since replacing it cuts every site for a few seconds, and so does saving its
- * environment.
+ * Whether the proxy runs with other settings than it would start with now, the limit of its log included.
+ * A new version of the panel leaves it as it is, since replacing it cuts every site for a few seconds, and
+ * so does saving its environment.
  */
 export async function proxyRestartNeeded(deps: AppDeps): Promise<boolean> {
   const container = await deps.docker.inspectPlainContainer(PROXY_CONTAINER).catch(() => null);
   if (container === null) {
     return false;
+  }
+  if (!container.logsBounded) {
+    return true;
   }
   const current = new Set(currentProxyEnv(deps, container.binds));
   const running = new Set(container.env);
@@ -380,6 +383,9 @@ export async function enqueueProxyMove(deps: AppDeps): Promise<void> {
   });
 }
 
+/** What a change that ends with a restart asks about first: refused then, it would be left halfway. */
+export const PROXY_RESTART = { type: "proxy.restart" } as const;
+
 /**
  * Rewrites the proxy's configuration and restarts it: its container is replaced by one with the new
  * settings, or a proxy still run as a Swarm service through its update counter.
@@ -390,7 +396,7 @@ export function enqueueProxyRestart(
   reason: string,
 ): ActionRow {
   return deps.actions.enqueue({
-    type: "proxy.restart",
+    ...PROXY_RESTART,
     title: `Restart the proxy: ${reason}`,
     actorEmail,
     run: (ctx) => applyProxy(deps, ctx),

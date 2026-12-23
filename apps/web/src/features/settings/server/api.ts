@@ -4,12 +4,15 @@ import {
   apiKeyList,
   type CreateApiKeyRequest,
   type CreateUserRequest,
+  certificateCheck,
   certificateList,
   cleanupPreview,
   createdApiKey,
   type DockerCleanupKind,
   diskUsageListing,
   dockerUpdateCheck,
+  type ImportCertificateRequest,
+  importedCertificate,
   letsEncryptEmail,
   type MonitoringSettings,
   monitoringOverview,
@@ -232,6 +235,12 @@ export const certificatesQuery = (node: Server) =>
 
 export const removeCertificate = (node: Server, id: string, confirm: string): Promise<ActionEntry> =>
   api.delete(pathOn(node, `/certificates/${id}`), { body: { confirm }, schema: actionEntry });
+
+export const checkCertificate = (node: Server, body: ImportCertificateRequest) =>
+  api.post(pathOn(node, "/certificates/check"), { body, schema: certificateCheck });
+
+export const importCertificate = (node: Server, body: ImportCertificateRequest) =>
+  api.post(pathOn(node, "/certificates"), { body, schema: importedCertificate });
 
 export const saveMonitoringSettings = (node: Server, body: MonitoringSettings) =>
   api.put(pathOn(node, "/settings/monitoring"), { body, schema: monitoringOverview });

@@ -354,6 +354,7 @@ it("only sends site credentials through the panel proxy and never exports them",
       exitCode: null,
       startedAt: null,
       restartCount: 0,
+      logsBounded: true,
       networks: [{ name: SHARED_NETWORK, id: "shared", address: "10.23.0.5" }],
     };
     inspect.mockResolvedValue({ ...proxy, labels: {} });

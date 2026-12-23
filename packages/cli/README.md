@@ -22,4 +22,4 @@ An AI agent that runs commands can use it too: there is a [skill](https://github
 
 Node 22.13 or later. The full guide: [docs/CLI.md](https://github.com/voidagency/opsifier/blob/main/docs/CLI.md).
 
-Opsifier is in early development and not ready for production yet. Apache-2.0.
+Opsifier is before 1.0 and usable in production: [what to set up first, and what it doesn't do](https://github.com/voidagency/opsifier/blob/main/docs/PRODUCTION.md). Apache-2.0.

@@ -69,6 +69,14 @@ describe("readQuantity", () => {
     expect(readQuantity(90, 100, defaultThresholds)?.level).toBe("bad");
   });
 
+  it("turns busy and then bad as it runs low, when the bad threshold is the lower one", () => {
+    const daysLeft = { busy: 0.33, bad: 0.11 };
+    expect(readQuantity(80, 90, daysLeft)?.level).toBe("ok");
+    expect(readQuantity(20, 90, daysLeft)?.level).toBe("busy");
+    expect(readQuantity(5, 90, daysLeft)?.level).toBe("bad");
+    expect(readQuantity(0, 90, daysLeft)?.level).toBe("bad");
+  });
+
   it("clamps out-of-range readings", () => {
     expect(readQuantity(140, 100, defaultThresholds)).toMatchObject({
       value: 100,

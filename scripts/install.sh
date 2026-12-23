@@ -35,6 +35,8 @@ readonly DATA_DIR="/var/lib/opsifier"
 readonly MIN_MEMORY_MB=1800
 readonly MIN_DOCKER_MAJOR=26
 readonly SUPPORTED_DISTROS="Ubuntu and Debian"
+# What SELinux calls the files containers may use, whichever container it is.
+readonly CONTAINER_FILES="container_file_t"
 # On a node: the account its panel's key signs in to, the folder of the one socket that key opens, and
 # what holds the account to that in this server's own SSH settings.
 readonly LINK_USER="opsifier-link"
@@ -59,6 +61,17 @@ warn() { printf 'warning: %s\n' "$*" >&2; }
 die() {
   printf 'error: %s\n' "$*" >&2
   exit 1
+}
+
+# Runs a download, and runs it again if it fails: one hiccup of the network is no reason to stop there.
+download() {
+  local wait
+  for wait in 3 10; do
+    "$@" && return 0
+    warn "That download failed. Trying again in ${wait} seconds."
+    sleep "$wait"
+  done
+  "$@"
 }
 
 parse_args() {
@@ -201,7 +214,7 @@ install_docker() {
   apt-get update -qq
   apt-get install -y -qq ca-certificates curl
   install -m 0755 -d /etc/apt/keyrings
-  curl -fsSL "https://download.docker.com/linux/${os_id}/gpg" -o /etc/apt/keyrings/docker.asc
+  download curl -fsSL "https://download.docker.com/linux/${os_id}/gpg" -o /etc/apt/keyrings/docker.asc
   chmod a+r /etc/apt/keyrings/docker.asc
   printf 'deb [arch=%s signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/%s %s stable\n' \
     "$(dpkg --print-architecture)" "$os_id" "$os_codename" >/etc/apt/sources.list.d/docker.list
@@ -226,6 +239,40 @@ ensure_docker() {
   [ "${major:-0}" -ge "$MIN_DOCKER_MAJOR" ] ||
     die "Docker ${server_version} is too old. Opsifier needs ${MIN_DOCKER_MAJOR} or later: upgrade Docker, then run this again."
   say "Docker: ${server_version}"
+  check_live_restore
+}
+
+# Swarm does not start on a Docker that keeps its containers through its own restarts. That setting is its
+# owner's to change, so this only says so, before anything is downloaded or made.
+check_live_restore() {
+  [ "$(docker info --format '{{.LiveRestoreEnabled}}' 2>/dev/null)" != "true" ] ||
+    die "Docker's live-restore option is on, and Swarm, which Opsifier runs everything with, does not work with it. Nothing has been changed. Set \"live-restore\" to false in /etc/docker/daemon.json, run 'systemctl reload docker', which stops no container, then run this again."
+}
+
+# True when Docker confines its containers with SELinux, an option of its own that is off by default.
+docker_confines() {
+  local options
+  options="$(docker info --format '{{json .SecurityOptions}}' 2>/dev/null)" || return 1
+  [[ "$options" == *name=selinux* ]]
+}
+
+# A confined container only uses files that carry the containers' label, and several of them use this folder:
+# the proxy, the services with a file or a folder of their own, the scans. The rule goes into the server's own
+# SELinux policy, so that the label is still there after the whole system is labelled again.
+label_data_dir() {
+  docker_confines || return 0
+  local rule="${DATA_DIR}(/.*)?"
+  say "SELinux: labelling ${DATA_DIR} for containers"
+  if command -v semanage >/dev/null 2>&1 && command -v restorecon >/dev/null 2>&1; then
+    semanage fcontext -a -t "$CONTAINER_FILES" "$rule" 2>/dev/null ||
+      semanage fcontext -m -t "$CONTAINER_FILES" "$rule" ||
+      die "SELinux did not take a rule for ${DATA_DIR}, so nothing was installed."
+    restorecon -RF "$DATA_DIR" || die "SELinux could not label ${DATA_DIR}, so nothing was installed."
+  else
+    chcon -R -t "$CONTAINER_FILES" "$DATA_DIR" ||
+      die "SELinux could not label ${DATA_DIR}, so nothing was installed."
+    warn "semanage is missing, so labelling the whole system again would take the label off ${DATA_DIR}. Install policycoreutils-python-utils, then run this again."
+  fi
 }
 
 # The address Swarm should advertise: the one this server would use to reach the outside world.
@@ -240,10 +287,11 @@ detect_advertise_addr() {
 pull_image() {
   [ "$pulled" = false ] || return 0
   say "Downloading ${image}"
-  docker pull "$image"
+  download docker pull "$image"
   pulled=true
   mkdir -p "$DATA_DIR"
   chmod 700 "$DATA_DIR"
+  label_data_dir
 }
 
 # Puts the backup back before setup starts the panel on it. The keys reach the container through its
@@ -272,7 +320,7 @@ run_restore() {
   esac
 
   pull_image
-  docker run --rm --network host \
+  docker run --rm --network host --security-opt label=disable \
     -v /var/run/docker.sock:/var/run/docker.sock \
     -v "${DATA_DIR}:${DATA_DIR}" \
     ${mounts[@]+"${mounts[@]}"} \
@@ -291,7 +339,7 @@ run_setup() {
   pull_image
 
   # Host networking so that setup can see which ports are really free on this server.
-  docker run --rm --network host \
+  docker run --rm --network host --security-opt label=disable \
     -v /var/run/docker.sock:/var/run/docker.sock \
     -v "${DATA_DIR}:${DATA_DIR}" \
     ${env_args[@]+"${env_args[@]}"} \
@@ -468,7 +516,7 @@ run_join() {
   pull_image
   # The address holds the one-time code, so it goes in by name and never shows on a command line of ours.
   export OPSIFIER_JOIN="$join"
-  docker run --rm --network host \
+  docker run --rm --network host --security-opt label=disable \
     -v /var/run/docker.sock:/var/run/docker.sock \
     -v "${DATA_DIR}:${DATA_DIR}" \
     -v "${LINK_DIR}:${LINK_DIR}" \
@@ -487,7 +535,7 @@ run_leave() {
   image="$(docker service inspect opsifier --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}')"
   # First of all, so that nobody gets in while the rest goes on.
   close_link_account
-  docker run --rm --network host \
+  docker run --rm --network host --security-opt label=disable \
     -v /var/run/docker.sock:/var/run/docker.sock \
     -v "${DATA_DIR}:${DATA_DIR}" \
     "$image" leave --image "$image"
@@ -502,13 +550,15 @@ run_clean_up() {
     die "Docker does not answer, so what an earlier install made cannot be checked."
   local args=(clean-setup)
   [ "$yes" = false ] || args+=(--yes)
-  docker run --rm --network host \
+  docker run --rm --network host --security-opt label=disable \
     -v /var/run/docker.sock:/var/run/docker.sock \
     -v "${DATA_DIR}:${DATA_DIR}" \
     "$image" "${args[@]}"
   if [ "$yes" = true ]; then
     # Only goes if nothing is left in it, so it can never take anything that stayed.
-    rmdir "$DATA_DIR" 2>/dev/null || true
+    if rmdir "$DATA_DIR" 2>/dev/null && command -v semanage >/dev/null 2>&1; then
+      semanage fcontext -d "${DATA_DIR}(/.*)?" >/dev/null 2>&1 || true
+    fi
     # What --join prepared, on a server that did not become a node in the end.
     is_our_service opsifier || remove_link_account
   fi

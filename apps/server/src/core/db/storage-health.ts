@@ -4,9 +4,12 @@ import type { StorageFailureReason, StorageHealth as StorageHealthState } from "
 import type Database from "better-sqlite3";
 import type { Logger } from "pino";
 import { AppError, serviceUnavailable } from "../errors";
+import { giveUpReserve, makeReserve } from "./storage-reserve";
 
 /** How often a storage that failed is tried again, to notice as soon as it has been fixed. */
 const RECHECK_MS = 5_000;
+/** How often the panel sees whether it can set aside again the room it gave up. */
+const RESERVE_MS = 10 * 60_000;
 /** Big enough that a disk with a few crumbs left doesn't pass for one that has been fixed. */
 const CHECK_BYTES = 256 * 1024;
 const CHECK_FILE = ".storage-check";
@@ -79,6 +82,7 @@ export class StorageHealth {
   private readonly now: () => number;
   private failure: { reason: StorageFailureReason; since: number } | null = null;
   private timer: NodeJS.Timeout | undefined;
+  private reserveTimer: NodeJS.Timeout | undefined;
   private readonly recoveredListeners = new Set<() => void>();
 
   constructor(options: StorageHealthOptions) {
@@ -136,10 +140,28 @@ export class StorageHealth {
     this.recoveredListeners.add(listener);
   }
 
+  /** Keeps some room aside on the panel's disk from now on, to work with on the day it is full. */
+  keepReserve(): void {
+    const keep = () => {
+      if (this.failure === null) {
+        makeReserve(this.dataDir);
+      }
+    };
+    keep();
+    clearInterval(this.reserveTimer);
+    this.reserveTimer = setInterval(keep, RESERVE_MS);
+    this.reserveTimer.unref();
+  }
+
   /** Tries a real write. Lifts the block if it works, and tells whoever was waiting for that. */
   check(): boolean {
     if (this.failure === null) {
       return true;
+    }
+    if (this.failure.reason === "full" && giveUpReserve(this.dataDir)) {
+      this.logger.warn(
+        "The panel's disk is full: it gave up the room it keeps aside, to work until some is made",
+      );
     }
     try {
       this.writeTestFile();
@@ -161,6 +183,7 @@ export class StorageHealth {
   stop(): void {
     clearTimeout(this.timer);
     this.timer = undefined;
+    clearInterval(this.reserveTimer);
   }
 
   private schedule(delayMs: number): void {

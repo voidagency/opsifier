@@ -1,18 +1,75 @@
 {
   "title": "Certificats",
-  "description": "Ce que détient le proxy. Il les demande lui-même selon les domaines.",
+  "description": "Ce que détient le proxy. Il les demande lui-même selon les domaines, sauf pour les noms dont vous avez importé le certificat.",
   "emptyTitle": "Aucun certificat",
-  "emptyDescription": "Un certificat s'affiche ici une fois émis pour un domaine en HTTPS.",
+  "emptyDescription": "Un certificat s'affiche ici une fois émis pour un domaine en HTTPS, ou dès que vous importez le vôtre.",
   "unknownIssuer": "Émetteur inconnu",
+  "imported": "Importé",
+  "startsOn": "valide à partir du {{date}}",
   "expiry": "Temps restant",
   "remove": "Retirer",
   "removed": "Certificat retiré, redémarrage du proxy",
+  "removedImported": "Certificat retiré",
   "removeTitle": "Retirer ce certificat ?",
   "removeDescription": "Le proxy l'oublie et redémarre. Un nouveau sera demandé au besoin.",
+  "removeImportedDescription": "Le proxy cesse de le présenter, sans redémarrer, et en demande un lui-même pour les noms encore utilisés par un site.",
   "state": {
     "valid": "Valide",
     "expiring": "Expire bientôt",
     "expired": "Expiré",
     "unreadable": "Illisible"
+  },
+  "import": {
+    "action": "Importer un certificat",
+    "title": "Importer un certificat",
+    "description": "Celui que vous avez pour un site ou pour le panneau, émis par l'autorité de votre entreprise ou acheté ailleurs. Rien ne le renouvelle : importez le suivant avant son expiration.",
+    "server": "Il s'installe sur {{server}}. Importez-le sur le serveur où mènent ses noms : c'est lui que les visiteurs atteignent.",
+    "certificate": "Certificat",
+    "certificateHint": "Celui du site et ceux de son autorité, en texte PEM, dans n'importe quel ordre. Vous pouvez choisir plusieurs fichiers à la fois.",
+    "certificateFile": "Choisir les fichiers du certificat",
+    "key": "Clé privée",
+    "keyHint": "Celle avec laquelle le certificat a été demandé, en texte PEM, sans mot de passe. Gardée chiffrée, et jamais réaffichée.",
+    "keyFile": "Choisir le fichier de la clé",
+    "required": "Collez le texte ici, ou choisissez son fichier.",
+    "tooLong": "Trop volumineux : {{limit}} au plus.",
+    "fileUnreadable": "Ce fichier ne peut pas être lu.",
+    "check": "Vérifier",
+    "checkFirst": "Vérifiez-le d'abord : vous verrez ce qu'il contient et ce que l'import change.",
+    "submit": "Importer",
+    "found": "Ce qui a été lu",
+    "names": "Noms",
+    "issuer": "Émis par",
+    "starts": "Valide à partir du",
+    "ends": "Valide jusqu'au",
+    "warnings": {
+      "intermediate_missing": {
+        "title": "Il manque le certificat intermédiaire",
+        "hint": "Les navigateurs refuseront le site, même s'il semble correct sur certains postes. Ajoutez le certificat de l'autorité qui a signé celui-ci, sauf si celle de votre entreprise signe sans intermédiaire."
+      },
+      "expires_soon": {
+        "title": "Il expire dans moins de 30 jours",
+        "hint": "Rien ne le renouvelle. Demandez le suivant dès maintenant, et importez-le à sa place."
+      },
+      "not_yet_valid": {
+        "title": "Il n'est pas encore valide",
+        "hint": "Les navigateurs le refusent jusqu'au {{date}}. Importez-le plutôt à partir de ce moment : d'ici là, ses noms gardent le certificat qu'ils ont."
+      },
+      "self_signed": {
+        "title": "Aucune autorité ne l'a signé",
+        "hint": "Il est auto-signé : les navigateurs mettent en garde contre le site sur chaque appareil où il n'a pas été installé comme fiable."
+      }
+    },
+    "overlaps": {
+      "title": "Un certificat déjà importé couvre une partie de ces noms",
+      "hint": "Celui de {{names}} reste, et le proxy peut continuer à le présenter pour {{common}}. Retirez-le si celui-ci doit prendre le relais."
+    },
+    "replaces": "Remplace celui importé auparavant pour {{names}}, valide jusqu'au {{date}}.",
+    "takesOver": "Prend la place de celui que le proxy avait demandé : {{names}}.",
+    "left": "Le proxy en redemande un pour {{names}} si besoin.",
+    "noRestart": "Le proxy le lit de lui-même, sans redémarrer.",
+    "restart": "Le proxy redémarre après l'import",
+    "restartHint": "Tous les sites de ce serveur sont injoignables quelques secondes.",
+    "done": "Certificat importé",
+    "doneRestarting": "Certificat importé, redémarrage du proxy"
   }
 }

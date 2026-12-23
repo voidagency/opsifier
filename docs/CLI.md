@@ -230,7 +230,7 @@ When a node can't be reached, what runs on it goes on running. Its services stay
 
 Copying a project and the security watch only cover the services of the panel's own server for now. `opsifier duplicate` and `opsifier security` name the ones they leave out.
 
-`opsifier api GET "/projects/shop/move?to=edge"` says what moving a project to another server would do, and what stands in the way. `opsifier api POST /projects/shop/move -d '{"to": "edge", "confirm": "shop"}' --yes` moves it, and answers with an Action to follow with `opsifier action <id>`. See [Move a project to another server](NODES.md#6-move-a-project-to-another-server).
+`opsifier api GET /projects/shop/move -q to=edge` says what moving a project to another server would do, and what stands in the way. `opsifier api POST /projects/shop/move -d '{"to": "edge", "confirm": "shop"}' --yes` moves it, and answers with an Action to follow with `opsifier action <id>`. See [Move a project to another server](NODES.md#6-move-a-project-to-another-server).
 
 Adding a node gives a command to run on the other server. That takes an administrator signed in, and so does updating or removing one: do it in the panel, under **Settings, Nodes**, or from a terminal [as yourself](#sign-in-as-a-person), with `opsifier api POST /nodes --person -d '{"name": "edge"}'`.
 

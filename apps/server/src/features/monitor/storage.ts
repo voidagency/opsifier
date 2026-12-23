@@ -6,6 +6,7 @@ import type { AppDeps } from "../../core/context";
 import { DockerDriverError } from "../../core/docker";
 import { readDockerDisk } from "../server/disk";
 import { rememberOwnedImages } from "../server/docker-admin";
+import { rememberRepositories } from "../server/fetched-images";
 import { listServiceRecords } from "../services/repo";
 import { type HostReader, hostProbeFor } from "./probe";
 
@@ -141,6 +142,7 @@ export class StorageScanner {
       const signal = AbortSignal.timeout(30_000);
       const usage = await deps.docker.diskUsage({ signal });
       rememberOwnedImages(deps, await deps.docker.listImages());
+      rememberRepositories(deps, await deps.docker.listContainers({ size: false }));
       this.dockerUsage = {
         at: now,
         value: {

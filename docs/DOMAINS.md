@@ -2,8 +2,6 @@
 
 Every app on Opsifier gets an HTTPS address as soon as it is created. This guide covers that default address, your own domains and their certificates, paths, wildcards, and domains that lead to servers outside the panel.
 
-> **Early development.** Opsifier is not ready for production yet. Try it on a server whose data you can afford to lose.
-
 ## The address every service gets
 
 A new service is published as `<project>-<service>` under the server's service domain, with HTTPS, sending visitors to port 80 inside its container. The service domain is, by default:
@@ -21,7 +19,7 @@ A new service is published as `<project>-<service>` under the server's service d
    - **HTTPS**: on, the proxy sends plain HTTP to HTTPS and asks for a certificate.
 3. **Wait for the certificate.** The domain answers as soon as it is saved, with no deployment. On the **Domains** page it reads **Waiting for a certificate**, then **Certificate issued** once Let's Encrypt has checked the name over HTTP, which usually takes seconds.
 
-Let's Encrypt writes to the address under **Settings, General, Let's Encrypt** before a certificate expires. The proxy renews certificates by itself.
+The proxy renews certificates by itself, starting a month ahead. Let's Encrypt no longer writes before one expires: [a notification channel](PRODUCTION.md#be-told-when-something-goes-wrong) tells you when a renewal is late.
 
 A service can have several domains. **Make primary** chooses the one **Open this site** opens.
 
@@ -52,6 +50,8 @@ CF_DNS_API_TOKEN=<a token allowed to edit the zone's DNS>
 Restart the proxy from the same menu, then give the resolver's name, here `cloudflare`, as the domain's **Certificate resolver**, on its **SSL** tab. Each DNS provider has its own variables: see [Traefik's list of providers](https://doc.traefik.io/traefik/https/acme/#providers). Keeping the same storage file as the default resolver lets **Settings, Certificates** list what it holds. Variables that would change how the panel runs the proxy, its providers, entry points and API, are refused.
 
 A wildcard with HTTPS reads **Wildcard HTTPS not verified** until the proxy really holds its certificate.
+
+With a wildcard certificate [of your own](#use-your-own-certificate), no such resolver is needed: import it, and give `letsencrypt` as the **Certificate resolver**.
 
 ## Middlewares
 
@@ -90,9 +90,53 @@ The **Domains** page lists every hostname the server answers for, with the state
 
 ## Certificates
 
-**Settings, Certificates** lists what the proxy holds: each certificate's domain and other names, its resolver, its issuer and the time left. **Remove** makes the proxy forget one and restart; a new one is asked for the next time it is needed.
+**Settings, Certificates** lists what the proxy holds: each certificate's domain and other names, its resolver, its issuer and the time left. **Remove** makes the proxy forget one and restart; a new one is asked for the next time it is needed. One you imported is marked **Imported**, and goes without a restart.
 
 Certificates from a public authority are written to public Certificate Transparency logs, so a hostname on the server can be found even before anyone links to it.
+
+## Use your own certificate
+
+An administrator can import a certificate from elsewhere, for a site or for the panel itself: one your company's authority issued, or one you bought. A server that Let's Encrypt can't reach, as on a private network, needs one to serve its sites over HTTPS without a warning.
+
+1. **Take the right files**, as PEM text:
+   - the site's certificate, with the intermediate ones that lead to its authority. Authorities call the whole a full chain, or give the intermediate ones apart, as a chain or a bundle. The order doesn't matter, and the root isn't needed;
+   - the private key the certificate was requested with, without a password: RSA from 2048 bits, or EC on the P-256 or P-384 curve.
+2. **Check them.** Under **Settings, Certificates**, choose **Import a certificate**, paste both texts or choose their files, then **Check**. It shows the names, the issuer and the dates that were read, what browsers may object to, and what importing the certificate changes. Nothing has changed yet.
+3. **Import it.** The proxy serves it for every name it has, as soon as it has read it. Your domains stay as they are, and nothing is deployed again. The proxy asks Let's Encrypt for nothing for these names.
+
+Only the alternative names (SAN) count, as in browsers: a certificate that has a common name and nothing else is refused. `*.shop.example` is good for `www.shop.example`, but not for `shop.example`, nor for `a.www.shop.example`.
+
+When the proxy already has a certificate of its own for one of these names, it has to forget it, which takes a restart: every site of the server is unreachable for a few seconds. The check says so beforehand.
+
+The key is kept encrypted, and in one file that only the server's `root` can read, which is where the proxy takes it. The panel never shows it again: keep your own copy.
+
+### Convert the files
+
+| What you have                                 | What to run                                                                                               |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| A `.pfx` or `.p12` file, for its certificates | `openssl pkcs12 -in site.pfx -nokeys -out certificate.pem`                                                |
+| The same file, for its key                    | `openssl pkcs12 -in site.pfx -nocerts -nodes -out key.pem`                                                |
+| A `.p7b` file                                 | `openssl pkcs7 -print_certs -in site.p7b -out certificate.pem`, with `-inform der` if the file isn't text |
+| A `.cer` or `.der` file that isn't text       | `openssl x509 -inform der -in site.cer -out certificate.pem`                                              |
+| A key with a password                         | `openssl pkey -in key.pem -out key-plain.pem`                                                             |
+
+A recent OpenSSL refuses some older `.pfx` files, with `unsupported` in its message: add `-legacy` after `pkcs12`.
+
+### Renew it
+
+Nothing renews a certificate you imported. It reads **Expiring soon** from 30 days before its end. Import the next one in the same way: it replaces the earlier one when it has all of its names.
+
+Once it has ended, the proxy goes on serving it and browsers refuse the site, until you import the next one or remove it. **Remove** hands its names back to Let's Encrypt.
+
+### On a private network
+
+A certificate from your company's own authority is only trusted on the devices where that authority is installed. On the others, browsers warn about the site. The panel's own [site checks](CLI.md#site-checks) trust public authorities only, so they fail on such a site.
+
+### With several servers
+
+Each server's proxy has its own certificates. Import one on the server its names lead to, chosen in the page's **Server** list. When the name of a [node's](NODES.md) site leads to the panel's server, that server's proxy answers visitors: import the certificate there.
+
+Moving a project to another server doesn't move its certificates. Import them on that server before its names lead there.
 
 ## Protected servers
 

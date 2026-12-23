@@ -137,6 +137,20 @@ describe("the base configuration", () => {
     ]);
   });
 
+  it("asks for a certificate for each of the panel's names, so that one of them can be brought", () => {
+    const config = parse(
+      renderBaseConfig({
+        panelHosts: ["panel.example.com", "panel.203.0.113.10.sslip.io"],
+        wildcardCertificateHosts: ["panel.abc.opsifier.dev"],
+      }),
+    );
+
+    expect(config.http.routers["opsifier-panel"].tls).toEqual({
+      certResolver: "letsencrypt",
+      domains: [{ main: "panel.example.com" }, { main: "panel.203.0.113.10.sslip.io" }],
+    });
+  });
+
   it.each([
     "evil`) || Host(`x",
     "a b.com",

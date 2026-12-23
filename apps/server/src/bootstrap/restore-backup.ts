@@ -7,13 +7,16 @@ import {
   pendingRestoreFile,
   restoreDirectory,
   restoreDumpsDirectory,
+  restoreStackVolumesDirectory,
+  restoreStackVolumesFile,
 } from "../features/server-backup/pending";
 import { PANEL_SWARM_SERVICE } from "./specs";
 
 /**
  * Puts a server backup back on this server, before setup starts the panel on it: the panel's state,
  * its key and every volume's files go where they were, and each database's export waits in
- * `restore/dumps` for the panel, which imports them and redeploys what was running once it starts.
+ * `restore/dumps` for the panel, which imports them and redeploys what was running once it starts. So do
+ * the files of a Compose stack's volumes, in `restore/volumes`, which only Docker can make again.
  */
 
 export class RestoreError extends Error {}
@@ -199,7 +202,11 @@ export async function runRestoreBackup(
   await mkdir(work, { recursive: true, mode: 0o700 });
   await rm(files, { recursive: true, force: true });
   deps.log("Downloading and decrypting it. This takes as long as the backup is big.");
-  await restic(["restore", snapshot.id, "--target", files], { timeoutMs: RESTORE_TIMEOUT_MS, echo: true });
+  // SELinux's labels are of the server they were set on: this one has its own, or refuses to be given any.
+  await restic(["restore", snapshot.id, "--target", files, "--exclude-xattr", "security.selinux"], {
+    timeoutMs: RESTORE_TIMEOUT_MS,
+    echo: true,
+  });
 
   const root = join(files, source);
   const state = join(root, STAGING, "state");
@@ -251,6 +258,8 @@ export async function runRestoreBackup(
     [join(dataDir, "projects"), "projects"],
     [join(dataDir, "actions"), "actions"],
     [restoreDumpsDirectory(dataDir), "dumps"],
+    [restoreStackVolumesDirectory(dataDir), "volumes"],
+    [restoreStackVolumesFile(dataDir), "stack-volumes.json"],
   ] as const) {
     if (await moveAside(path, name)) {
       moved.push(name);
@@ -274,6 +283,15 @@ export async function runRestoreBackup(
     await rename(dumps, restoreDumpsDirectory(dataDir));
   } else {
     await mkdir(restoreDumpsDirectory(dataDir), { recursive: true, mode: 0o700 });
+  }
+  // A backup made before stacks' volumes were in it, or on a server without any, has neither.
+  for (const [from, to] of [
+    [join(root, STAGING, "volumes"), restoreStackVolumesDirectory(dataDir)],
+    [join(state, "stack-volumes.json"), restoreStackVolumesFile(dataDir)],
+  ] as const) {
+    if (await exists(from)) {
+      await rename(from, to);
+    }
   }
   const pending: PendingRestore = {
     snapshotId: snapshot.id,

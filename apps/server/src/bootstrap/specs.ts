@@ -155,6 +155,11 @@ export interface NodeLink {
 const LINK_SOCKET_ENV = "OPSIFIER_LINK_SOCKET";
 const NODE_ID_ENV = "OPSIFIER_NODE_ID";
 
+export interface PanelConfinement {
+  /** Docker confines its containers with SELinux. The panel writes every service's files and drives Docker. */
+  selinux?: boolean;
+}
+
 export interface PanelEnvironment {
   /** The overlay network's ranges, which is the only place Traefik's requests can come from. */
   trustedProxies: readonly string[];
@@ -178,12 +183,20 @@ export function panelEnv(environment: PanelEnvironment): Record<string, string> 
 
 const bind = (path: string) => ({ Type: "bind" as const, Source: path, Target: path });
 
+/** Takes a container out of SELinux's confinement, as `--security-opt label=disable` does. */
+const UNCONFINED = { SELinuxContext: { Disable: true } };
+
+/** Without a limit, one message repeated for months is enough to fill the server's disk. */
+const PANEL_LOGS = { Name: "json-file", Options: { "max-file": "3", "max-size": "10m" } };
+
 /**
  * The panel itself. Its image already says everything else about how to run it. On a node the same image
  * is only an engine: it publishes no port and answers through a socket, in a folder the server's own SSH
  * gives access to.
  */
-export function panelServiceSpec(input: ServiceInputs & PanelEnvironment): SwarmServiceSpec {
+export function panelServiceSpec(
+  input: ServiceInputs & PanelEnvironment & PanelConfinement,
+): SwarmServiceSpec {
   return {
     Name: PANEL_SWARM_SERVICE,
     Labels: MANAGED_LABELS,
@@ -197,10 +210,12 @@ export function panelServiceSpec(input: ServiceInputs & PanelEnvironment): Swarm
           ...(input.link == null ? [] : [bind(dirname(input.link.socket))]),
         ],
         StopGracePeriod: 20 * SECOND,
+        ...(input.selinux === true ? { Privileges: UNCONFINED } : {}),
       },
       Placement: MANAGER_ONLY,
       RestartPolicy: ALWAYS_RESTART,
       Networks: [{ Target: input.networkId }],
+      LogDriver: PANEL_LOGS,
     },
     Mode: { Replicated: { Replicas: 1 } },
     UpdateConfig: PANEL_UPDATE_CONFIG,
@@ -280,6 +295,19 @@ function withMounts(container: Container, wanted: NonNullable<Container["Mounts"
   return { ...container, Mounts: mounts };
 }
 
+interface Privileges {
+  SELinuxContext?: { Disable?: boolean } | null;
+}
+
+/** Docker adds fields of its own to what it reports back, so only the one setup sets is looked at. */
+function withPrivileges(container: Container, wanted: Container): Container {
+  const current = container.Privileges as Privileges | undefined;
+  return (wanted.Privileges as Privileges | undefined)?.SELinuxContext?.Disable !== true ||
+    current?.SELinuxContext?.Disable === true
+    ? container
+    : { ...container, Privileges: { ...current, ...UNCONFINED } };
+}
+
 function withPorts(existing: EndpointPorts, wanted: EndpointPorts): EndpointPorts {
   const ports = [...existing];
   for (const port of wanted) {
@@ -321,6 +349,7 @@ export function converge(
     container = withEnv(container, env);
   }
   container = withMounts(container, desired.TaskTemplate.ContainerSpec.Mounts ?? []);
+  container = withPrivileges(container, desired.TaskTemplate.ContainerSpec);
 
   const networks = [...(current.TaskTemplate.Networks ?? [])];
   if (!networks.some((network) => network.Target === networkId || network.Target === networkName)) {
@@ -339,6 +368,8 @@ export function converge(
     ...current,
     Labels: { ...current.Labels, ...MANAGED_LABELS },
     TaskTemplate: { ...current.TaskTemplate, ContainerSpec: container, Networks: networks },
+    // Stopped by hand, to put a backup back for one: what setup is asked for is a panel that runs.
+    Mode: current.Mode?.Replicated?.Replicas === 0 ? desired.Mode : current.Mode,
     UpdateConfig: update,
     RollbackConfig: rollback,
     // Docker leaves out an empty list, which a node's engine has.

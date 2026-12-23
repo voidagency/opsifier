@@ -680,12 +680,14 @@ describe("the generated override", () => {
       },
       "shop_stack",
     );
-    expect(children).toEqual([
-      { name: "web", declaresNetworks: false, networkMode: null, pullAlways: false, builds: true },
-      { name: "worker", declaresNetworks: false, networkMode: null, pullAlways: false, builds: false },
-      { name: "cache", declaresNetworks: true, networkMode: null, pullAlways: true, builds: false },
-      { name: "included", declaresNetworks: true, networkMode: "none", pullAlways: true, builds: false },
-    ]);
+    expect(children).toEqual(
+      [
+        { name: "web", declaresNetworks: false, networkMode: null, pullAlways: false, builds: true },
+        { name: "worker", declaresNetworks: false, networkMode: null, pullAlways: false, builds: false },
+        { name: "cache", declaresNetworks: true, networkMode: null, pullAlways: true, builds: false },
+        { name: "included", declaresNetworks: true, networkMode: "none", pullAlways: true, builds: false },
+      ].map((child) => ({ ...child, limitLog: true })),
+    );
     const { services } = parse(
       renderComposeOverride({ project: "shop", service: "stack", qualified: "shop_stack", children }),
     ) as { services: Record<string, { pull_policy?: string; networks?: Record<string, unknown> }> };
@@ -694,6 +696,26 @@ describe("the generated override", () => {
     ).toEqual({ web: undefined, worker: undefined, cache: "always", included: "always" });
     expect(Object.keys(services.worker?.networks ?? {})).toContain("default");
     expect(Object.keys(services.cache?.networks ?? {})).not.toContain("default");
+  });
+
+  it("limits the log of a child whose file says nothing of it, and leaves the others as they are", () => {
+    const children = resolvedOverrideChildren(
+      {
+        services: {
+          web: { image: "nginx:1.27", networks: { default: null } },
+          kept: { image: "nginx:1.27", networks: { default: null }, logging: { driver: "journald" } },
+        },
+      },
+      "shop_stack",
+    );
+    const { services } = parse(
+      renderComposeOverride({ project: "shop", service: "stack", qualified: "shop_stack", children }),
+    ) as { services: Record<string, { logging?: unknown }> };
+    expect(services.web?.logging).toEqual({
+      driver: "json-file",
+      options: { "max-file": "3", "max-size": "10m" },
+    });
+    expect(services.kept?.logging).toBeUndefined();
   });
 
   it("gives every build the pinned frontend and its project's caches, and nothing else a build", () => {

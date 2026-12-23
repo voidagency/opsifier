@@ -41,7 +41,7 @@ afterEach(async () => {
 });
 
 describe("listComposeContainers", () => {
-  it("reports the host paths a container binds, whether it may write there, and not its volumes", async () => {
+  it("reports the host paths a container binds, whether it may write there, and its volumes apart", async () => {
     respond = (_request, response) =>
       json(response, 200, [
         {
@@ -81,6 +81,7 @@ describe("listComposeContainers", () => {
     expect(container?.binds).toEqual([
       { source: "/var/lib/opsifier/projects/shop/stack/code/data", rw: true },
     ]);
+    expect(container?.volumes).toEqual([{ name: "shop_stack_db", target: "/db" }]);
     expect(requests[0]).toMatch(/^GET \/containers\/json\?all=true&filters=/);
   });
 });
@@ -252,6 +253,31 @@ describe("listTasks", () => {
     expect(tasks).toHaveLength(1);
     expect(tasks[0]).toMatchObject({ id: "t1", serviceName: "shop_web", state: "running" });
   });
+
+  it("dates a task from when it came to its state, and not from when Docker last wrote it down", async () => {
+    respond = (request, response) => {
+      if (request.url?.startsWith("/tasks")) {
+        json(response, 200, [
+          {
+            ID: "t1",
+            ServiceID: "s1",
+            DesiredState: "shutdown",
+            CreatedAt: "2026-01-01T09:59:00Z",
+            // Swarm came back two hours after this task had failed, and wrote every task again.
+            UpdatedAt: "2026-01-01T12:00:00Z",
+            Spec: { ContainerSpec: { Image: "nginx" } },
+            Status: { Timestamp: "2026-01-01T10:00:00Z", State: "failed", Err: "task: non-zero exit (3)" },
+          },
+        ]);
+      } else {
+        json(response, 200, [{ ID: "s1", Spec: { Name: "shop_web" } }]);
+      }
+    };
+
+    const [task] = await driver.listTasks({ service: "shop_web" });
+
+    expect(task).toMatchObject({ state: "failed", updatedAt: "2026-01-01T10:00:00Z" });
+  });
 });
 
 describe("taskAccess", () => {
@@ -378,18 +404,168 @@ describe("execAttach", () => {
   });
 });
 
-describe("the proxy's plain container", () => {
-  /** Reads a request's JSON body, for the calls that send one. */
-  function bodyOf(request: IncomingMessage): Promise<Record<string, unknown>> {
-    return new Promise((resolve) => {
-      let text = "";
-      request.on("data", (chunk) => {
-        text += String(chunk);
-      });
-      request.on("end", () => resolve(text === "" ? {} : (JSON.parse(text) as Record<string, unknown>)));
+/** Reads a request's JSON body, for the calls that send one. */
+function bodyOf(request: IncomingMessage): Promise<Record<string, unknown>> {
+  return new Promise((resolve) => {
+    let text = "";
+    request.on("data", (chunk) => {
+      text += String(chunk);
     });
+    request.on("end", () => resolve(text === "" ? {} : (JSON.parse(text) as Record<string, unknown>)));
+  });
+}
+
+describe("engineInfo", () => {
+  const engine = async (info: Record<string, unknown>) => {
+    respond = (request, response) =>
+      json(response, 200, request.url === "/info" ? info : { Version: "29.1.0", ApiVersion: "1.52" });
+    return driver.engineInfo();
+  };
+
+  it("tells whether Docker keeps containers through its restarts, and confines them with SELinux", async () => {
+    expect(
+      await engine({
+        LiveRestoreEnabled: true,
+        SecurityOptions: ["name=seccomp,profile=builtin", "name=selinux", "name=cgroupns"],
+      }),
+    ).toMatchObject({ liveRestore: true, selinux: true });
+  });
+
+  it("takes neither for granted when Docker says nothing of them", async () => {
+    expect(
+      await engine({ SecurityOptions: ["name=apparmor", "name=seccomp,profile=builtin"] }),
+    ).toMatchObject({
+      liveRestore: false,
+      selinux: false,
+    });
+    expect(await engine({ SecurityOptions: null })).toMatchObject({ liveRestore: false, selinux: false });
+  });
+});
+
+describe("where an image came from", () => {
+  /** What Docker says of the image, and of its image store. */
+  const answers = (image: Record<string, unknown>, store: string) => {
+    respond = (request, response) =>
+      json(
+        response,
+        200,
+        request.url?.startsWith("/images/")
+          ? { Id: "sha256:1", ...image }
+          : { DriverStatus: [["driver-type", store]] },
+      );
+  };
+  const digests = { RepoDigests: ["example/site@sha256:1", "registry.example.com:5000/site@sha256:1"] };
+
+  it("is what Docker says it fetched it from, and nowhere for one it built", async () => {
+    answers({ ...digests, Identity: { Pull: [{ Repository: "docker.io/example/site" }] } }, "");
+    expect(await driver.imageOrigins("sha256:1")).toEqual(["docker.io/example/site"]);
+    answers({ ...digests, Identity: { Build: [{ Ref: "abc" }] } }, "");
+    expect(await driver.imageOrigins("sha256:1")).toEqual([]);
+  });
+
+  it("is told by its digests on a Docker that doesn't say, where only a registry gives one", async () => {
+    answers(digests, "overlay2");
+    expect(await driver.imageOrigins("sha256:1")).toEqual(["example/site", "registry.example.com:5000/site"]);
+  });
+
+  it("is unknown when that Docker makes digests up for what it builds", async () => {
+    answers(digests, "io.containerd.snapshotter.v1");
+    expect(await driver.imageOrigins("sha256:1")).toEqual([]);
+  });
+});
+
+describe("a helper container", () => {
+  it("runs its command instead of the program its image starts, out of SELinux's confinement", async () => {
+    let sent: Record<string, unknown> = {};
+    respond = (request, response) => {
+      void bodyOf(request).then((body) => {
+        if (request.url?.startsWith("/containers/create")) {
+          sent = body;
+          json(response, 201, { Id: "c0ffee", Warnings: [] });
+        } else {
+          json(response, 500, { message: "stop here" });
+        }
+      });
+    };
+
+    await driver
+      .runHelper({ image: "opsifier:1", command: ["df", "-k", "/host"], binds: ["/:/host:ro"] })
+      .catch(() => undefined);
+
+    // The panel's own image starts the panel, which would take these for its own arguments.
+    expect(sent).toMatchObject({
+      Image: "opsifier:1",
+      Entrypoint: ["df", "-k", "/host"],
+      Cmd: [],
+      HostConfig: { Binds: ["/:/host:ro"], SecurityOpt: ["label=disable"], Privileged: false },
+    });
+  });
+
+  /** One that runs until Docker is told to stop or remove it, and what Docker was told from then on. */
+  async function toldToStop(options: { stopGraceSeconds?: number }): Promise<string[]> {
+    const controller = new AbortController();
+    let end = () => {};
+    respond = (request, response) => {
+      if (request.url?.startsWith("/containers/create")) {
+        json(response, 201, { Id: "c0ffee", Warnings: [] });
+      } else if (request.url === "/containers/c0ffee/wait") {
+        end = () => {
+          end = () => {};
+          json(response, 200, { StatusCode: 130 });
+        };
+        requests.length = 0;
+        controller.abort(new Error("The panel is shutting down."));
+      } else {
+        response.statusCode = 204;
+        response.end();
+        if (request.method === "DELETE" || request.url?.includes("/stop")) {
+          end();
+        }
+      }
+    };
+    const run = driver.runHelper({
+      image: "opsifier:1",
+      command: ["restic", "backup"],
+      signal: controller.signal,
+      ...options,
+    });
+    await expect(run).rejects.toThrow("The panel is shutting down.");
+    return requests.slice();
   }
 
+  it("is asked to end before it is removed, when it has something to put away", async () => {
+    expect(await toldToStop({ stopGraceSeconds: 5 })).toEqual([
+      "POST /containers/c0ffee/stop?t=5",
+      "DELETE /containers/c0ffee?force=true",
+    ]);
+  });
+
+  it("is removed at once otherwise", async () => {
+    expect((await toldToStop({}))[0]).toBe("DELETE /containers/c0ffee?force=true");
+  });
+
+  it("never runs on when it is told to stop while it is only being made", async () => {
+    const controller = new AbortController();
+    respond = (request, response) => {
+      if (request.url?.startsWith("/containers/create")) {
+        controller.abort(new Error("The panel is shutting down."));
+        json(response, 201, { Id: "c0ffee", Warnings: [] });
+      } else {
+        response.statusCode = 204;
+        response.end();
+      }
+    };
+
+    await expect(
+      driver.runHelper({ image: "opsifier:1", command: ["sleep", "1d"], signal: controller.signal }),
+    ).rejects.toThrow("The panel is shutting down.");
+
+    expect(requests.at(-1)).toBe("DELETE /containers/c0ffee?force=true");
+    expect(requests).not.toContain("POST /containers/c0ffee/wait");
+  });
+});
+
+describe("the proxy's plain container", () => {
   it("is created on the default bridge with its ports and folder, then joins its networks", async () => {
     let sent: Record<string, unknown> = {};
     respond = (request, response) => {
@@ -431,9 +607,12 @@ describe("the proxy's plain container", () => {
         PortBindings: { "80/tcp": [{ HostPort: "80" }], "443/tcp": [{ HostPort: "443" }] },
         RestartPolicy: { Name: "unless-stopped" },
         Mounts: [{ Type: "bind", Source: "/var/lib/opsifier/traefik", Target: "/var/lib/opsifier/traefik" }],
+        // Its log has an end, and SELinux keeps confining it: it is what visitors reach.
+        LogConfig: { Type: "json-file", Config: { "max-size": "50m", "max-file": "5" } },
       },
     });
     expect((sent.HostConfig as Record<string, unknown>).NetworkMode).toBeUndefined();
+    expect((sent.HostConfig as Record<string, unknown>).SecurityOpt).toBeUndefined();
   });
 
   it("removes what it created when a network can't be joined", async () => {
@@ -493,6 +672,7 @@ describe("the proxy's plain container", () => {
       exitCode: null,
       startedAt: "2026-11-16T20:00:00Z",
       restartCount: 2,
+      logsBounded: false,
       env: ["A=1"],
       labels: { "opsifier.managed": "true" },
       binds: [{ source: "/data/traefik", target: "/data/traefik" }],
@@ -518,6 +698,20 @@ describe("the proxy's plain container", () => {
       startedAt: null,
       exitCode: null,
     });
+  });
+
+  it("knows a log that nothing stops from growing, as earlier versions left the proxy's", async () => {
+    const bounded = async (LogConfig: unknown) => {
+      respond = (_request, response) =>
+        json(response, 200, { Id: "c1", Name: "/x", HostConfig: { LogConfig } });
+      return (await driver.inspectPlainContainer("x"))?.logsBounded;
+    };
+
+    expect(await bounded({ Type: "json-file", Config: {} })).toBe(false);
+    expect(await bounded(undefined)).toBe(false);
+    expect(await bounded({ Type: "json-file", Config: { "max-size": "50m" } })).toBe(true);
+    // Docker's other drivers either rotate by themselves or keep nothing on the server.
+    expect(await bounded({ Type: "local", Config: {} })).toBe(true);
   });
 
   it("takes starting one already running, and stopping one already stopped or gone, as done", async () => {

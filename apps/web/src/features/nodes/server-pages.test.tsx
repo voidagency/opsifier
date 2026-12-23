@@ -128,6 +128,7 @@ describe("the domains of several servers", () => {
     expect(within(row).getByTitle("On edge")).toBeTruthy();
     expect(list.getByText("203.0.113.7")).toBeTruthy();
     expect(list.getByText("203.0.113.10")).toBeTruthy();
+    expect(list.getByText(/^A name that leads to the panel's server works for all of them/)).toBeTruthy();
   });
 
   it("changes a custom domain where it is", async () => {
@@ -159,6 +160,7 @@ describe("the domains of several servers", () => {
 
     expect(await screen.findByText("https://blog.example.com/")).toBeTruthy();
     expect(screen.queryByText("https://shop.example.com/")).toBeNull();
-    expect(screen.getByText(/203\.0\.113\.7/)).toBeTruthy();
+    const advice = screen.getByText(/203\.0\.113\.7/).textContent;
+    expect(advice).toContain("203.0.113.10 works as well: the panel's server passes visitors on.");
   });
 });

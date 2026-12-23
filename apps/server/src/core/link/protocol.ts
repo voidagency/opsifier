@@ -179,6 +179,56 @@ export const MAX_LINK_SERVICES = 1000;
 /** GET /api/v1/link/services */
 export const linkServices = z.object({ services: z.array(linkService).max(MAX_LINK_SERVICES) });
 
+/** How many of each a panel takes in from one node. */
+const MAX_LINK_CERTIFICATES = 200;
+const MAX_LINK_DISKS = 8;
+const MAX_LINK_LATE_BACKUPS = 200;
+const replicas = z.number().int().min(0);
+
+/**
+ * GET /api/v1/link/health: what needs somebody on the node at this moment, by its own reading. Whether it
+ * has lasted long enough to tell anyone is up to the panel, which has the channels.
+ */
+export const linkHealth = z.object({
+  /**
+   * The services that aren't simply running. `down`: fewer containers than asked for. `restarting`: up at
+   * this moment, and it keeps stopping. `busy`: an Action has it in hand. `off`: nobody asks it to run.
+   * Null when Docker did not answer.
+   */
+  services: z
+    .array(
+      z.object({
+        projectName: linkName,
+        name: linkName,
+        state: z.enum(["down", "restarting", "busy", "off"]),
+        running: replicas,
+        desired: replicas,
+        /** What Docker says of a container that does not run. */
+        said: text(300).nullable(),
+        /** How long ago one last stopped, in milliseconds. Only when it keeps stopping, and that is known. */
+        stoppedAgoMs: z.number().int().min(0).optional(),
+      }),
+    )
+    .max(MAX_LINK_SERVICES)
+    .nullable(),
+  /** Whether the proxy runs: none of its sites answers without. Null when Docker did not answer. */
+  proxy: z.boolean().nullable(),
+  /** Those its sites use and nothing better covers, when they are close to their end. */
+  certificates: z
+    .array(z.object({ id: linkId, domain: text(255), notAfter: z.iso.datetime(), imported: z.boolean() }))
+    .transform((certificates) => certificates.slice(0, MAX_LINK_CERTIFICATES)),
+  disks: z
+    .array(z.object({ path: text(255), usedBytes: z.number(), totalBytes: z.number() }))
+    .transform((disks) => disks.slice(0, MAX_LINK_DISKS)),
+  /** Scheduled backups that should have run long ago, and that something stands in the way of. */
+  lateBackups: z
+    .array(z.object({ projectName: linkName, name: linkName, due: z.iso.datetime() }))
+    .transform((backups) => backups.slice(0, MAX_LINK_LATE_BACKUPS)),
+  /** When the backup of the whole server should have started, long ago, if it has not. */
+  lateServerBackup: z.iso.datetime().nullable(),
+});
+export type LinkHealth = z.infer<typeof linkHealth>;
+
 /**
  * POST /api/v1/link/expire: one step in removing what the node holds of a project whose date has come.
  * The panel asks again until there is nothing left.

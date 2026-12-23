@@ -87,8 +87,8 @@ const HINTS: Record<string, Record<Locale, string>> = {
     fr: "Autre chose que le panneau a répondu. Vérifiez qu'OPSIFIER_URL est bien l'adresse du panneau.",
   },
   invalid_path: {
-    en: "Give a path under /api/v1, with every placeholder replaced by its value.",
-    fr: "Indiquez un chemin sous /api/v1, en remplaçant chaque paramètre par sa valeur.",
+    en: "Give a path under /api/v1, with every placeholder replaced by its value. Query parameters are given apart: on the command line, -q name=value.",
+    fr: "Indiquez un chemin sous /api/v1, en remplaçant chaque paramètre par sa valeur. Les paramètres de requête se donnent à part : en ligne de commande, -q nom=valeur.",
   },
 };
 

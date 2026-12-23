@@ -15,7 +15,7 @@ export interface ImageIdentity {
 }
 
 /** What a digest in `RepoDigests` is listed under: Docker Hub's short form, no tag, no digest. */
-function repositoryOf(reference: string): string {
+export function repositoryOf(reference: string): string {
   const name = reference.split("@", 1)[0] as string;
   const colon = name.lastIndexOf(":");
   const repository = colon > name.lastIndexOf("/") ? name.slice(0, colon) : name;

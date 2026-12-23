@@ -53,6 +53,8 @@ function restoreInto(target: string): void {
     JSON.stringify({ image: "ghcr.io/example/opsifier:0.6.0", version: "0.9.1" }),
   );
   write("server-backup/staging/dumps/shop/db.instance.sql", "CREATE DATABASE app;\n");
+  write("server-backup/staging/state/stack-volumes.json", JSON.stringify({ volumes: [] }));
+  write("server-backup/staging/volumes/shop_stack_data/kept.txt", "kept");
   write("traefik/acme.json", "{}");
   write("projects/shop/web/volumes/uploads/photo.jpg", "jpeg");
   write("actions/a1.log", "Deploy shop/web");
@@ -132,11 +134,20 @@ describe("putting a server backup back", () => {
       hostname: "old-server",
     });
     // What restic unpacked is gone once everything is in place.
-    expect(readdirSync(join(dataDir, "restore")).sort()).toEqual(["dumps", "pending.json"]);
+    expect(readdirSync(join(dataDir, "restore")).sort()).toEqual([
+      "dumps",
+      "pending.json",
+      "stack-volumes.json",
+      "volumes",
+    ]);
+    // A stack's volumes are Docker's to make again: their files wait for the panel.
+    expect(read("restore/volumes/shop_stack_data/kept.txt")).toBe("kept");
     expect(existsSync(join(dataDir, "setup-state.json"))).toBe(false);
 
     const restore = restic.find((request) => request.args[0] === "restore");
     expect(restore?.args.slice(0, 2)).toEqual(["restore", NEWEST]);
+    // Where labels of SELinux can't be set, restic counts each as a failure, and a server that has it sets its own.
+    expect(restore?.args.slice(-2)).toEqual(["--exclude-xattr", "security.selinux"]);
     expect(restore?.env).toMatchObject({
       RESTIC_REPOSITORY: ENV.RESTIC_REPOSITORY,
       RESTIC_PASSWORD: ENV.RESTIC_PASSWORD,

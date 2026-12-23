@@ -300,6 +300,19 @@ export function listActiveServiceActions(db: DbHandle, node: string | null = nul
     .all();
 }
 
+/** Whether an Action of one of these types waits or runs on this server. */
+export function isAnyActive(db: DbHandle, types: readonly string[]): boolean {
+  const active = db
+    .select({ id: actions.id })
+    .from(actions)
+    .where(
+      and(inArray(actions.status, ACTIVE_STATUSES), inArray(actions.type, [...types]), isNull(actions.node)),
+    )
+    .limit(1)
+    .get();
+  return active !== undefined;
+}
+
 export type DeploymentRow = Pick<typeof actions.$inferSelect, "id" | "status" | "createdAt">;
 
 /**

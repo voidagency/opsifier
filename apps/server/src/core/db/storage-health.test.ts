@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -12,19 +12,26 @@ import {
   openDatabase,
   StorageHealth,
 } from "./index";
+import { giveUpReserveToStart, makeReserve, RESERVE_BYTES } from "./storage-reserve";
 
-const disk = vi.hoisted(() => ({ full: false }));
+const disk = vi.hoisted(() => ({
+  full: false,
+  freeBytes: null as number | null,
+  room: (): boolean => false,
+}));
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
   return {
     ...actual,
     writeSync: (...args: Parameters<typeof actual.writeSync>) => {
-      if (disk.full) {
+      if (disk.full && !disk.room()) {
         throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
       }
       return actual.writeSync(...args);
     },
+    statfsSync: (path: string) =>
+      disk.freeBytes === null ? actual.statfsSync(path) : { bavail: disk.freeBytes, bsize: 1 },
   };
 });
 
@@ -45,7 +52,7 @@ function fillDatabase() {
 const roomAgain = () => client().pragma("max_page_count = 1073741823");
 
 beforeEach(() => {
-  disk.full = false;
+  Object.assign(disk, { full: false, freeBytes: null, room: () => false });
   directory = mkdtempSync(join(tmpdir(), "opsifier-storage-"));
   database = openDatabase(join(directory, "test.db"));
   storage = new StorageHealth({ client: client(), dataDir: directory, logger });
@@ -287,5 +294,62 @@ describe("finding out it has been fixed", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("the room kept aside for a full disk", () => {
+  const GIB = 1024 ** 3;
+  const reserve = () => join(directory, ".reserve");
+
+  it("is made once, where it is little of what is free", () => {
+    disk.freeBytes = GIB - 1;
+    expect(makeReserve(directory)).toBe(false);
+    disk.freeBytes = GIB;
+    expect(makeReserve(directory)).toBe(true);
+    expect(statSync(reserve())).toMatchObject({ size: RESERVE_BYTES });
+    expect(statSync(reserve()).mode & 0o777).toBe(0o600);
+    expect(makeReserve(directory)).toBe(false);
+  });
+
+  it("leaves nothing behind when the disk fills while it is made", () => {
+    disk.freeBytes = GIB;
+    disk.full = true;
+    expect(makeReserve(directory)).toBe(false);
+    expect(existsSync(reserve())).toBe(false);
+    expect(existsSync(`${reserve()}.partial`)).toBe(false);
+  });
+
+  it("lets a panel write again on a full disk, once", () => {
+    disk.freeBytes = GIB;
+    storage.keepReserve();
+    disk.full = true;
+    disk.room = () => !existsSync(reserve());
+    storage.report(failed("ENOSPC"));
+    expect(storage.check()).toBe(true);
+    expect(existsSync(reserve())).toBe(false);
+
+    disk.room = () => false;
+    storage.report(failed("ENOSPC"));
+    expect(storage.check()).toBe(false);
+    expect(storage.state().reason).toBe("full");
+  });
+
+  it("is not given up for a storage that fails in another way", () => {
+    disk.freeBytes = GIB;
+    storage.keepReserve();
+    storage.report(failed("SQLITE_READONLY"));
+    storage.check();
+    expect(existsSync(reserve())).toBe(true);
+  });
+
+  it("is given up by a panel that starts with nothing left, and by no other", () => {
+    disk.freeBytes = GIB;
+    makeReserve(directory);
+    disk.freeBytes = 100 * 1024 ** 2;
+    expect(giveUpReserveToStart(directory)).toBe(false);
+    disk.freeBytes = 0;
+    expect(giveUpReserveToStart(directory)).toBe(true);
+    expect(existsSync(reserve())).toBe(false);
+    expect(giveUpReserveToStart(directory)).toBe(false);
   });
 });

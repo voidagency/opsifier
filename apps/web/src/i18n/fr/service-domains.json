@@ -64,7 +64,7 @@
     "wildcardHint": "Répond aussi sur chaque sous-domaine direct de ce nom d'hôte. Le nom d'hôte nu a besoin de sa propre entrée.",
     "stripPath": "Retirer le chemin",
     "stripPathHint": "Le service reçoit la requête sans ce chemin : /api/users arrive comme /users.",
-    "wildcardUnverified": "Le HTTPS sur un wildcard n'est pas encore vérifié. Il dépend de votre résolveur à défi DNS, et n'apparaît comme fonctionnel qu'une fois le certificat réellement détenu par le proxy.",
+    "wildcardUnverified": "Le HTTPS sur un wildcard n'est pas encore vérifié. Il dépend de votre résolveur à défi DNS, ou d'un certificat que vous importez, et n'apparaît comme fonctionnel qu'une fois le certificat réellement détenu par le proxy.",
     "maxMiddlewares": "20 middlewares au maximum.",
     "middlewareHint": "Un middleware Traefik appliqué à ce domaine.",
     "protocolHint": "Le protocole parlé par l'application derrière le proxy.",
@@ -77,7 +77,7 @@
     "port": "Saisissez un port entre 1 et 65535.",
     "destinationPath": "Un chemin commence par / et ne contient que des caractères de chemin d'URL.",
     "resolver": "Utilisez des lettres, des chiffres, des tirets et des tirets bas.",
-    "resolverRequired": "Un certificat wildcard demande un résolveur nommé capable de faire des défis DNS.",
+    "resolverRequired": "Un certificat wildcard demande un résolveur nommé capable de faire des défis DNS. Si vous en avez importé un, indiquez letsencrypt.",
     "middlewares": "Chaque middleware a besoin d'un nom, avec des lettres, chiffres, points, tirets et tirets bas, et un @provider facultatif.",
     "upstreamServerName": "Utilisez le nom porté par le certificat du service, en lettres, chiffres, points, tirets et tirets bas.",
     "upstreamCa": "Collez un ou plusieurs certificats au format PEM."

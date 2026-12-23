@@ -23,6 +23,7 @@ import {
   TEST_ORIGIN,
   type TestContext,
 } from "../../../testing/harness";
+import { markRestore } from "../../server-backup/testing";
 import { settleLeftoverRuns } from "./run";
 import { nextRunOf, ScriptScheduler, scriptSchedulerFor } from "./schedule";
 
@@ -505,6 +506,16 @@ describe("scheduled runs", () => {
     context.advance(Date.parse(saved.body.scripts.at(-1)?.nextRunAt as string) - context.deps.now() + 1000);
   }
 
+  it("waits for a server to be brought back from its backup, then runs once", async () => {
+    await due({ name: "every", script: "echo tick", schedule: { cron: "* * * * *", timeZone: "UTC" } });
+    markRestore(context.deps, "running");
+    expect(scheduler().tick()).toBe(0);
+    markRestore(context.deps, "succeeded");
+    expect(scheduler().tick()).toBe(1);
+    const [entry] = await history();
+    await finished(entry?.id as string);
+  });
+
   it("runs on time, says it was the schedule, and moves on to the next one", async () => {
     await due({ name: "every", script: "echo tick", schedule: { cron: "* * * * *", timeZone: "UTC" } });
 
@@ -522,6 +533,31 @@ describe("scheduled runs", () => {
     const list = (await api<ScriptList>(SCRIPTS)).body.scripts[0] as ScriptEntry;
     expect(Date.parse(list.nextRunAt as string)).toBeGreaterThan(context.deps.now());
     expect(list.lastRun?.id).toBe(run.id);
+  });
+
+  it("goes on after a pass that failed, a full disk's for one", async () => {
+    await due({ name: "every", script: "echo tick", schedule: { cron: "* * * * *", timeZone: "UTC" } });
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const clock = new ScriptScheduler(context.deps, { bootGraceMs: 0, tickMs: 1000 });
+    try {
+      const pass = vi.spyOn(clock, "tick").mockImplementationOnce(() => {
+        throw new Error("database or disk is full");
+      });
+      const reads = vi.spyOn(context.deps.db, "select").mockImplementationOnce(() => {
+        throw new Error("disk I/O error");
+      });
+      clock.start();
+      vi.advanceTimersByTime(1000);
+      reads.mockRestore();
+      vi.advanceTimersByTime(1000);
+      expect(pass).toHaveBeenCalledTimes(2);
+      expect(pass.mock.results[1]).toMatchObject({ type: "return", value: 1 });
+    } finally {
+      clock.stop();
+      vi.useRealTimers();
+    }
+    const [entry] = await history();
+    expect((await finished(entry?.id as string)).status).toBe("succeeded");
   });
 
   it("does not run again until its next occurrence", async () => {

@@ -15,8 +15,16 @@ import { enqueueDeploy } from "../services/lifecycle";
 import { inspectOwnedService } from "../services/ownership";
 import { listServiceRecords } from "../services/repo";
 import type { ServiceTarget } from "../services/service";
-import { type PendingRestore, pendingRestore, pendingRestoreFile, restoreDumpsDirectory } from "./pending";
+import {
+  type PendingRestore,
+  pendingRestore,
+  pendingRestoreFile,
+  restoreDumpsDirectory,
+  restoreStackVolumesDirectory,
+  restoreStackVolumesFile,
+} from "./pending";
 import { readServerBackup, writeServerBackup } from "./service";
+import { bringStackVolumesBack } from "./stack-volumes";
 
 const FINISHED = new Set(["succeeded", "failed", "cancelled", "uncertain"]);
 
@@ -148,10 +156,37 @@ async function bringDatabaseBack(
   return problem;
 }
 
-/** Every application that was running, deployed again from its source; one more try for any that fails. */
-async function bringApplicationsBack(deps: AppDeps, ctx: ActionContext): Promise<string[]> {
+/** On a new server everything is still to be pulled or built: all of it at once would bring it to its knees. */
+const DEPLOYED_AT_ONCE = 4;
+
+async function deployAll(
+  deps: AppDeps,
+  targets: readonly ServiceTarget[],
+  ctx: ActionContext,
+): Promise<Array<{ target: ServiceTarget; problem: string | null }>> {
+  const outcomes: Array<{ target: ServiceTarget; problem: string | null }> = [];
+  const waiting = targets.entries();
+  const work = async () => {
+    for (const [index, target] of waiting) {
+      outcomes[index] = { target, problem: await deployAndWait(deps, target, ctx) };
+    }
+  };
+  await Promise.all(Array.from({ length: DEPLOYED_AT_ONCE }, work));
+  return outcomes;
+}
+
+/**
+ * Every application that was running, deployed again from its source, except those whose files are not
+ * there; one more try for any that fails.
+ */
+async function bringApplicationsBack(
+  deps: AppDeps,
+  notReady: ReadonlySet<string>,
+  ctx: ActionContext,
+): Promise<string[]> {
   const targets = listServiceRecords(deps.db)
     .filter((record) => !isDatabaseRecord(record) && record.applied !== null && !record.spec.stopped)
+    .filter((record) => !notReady.has(`${record.projectName}/${record.name}`))
     .map((record) => ({ projectName: record.projectName, serviceName: record.name }));
   ctx.log(`${targets.length} application(s) to deploy`);
   let failing = targets;
@@ -163,9 +198,7 @@ async function bringApplicationsBack(deps: AppDeps, ctx: ActionContext): Promise
     if (attempt === 2) {
       ctx.log(`Deploying again what failed, now that the rest is up: ${failing.length} application(s)`);
     }
-    const outcomes = await Promise.all(
-      failing.map(async (target) => ({ target, problem: await deployAndWait(deps, target, ctx) })),
-    );
+    const outcomes = await deployAll(deps, failing, ctx);
     failing = outcomes.filter((outcome) => outcome.problem !== null).map((outcome) => outcome.target);
     problems = outcomes
       .filter((outcome) => outcome.problem !== null)
@@ -195,15 +228,26 @@ async function runServerRestore(deps: AppDeps, pending: PendingRestore, ctx: Act
     for (const record of listServiceRecords(deps.db).filter(isDatabaseRecord)) {
       ctx.signal.throwIfAborted();
       const target = { projectName: record.projectName, serviceName: record.name };
-      const problem = await bringDatabaseBack(deps, target, dumps, ctx);
+      const problem = await bringDatabaseBack(deps, target, dumps, ctx).catch((error: unknown) => {
+        // One that can't be brought back keeps none of the others from it.
+        ctx.signal.throwIfAborted();
+        return describe(error);
+      });
       if (problem !== null) {
         problems.push(`${target.projectName}/${target.serviceName}: ${problem}`);
         ctx.log(`${target.projectName}/${target.serviceName}: ${problem}`);
       }
     }
 
+    ctx.phase("volumes");
+    const volumes = await bringStackVolumesBack(deps, ctx);
+    for (const problem of volumes.problems) {
+      problems.push(problem);
+      ctx.log(problem);
+    }
+
     ctx.phase("applications");
-    for (const problem of await bringApplicationsBack(deps, ctx)) {
+    for (const problem of await bringApplicationsBack(deps, volumes.notReady, ctx)) {
       problems.push(problem);
       ctx.log(problem);
     }
@@ -223,6 +267,8 @@ async function runServerRestore(deps: AppDeps, pending: PendingRestore, ctx: Act
   conclude(problems.length === 0 ? "succeeded" : "failed");
   if (problems.length === 0) {
     await rm(dumps, { recursive: true, force: true });
+    await rm(restoreStackVolumesDirectory(dataDir), { recursive: true, force: true });
+    await rm(restoreStackVolumesFile(dataDir), { force: true });
     ctx.log("The server is back.");
     return;
   }
@@ -231,8 +277,9 @@ async function runServerRestore(deps: AppDeps, pending: PendingRestore, ctx: Act
 
 /**
  * At boot. After `install.sh --restore`, the panel's state and the volumes are back, and this brings
- * back the rest: each database from its export, then every application that was running. A restore
- * the last process was in the middle of starts over; what it had finished is not done twice.
+ * back the rest: each database from its export, the volumes of Compose stacks, which Docker keeps, then
+ * every application that was running. A restore the last process was in the middle of starts over; what
+ * it had finished is not done twice.
  */
 export function resumeServerRestore(deps: AppDeps): void {
   try {

@@ -1,6 +1,6 @@
 # The public API, one fact per line. Generated: see apps/server/src/api-surface.test.ts.
 # Operation, then its inputs and each field of its answers (`!` means required).
-# documented-changes: 111
+# documented-changes: 113
 GET /api/v1/actions
   200 items![].actorEmail!: null|string
   200 items![].createdAt!: string
@@ -286,6 +286,7 @@ POST /api/v1/auth/two-factor/enable
 GET /api/v1/certificates
   200 certificates![].domain!: string
   200 certificates![].id!: string
+  200 certificates![].imported: boolean
   200 certificates![].issuer!: null|string
   200 certificates![].notAfter!: null|string
   200 certificates![].notBefore!: null|string
@@ -294,6 +295,63 @@ GET /api/v1/certificates
   200 certificates![].state!: enum(expired|expiring|unreadable|valid)
   401
   403
+POST /api/v1/certificates
+  201 certificate!.domain!: string
+  201 certificate!.id!: string
+  201 certificate!.imported: boolean
+  201 certificate!.issuer!: null|string
+  201 certificate!.notAfter!: null|string
+  201 certificate!.notBefore!: null|string
+  201 certificate!.resolver!: string
+  201 certificate!.sans![]: string
+  201 certificate!.state!: enum(expired|expiring|unreadable|valid)
+  201 restart!.actorEmail!: null|string
+  201 restart!.createdAt!: string
+  201 restart!.error!: null|string
+  201 restart!.finishedAt!: null|string
+  201 restart!.hasLog!: boolean
+  201 restart!.id!: string
+  201 restart!.node: null|string
+  201 restart!.origin: enum(api_key|session|system|trigger|webhook)
+  201 restart!.originDetail: null|string
+  201 restart!.phase: null|string
+  201 restart!.projectName!: null|string
+  201 restart!.serviceName!: null|string
+  201 restart!.startedAt!: null|string
+  201 restart!.status!: enum(cancelled|failed|queued|running|succeeded|uncertain)
+  201 restart!.title!: string
+  201 restart!.type!: string
+  400
+  401
+  403
+  body certificate!: string
+  body key!: string
+POST /api/v1/certificates/check
+  200 issuer!: null|string
+  200 names![]: string
+  200 notAfter!: string
+  200 notBefore!: string
+  200 overlaps![].common![]: string
+  200 overlaps![].domain!: string
+  200 overlaps![].id!: string
+  200 overlaps![].notAfter!: null|string
+  200 overlaps![].sans![]: string
+  200 replaces![].domain!: string
+  200 replaces![].id!: string
+  200 replaces![].notAfter!: null|string
+  200 replaces![].sans![]: string
+  200 restartsProxy!: boolean
+  200 takesOver![].domain!: string
+  200 takesOver![].id!: string
+  200 takesOver![].left![]: string
+  200 takesOver![].notAfter!: null|string
+  200 takesOver![].sans![]: string
+  200 warnings![]: enum(expires_soon|intermediate_missing|not_yet_valid|self_signed)
+  400
+  401
+  403
+  body certificate!: string
+  body key!: string
 DELETE /api/v1/certificates/{id}
   202 actorEmail!: null|string
   202 createdAt!: string
@@ -1362,6 +1420,7 @@ GET /api/v1/notifications/channels
   200 channels![].config!: object
   200 channels![].createdAt!: string
   200 channels![].events!.backup!: boolean
+  200 channels![].events!.certificateExpiring: boolean
   200 channels![].events!.deploy!: boolean
   200 channels![].events!.depsCheckFailed: boolean
   200 channels![].events!.diskUsage!.cron!: string
@@ -1372,6 +1431,8 @@ GET /api/v1/notifications/channels
   200 channels![].events!.scanFailed: boolean
   200 channels![].events!.scheduleMissed: boolean
   200 channels![].events!.scriptFailed: boolean
+  200 channels![].events!.serverUnreachable: boolean
+  200 channels![].events!.serviceDown: boolean
   200 channels![].events!.testsFailed: boolean
   200 channels![].events!.updateAvailable!: boolean
   200 channels![].events!.vulnerabilityFixed: boolean
@@ -1390,6 +1451,7 @@ POST /api/v1/notifications/channels
   201 config!: object
   201 createdAt!: string
   201 events!.backup!: boolean
+  201 events!.certificateExpiring: boolean
   201 events!.deploy!: boolean
   201 events!.depsCheckFailed: boolean
   201 events!.diskUsage!.cron!: string
@@ -1400,6 +1462,8 @@ POST /api/v1/notifications/channels
   201 events!.scanFailed: boolean
   201 events!.scheduleMissed: boolean
   201 events!.scriptFailed: boolean
+  201 events!.serverUnreachable: boolean
+  201 events!.serviceDown: boolean
   201 events!.testsFailed: boolean
   201 events!.updateAvailable!: boolean
   201 events!.vulnerabilityFixed: boolean
@@ -1431,6 +1495,7 @@ POST /api/v1/notifications/channels
   body config!.username: string
   body config!.webhookUrl: string
   body events!.backup!: boolean
+  body events!.certificateExpiring: boolean
   body events!.deploy!: boolean
   body events!.depsCheckFailed: boolean
   body events!.diskUsage!.cron!: string
@@ -1441,6 +1506,8 @@ POST /api/v1/notifications/channels
   body events!.scanFailed: boolean
   body events!.scheduleMissed: boolean
   body events!.scriptFailed: boolean
+  body events!.serverUnreachable: boolean
+  body events!.serviceDown: boolean
   body events!.testsFailed: boolean
   body events!.updateAvailable!: boolean
   body events!.vulnerabilityFixed: boolean
@@ -1457,6 +1524,7 @@ PUT /api/v1/notifications/channels/{channel}
   200 config!: object
   200 createdAt!: string
   200 events!.backup!: boolean
+  200 events!.certificateExpiring: boolean
   200 events!.deploy!: boolean
   200 events!.depsCheckFailed: boolean
   200 events!.diskUsage!.cron!: string
@@ -1467,6 +1535,8 @@ PUT /api/v1/notifications/channels/{channel}
   200 events!.scanFailed: boolean
   200 events!.scheduleMissed: boolean
   200 events!.scriptFailed: boolean
+  200 events!.serverUnreachable: boolean
+  200 events!.serviceDown: boolean
   200 events!.testsFailed: boolean
   200 events!.updateAvailable!: boolean
   200 events!.vulnerabilityFixed: boolean
@@ -1499,6 +1569,7 @@ PUT /api/v1/notifications/channels/{channel}
   body config!.username: string
   body config!.webhookUrl: string
   body events!.backup!: boolean
+  body events!.certificateExpiring: boolean
   body events!.deploy!: boolean
   body events!.depsCheckFailed: boolean
   body events!.diskUsage!.cron!: string
@@ -1509,6 +1580,8 @@ PUT /api/v1/notifications/channels/{channel}
   body events!.scanFailed: boolean
   body events!.scheduleMissed: boolean
   body events!.scriptFailed: boolean
+  body events!.serverUnreachable: boolean
+  body events!.serviceDown: boolean
   body events!.testsFailed: boolean
   body events!.updateAvailable!: boolean
   body events!.vulnerabilityFixed: boolean
@@ -2607,7 +2680,7 @@ GET /api/v1/projects/{project}/move
   200 services![].volumeBytes!: integer
   200 to!: string
   200 volumeBytes!: integer
-  200 warnings![].code!: enum(backup_destination|name_leads_away|pending_changes|port|processor|proxy_settings|purpose|rebuilt|starts_empty|web_tools)
+  200 warnings![].code!: enum(backup_destination|imported_certificate|name_leads_away|pending_changes|port|processor|proxy_settings|purpose|rebuilt|starts_empty|web_tools)
   200 warnings![].message!: string
   200 warnings![].params: object
   200 warnings![].service!: null|string

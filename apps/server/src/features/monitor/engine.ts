@@ -1,6 +1,6 @@
 import type { SystemMetrics } from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
-import { DockerDriverError, type TaskStats } from "../../core/docker";
+import { DockerDriverError, type TaskStats, withinDeadline } from "../../core/docker";
 import { metricOriginOf } from "../service-runtime/metrics";
 import { type HostReader, type HostReading, hostOriginOf, hostProbeFor } from "./probe";
 import { readMonitoringSettings } from "./settings";
@@ -14,24 +14,6 @@ const MAX_CONCURRENT_SERVICES = 4;
 const CURRENT_CACHE_MS = 750;
 /** A daemon that accepts a connection and then says nothing must not hold up a reading. */
 const DOCKER_ANSWER_MS = 5000;
-
-async function withinDeadline<T>(work: Promise<T>, what: string): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  try {
-    return await Promise.race([
-      work,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new DockerDriverError(`${what}: Docker did not answer.`)),
-          DOCKER_ANSWER_MS,
-        );
-        timer.unref();
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 /** Docker counters reset when a task restarts, so one interval can go backwards. */
 const counterDelta = (current: number, previous: number) => (current >= previous ? current - previous : null);
@@ -250,7 +232,7 @@ export class MonitorEngine {
     const { docker } = this.deps;
     let names: string[];
     try {
-      names = (await withinDeadline(docker.listServices(), "list services"))
+      names = (await withinDeadline(docker.listServices(), "list services", DOCKER_ANSWER_MS))
         .map((service) => service.name)
         .filter((name) => name.includes("_"));
       this.dockerAvailable = true;
@@ -292,7 +274,7 @@ export class MonitorEngine {
       this.cached = { at: now, reading };
     }
 
-    await withinDeadline(deps.docker.ping(), "ping")
+    await withinDeadline(deps.docker.ping(), "ping", DOCKER_ANSWER_MS)
       .then(() => {
         this.dockerAvailable = true;
         this.dockerLastSeenAt = deps.now();

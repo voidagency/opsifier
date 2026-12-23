@@ -64,7 +64,7 @@
     "wildcardHint": "Also answer on every direct subdomain of this hostname. The bare hostname needs its own entry.",
     "stripPath": "Remove the path",
     "stripPathHint": "The service receives the request without this path, so /api/users arrives as /users.",
-    "wildcardUnverified": "HTTPS on a wildcard is not verified yet. It depends on your DNS-challenge resolver, and shows as working only once the proxy really holds the certificate.",
+    "wildcardUnverified": "HTTPS on a wildcard is not verified yet. It depends on your DNS-challenge resolver, or on a certificate you import, and shows as working only once the proxy really holds the certificate.",
     "maxMiddlewares": "At most 20 middlewares.",
     "middlewareHint": "A Traefik middleware applied to this domain.",
     "protocolHint": "The protocol the app speaks behind the proxy.",
@@ -77,7 +77,7 @@
     "port": "Enter a port between 1 and 65535.",
     "destinationPath": "A path starts with / and holds only URL path characters.",
     "resolver": "Use letters, digits, dashes and underscores.",
-    "resolverRequired": "A wildcard certificate needs a named resolver that can do DNS challenges.",
+    "resolverRequired": "A wildcard certificate needs a named resolver that can do DNS challenges. If you imported one, name letsencrypt.",
     "middlewares": "Each middleware needs a name, made of letters, digits, dots, dashes and underscores, with an optional @provider.",
     "upstreamServerName": "Use the name on the upstream's certificate, in letters, digits, dots, dashes and underscores.",
     "upstreamCa": "Paste one or more certificates in PEM format."

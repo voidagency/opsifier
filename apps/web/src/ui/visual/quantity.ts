@@ -1,6 +1,9 @@
 /** Shared by every form that shows how full something is: `Gauge`, `GaugeBar` and `Sparkline`. */
 
-/** Fractions of the maximum at which a reading turns busy and then bad. */
+/**
+ * Fractions of the maximum at which a reading turns busy and then bad. With `bad` the lower of the two, it
+ * is running low that counts, as with the time something has left.
+ */
 export interface Thresholds {
   busy: number;
   bad: number;
@@ -29,11 +32,12 @@ function isReadable(value: number | null | undefined, max: number): value is num
   return typeof value === "number" && Number.isFinite(value) && Number.isFinite(max) && max > 0;
 }
 
-export function levelOf(fraction: number, thresholds: Thresholds): Level {
-  if (fraction >= thresholds.bad) {
+export function levelOf(fraction: number, { busy, bad }: Thresholds): Level {
+  const reaches = (limit: number) => (bad < busy ? fraction <= limit : fraction >= limit);
+  if (reaches(bad)) {
     return "bad";
   }
-  return fraction >= thresholds.busy ? "busy" : "ok";
+  return reaches(busy) ? "busy" : "ok";
 }
 
 /** Null when there is nothing to show: no value, an unusable one, or no maximum to measure it against. */

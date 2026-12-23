@@ -1,5 +1,5 @@
 import { lookup as dnsLookup } from "node:dns/promises";
-import { BlockList, isIP } from "node:net";
+import { BlockList, isIP, type LookupFunction } from "node:net";
 
 const blocked = new BlockList();
 for (const [address, prefix] of [
@@ -89,14 +89,18 @@ export interface ResolvedDestination {
   family: 4 | 6;
 }
 
+/** How long one address gets to answer before the next one of the same name is tried. */
+const ADDRESS_TIMEOUT_MS = 3_000;
+
 /**
  * Resolves a destination and refuses a private one unless the owner allows them. The caller connects
- * to the address returned here, so a name cannot resolve one way now and another way when it connects.
+ * to the addresses returned here, so a name cannot resolve one way now and another way when it connects.
+ * All of them count: a server without IPv6 still gets IPv6 addresses, and only the others lead anywhere.
  */
 export async function resolveDestination(
   hostname: string,
   options: { allowPrivate: boolean },
-): Promise<ResolvedDestination> {
+): Promise<ResolvedDestination[]> {
   const host = hostname.startsWith("[") ? hostname.slice(1, -1) : hostname;
   const literal = isIP(host);
   const addresses =
@@ -104,7 +108,7 @@ export async function resolveDestination(
       ? [{ address: host, family: literal as 4 | 6 }]
       : ((await dnsLookup(host, { all: true, verbatim: true }).catch(() => {
           throw new DestinationError(`The name ${host} could not be resolved.`);
-        })) as Array<{ address: string; family: 4 | 6 }>);
+        })) as ResolvedDestination[]);
 
   if (addresses.length === 0) {
     throw new DestinationError(`The name ${host} could not be resolved.`);
@@ -112,5 +116,42 @@ export async function resolveDestination(
   if (!options.allowPrivate && addresses.some((entry) => isPrivateAddress(entry.address))) {
     throw new DestinationError("This destination is on a private address, which the owner has not allowed.");
   }
-  return addresses[0] as ResolvedDestination;
+  return addresses;
+}
+
+/**
+ * What a connection to addresses already checked, and to no others, is made with: DNS is not asked
+ * again, so it cannot change its mind.
+ *
+ * The answer comes on a later turn, as that of the system's own lookup does. Given at once, an address
+ * without a route fails while the connection is still being made, before anyone listens to it, and an
+ * error nobody listens to stops the whole panel.
+ */
+export function connectionTo(addresses: readonly ResolvedDestination[]): {
+  lookup: LookupFunction;
+  autoSelectFamilyAttemptTimeout: number;
+} {
+  return {
+    autoSelectFamilyAttemptTimeout: ADDRESS_TIMEOUT_MS,
+    lookup: (_hostname, options, callback) => {
+      setImmediate(() => {
+        const [first] = addresses;
+        if (first === undefined) {
+          callback(new DestinationError("There is no address to connect to."), "");
+        } else if (options.all === true) {
+          callback(null, [...addresses]);
+        } else {
+          callback(null, first.address, first.family);
+        }
+      });
+    },
+  };
+}
+
+/** Why a connection failed. Once every address was tried, Node puts the reasons together with no text. */
+export function connectionFailure(error: Error): string {
+  if (error instanceof AggregateError) {
+    return [...new Set(error.errors.map((each) => (each as Error).message))].join(", ");
+  }
+  return error.message;
 }

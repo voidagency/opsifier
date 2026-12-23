@@ -7,6 +7,7 @@ import { apiErrorOf, call, signInMember, type TestContext } from "../../testing/
 import { as, SimulatedSsh, TEST_LINK_TIMING, until, waitForNode } from "../../testing/nodes";
 import { requirementFor } from "../access/policy";
 import { type FakeEngine, fakeEngine } from "../backups/testing";
+import { makeCertificate } from "../certificates/testing";
 import { findNodeService } from "../nodes/directory";
 import { nodesOf } from "../nodes/manager";
 import { listNodeRows } from "../nodes/repo";
@@ -585,6 +586,18 @@ describe("what a move asks for first", () => {
 
     await servers.ask("PUT", "/projects/shop/services/web/environment", { env: "SECRET=changed" });
     expect((await plan("south")).warnings.map(({ code }) => code)).toContain("pending_changes");
+  });
+
+  it("says which certificate somebody imported stays behind", async () => {
+    await makeShop();
+    const { certificate, key } = makeCertificate({ names: [HOST, "other.example.com"] });
+    await servers.ask("POST", "/certificates", { certificate, key });
+
+    const { warnings } = await plan("south");
+
+    expect(warnings.filter(({ code }) => code === "imported_certificate")).toEqual([
+      expect.objectContaining({ service: "web", params: { host: HOST } }),
+    ]);
   });
 
   it("refuses what can't be moved, and names it", async () => {

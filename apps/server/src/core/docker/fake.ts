@@ -921,6 +921,14 @@ export class FakeDriver implements DockerDriver {
     };
   }
 
+  /** Where images were fetched from, by id, for tests. */
+  readonly origins = new Map<string, string[]>();
+
+  async imageOrigins(id: string): Promise<string[]> {
+    this.check("imageOrigins");
+    return this.origins.get(id) ?? [];
+  }
+
   async tagImage(ref: string, target: string): Promise<void> {
     this.check("tagImage");
     assertImageReference(ref);
@@ -1024,11 +1032,15 @@ export class FakeDriver implements DockerDriver {
     networkDrivers: ["bridge", "host", "ipvlan", "macvlan", "null", "overlay"],
     volumeDrivers: ["local"],
     containerdImages: true,
+    liveRestore: false,
+    selinux: false,
   };
   readonly images: ImageInfo[] = [];
   /** The USER line of an image. Images not listed here run as root. */
   readonly imageUsers = new Map<string, string>();
   readonly containers: ContainerInfo[] = [];
+  /** The ids of plain containers whose log has no limit, as those made by earlier versions. */
+  readonly unboundedLogs = new Set<string>();
   /** A layer of the build cache to the one it is built on, which Docker keeps until the first is gone. */
   readonly builtOn = new Map<string, string>();
   disk: EngineDiskUsage = {
@@ -1223,6 +1235,7 @@ export class FakeDriver implements DockerDriver {
       exitCode: container.exitCode,
       startedAt: container.startedAt,
       restartCount: container.restartCount,
+      logsBounded: !this.unboundedLogs.has(container.id),
       env: [...container.spec.env],
       labels: { ...container.spec.labels },
       binds: container.spec.binds.map((bind) => ({ ...bind })),

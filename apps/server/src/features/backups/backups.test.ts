@@ -19,6 +19,7 @@ import { FakeDriver } from "../../core/docker";
 import { authPost, browserLink, call, TEST_ORIGIN, TEST_PASSWORD } from "../../testing/harness";
 import { requireDatabase } from "../databases/service";
 import { apiErrorOf, type DatabaseTestContext, PROJECT, setupDatabaseTests } from "../databases/testing";
+import { markRestore } from "../server-backup/testing";
 import { saveServiceSpec } from "../services/repo";
 import { findProviderRow } from "../storage-providers/repo";
 import { BUILT_IN_PROVIDER_ID, backendForProvider } from "../storage-providers/service";
@@ -1476,6 +1477,15 @@ describe("scheduled runs", () => {
     expect(engine.dumps).toHaveLength(0);
   });
 
+  it("waits for a server to be brought back from its backup, then fires what came due meanwhile", async () => {
+    makeDue(suite.context.deps.now() - 1);
+    markRestore(suite.context.deps, "running");
+    expect(scheduler().tick()).toBe(0);
+    markRestore(suite.context.deps, "succeeded");
+    expect(scheduler().tick()).toBe(1);
+    await idle();
+  });
+
   it("fires a due backup, marked as scheduled, and moves on to the next time", async () => {
     makeDue(suite.context.deps.now() - 1);
     expect(scheduler().tick()).toBe(1);
@@ -1483,6 +1493,47 @@ describe("scheduled runs", () => {
     const row = (await document()).backups[0] as BackupEntry;
     expect(row).toMatchObject({ origin: "schedule", status: "succeeded" });
     expect(startedRuns()?.nextRunAt?.getTime()).toBeGreaterThan(suite.context.deps.now());
+  });
+
+  it("goes on after a pass that failed, a full disk's for one", async () => {
+    makeDue(suite.context.deps.now() - 1);
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const passes = scheduler({ tickMs: 1000 });
+    try {
+      const pass = vi.spyOn(passes, "tick").mockImplementationOnce(() => {
+        throw new Error("database or disk is full");
+      });
+      passes.start();
+      vi.advanceTimersByTime(2000);
+      expect(pass.mock.results.map(({ type }) => type)).toEqual(["throw", "return"]);
+      expect(pass.mock.results[1]?.value).toBe(1);
+    } finally {
+      passes.stop();
+      vi.useRealTimers();
+    }
+    await idle();
+    expect((await document()).backups[0]).toMatchObject({ origin: "schedule", status: "succeeded" });
+  });
+
+  it("goes on after a read of the database that failed", async () => {
+    makeDue(suite.context.deps.now() - 1);
+    const passes = scheduler();
+    const reads = vi.spyOn(suite.context.deps.db, "select").mockImplementationOnce(() => {
+      throw new Error("disk I/O error");
+    });
+    expect(passes.tick()).toBe(0);
+    reads.mockRestore();
+    expect(passes.tick()).toBe(1);
+    await idle();
+  });
+
+  it("tells people of a backup that could not start, not only the activity log", async () => {
+    const told: string[] = [];
+    suite.context.deps.actions.onEndedElsewhere((row) => told.push(`${row.status}: ${row.title}`));
+    makeDue(suite.context.deps.now() - 1);
+    suite.context.deps.db.update(backupConfigs).set({ storageProviderId: null }).run();
+    expect(scheduler().tick()).toBe(0);
+    expect(told).toEqual(["failed: Scheduled backup of shop/db could not start"]);
   });
 
   it("runs once after three missed occurrences while the panel was down", async () => {

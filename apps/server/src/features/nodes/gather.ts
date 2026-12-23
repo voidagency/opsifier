@@ -9,6 +9,8 @@ import type { Context } from "hono";
 import type { z } from "zod";
 import type { AppDeps, AppEnv } from "../../core/context";
 import { requestAccess } from "../access/guard";
+import { certificatesInForce, tlsStateFor } from "../domains/service";
+import { listSiteRelays, routeKey } from "../site-relay/repo";
 import { within } from "./client";
 import { isOnNode } from "./directory";
 import { type ForwardOptions, forwarded } from "./forward";
@@ -96,9 +98,22 @@ export async function withNodeDomains(
   if (nodes.length === 0) {
     return own;
   }
-  const answers = await askNodes(deps, c, nodes, domainsOverview);
+  const [answers, certificates] = await Promise.all([
+    askNodes(deps, c, nodes, domainsOverview),
+    certificatesInForce(deps),
+  ]);
+  // Visitors this server passes on speak HTTPS with it, whatever the node has for that name.
+  const passedOn = new Set(
+    listSiteRelays(deps.db)
+      .filter(({ direct }) => !direct)
+      .map(routeKey),
+  );
   const elsewhere = answers.flatMap(({ node, value }) =>
-    (value?.domains ?? []).map((domain) => ({ ...domain, node: node.name })),
+    (value?.domains ?? []).map((domain) => ({
+      ...domain,
+      ...(passedOn.has(routeKey(domain)) ? { tls: tlsStateFor(domain, certificates) } : {}),
+      node: node.name,
+    })),
   );
   return {
     ...own,

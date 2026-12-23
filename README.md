@@ -7,7 +7,7 @@
 
 Opsifier is an open-source, self-hosted control panel that deploys apps and databases on your own server from a web interface, using Docker Swarm and Traefik. The interface shows the state of everything at a glance. Every feature is included, and there are no paid tiers.
 
-> **Status: early development.** Releases are published, but Opsifier is not ready for production yet. Expect breaking changes.
+> **Status: before 1.0, usable in production.** Each service runs on one server, and a new version can still change how something works: its release notes say what. [Run a server in production](docs/PRODUCTION.md) says what to set up before the first site that matters, and what Opsifier doesn't do.
 
 <p align="center">
   <picture>
@@ -22,7 +22,7 @@ Opsifier is an open-source, self-hosted control panel that deploys apps and data
 - A copy of a whole project with its variables, databases and volumes, and projects that the panel removes on the date you choose.
 - Deployments from a Docker image, a Git repository, GitHub, an inline Dockerfile or an uploaded archive, with signed webhooks and deployment tokens.
 - Going back to an earlier release in one action, with the exact image of every deployment recorded.
-- Domains with HTTPS through Traefik, redirects, basic authentication and maintenance mode.
+- Domains with HTTPS through Traefik, with certificates that renew themselves or your own, redirects, basic authentication and maintenance mode.
 - A free `<id>.opsifier.dev` address on request, with one wildcard certificate. Someone approves each request, and a server can always use its own domain instead.
 - Development, staging and production server roles. Anything that isn't production stays behind a password and out of search engines.
 - Environment variables sealed at rest, with build inputs kept apart from runtime secrets, plus volumes, published ports, resource limits and replicas.
@@ -39,7 +39,8 @@ Opsifier is an open-source, self-hosted control panel that deploys apps and data
 - Sign-in with two-factor authentication and recovery codes, project roles and API keys.
 - Invitations, one or a hundred at a time. Each person gets a link that works once and expires after seven days, sent by e-mail or shown for you to pass on.
 - Several servers in one panel: add one with a command, put each service of a project on the server you choose, and move a project to another one. See [Manage several servers](docs/NODES.md).
-- Notifications by e-mail, Slack, Discord, Telegram or webhook, for deployments, tests, backups, cleanups, disk usage and new releases.
+- Notifications by e-mail, Slack, Discord, Telegram or webhook, when a service goes down, a server can't be reached, a certificate is close to its end, a backup fails or a disk fills up, and for deployments, tests, cleanups and new releases.
+- A backup of the whole server, encrypted, on S3-compatible storage, that brings everything back on a new server: projects, databases, volumes and certificates.
 - Updates from the panel itself, from the published releases, with a way back to the previous version.
 - English and French, with light and dark themes.
 
@@ -115,6 +116,7 @@ The guides below are also published, with search, at [opsifier.com/docs](https:/
 
 - [Configure maintenance for your organization](docs/COMMUNITY.md) with your own repository, policies, scenarios and advisories.
 - [Install on a server](docs/INSTALL.md): requirements, the installer and its options, and the first steps after it.
+- [Run a server in production](docs/PRODUCTION.md): what to set up first, what is told when something breaks, and what Opsifier doesn't do.
 - [Deploy your first app](docs/FIRST-APP.md): a project, an app from an image or a repository, its domain, and going back to an earlier version.
 - [Run a database](docs/DATABASES.md): Postgres, MySQL, MariaDB, MongoDB and Redis, their credentials, a public port and new versions.
 - [Domains and HTTPS](docs/DOMAINS.md): default addresses, your own domains, certificates, paths and wildcards.
@@ -136,11 +138,11 @@ Yes. Opsifier is licensed under Apache 2.0, every feature is included, and there
 
 ### What does it run on?
 
-One Linux server, x86_64 or arm64, with at least 2 GB of memory and ports 80, 443 and 3000 free. The installer is written for Ubuntu and Debian, and adds Docker 26 or later when it is missing. Docker Swarm runs the workloads, Traefik routes the traffic, and the panel keeps its state in a single SQLite file. One panel can [manage several servers](docs/NODES.md), each running its own services. Spreading one service over several servers is still to come.
+One Linux server, x86_64 or arm64, with at least 2 GB of memory and ports 80, 443 and 3000 free. On Ubuntu and Debian, the installer adds Docker 26 or later when it is missing. On [the Red Hat family](docs/INSTALL.md#on-the-red-hat-family), with SELinux enforcing, install Docker first. Docker Swarm runs the workloads, Traefik routes the traffic, and the panel keeps its state in a single SQLite file. One panel can [manage several servers](docs/NODES.md), each running its own services. Spreading one service over several servers is still to come.
 
 ### Is it ready for production?
 
-Not yet. Opsifier is in early development: releases are published, but expect breaking changes, and don't put anything on it yet that you can't afford to lose.
+Yes, for sites that can live on one server each. Opsifier starts them again when they stop, tells you when a site, a server, a certificate, a disk or a backup needs you, and backs the whole server up to another place, from where a blank one can be brought back. It doesn't keep a site up while its server is down. It is also before 1.0, so a new version can still change how something works. Read [Run a server in production](docs/PRODUCTION.md) before the first site that matters.
 
 ### Does it send data anywhere?
 

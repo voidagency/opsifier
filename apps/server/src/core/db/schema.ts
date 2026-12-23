@@ -1644,6 +1644,33 @@ export const projectMoves = sqliteTable(
   (table) => [index("project_moves_open_idx").on(table.finishedAt)],
 );
 
+/**
+ * What is wrong at this moment and has to be told, or was. A row goes when it is over, so what is told
+ * twice is only what happened twice, a restart of the panel in between or not.
+ */
+export const alerts = sqliteTable("alerts", {
+  /** What it is about, such as `service:shop/web`. */
+  id: text("id").primaryKey(),
+  since: millis("since").notNull(),
+  /** Null until it has lasted long enough to be worth a word. */
+  toldAt: millis("told_at"),
+});
+
+/** Certificates an administrator brought, which this server's proxy serves and nothing renews. */
+export const importedCertificates = sqliteTable("imported_certificates", {
+  id: text("id").primaryKey(),
+  /** The certificate, then those that lead to its authority, in PEM. */
+  chain: text("chain").notNull(),
+  sealedKey: text("sealed_key").notNull(),
+  /** The names it is for, its main one first. */
+  names: text("names", { mode: "json" }).$type<string[]>().notNull(),
+  notBefore: millis("not_before").notNull(),
+  notAfter: millis("not_after").notNull(),
+  createdAt: millis("created_at").notNull(),
+  /** The email of whoever imported it. */
+  createdBy: text("created_by"),
+});
+
 /** The backup destinations an administrator gave a node, which holds their credentials from then on. */
 export const nodeDestinations = sqliteTable(
   "node_destinations",

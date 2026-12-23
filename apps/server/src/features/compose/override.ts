@@ -25,7 +25,12 @@ export interface OverrideChild {
    * runs Docker's frontend at the version the panel pins, and keeps its caches to the project's builds.
    */
   builds?: boolean;
+  /** The file says nothing of its log, which Docker would then keep whole for as long as it runs. */
+  limitLog?: boolean;
 }
+
+/** What a service's log may take on the server, as for an App. */
+const LIMITED_LOG = { driver: "json-file", options: { "max-file": "3", "max-size": "10m" } };
 
 export interface OverrideInput {
   project: string;
@@ -54,8 +59,9 @@ const buildArgs = (project: string) => ({
 /**
  * Marks every child as the panel's, and puts it on the project's networks: the one other services
  * reach it on, and the one domains reach it on. Nothing the file says about the workload is changed,
- * except that an image the stack does not build is pulled again rather than taken from the store, and
- * a build pulls the images it starts from, with the frontend and the cache namespace the panel gives.
+ * except that an image the stack does not build is pulled again rather than taken from the store, a
+ * build pulls the images it starts from, with the frontend and the cache namespace the panel gives, and
+ * a log nobody set a limit to gets one.
  */
 export function renderComposeOverride(input: OverrideInput): string {
   const { project, service, id, qualified, copyOf = [], children } = input;
@@ -70,6 +76,7 @@ export function renderComposeOverride(input: OverrideInput): string {
       },
       ...(child.pullAlways === true ? { pull_policy: "always" } : {}),
       ...(child.builds === true ? { build: { pull: true, args: buildArgs(project) } } : {}),
+      ...(child.limitLog === true ? { logging: LIMITED_LOG } : {}),
       ...(child.networkMode === null
         ? {
             networks: {
@@ -132,6 +139,7 @@ export function resolvedOverrideChildren(config: Record<string, unknown>, stack:
         networkMode: typeof child.network_mode === "string" ? child.network_mode : null,
         pullAlways: pullsItsImage(child, stack),
         builds: isRecord(child.build),
+        limitLog: !isRecord(child.logging),
       },
     ];
   });
