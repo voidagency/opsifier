@@ -368,4 +368,54 @@ describe("upgrading the database", () => {
       { id: "s2", kind: "browser", client: null, lastUsedAt: null },
     ]);
   });
+
+  it("keeps channels and what they still have to be told, and is ready to gather messages", () => {
+    scratch = mkdtempSync(join(tmpdir(), "opsifier-migrations-"));
+    const file = join(scratch, "panel.db");
+    const before = openDatabase(file, migrationsBefore("0049_one_message"));
+    const events = JSON.stringify({
+      deploy: false,
+      diskUsage: { enabled: true, minPercent: 70, cron: "0 2 * * *" },
+    });
+    before.db.$client
+      .prepare(
+        "INSERT INTO notification_channels (id, name, type, config, events, created_at, updated_at) VALUES ('c1','ops','slack','{\"type\":\"slack\"}',?,1,2)",
+      )
+      .run(events);
+    before.db.$client.exec(`
+      INSERT INTO notification_deliveries
+        (id, event_id, channel_id, channel_name, event, title, body, status, attempts, created_at, updated_at)
+      VALUES ('d1','e1','c1','ops','backup','Backup failed','No room.','pending',3,10,11),
+             ('d2','e2','c1','ops','backup','Backup done','','sent',1,20,21);
+    `);
+    before.close();
+
+    const after = openDatabase(file);
+    const sql = after.db.$client;
+    try {
+      expect(sql.prepare("SELECT id, events, disk_told FROM notification_channels").all()).toEqual([
+        { id: "c1", events, disk_told: null },
+      ]);
+      expect(sql.prepare("SELECT id, status, attempts, due_at FROM notification_deliveries").all()).toEqual([
+        { id: "d1", status: "pending", attempts: 3, due_at: null },
+        { id: "d2", status: "sent", attempts: 1, due_at: null },
+      ]);
+      sql.exec("INSERT INTO security_news (kind, project_name, created_at) VALUES ('missed','shop',30)");
+      expect(sql.prepare("SELECT * FROM security_news").all()).toEqual([
+        {
+          id: 1,
+          kind: "missed",
+          project_name: "shop",
+          place: null,
+          findings: "[]",
+          reason: null,
+          window_day: null,
+          created_at: 30,
+        },
+      ]);
+      expect(sql.pragma("foreign_key_check")).toEqual([]);
+    } finally {
+      after.close();
+    }
+  });
 });

@@ -1,8 +1,16 @@
 import type { AppDeps } from "../../core/context";
 import { deleteAlert, listAlerts, saveAlert } from "./repo";
 
+const HOUR_MS = 60 * 60_000;
 /** What comes and goes is one trouble, told once: it is over when it has been fine for this long. */
 const OVER_AFTER_MS = 2 * 60_000;
+/**
+ * One that was over and starts again within the hour is told once more. It then has to be fine for an
+ * hour before it is over, and twice as long the next time: a service that falls every few minutes must
+ * not send a message each time, all night long.
+ */
+const STEADY_MS = HOUR_MS;
+const STEADY_AT_MOST_MS = 4 * HOUR_MS;
 /** Each look takes what it takes, so the one that is due can come a little early. */
 const GIVE_OR_TAKE_MS = 10_000;
 
@@ -11,7 +19,11 @@ interface Entry {
   toldAt: number | null;
   /** Since when it has been fine again, while that may not last. */
   fineSince: number | null;
+  /** How long it has to be fine to be over. */
+  overAfterMs: number;
 }
+
+const FIRST_TIME = { toldAt: null, fineSince: null, overAfterMs: OVER_AFTER_MS };
 
 /**
  * What is wrong, since when, and whether anybody was told. Written down so that a panel that restarts says
@@ -21,13 +33,15 @@ interface Entry {
 export class AlertBook {
   private readonly entries = new Map<string, Entry>();
   private readonly spokenOf = new Set<string>();
+  /** What was told and is over: when that was, and how long it had to be fine for that. */
+  private readonly over = new Map<string, { at: number; overAfterMs: number }>();
 
   constructor(private readonly deps: Pick<AppDeps, "db" | "now" | "logger">) {
     for (const { id, since, toldAt } of listAlerts(deps.db)) {
       this.entries.set(id, {
+        ...FIRST_TIME,
         since: since.getTime(),
         toldAt: toldAt?.getTime() ?? null,
-        fineSince: null,
       });
     }
   }
@@ -36,7 +50,7 @@ export class AlertBook {
   wrong(id: string, lastsMs: number): boolean {
     this.spokenOf.add(id);
     const known = this.entries.get(id);
-    const entry = known ?? { since: this.deps.now(), toldAt: null, fineSince: null };
+    const entry = known ?? { ...FIRST_TIME, since: this.deps.now(), overAfterMs: this.overAfter(id) };
     entry.fineSince = null;
     if (known === undefined) {
       this.entries.set(id, entry);
@@ -53,12 +67,33 @@ export class AlertBook {
     }
     this.spokenOf.add(id);
     entry.fineSince ??= this.deps.now();
-    if (this.deps.now() - entry.fineSince < OVER_AFTER_MS - GIVE_OR_TAKE_MS) {
+    const { since, toldAt, fineSince, overAfterMs } = entry;
+    // Nobody was told: there is nothing to be careful of.
+    const enough = toldAt === null ? OVER_AFTER_MS : overAfterMs;
+    if (this.deps.now() - fineSince < enough - GIVE_OR_TAKE_MS) {
       return null;
     }
     this.forget(id);
-    const { since, toldAt, fineSince } = entry;
-    return toldAt === null ? null : { since, lastedMs: fineSince - since };
+    if (toldAt === null) {
+      return null;
+    }
+    this.over.set(id, { at: this.deps.now(), overAfterMs });
+    return { since, lastedMs: fineSince - since };
+  }
+
+  /** How long one that starts to be wrong now will have to be fine to be over. */
+  private overAfter(id: string): number {
+    const before = this.over.get(id);
+    if (before === undefined || this.deps.now() - before.at > Math.max(STEADY_MS, before.overAfterMs)) {
+      return OVER_AFTER_MS;
+    }
+    return Math.min(STEADY_AT_MOST_MS, Math.max(STEADY_MS, before.overAfterMs * 2));
+  }
+
+  /** For one that comes and goes, how long it has to be fine before anybody hears of it again. */
+  steadyAfter(id: string): number | null {
+    const { overAfterMs } = this.entries.get(id) ?? FIRST_TIME;
+    return overAfterMs > OVER_AFTER_MS ? overAfterMs : null;
   }
 
   /** Nobody can say at this moment: it stays as it is. */

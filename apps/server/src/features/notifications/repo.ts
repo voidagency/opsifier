@@ -54,7 +54,7 @@ export function listPendingDeliveries(db: DbHandle): DeliveryRow[] {
     .select()
     .from(notificationDeliveries)
     .where(eq(notificationDeliveries.status, "pending"))
-    .orderBy(asc(notificationDeliveries.createdAt))
+    .orderBy(asc(notificationDeliveries.createdAt), sql`rowid`)
     .all();
 }
 
@@ -77,7 +77,7 @@ export function lastDeliveryOf(db: DbHandle, channelId: string): DeliveryRow | u
     .get();
 }
 
-/** The record is bounded: the newest deliveries are kept, older ones have done their job. */
+/** The record is bounded: the newest are kept. Older ones have done their job, but for those still waiting. */
 export function pruneDeliveries(db: Db): void {
   const cutoff = db
     .select({ createdAt: notificationDeliveries.createdAt })
@@ -92,5 +92,5 @@ export function pruneDeliveries(db: Db): void {
 }
 
 function sqlDeleteOlderThan(when: Date) {
-  return sql`DELETE FROM notification_deliveries WHERE created_at < ${when.getTime()}`;
+  return sql`DELETE FROM notification_deliveries WHERE created_at < ${when.getTime()} AND status <> 'pending'`;
 }

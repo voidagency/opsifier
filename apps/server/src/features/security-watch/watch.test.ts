@@ -23,7 +23,7 @@ import {
   TEST_PASSWORD,
   type TestContext,
 } from "../../testing/harness";
-import type { PanelEvent } from "../notifications/service";
+import type { PanelEvent, SummaryPart } from "../notifications/service";
 import {
   noteCapacityReading,
   READING_FRESH_MS,
@@ -32,6 +32,7 @@ import {
 } from "../project-expiry/capacity";
 import { listServiceRecords } from "../services/repo";
 import { announceEndedExceptions } from "./events";
+import { SETTLE_MS, tellNews } from "./news";
 import { recordObservation } from "./record";
 import {
   findSurveyById,
@@ -54,8 +55,17 @@ vi.mock("../notifications/service", async (importOriginal) => {
     emitEvent: (_deps: unknown, event: PanelEvent) => {
       sent.push({ name: event.name, id: event.id, title: event.title, body: event.body });
     },
+    emitSummary: (_deps: unknown, { id }: { id: string }, parts: readonly SummaryPart[]) => {
+      sent.push(...parts.map(({ name, headline, body }) => ({ name, id, title: headline, body })));
+    },
   };
 });
+
+/** What the watch has kept to say, once no survey runs and nothing came for a while. */
+function settle(): void {
+  context.advance(SETTLE_MS);
+  tellNews(context.deps, { calm: true });
+}
 
 const HELPER = `registry.example/opsifier@sha256:${"a".repeat(64)}`;
 const DAY_MS = 86_400_000;
@@ -270,6 +280,7 @@ describe("the watch over a service's image", () => {
       partial: false,
     });
     // The first result is where the watch starts from: nothing to compare it with, so nothing is said.
+    settle();
     expect(sent).toEqual([]);
 
     // openssl moves to a version that still has the flaw, zlib goes, libxml2 and sqlite come.
@@ -280,13 +291,21 @@ describe("the watch over a service's image", () => {
     expect(names(gap.fixed)).toEqual(["CVE-A openssl 3.0.1", "CVE-B zlib 1.2.11"]);
     expect(gap.unchanged).toBe(1);
     expect(gap.to).toMatchObject({ new: 3, fixed: 2, unchanged: 1, total: 4 });
-    expect(sent.map((event) => event.name).sort()).toEqual(["vulnerabilityFixed", "vulnerabilityNew"]);
-    const announced = sent.find((event) => event.name === "vulnerabilityNew");
-    // Medium is below the watch's default severity.
-    expect(announced?.title).toContain("2 new vulnerabilities");
-    expect(announced?.body).toContain("CVE-A");
-    expect(announced?.body).toContain("CVE-D");
-    expect(announced?.body).not.toContain("CVE-E");
+    expect(sent).toEqual([]);
+    settle();
+    expect(sent.map((event) => event.name)).toEqual(["vulnerabilityNew", "vulnerabilityFixed"]);
+    // Medium is below the watch's default severity, and openssl's flaw is neither new nor gone.
+    expect(sent[0]).toMatchObject({
+      title: "1 new vulnerability in shop/web",
+      body: [
+        "1 new vulnerability in shop/web: 1 high. A fix exists.",
+        "high CVE-D: libxml2 2.9.14, fixed in 2.9.14-fix",
+        "  in shop/web",
+      ].join("\n"),
+    });
+    expect(sent[1]?.body).toBe(
+      "1 vulnerability no longer found in shop/web:\ncritical CVE-B: zlib 1.2.11, in shop/web",
+    );
 
     // The same again: an empty gap, the same fingerprint, and nothing said.
     sent.length = 0;
@@ -299,6 +318,7 @@ describe("the watch over a service's image", () => {
     const empty = await diff("shop");
     expect(empty.new).toEqual([]);
     expect(empty.fixed).toEqual([]);
+    settle();
     expect(sent).toEqual([]);
 
     // Any two results compare, older first.
@@ -359,6 +379,7 @@ describe("the watch over a service's image", () => {
     sent.length = 0;
     images.set("shop", [A]);
     await scan("shop");
+    settle();
     expect(sent.filter((event) => event.name === "vulnerabilityNew")).toEqual([]);
 
     // Past its end it counts again, and is said once.
@@ -374,6 +395,41 @@ describe("the watch over a service's image", () => {
     const all = await api<WatchExceptionList>("/security/exceptions?state=all");
     expect(all.body.items.map((item) => item.active)).toEqual([false]);
     expect((await api<WatchExceptionList>("/security/exceptions")).body.items).toEqual([]);
+  });
+
+  it("tells of an accepted flaw once the package has a version that nobody accepted", async () => {
+    await deployedProject("shop", [A]);
+    await scan("shop");
+    const accepted = await api(`/projects/shop/services/web/vulnerabilities/exceptions`, "POST", {
+      advisory: A.id,
+      kind: "accepted_risk",
+      reason: "Not used here",
+      endsAt: new Date(context.deps.now() + 3 * DAY_MS).toISOString(),
+    });
+    expect(accepted.status).toBe(201);
+    images.set("shop", [A2]);
+    await scan("shop");
+    settle();
+    expect(sent.map(({ title }) => title)).toEqual(["1 new vulnerability in shop/web"]);
+    expect(sent[0]?.body).toContain("CVE-A: openssl 3.0.5");
+  });
+
+  it("leaves out of its message what somebody accepted before it went out", async () => {
+    await deployedProject("shop", [A]);
+    await scan("shop");
+    images.set("shop", [A, B, D]);
+    await scan("shop");
+    const accepted = await api(`/projects/shop/services/web/vulnerabilities/exceptions`, "POST", {
+      advisory: B.id,
+      kind: "accepted_risk",
+      reason: "Not used here",
+      endsAt: new Date(context.deps.now() + 3 * DAY_MS).toISOString(),
+    });
+    expect(accepted.status).toBe(201);
+    settle();
+    expect(sent.map(({ title }) => title)).toEqual(["1 new vulnerability in shop/web"]);
+    expect(sent[0]?.body).toContain(D.id);
+    expect(sent[0]?.body).not.toContain(B.id);
   });
 
   it("ends an exception early on request", async () => {
@@ -464,9 +520,11 @@ describe("the watch over a service's image", () => {
       context.advance(31 * DAY_MS);
       await signInAgain();
       pruneWatch(db, new Date(context.deps.now() - 30 * DAY_MS));
+      settle();
       sent.length = 0;
       images.set("shop", scenario === "new" ? [A, B] : scenario === "fixed" ? [] : [A]);
       await scan("shop");
+      settle();
       const gap = await diff("shop");
       if (scenario === "new") {
         expect(sent.map((e) => e.name)).toEqual(["vulnerabilityNew"]);
@@ -702,6 +760,7 @@ describe("surveys", () => {
     await scheduler.tick();
     expect(runningSurveys(context.deps.db)).toEqual([]);
     expect(latestSurveys(context.deps.db).get("shop")?.id).toBe(manual.body.survey.id);
+    settle();
     expect(sent.filter((event) => event.name === "scanFailed")).toEqual([]);
   });
 
@@ -716,6 +775,7 @@ describe("surveys", () => {
     expect(survey.status).toBe("failed");
     expect(survey.targets[0]).toMatchObject({ status: "failed" });
     // A person started it: the failure shows where they started it.
+    settle();
     expect(sent.filter((event) => event.name === "scanFailed")).toEqual([]);
 
     // The same, started by the schedule.
@@ -725,7 +785,13 @@ describe("surveys", () => {
     const [running] = runningSurveys(context.deps.db);
     expect(running?.trigger).toBe("schedule");
     await waitForAction(running?.actionId ?? "");
-    expect(sent.filter((event) => event.name === "scanFailed")).toHaveLength(1);
+    settle();
+    expect(sent.filter((event) => event.name === "scanFailed")).toEqual([
+      expect.objectContaining({
+        title: "1 image scan failed",
+        body: expect.stringMatching(/^1 image scan failed:\nshop\/web: .+/),
+      }),
+    ]);
   });
 });
 
@@ -905,11 +971,98 @@ describe("the schedule", () => {
 
     await advanceTo(5, 1);
     await scheduler.tick();
-    await scheduler.tick();
-    const missed = sent.filter((event) => event.name === "scheduleMissed");
-    expect(missed).toHaveLength(1);
-    expect(missed[0]?.body).toContain("95%");
     expect(latestSurveys(context.deps.db).get("shop")).toMatchObject({ status: "missed" });
+    expect(sent).toEqual([]);
+    await advanceTo(5, 11);
+    await scheduler.tick();
+    await scheduler.tick();
+    expect(sent.map(({ name, title }) => [name, title])).toEqual([["scheduleMissed", "shop not surveyed"]]);
+    expect(sent[0]?.body).toContain("95%");
+  });
+
+  /** A night when every project gets the same new flaw. */
+  async function night(projects: readonly string[]): Promise<WatchScheduler> {
+    for (const name of projects) {
+      await deployedProject(name, [A]);
+      await scan(name);
+      images.set(name, [A, B]);
+    }
+    await advanceTo(0, 30);
+    const scheduler = startScheduler();
+    await scheduler.tick();
+    await advanceTo(1, 5);
+    return scheduler;
+  }
+
+  /** One look, and the survey it starts, to its end. */
+  async function lookAndSurvey(scheduler: WatchScheduler): Promise<void> {
+    await scheduler.tick();
+    const [running] = runningSurveys(context.deps.db);
+    if (running !== undefined) {
+      await waitForAction(running.actionId ?? "");
+    }
+  }
+
+  it("makes one message of a whole night, once the last survey is over", async () => {
+    const scheduler = await night(["shop", "blog", "docs"]);
+    for (let round = 0; round < 3; round += 1) {
+      await lookAndSurvey(scheduler);
+      // Each one takes long enough for the one before to have settled.
+      context.advance(SETTLE_MS - 1000);
+    }
+    expect(latestSurveys(context.deps.db).size).toBe(3);
+    await scheduler.tick();
+    expect(sent).toEqual([]);
+
+    context.advance(1000);
+    await scheduler.tick();
+    await scheduler.tick();
+    expect(sent.map(({ title }) => title)).toEqual(["1 new vulnerability"]);
+    expect(sent[0]?.body).toBe(
+      [
+        "1 new vulnerability, in 3 services of 3 projects: 1 critical. A fix exists.",
+        "critical CVE-B: zlib 1.2.11, fixed in 1.2.11-fix",
+        "  in blog/web, docs/web, shop/web",
+      ].join("\n"),
+    );
+  });
+
+  it("waits for those whose turn may still come, then says it all, with those that never had one", async () => {
+    const scheduler = await night(["shop", "blog", "docs"]);
+    await lookAndSurvey(scheduler);
+    const [done] = [...latestSurveys(context.deps.db).keys()];
+    const busy = (memoryPercent: number) =>
+      noteCapacityReading(context.deps, {
+        at: context.deps.now(),
+        memoryPercent,
+        cpuPercent: 10,
+        diskPercent: 40,
+      });
+    for (const [minutes, memoryPercent] of [
+      [10, 91],
+      [40, 95],
+    ] as const) {
+      context.advance(minutes * 60_000);
+      busy(memoryPercent);
+      await scheduler.tick();
+      expect(scheduler.heldBack).toContain(`${memoryPercent}%`);
+    }
+    expect(sent).toEqual([]);
+
+    await advanceTo(5, 1);
+    await scheduler.tick();
+    expect(sent).toEqual([]);
+    await advanceTo(5, 11);
+    await scheduler.tick();
+    const others = ["blog", "docs", "shop"].filter((name) => name !== done);
+    expect(sent.map(({ title }) => title)).toEqual([
+      `1 new vulnerability in ${done}/web`,
+      "2 projects not surveyed",
+    ]);
+    expect(new Set(sent.map(({ id }) => id)).size).toBe(1);
+    expect(sent[1]?.body).toMatch(
+      new RegExp(`^2 projects were not surveyed on .+95%.*\\n  ${others.join(", ")}\\nIf it goes on, `),
+    );
   });
 
   it("catches up after a restart a project whose last survey is more than a day old", async () => {

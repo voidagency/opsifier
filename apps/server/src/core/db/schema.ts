@@ -460,6 +460,12 @@ export const customDomains = sqliteTable(
   (table) => [uniqueIndex("custom_domains_host_path_unique").on(table.host, table.path, table.wildcard)],
 );
 
+/** How full each disk was when a channel last heard of them, by server and path. */
+export interface DiskTold {
+  at: number;
+  percents: Record<string, number>;
+}
+
 export const notificationChannels = sqliteTable("notification_channels", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
@@ -469,8 +475,10 @@ export const notificationChannels = sqliteTable("notification_channels", {
   /** Sealed JSON holding the channel's secrets. Null when it has none. */
   sealedSecrets: text("sealed_secrets"),
   events: text("events", { mode: "json" }).$type<unknown>().notNull(),
-  /** When the disk-usage event last fired for this channel, so it fires once per cron match. */
+  /** When the disks were last looked at for this channel, so that it is done once per cron match. */
   lastDiskCheckAt: millis("last_disk_check_at"),
+  /** What it was last told of the disks, so that it isn't told the same thing each day. Null under its level. */
+  diskTold: text("disk_told", { mode: "json" }).$type<DiskTold>(),
   createdAt: millis("created_at").notNull(),
   updatedAt: millis("updated_at").notNull(),
 });
@@ -490,6 +498,8 @@ export const notificationDeliveries = sqliteTable(
     status: text("status", { enum: ["pending", "sent", "failed"] }).notNull(),
     attempts: integer("attempts").notNull().default(0),
     lastError: text("last_error"),
+    /** For what went as planned: it goes with the next message, or by itself from then on. */
+    dueAt: millis("due_at"),
     createdAt: millis("created_at").notNull(),
     updatedAt: millis("updated_at").notNull(),
   },
@@ -1285,6 +1295,34 @@ export const securityExceptions = sqliteTable(
     index("security_exceptions_key_idx").on(table.projectName, table.serviceName, table.key),
   ],
 );
+
+/** A vulnerability in what the watch has to say. */
+export interface NewsFinding {
+  key: string;
+  advisory: string;
+  packageName: string;
+  installedVersion: string;
+  fixedVersion: string | null;
+  severity: VulnerabilitySeverity;
+}
+
+/**
+ * What the security watch has to say and has not said yet. A night of surveys makes one message: each
+ * scan, check and survey leaves its part here, and the rows go once they are told.
+ */
+export const securityNews = sqliteTable("security_news", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  kind: text("kind", { enum: ["new", "fixed", "scan_failed", "check_failed", "missed"] }).notNull(),
+  projectName: text("project_name").notNull(),
+  /** The service, as `shop/web`, or the branch, as `org/app@main`. Null for the project as a whole. */
+  place: text("place"),
+  findings: text("findings", { mode: "json" }).$type<NewsFinding[]>().notNull().default([]),
+  /** Why it failed or did not run. */
+  reason: text("reason"),
+  /** The day of the window a survey did not run in, as `YYYY-MM-DD`. */
+  windowDay: text("window_day"),
+  createdAt: millis("created_at").notNull(),
+});
 
 /** Repository reads belong to an exact project, provider and branch. No service or workspace is needed. */
 export const trackedSources = sqliteTable(

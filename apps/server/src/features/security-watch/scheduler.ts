@@ -5,6 +5,7 @@ import { maintainTracked } from "../dependency-watch/service";
 import { listProjects } from "../projects/repo";
 import { memoryRefusal } from "./capacity";
 import { announceEndedExceptions, announceMissedSurvey } from "./events";
+import { tellNews } from "./news";
 import {
   insertSurvey,
   latestRanSurveys,
@@ -101,7 +102,8 @@ interface Due {
 /**
  * Starts surveys by themselves: in the window, one project after another, and at boot for any project
  * whose last survey is more than a day old. A survey waits while the server's memory is at its limit,
- * and a project the window ended on without a survey is recorded as missed, and announced once.
+ * and a project the window ended on without a survey is recorded as missed, and announced once. What the
+ * night had to say goes in one message, when the last survey is over.
  * Nothing is kept in memory that a restart would need: what ran is in `security_surveys`.
  */
 export class WatchScheduler {
@@ -167,9 +169,15 @@ export class WatchScheduler {
     announceEndedExceptions(this.deps, new Date(now));
     settleInterruptedSurveys(this.deps);
     this.recordMissed(now, settings);
+    const calm = this.startDue(now, settings);
+    tellNews(this.deps, { calm });
+  }
+
+  /** Starts the next survey when one is due. True when none runs and none waits for its turn. */
+  private startDue(now: number, settings: WatchSettings): boolean {
     if (!settings.enabled) {
       this.heldBack = null;
-      return;
+      return true;
     }
     if (!this.checkingFeeds && this.deps.tools.kind !== "fake") {
       this.checkingFeeds = true;
@@ -186,13 +194,13 @@ export class WatchScheduler {
         });
     }
     // One survey at a time on a server, whoever started it.
-    if (runningSurveys(db).length > 0) {
-      return;
+    if (runningSurveys(this.deps.db).length > 0) {
+      return false;
     }
     const due = this.nextDue(now, settings);
     if (due === null) {
       this.heldBack = null;
-      return;
+      return true;
     }
     const refusal = memoryRefusal(this.deps);
     if (refusal !== null) {
@@ -200,12 +208,15 @@ export class WatchScheduler {
         this.deps.logger.info({ project: due.project }, `The security survey waits: ${refusal}`);
       }
       this.heldBack = refusal;
-      this.heldBackOn.set(todaysWindow(now, settings).day, refusal);
-      return;
+      const window = todaysWindow(now, settings);
+      this.heldBackOn.set(window.day, refusal);
+      // Its turn may still come tonight. Outside the window, nobody knows when it will.
+      return now < window.start || now >= window.end;
     }
     this.heldBack = null;
     enqueueSurvey(this.deps, due.project, due.trigger, { windowDay: due.windowDay });
     this.catchUp?.delete(due.project);
+    return false;
   }
 
   private nextDue(now: number, settings: WatchSettings): Due | null {

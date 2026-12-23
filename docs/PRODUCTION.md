@@ -19,18 +19,20 @@ What to set up before a server carries sites that matter, what Opsifier does by 
 
 Under **Settings, Notifications**, a channel sends to e-mail, Slack, Discord, Telegram or a webhook. All of these are on unless you turn them off:
 
-| What                              | When                                                                                                                           |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| A service is down                 | After three minutes, then once more when it runs again                                                                         |
-| A service keeps restarting        | When it has stopped three times within fifteen minutes, and still does                                                         |
-| The proxy or Docker doesn't work  | After two and three minutes                                                                                                    |
-| A server can't be reached         | After five minutes, for [the other servers](NODES.md) of the panel, then once more when it is back                             |
-| A certificate is close to its end | Two weeks before, when it should have renewed itself, then three days before. A month then a week before, for one you imported |
-| A disk fills up                   | At 90 % and at 95 %, at once. Each day too, from 80 % or the level you choose                                                  |
-| A backup failed, or didn't run    | At once, or six hours after its time                                                                                           |
-| A deployment ended                | At once                                                                                                                        |
+| What                              | When                                                                                                                             |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| A service is down                 | After three minutes, then once more when it runs again                                                                           |
+| A service keeps restarting        | When it has stopped three times within fifteen minutes, and still does                                                           |
+| The proxy or Docker doesn't work  | After two and three minutes                                                                                                      |
+| A server can't be reached         | After five minutes, for [the other servers](NODES.md) of the panel, then once more when it is back                               |
+| A certificate is close to its end | Two weeks before, when it should have renewed itself, then three days before. A month then a week before, for one you imported   |
+| A disk fills up                   | At 90 % and at 95 %, at once. Past 80 %, or the level you choose, at the next daily look, then for 3 points more or after a week |
+| A backup failed, or didn't run    | At once, or six hours after its time                                                                                             |
+| A backup went well                | With the next message, or within the hour                                                                                        |
+| A deployment ended                | At once                                                                                                                          |
+| A new vulnerability was found     | One message for the whole night, with every service that has it                                                                  |
 
-A service you stopped yourself, or one being deployed, is not told. Several that stop at the same time make one message. A channel that can't be reached is tried again for a day.
+What happens at the same time makes one message, sent within half a minute, except to a webhook, which gets one request for each event. A service you stopped yourself, or one being deployed, is not told. One that comes and goes is told less and less: the message says when the next one comes. A channel that can't be reached is tried again for a day, then gets what it missed in one message.
 
 ## What happens when something breaks
 

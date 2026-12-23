@@ -1,6 +1,6 @@
 {
   "title": "Notifications",
-  "description": "Où vont les alertes, et quels événements chaque destination reçoit.",
+  "description": "Où vont les alertes, et quels événements chaque destination reçoit. Ce qui arrive en même temps part en un seul message, sauf vers un webhook.",
   "add": "Ajouter un canal",
   "edit": "Modifier",
   "delete": "Supprimer",
@@ -69,7 +69,7 @@
     "minPercent": "Au-delà de (%)",
     "cron": "Vérification",
     "cronHint": "Cinq champs cron.",
-    "minPercentHint": "Avertit quand l'utilisation dépasse ce pourcentage, et tout de suite à partir de 90 %."
+    "minPercentHint": "Avertit quand l'utilisation dépasse ce pourcentage, puis pour 3 points de plus ou au bout d'une semaine, et tout de suite à partir de 90 %."
   },
   "errors": {
     "required": "Requis"

@@ -1,12 +1,8 @@
-import {
-  defaultNotificationEvents,
-  type NotificationEvents,
-  nextCronOccurrence,
-  notificationEvents,
-  parseCron,
-} from "@opsifier/contract";
+import { nextCronOccurrence, parseCron } from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
+import type { DiskTold } from "../../core/db/schema";
 import type { LinkHealth } from "../../core/link/protocol";
+import { eventsOf } from "../notifications/channel-events";
 import * as channels from "../notifications/repo";
 import type { PanelEvent } from "../notifications/service";
 import type { AlertBook } from "./book";
@@ -21,6 +17,11 @@ export type ServerDisk = LinkHealth["disks"][number] & { server: string; serverN
 const LEVELS = [95, 90];
 /** How far under a level a disk has to be again for that level to be worth telling a second time. */
 const MARGIN = 5;
+/** The daily look tells of a disk again once it has filled up by this many points, or after this long. */
+const GROWTH = 3;
+const REMIND_AFTER_MS = 7 * 24 * 60 * 60_000;
+/** Each look comes a moment after its time, which must not put a reminder off to the next day. */
+const GIVE_OR_TAKE_MS = 10 * 60_000;
 
 const percentOf = ({ usedBytes, totalBytes }: ServerDisk): number =>
   totalBytes > 0 ? (usedBytes / totalBytes) * 100 : 0;
@@ -29,9 +30,6 @@ const gigabytes = (bytes: number): string => `${(bytes / 1024 ** 3).toFixed(1)} 
 
 const describe = (disk: ServerDisk): string =>
   `${gigabytes(disk.usedBytes)} of ${gigabytes(disk.totalBytes)} used on ${disk.path}`;
-
-const eventsOf = (channel: channels.ChannelRow): NotificationEvents =>
-  notificationEvents.catch(defaultNotificationEvents).parse(channel.events);
 
 /** Tells the channels that follow disks, those that only want to hear of a fuller one aside. */
 function tellOf(deps: AppDeps, tell: Tell, disk: ServerDisk, level: number, since: number): void {
@@ -92,7 +90,21 @@ export function watchDisks(
   }
 }
 
-/** The look at the disks each channel asked for, at its own time and from its own level. */
+const placeOf = ({ server, path }: ServerDisk): string => `${server}:${path}`;
+
+/** Whether a channel already knows: the same disks, about as full, and not so long ago. */
+function isKnown(told: DiskTold | null, full: readonly ServerDisk[], now: number): boolean {
+  return (
+    told !== null &&
+    now - told.at < REMIND_AFTER_MS - GIVE_OR_TAKE_MS &&
+    full.every((disk) => percentOf(disk) < (told.percents[placeOf(disk)] ?? 0) + GROWTH)
+  );
+}
+
+/**
+ * The look at the disks each channel asked for, at its own time and from its own level. A disk that stays
+ * as full as it was is not told of every day.
+ */
 export function reportDisks(deps: AppDeps, disks: readonly ServerDisk[], tell: Tell): void {
   const now = deps.now();
   for (const channel of channels.listChannels(deps.db)) {
@@ -111,8 +123,18 @@ export function reportDisks(deps: AppDeps, disks: readonly ServerDisk[], tell: T
       .sort((a, b) => percentOf(b) - percentOf(a));
     const [first] = full;
     if (first === undefined) {
+      // One that comes and goes around the level is not told of each time.
+      const emptied = disks.every((disk) => percentOf(disk) < diskUsage.minPercent - GROWTH);
+      if (channel.diskTold !== null && disks.length > 0 && emptied) {
+        channels.updateChannel(deps.db, channel.id, { diskTold: null });
+      }
       continue;
     }
+    if (isKnown(channel.diskTold, full, now)) {
+      continue;
+    }
+    const percents = Object.fromEntries(full.map((disk) => [placeOf(disk), percentOf(disk)]));
+    channels.updateChannel(deps.db, channel.id, { diskTold: { at: now, percents } });
     const line = (disk: ServerDisk) =>
       `${disk.serverName}: ${percentOf(disk).toFixed(0)}%, ${describe(disk)}`;
     tell(
@@ -123,7 +145,10 @@ export function reportDisks(deps: AppDeps, disks: readonly ServerDisk[], tell: T
           full.length === 1
             ? `Disk usage at ${percentOf(first).toFixed(0)}% on ${first.serverName}`
             : `${full.length} disks are over ${diskUsage.minPercent}%`,
-        body: full.length === 1 ? describe(first) : full.map(line).join("\n"),
+        body: [
+          ...(full.length === 1 ? [describe(first)] : full.map(line)),
+          `The next message is for ${GROWTH} points more, or in a week.`,
+        ].join("\n"),
       },
       { channelId: channel.id },
     );

@@ -10,7 +10,7 @@ import type {
 import { defaultNotificationEvents } from "@opsifier/contract";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { actions as actionRows, notificationChannels } from "../../core/db/schema";
+import { actions as actionRows, notificationChannels, notificationDeliveries } from "../../core/db/schema";
 import {
   apiErrorOf,
   call,
@@ -20,13 +20,20 @@ import {
   type TestContext,
 } from "../../testing/harness";
 import { markRestore } from "../server-backup/testing";
+import { eventsOf } from "./channel-events";
 import { isPrivateAddress } from "./destinations";
+import { type Delivery, messageOf } from "./message";
 import * as repo from "./repo";
 import { sendDiscord, sendSlack } from "./senders";
 import {
   deliverToChannel,
+  describeAction,
   emitEvent,
+  emitSummary,
+  GATHER_MS,
   LATER_DELAYS_MS,
+  type PanelEvent,
+  PLANNED_WAIT_MS,
   retryDeliveries,
   startNotifications,
   stopNotifications,
@@ -755,5 +762,463 @@ describe("delivery", () => {
     await retryDeliveries(context.deps);
     expect(newest()).toMatchObject({ status: "failed", lastError: "This channel was deleted." });
     expect(received).toHaveLength(3);
+  });
+});
+
+describe("a channel that people read", () => {
+  /** Bodies of the mails that arrived, headers left out, as whoever reads them sees them. */
+  let mails: Array<{ subject: string; body: string }> = [];
+  let smtp: NetServer | undefined;
+  let refusing = false;
+
+  beforeEach(async () => {
+    mails = [];
+    refusing = false;
+    await allowPrivate();
+  });
+  afterEach(() => {
+    smtp?.close();
+    smtp = undefined;
+  });
+
+  async function startMailServer(): Promise<number> {
+    smtp = createNetServer((socket) => {
+      let buffer = "";
+      let mail: string[] | null = null;
+      socket.write("220 stub ESMTP\r\n");
+      socket.on("data", (chunk: Buffer) => {
+        buffer += chunk.toString("utf8");
+        for (let end = buffer.indexOf("\r\n"); end !== -1; end = buffer.indexOf("\r\n")) {
+          const line = buffer.slice(0, end);
+          buffer = buffer.slice(end + 2);
+          if (mail !== null) {
+            if (line === ".") {
+              mails.push(readMail(mail));
+              mail = null;
+              socket.write("250 Queued\r\n");
+            } else {
+              mail.push(line);
+            }
+          } else if (line.startsWith("EHLO")) {
+            socket.write("250 stub\r\n");
+          } else if (line === "DATA") {
+            mail = [];
+            socket.write("354 Go ahead\r\n");
+          } else if (line === "QUIT") {
+            socket.end("221 Bye\r\n");
+          } else {
+            socket.write(refusing ? "451 Try again later\r\n" : "250 OK\r\n");
+          }
+        }
+      });
+    });
+    await new Promise<void>((resolve) => smtp?.listen(0, "127.0.0.1", resolve));
+    return (smtp.address() as AddressInfo).port;
+  }
+
+  function readMail(lines: readonly string[]): { subject: string; body: string } {
+    const blank = lines.indexOf("");
+    const headers = lines.slice(0, blank).join("\n");
+    const [subject = ""] = /^Subject: .+(?:\n .+)*/m.exec(headers) ?? [];
+    expect(subject.split("\n").every((line) => line.length <= 76)).toBe(true);
+    return {
+      subject: [...subject.matchAll(/=\?UTF-8\?B\?([^?]+)\?=/g)]
+        .map(([, piece = ""]) => Buffer.from(piece, "base64").toString("utf8"))
+        .join(""),
+      body: lines
+        .slice(blank + 1)
+        .join("\n")
+        .trim(),
+    };
+  }
+
+  async function mailChannel(): Promise<string> {
+    const created = await post<NotificationChannel>("/api/v1/notifications/channels", {
+      name: "mail",
+      config: {
+        type: "smtp",
+        host: "127.0.0.1",
+        port: await startMailServer(),
+        from: "panel@example.test",
+        recipients: ["owner@example.test"],
+      },
+      events: defaultNotificationEvents,
+    });
+    expect(created.status).toBe(201);
+    return created.body.id;
+  }
+
+  /** Lets time go by only when the test says, and tells how long was asked for. */
+  function clock() {
+    const asked: number[] = [];
+    let waiting: Array<() => void> = [];
+    return {
+      asked,
+      sleep: (ms: number) => {
+        asked.push(ms);
+        return new Promise<void>((resolve) => waiting.push(resolve));
+      },
+      go: () => {
+        const due = waiting;
+        waiting = [];
+        for (const resolve of due) {
+          resolve();
+        }
+      },
+    };
+  }
+  const event = (id: string, changes: Partial<PanelEvent> = {}): PanelEvent => ({
+    id,
+    name: "backup",
+    title: `Backup ${id} failed`,
+    body: `No room for ${id}.`,
+    ...changes,
+  });
+  const states = () =>
+    context.deps.db
+      .select({ eventId: notificationDeliveries.eventId, status: notificationDeliveries.status })
+      .from(notificationDeliveries)
+      .all()
+      .map(({ eventId, status }) => `${eventId} ${status}`)
+      .sort();
+
+  it("gets one message for what comes together, what needs somebody first", async () => {
+    await mailChannel();
+    const { sleep, asked, go } = clock();
+    emitEvent(context.deps, event("a", { body: "The disk is full." }), { sleep });
+    emitEvent(context.deps, event("b", { body: "The disk is full." }), { sleep });
+    emitEvent(context.deps, event("a"), { sleep });
+    emitEvent(
+      context.deps,
+      event("c", { name: "serviceDown", title: "shop/web is down", body: "None of its containers runs." }),
+      { sleep },
+    );
+    expect(asked).toEqual([GATHER_MS]);
+    expect(states()).toEqual(["a pending", "b pending", "c pending"]);
+    // The minute's look at what is pending leaves alone what is about to go.
+    await retryDeliveries(context.deps);
+    expect(mails).toEqual([]);
+
+    go();
+    await vi.waitFor(() => expect(states()).toEqual(["a sent", "b sent", "c sent"]));
+    expect(mails).toEqual([
+      {
+        subject: "shop/web is down, and 2 more",
+        body: "shop/web is down\nNone of its containers runs.\n\nBackup a failed\nBackup b failed\nThe disk is full.",
+      },
+    ]);
+  });
+
+  it("gets the next one in another message", async () => {
+    await mailChannel();
+    const { sleep, go } = clock();
+    for (const id of ["a", "b"]) {
+      emitEvent(context.deps, event(id), { sleep });
+      go();
+      await vi.waitFor(() => expect(states()).toContain(`${id} sent`));
+    }
+    expect(mails.map(({ subject }) => subject)).toEqual(["Backup a failed", "Backup b failed"]);
+    expect(mails[0]?.body).toBe("No room for a.");
+  });
+
+  it("gets everything at once when it can be reached again, or when the panel is back", async () => {
+    const channelId = await mailChannel();
+    refusing = true;
+    const { sleep, go, asked } = clock();
+    emitEvent(context.deps, event("a"), { sleep });
+    for (const wait of [GATHER_MS, 1000, 5000]) {
+      await vi.waitFor(() => expect(asked.at(-1)).toBe(wait));
+      go();
+    }
+    await vi.waitFor(() => expect(repo.listDeliveries(context.deps.db)[0]).toMatchObject({ attempts: 3 }));
+    // What the panel before was cut off from, long ago: 43 of them, which must not make 43 messages.
+    for (let index = 0; index < 43; index += 1) {
+      const at = new Date(context.deps.now());
+      repo.insertDelivery(context.deps.db, {
+        id: `old-${index}`,
+        eventId: `old-${index}`,
+        channelId,
+        channelName: "mail",
+        event: "scheduleMissed",
+        title: `Site ${index} was not looked at`,
+        body: "The server's memory is at its limit.",
+        status: "pending",
+        attempts: 0,
+        createdAt: at,
+        updatedAt: at,
+      });
+    }
+    refusing = false;
+    context.advance(3 * 3_600_000);
+    await retryDeliveries(context.deps);
+
+    expect(mails).toHaveLength(1);
+    expect(mails[0]?.subject).toBe("Backup a failed, and 43 more");
+    expect(mails[0]?.body).toMatch(
+      /^Backup a failed \(\d{4}-\d\d-\d\d at \d\d:\d\d UTC\)\nNo room for a\.\n\nSite 0 /,
+    );
+    expect(mails[0]?.body).toContain("Site 42 was not looked at");
+    expect(mails[0]?.body.split("The server's memory is at its limit.")).toHaveLength(2);
+    expect(mails[0]?.body).toMatch(/told late: the panel or this channel was away\.$/);
+    expect(states().every((state) => state.endsWith(" sent"))).toBe(true);
+    await retryDeliveries(context.deps);
+    expect(mails).toHaveLength(1);
+  });
+
+  it("counts a refusal for what was due only, and never gives up on what just came", async () => {
+    await mailChannel();
+    refusing = true;
+    const { sleep, go, asked } = clock();
+    emitEvent(context.deps, event("first"), { sleep });
+    for (const wait of [GATHER_MS, 1000, 5000]) {
+      await vi.waitFor(() => expect(asked.at(-1)).toBe(wait));
+      go();
+    }
+    const attempts = (id: string) =>
+      repo.listDeliveries(context.deps.db).find(({ eventId }) => eventId === id)?.attempts;
+    await vi.waitFor(() => expect(attempts("first")).toBe(3));
+    context.advance(1000);
+    emitEvent(context.deps, event("second"), { sleep });
+    go();
+    await vi.waitFor(() => expect(attempts("second")).toBe(1));
+    expect(attempts("first")).toBe(3);
+    refusing = false;
+    go();
+    await vi.waitFor(() => expect(mails).toHaveLength(1));
+    expect(mails[0]?.subject).toBe("Backup first failed, and 1 more");
+  });
+
+  it("is not called for what went as planned, which goes with the next message, or after an hour", async () => {
+    await mailChannel();
+    const { sleep, go, asked } = clock();
+    const planned = (id: string) => event(id, { title: `Backup ${id} succeeded`, body: "", planned: true });
+    emitEvent(context.deps, planned("a"), { sleep });
+    emitEvent(context.deps, planned("b"), { sleep });
+    expect(asked).toEqual([]);
+    context.advance(PLANNED_WAIT_MS - 1000);
+    await retryDeliveries(context.deps);
+    expect(mails).toEqual([]);
+
+    emitEvent(context.deps, event("c"), { sleep });
+    go();
+    await vi.waitFor(() => expect(mails).toHaveLength(1));
+    // What went well is there to read, and does not make the trouble look like several.
+    expect(mails[0]).toEqual({
+      subject: "Backup c failed",
+      body: "Backup c failed\nNo room for c.\n\nBackup a succeeded\nBackup b succeeded",
+    });
+
+    emitEvent(context.deps, planned("d"), { sleep });
+    context.advance(PLANNED_WAIT_MS / 2);
+    emitEvent(context.deps, planned("e"), { sleep });
+    context.advance(PLANNED_WAIT_MS / 2);
+    await retryDeliveries(context.deps);
+    expect(mails.slice(1)).toEqual([
+      { subject: "Backup d succeeded, and 1 more", body: "Backup d succeeded\nBackup e succeeded" },
+    ]);
+  });
+
+  it("gets its part of a summary, and nothing when it asked for none of it", async () => {
+    const channelId = await mailChannel();
+    const { sleep, go } = clock();
+    const parts = [
+      { name: "vulnerabilityNew" as const, headline: "2 new", body: "One and two." },
+      { name: "scheduleMissed" as const, headline: "1 not surveyed", body: "Shop." },
+    ];
+    const summary = { id: "night", about: "Security watch", more: "The rest is in the panel." };
+    emitSummary(context.deps, summary, parts, { sleep });
+    go();
+    await vi.waitFor(() => expect(mails).toHaveLength(1));
+    expect(mails[0]).toEqual({
+      subject: "Security watch: 2 new, 1 not surveyed",
+      body: "One and two.\n\nShop.\n\nThe rest is in the panel.",
+    });
+    repo.updateChannel(context.deps.db, channelId, {
+      events: { ...defaultNotificationEvents, vulnerabilityNew: false, scheduleMissed: false },
+    });
+    emitSummary(context.deps, { ...summary, id: "next" }, parts, { sleep });
+    expect(states()).toEqual(["night sent"]);
+  });
+
+  it("can read a long title with any letter in it", async () => {
+    await mailChannel();
+    const { sleep, go } = clock();
+    const title = `Sauvegarde échouée ✅ 🚀 ${"é€🚀 ".repeat(30)}fin`;
+    emitEvent(context.deps, event("a", { title }), { sleep });
+    go();
+    await vi.waitFor(() => expect(mails).toHaveLength(1));
+    expect(mails[0]?.subject).toBe(title);
+  });
+
+  it("does not get what waits for it lost when the record is cut back", async () => {
+    const channelId = await mailChannel();
+    const row = (id: string, status: "pending" | "sent", at: number) =>
+      repo.insertDelivery(context.deps.db, {
+        id,
+        eventId: id,
+        channelId,
+        channelName: "mail",
+        event: "backup",
+        title: id,
+        body: "",
+        status,
+        attempts: 0,
+        createdAt: new Date(at),
+        updatedAt: new Date(at),
+      });
+    row("waits", "pending", 1);
+    row("done", "sent", 2);
+    for (let index = 0; index < 600; index += 1) {
+      row(`later-${index}`, "sent", 1000 + index);
+    }
+    repo.pruneDeliveries(context.deps.db);
+    expect(states()).toContain("waits pending");
+    expect(states()).not.toContain("done sent");
+  });
+});
+
+describe("what a message holds", () => {
+  const now = Date.parse("2026-12-23T17:34:00Z");
+  const delivery = (id: string, changes: Partial<Delivery> = {}): Delivery => ({
+    id,
+    eventId: id,
+    event: "backup",
+    title: `Backup ${id} failed`,
+    body: "",
+    attempts: 0,
+    dueAt: null,
+    createdAt: new Date(now),
+    ...changes,
+  });
+
+  it("is short enough for the channel, and says how many it leaves out", () => {
+    const many = Array.from({ length: 300 }, (_, index) =>
+      delivery(`${index}`, { body: `Reason ${index}: ${"x".repeat(900)}` }),
+    );
+    for (const [type, most] of [
+      ["discord", 1900],
+      ["telegram", 4000],
+      ["smtp", 13_000],
+    ] as const) {
+      const { title, body } = messageOf(many, type, now);
+      expect(title).toBe("Backup 0 failed, and 299 more");
+      expect(`${title}\n${body}`.length, type).toBeLessThanOrEqual(most);
+      const left = Number(/And (\d+) more, listed under Settings, Notifications\.$/.exec(body)?.[1]);
+      expect(left + body.split("Reason ").length - 1, type).toBe(300);
+    }
+  });
+
+  it("says once what happened over and over, and once a reason that several share", () => {
+    const deployed = (service: string, error = "") => ({
+      event: "deploy",
+      title: `Deployment of ${service} ${error === "" ? "succeeded" : "failed"}`,
+      body: `Deploy ${service}${error}`,
+    });
+    const five = ["a", "b", "c", "d", "e"].map((id) => delivery(id, deployed("shop/web")));
+    expect(messageOf(five, "smtp", now)).toMatchObject({
+      title: "Deployment of shop/web succeeded, 5 times",
+      body: "Deploy shop/web",
+    });
+    const down = "\nThe registry does not answer.";
+    const more = [
+      delivery("f", deployed("shop/api")),
+      delivery("g", { ...deployed("blog/web"), body: "Update the environment of blog/web" }),
+      delivery("h", deployed("shop/jobs", down)),
+      delivery("i", deployed("blog/jobs", down)),
+    ];
+    expect(messageOf([...five, ...more], "smtp", now)).toMatchObject({
+      title: "Deployment of shop/web succeeded, and 4 more",
+      body: [
+        "Deployment of shop/web succeeded (5 times)",
+        "Deployment of shop/api succeeded",
+        "",
+        "Deployment of blog/web succeeded",
+        "Update the environment of blog/web",
+        "",
+        "Deployment of shop/jobs failed",
+        "Deployment of blog/jobs failed",
+        "The registry does not answer.",
+      ].join("\n"),
+    });
+  });
+
+  it("gives the date of the last when it tells late of what happened over and over", () => {
+    const at = (hours: number) => ({ title: "Backup failed", createdAt: new Date(now - hours * 3_600_000) });
+    const twice = [delivery("a", at(5)), delivery("b", at(2))];
+    expect(messageOf(twice, "smtp", now)).toMatchObject({
+      title: "Backup failed, 2 times",
+      body: "Told late: the last was on 2026-12-23 at 15:34 UTC, and the panel was away since.",
+    });
+    expect(messageOf([...twice, delivery("c")], "smtp", now).body).toBe(
+      [
+        "Backup failed (2 times, the last on 2026-12-23 at 15:34 UTC)",
+        "Backup c failed",
+        "",
+        "What has a date is told late: the panel or this channel was away.",
+      ].join("\n"),
+    );
+  });
+
+  it("says why it comes late: the channel could not be reached, or the panel was away", () => {
+    const createdAt = new Date(now - 3 * 3_600_000);
+    const body = (changes: Partial<Delivery>) =>
+      messageOf([delivery("a", { createdAt, body: "No room.", ...changes })], "smtp", now).body;
+    expect(body({ attempts: 4 })).toBe(
+      "No room.\nTold late: this was on 2026-12-23 at 14:34 UTC, and this channel could not be reached since.",
+    );
+    expect(body({})).toBe(
+      "No room.\nTold late: this was on 2026-12-23 at 14:34 UTC, and the panel was away since.",
+    );
+    expect(body({ createdAt: new Date(now - 60_000) })).toBe("No room.");
+  });
+});
+
+describe("what a channel asked for", () => {
+  const { diskUsage } = defaultNotificationEvents;
+  const off = { deploy: false, backup: false, dockerCleanup: false, updateAvailable: false };
+
+  it("goes on being one kind alone when it was made for that, whatever is added later", () => {
+    const events = eventsOf({
+      events: { ...off, updateAvailable: true, diskUsage: { ...diskUsage, enabled: false } },
+    });
+    expect(Object.entries(events).filter(([, value]) => value === true)).toEqual([["updateAvailable", true]]);
+    expect(events.diskUsage.enabled).toBe(false);
+    const disks = eventsOf({ events: { ...off, diskUsage: { ...diskUsage, minPercent: 70 } } });
+    expect(Object.values(disks).filter((value) => value === true)).toEqual([]);
+    expect(disks.diskUsage).toEqual({ ...diskUsage, enabled: true, minPercent: 70 });
+  });
+
+  it("has what was added since, when it is a channel for several", () => {
+    const events = eventsOf({ events: { ...off, backup: true, diskUsage } });
+    expect(events).toMatchObject({ backup: true, deploy: false, serviceDown: true, vulnerabilityNew: true });
+    expect(eventsOf({ events: null })).toEqual(defaultNotificationEvents);
+  });
+});
+
+describe("what an action has to say", () => {
+  const row = (type: string, changes: object = {}) =>
+    ({
+      id: "a1",
+      type,
+      title: "Back up shop/db",
+      status: "succeeded",
+      projectName: "shop",
+      serviceName: "db",
+      node: null,
+      origin: "system",
+      actorEmail: null,
+      error: null,
+      ...changes,
+    }) as Parameters<typeof describeAction>[0];
+
+  it("is no reason to call anybody when its schedule started it and it went well", () => {
+    expect(describeAction(row("backup.database"))).toMatchObject({ name: "backup", planned: true });
+    expect(describeAction(row("docker.cleanup"))).toMatchObject({ name: "dockerCleanup", planned: true });
+    expect(describeAction(row("backup.database", { status: "failed", error: "No room." }))).toMatchObject({
+      planned: false,
+      body: "No room.",
+    });
+    expect(describeAction(row("backup.database", { origin: "session" }))?.planned).toBe(false);
+    expect(describeAction(row("service.deploy"))?.planned).toBeUndefined();
   });
 });

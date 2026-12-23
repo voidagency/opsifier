@@ -1,12 +1,13 @@
 import type { ActionRow } from "../../core/actions";
 import type { AppDeps } from "../../core/context";
 import { emit } from "../events/outbox";
-import { emitEvent, type PanelEvent } from "../notifications/service";
+import { emitEvent } from "../notifications/service";
 import { CHECK_ACTION_TYPE } from "../service-tabs/box-dependencies/service";
 import { listDueSchedules } from "../service-tabs/scripts/repo";
 import { SCRIPT_ACTION_TYPE } from "../service-tabs/scripts/run";
 import { SCAN_ACTION_TYPE } from "../service-tabs/vulnerabilities/service";
 import { atLeast, exceptionKey, type FoundVulnerability } from "./keys";
+import { noteNews, toNews } from "./news";
 import type { Recorded } from "./record";
 import {
   type ExceptionRow,
@@ -17,34 +18,12 @@ import {
   readWatchSettings,
 } from "./repo";
 
-/** What an event lists, at most. The rest is counted. */
-const LISTED = 15;
 /** A schedule due this long before the panel came back was missed, not just late. */
 export const MISSED_AFTER_MS = 5 * 60_000;
 
-type Listed = Pick<
-  FoundVulnerability,
-  "severity" | "advisory" | "packageName" | "installedVersion" | "fixedVersion"
->;
-
-function lines(items: readonly Listed[]): string {
-  const shown = items.slice(0, LISTED).map((item) => {
-    const fix = item.fixedVersion === null ? "" : `, fixed in ${item.fixedVersion}`;
-    return `${item.severity} ${item.advisory}: ${item.packageName} ${item.installedVersion}${fix}`;
-  });
-  const rest = items.length - shown.length;
-  return [...shown, ...(rest > 0 ? [`and ${rest} more.`] : [])].join("\n");
-}
-
-const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
-
-const ORDER = ["critical", "high", "medium", "low", "unknown"];
-const worstFirst = <T extends Listed>(items: readonly T[]): T[] =>
-  [...items].sort((a, b) => ORDER.indexOf(a.severity) - ORDER.indexOf(b.severity));
-
 /**
- * The gap a result made, to the channels that asked for it: what is new at the watch's severity or
- * worse, apart from what an exception covers, and what is gone. The total never alerts by itself.
+ * The gap a result made, for the watch's next message: what is new at the watch's severity or worse,
+ * apart from what an exception covers, and what is gone. The total never alerts by itself.
  */
 export function announceRecorded(deps: AppDeps, recorded: Recorded): void {
   const { result, added, removed } = recorded;
@@ -53,9 +32,8 @@ export function announceRecorded(deps: AppDeps, recorded: Recorded): void {
   if (!recorded.hadBefore) {
     return;
   }
-  const where = `${result.projectName}/${result.serviceName}`;
-  const what = result.source === "image" ? "image" : "packages";
-  const settings = readWatchSettings(deps.db);
+  const place = `${result.projectName}/${result.serviceName}`;
+  const { alertSeverity } = readWatchSettings(deps.db);
   const excepted = new Set(
     exceptionsInForce(deps.db, result.createdAt)
       .filter((row) => row.projectName === result.projectName && row.serviceName === result.serviceName)
@@ -80,24 +58,15 @@ export function announceRecorded(deps: AppDeps, recorded: Recorded): void {
       { reference: result.id, advisory: f.advisory, package: f.packageName, version: f.installedVersion },
       f.severity,
     );
-  const fresh = worstFirst(
-    added.filter((item) => !excepted.has(item.key) && atLeast(item.severity, settings.alertSeverity)),
-  );
+  const counts = (item: FoundVulnerability) =>
+    !excepted.has(item.key) && atLeast(item.severity, alertSeverity);
+  const [fresh, gone] = [added.filter(counts), removed.filter(counts)];
+  const { projectName } = result;
   if (fresh.length > 0) {
-    emitEvent(deps, {
-      id: `watch-new:${result.id}`,
-      name: "vulnerabilityNew",
-      title: `${plural(fresh.length, "new vulnerability", "new vulnerabilities")} in the ${what} of ${where}`,
-      body: lines(fresh),
-    });
+    noteNews(deps, { kind: "new", projectName, place, findings: fresh.map(toNews) });
   }
-  if (removed.length > 0) {
-    emitEvent(deps, {
-      id: `watch-fixed:${result.id}`,
-      name: "vulnerabilityFixed",
-      title: `${plural(removed.length, "vulnerability", "vulnerabilities")} no longer found in the ${what} of ${where}`,
-      body: lines(worstFirst(removed)),
-    });
+  if (gone.length > 0) {
+    noteNews(deps, { kind: "fixed", projectName, place, findings: gone.map(toNews) });
   }
 }
 
@@ -156,16 +125,12 @@ export function announceEndedExceptions(deps: AppDeps, now: Date): void {
       id: `exception-end:${exception.id}`,
       name: "vulnerabilityNew",
       title: `${finding.advisory} counts again in ${target.projectName}/${target.serviceName}: its exception ended`,
-      body: lines([finding]),
+      body: `${finding.severity} ${finding.advisory}: ${finding.packageName} ${finding.installedVersion}${
+        finding.fixedVersion === null ? "" : `, fixed in ${finding.fixedVersion}`
+      }`,
     });
   }
 }
-
-const FAILURES: Readonly<Record<string, PanelEvent["name"]>> = {
-  [SCAN_ACTION_TYPE]: "scanFailed",
-  [CHECK_ACTION_TYPE]: "depsCheckFailed",
-  [SCRIPT_ACTION_TYPE]: "scriptFailed",
-};
 
 /** Started with nobody to watch it end: by the panel itself, a deployment trigger or a push. */
 const UNWATCHED = new Set(["system", "trigger", "webhook"]);
@@ -176,14 +141,28 @@ const nobodyWatching = (row: ActionRow): boolean =>
 
 /**
  * A scan, a check or a script that failed with nobody watching. One that a person started, or a
- * program through an API key, fails in front of whoever asked.
+ * program through an API key, fails in front of whoever asked. The first two are for the watch's next
+ * message: a night when the scanner is broken fails on every service.
  */
-export function failureEventOf(row: ActionRow): PanelEvent | null {
-  const name = FAILURES[row.type];
-  if (name === undefined || row.status !== "failed" || !nobodyWatching(row)) {
-    return null;
+export function announceFailure(deps: AppDeps, row: ActionRow): void {
+  if (row.status !== "failed" || !nobodyWatching(row)) {
+    return;
   }
-  return { id: `action:${row.id}`, name, title: `${row.title}: failed`, body: row.error ?? "" };
+  if (row.type === SCRIPT_ACTION_TYPE) {
+    emitEvent(deps, {
+      id: `action:${row.id}`,
+      name: "scriptFailed",
+      title: `${row.title}: failed`,
+      body: row.error ?? "",
+    });
+  } else if (row.type === SCAN_ACTION_TYPE || row.type === CHECK_ACTION_TYPE) {
+    noteNews(deps, {
+      kind: row.type === SCAN_ACTION_TYPE ? "scan_failed" : "check_failed",
+      projectName: row.projectName ?? "",
+      place: `${row.projectName}/${row.serviceName}`,
+      reason: row.error,
+    });
+  }
 }
 
 /** Scripts whose time came while the panel was not running. They run once now, as their schedule says. */
@@ -206,10 +185,5 @@ export function announceMissedSchedules(deps: AppDeps, bootAt: number): void {
 
 export function announceMissedSurvey(deps: AppDeps, project: string, day: string, reason: string): void {
   emit(deps, "schedule.missed", project, null, { reference: day });
-  emitEvent(deps, {
-    id: `survey-missed:${project}:${day}`,
-    name: "scheduleMissed",
-    title: `The security survey of ${project} did not run on ${day}`,
-    body: reason,
-  });
+  noteNews(deps, { kind: "missed", projectName: project, reason, windowDay: day });
 }

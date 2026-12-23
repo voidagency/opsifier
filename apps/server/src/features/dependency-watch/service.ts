@@ -19,6 +19,7 @@ import { retention } from "../events/retention";
 import { emitEvent } from "../notifications/service";
 import { assertScanCapacity } from "../security-watch/capacity";
 import { atLeast, diffKeys, watchId, watchKey } from "../security-watch/keys";
+import { noteNews } from "../security-watch/news";
 import { readWatchSettings } from "../security-watch/repo";
 import { requireProject } from "../services/service";
 import { matches } from "./audit";
@@ -318,9 +319,7 @@ function announce(
   const fixed = change === "fixed";
   const excluded = covered(deps, source.id);
   const threshold = readWatchSettings(deps.db).alertSeverity;
-  const shown = fixed
-    ? findings
-    : findings.filter((p) => atLeast(p.severity, threshold) && !excluded.has(key(p)));
+  const shown = findings.filter((p) => atLeast(p.severity, threshold) && (fixed || !excluded.has(key(p))));
   for (const v of findings)
     if (fixed || !excluded.has(key(v)))
       emit(
@@ -338,15 +337,32 @@ function announce(
         },
         v.severity,
       );
-  if (shown.length)
+  if (!shown.length) return;
+  if (change === "exception_ended")
     emitEvent(deps, {
-      id: `tracked:${id}:${fixed ? "fixed" : "new"}`,
-      name: fixed ? "vulnerabilityFixed" : "vulnerabilityNew",
-      title: `${shown.length} ${fixed ? "fixed" : "new"} on ${label(source)}`,
+      id: `tracked:${id}:new`,
+      name: "vulnerabilityNew",
+      title: `${shown.length} ${shown.length === 1 ? "counts" : "count"} again on ${label(source)}: ${
+        shown.length === 1 ? "its exception" : "their exceptions"
+      } ended`,
       body: shown
         .slice(0, 15)
         .map((p) => `${p.severity} ${p.advisory} ${p.name} ${p.version} (${p.directory})`)
         .join("\n"),
+    });
+  else
+    noteNews(deps, {
+      kind: change,
+      projectName: source.projectName,
+      place: label(source),
+      findings: shown.map((p) => ({
+        key: key(p),
+        advisory: p.advisory,
+        packageName: p.name,
+        installedVersion: p.version,
+        fixedVersion: p.fix,
+        severity: p.severity,
+      })),
     });
 }
 
@@ -489,11 +505,11 @@ export async function auditBranch(deps: AppDeps, project: string, id: string, ct
         if (!ctx.signal.aborted && !controller.signal.aborted) {
           deps.db.update(trackedSources).set({ error: reason }).where(eq(trackedSources.id, id)).run();
           emit(deps, "deps.check.failed", source.projectName, null, { reference: ctx.id, source: id });
-          emitEvent(deps, {
-            id: `tracked-error:${ctx.id}:${id}`,
-            name: "depsCheckFailed",
-            title: `Audit failed on ${label(source)}`,
-            body: reason,
+          noteNews(deps, {
+            kind: "check_failed",
+            projectName: source.projectName,
+            place: label(source),
+            reason,
           });
         }
         throw new Error(reason);

@@ -8,13 +8,7 @@ import type {
   TestNotificationRequest,
   TestNotificationResult,
 } from "@opsifier/contract";
-import {
-  backupActionTypes,
-  defaultNotificationEvents,
-  isDeploymentAction,
-  notificationEvents,
-  rollbackActionType,
-} from "@opsifier/contract";
+import { backupActionTypes, isDeploymentAction, rollbackActionType } from "@opsifier/contract";
 import { nanoid } from "nanoid";
 import type { z } from "zod";
 import type { ActionRow } from "../../core/actions";
@@ -25,7 +19,9 @@ import { assertOwner } from "../access/service";
 import { panelUpdates } from "../panel-update/service";
 import { isBeingRestored } from "../server-backup/service";
 import { getSetting, putSetting } from "../system/repo";
+import { eventsOf } from "./channel-events";
 import { DestinationError, resolveDestination } from "./destinations";
+import { type Delivery, messageOf } from "./message";
 import * as repo from "./repo";
 import {
   DeliveryError,
@@ -47,6 +43,10 @@ export const RETRY_DELAYS_MS = [1000, 5000];
 /** Then further and further apart, for a day in all: a channel that was away hears of it once it is back. */
 export const LATER_DELAYS_MS = [1, 5, 15, 60, 120, 240, 360, 600].map((minutes) => minutes * MINUTE_MS);
 const MAX_ATTEMPTS = 1 + RETRY_DELAYS_MS.length + LATER_DELAYS_MS.length;
+/** A channel that people read waits this long for what else there is to say: together, it is one message. */
+export const GATHER_MS = 20_000;
+/** What went as planned waits this long at most for another message to go with. */
+export const PLANNED_WAIT_MS = 60 * MINUTE_MS;
 
 type Config = Record<string, unknown>;
 
@@ -122,7 +122,7 @@ function toChannel(deps: AppDeps, row: repo.ChannelRow): NotificationChannel {
     target: targetOf(row.config, secrets),
     hasSecret: Object.keys(secrets).length > 0,
     config: row.config,
-    events: notificationEvents.catch(defaultNotificationEvents).parse(row.events),
+    events: eventsOf(row),
     createdAt: row.createdAt.toISOString(),
     lastDeliveryAt: last?.updatedAt.toISOString() ?? null,
     lastDeliveryOk: last === undefined ? null : last.status === "sent",
@@ -495,15 +495,20 @@ export interface PanelEvent {
   name: keyof Omit<NotificationEvents, "diskUsage"> | "diskUsage";
   title: string;
   body: string;
+  /** Went as planned, with nobody waiting for it, such as a nightly backup: nobody is called for that alone. */
+  planned?: boolean;
 }
 
 function wantsEvent(channel: repo.ChannelRow, name: PanelEvent["name"]): boolean {
-  const events = notificationEvents.catch(defaultNotificationEvents).parse(channel.events);
+  const events = eventsOf(channel);
   return name === "diskUsage" ? events.diskUsage.enabled : events[name];
 }
 
+/** A program reads a webhook, and expects one request for each event, as it happens. */
+const readByPrograms = (channel: repo.ChannelRow): boolean => channel.type === "webhook";
+
 export interface DeliverOptions {
-  /** Waited between attempts. Replaced in tests. */
+  /** Waits for others to go with, and between attempts. Replaced in tests. */
   sleep?: (ms: number) => Promise<void>;
   channelId?: string;
 }
@@ -514,6 +519,12 @@ const defaultSleep = (ms: number) =>
     timer.unref();
   });
 
+function deliver(deps: AppDeps, channel: repo.ChannelRow, event: PanelEvent, options: DeliverOptions): void {
+  void deliverToChannel(deps, channel, event, options).catch((error: unknown) => {
+    deps.logger.warn({ err: error, eventId: event.id }, "Could not deliver a notification");
+  });
+}
+
 /** One event to every channel that asked for it. A failure here never touches the job it reports on. */
 export function emitEvent(deps: AppDeps, event: PanelEvent, options: DeliverOptions = {}): void {
   for (const channel of repo.listChannels(deps.db)) {
@@ -521,29 +532,55 @@ export function emitEvent(deps: AppDeps, event: PanelEvent, options: DeliverOpti
       (options.channelId === undefined || options.channelId === channel.id) &&
       wantsEvent(channel, event.name)
     ) {
-      void deliverToChannel(deps, channel, event, options).catch((error: unknown) => {
-        deps.logger.warn({ err: error, eventId: event.id }, "Could not deliver a notification");
-      });
+      deliver(deps, channel, event, options);
     }
   }
 }
 
-type Delivery = Pick<repo.DeliveryRow, "id" | "eventId" | "event" | "title" | "body" | "createdAt">;
+/** What a summary has to say of one kind of event. */
+export interface SummaryPart {
+  name: PanelEvent["name"];
+  /** A few words, for the title. */
+  headline: string;
+  body: string;
+}
 
-/** Past this, a message says when what it tells of happened: it may no longer be so. */
-const LATE_MS = 10 * 60_000;
-
-function outgoing(deps: AppDeps, delivery: Delivery): OutgoingMessage {
-  const at = delivery.createdAt.toISOString();
-  const late = deps.now() - delivery.createdAt.getTime() >= LATE_MS;
-  const note = `Told late: this was on ${at.slice(0, 16).replace("T", " at ")} UTC, and this channel could not be reached since.`;
-  return {
-    eventId: delivery.eventId,
-    event: delivery.event,
-    title: delivery.title,
-    body: late ? `${delivery.body}${delivery.body === "" ? "" : "\n"}${note}` : delivery.body,
-    at,
-  };
+/**
+ * Several kinds of event that belong together, in one message for each channel, with those it asked for.
+ * A webhook gets one event per kind, by its name, as it does of anything else.
+ */
+export function emitSummary(
+  deps: AppDeps,
+  { id, about, more }: { id: string; about: string; more: string },
+  parts: readonly SummaryPart[],
+  options: DeliverOptions = {},
+): void {
+  for (const channel of repo.listChannels(deps.db)) {
+    const wanted = parts.filter(({ name }) => wantsEvent(channel, name));
+    const [first] = wanted;
+    if (first === undefined) {
+      continue;
+    }
+    const tell = (eventId: string, told: readonly SummaryPart[]) =>
+      deliver(
+        deps,
+        channel,
+        {
+          id: eventId,
+          name: told[0]?.name ?? first.name,
+          title: `${about}: ${told.map(({ headline }) => headline).join(", ")}`,
+          body: [...told.map(({ body }) => body), more].join("\n\n"),
+        },
+        options,
+      );
+    if (readByPrograms(channel)) {
+      for (const part of wanted) {
+        tell(`${id}:${part.name}`, [part]);
+      }
+    } else {
+      tell(id, wanted);
+    }
+  }
 }
 
 /** Writes how a delivery goes. A panel that can't write, on a full disk for one, goes on telling people. */
@@ -570,26 +607,35 @@ function noteSent(deps: AppDeps, id: string, attempts: number): void {
   }
 }
 
-/** One try. Says whether the channel took it. */
+/**
+ * One try, with everything given in one message. Says whether the channel took it. `along` is what waited
+ * for a later try: it goes too, since the channel is being asked anyway, and a refusal doesn't count for it.
+ */
 async function attemptDelivery(
   deps: AppDeps,
   channel: repo.ChannelRow,
-  delivery: Delivery,
-  attempt: number,
+  deliveries: readonly Delivery[],
+  along: readonly Delivery[] = [],
 ): Promise<boolean> {
   const secrets = unsealSecrets(deps, channel);
   try {
-    await dispatch(channel.config, secrets, outgoing(deps, delivery), senderOptions(deps));
+    const message = messageOf([...deliveries, ...along], channel.type, deps.now());
+    await dispatch(channel.config, secrets, message, senderOptions(deps));
   } catch (error) {
     const reason = redact(error instanceof Error ? error.message : "Delivery failed.", allSecrets(secrets));
-    noteDelivery(deps, delivery.id, {
-      status: attempt >= MAX_ATTEMPTS ? "failed" : "pending",
-      attempts: attempt,
-      lastError: reason.slice(0, 500),
-    });
+    for (const delivery of deliveries) {
+      delivery.attempts += 1;
+      noteDelivery(deps, delivery.id, {
+        status: delivery.attempts >= MAX_ATTEMPTS ? "failed" : "pending",
+        attempts: delivery.attempts,
+        lastError: reason.slice(0, 500),
+      });
+    }
     return false;
   }
-  noteSent(deps, delivery.id, attempt);
+  for (const { id, attempts } of [...deliveries, ...along]) {
+    noteSent(deps, id, attempts + 1);
+  }
   return true;
 }
 
@@ -598,6 +644,8 @@ const underWay = new WeakMap<AppDeps, Set<string>>();
 const unwritten = new WeakMap<AppDeps, Set<string>>();
 /** Those a channel took and the database does not know of yet, by id. */
 const sent = new WeakMap<AppDeps, Set<string>>();
+/** The message each channel is about to get, which still takes what comes. */
+const gathering = new WeakMap<AppDeps, Map<string, Delivery[]>>();
 
 function setFor(map: WeakMap<AppDeps, Set<string>>, deps: AppDeps): Set<string> {
   const known = map.get(deps) ?? new Set<string>();
@@ -605,19 +653,24 @@ function setFor(map: WeakMap<AppDeps, Set<string>>, deps: AppDeps): Set<string> 
   return known;
 }
 
-export async function deliverToChannel(
-  deps: AppDeps,
-  channel: repo.ChannelRow,
-  event: PanelEvent,
-  options: DeliverOptions = {},
-): Promise<void> {
+function gatheringOf(deps: AppDeps): Map<string, Delivery[]> {
+  const known = gathering.get(deps) ?? new Map<string, Delivery[]>();
+  gathering.set(deps, known);
+  return known;
+}
+
+/** Writes an event down for a channel. Null when there is nothing to send now: it was told, or waits. */
+function writeDown(deps: AppDeps, channel: repo.ChannelRow, event: PanelEvent): Delivery | null {
   const createdAt = new Date(deps.now());
+  const waits = event.planned === true && !readByPrograms(channel);
   const delivery: Delivery = {
     id: nanoid(),
     eventId: event.id,
     event: event.name,
     title: event.title,
     body: event.body,
+    attempts: 0,
+    dueAt: waits ? new Date(createdAt.getTime() + PLANNED_WAIT_MS) : null,
     createdAt,
   };
   try {
@@ -626,71 +679,153 @@ export async function deliverToChannel(
       channelId: channel.id,
       channelName: channel.name,
       status: "pending",
-      attempts: 0,
       updatedAt: createdAt,
     });
     // A panel that is stopping would be cut off halfway, and send it again: its next start does it, once.
-    if (!inserted || deps.actions.isStopping()) {
-      return;
-    }
+    return !inserted || waits || deps.actions.isStopping() ? null : delivery;
   } catch (error) {
     // The disk is full, for one, which is what this message may be about: it goes out all the same, once.
     const key = `${event.id}\0${channel.id}`;
     if (setFor(unwritten, deps).has(key)) {
-      return;
+      return null;
     }
     setFor(unwritten, deps).add(key);
     deps.logger.warn(
       { err: error, eventId: event.id },
       "Could not write a notification down before sending it",
     );
+    return delivery;
   }
+}
 
-  const sleep = options.sleep ?? defaultSleep;
+export async function deliverToChannel(
+  deps: AppDeps,
+  channel: repo.ChannelRow,
+  event: PanelEvent,
+  options: DeliverOptions = {},
+): Promise<void> {
+  const delivery = writeDown(deps, channel, event);
+  if (delivery === null) {
+    return;
+  }
   const busy = setFor(underWay, deps);
   busy.add(delivery.id);
+  const sleep = options.sleep ?? defaultSleep;
+  const open = gatheringOf(deps);
+  const gathered = [delivery];
   try {
-    for (let attempt = 1; attempt <= RETRY_DELAYS_MS.length + 1; attempt += 1) {
-      if (attempt > 1) {
-        await sleep(RETRY_DELAYS_MS[attempt - 2] as number);
-      }
-      if (await attemptDelivery(deps, channel, delivery, attempt)) {
+    if (!readByPrograms(channel)) {
+      const others = open.get(channel.id);
+      if (others !== undefined) {
+        // It goes with them, and whoever waits for the rest sends it.
+        others.push(delivery);
+        gathered.length = 0;
         return;
       }
+      open.set(channel.id, gathered);
+      try {
+        await sleep(GATHER_MS);
+      } finally {
+        open.delete(channel.id);
+      }
     }
+    await sendGathered(deps, channel, gathered, sleep);
   } finally {
-    busy.delete(delivery.id);
+    for (const { id } of gathered) {
+      busy.delete(id);
+    }
   }
+}
+
+async function sendGathered(
+  deps: AppDeps,
+  channel: repo.ChannelRow,
+  gathered: readonly Delivery[],
+  sleep: (ms: number) => Promise<void>,
+): Promise<void> {
+  for (let attempt = 1; attempt <= RETRY_DELAYS_MS.length + 1; attempt += 1) {
+    if (attempt > 1) {
+      await sleep(RETRY_DELAYS_MS[attempt - 2] as number);
+    }
+    if (deps.actions.isStopping()) {
+      return;
+    }
+    // As it is by now: it may have been corrected meanwhile. The next look says so of one that was deleted.
+    const now = repo.findChannel(deps.db, channel.id);
+    if (now === undefined || (await withWaiting(deps, now, gathered))) {
+      return;
+    }
+  }
+}
+
+/** Sends these, and what else waits for the same channel when a message there can hold several. */
+async function withWaiting(
+  deps: AppDeps,
+  channel: repo.ChannelRow,
+  deliveries: readonly Delivery[],
+): Promise<boolean> {
+  if (readByPrograms(channel)) {
+    return attemptDelivery(deps, channel, deliveries);
+  }
+  const busy = setFor(underWay, deps);
+  const taken = setFor(sent, deps);
+  const along = repo
+    .listPendingDeliveries(deps.db)
+    .filter(({ id, channelId }) => channelId === channel.id && !busy.has(id) && !taken.has(id));
+  for (const { id } of along) {
+    busy.add(id);
+  }
+  try {
+    return await attemptDelivery(deps, channel, deliveries, along);
+  } finally {
+    for (const { id } of along) {
+      busy.delete(id);
+    }
+  }
+}
+
+function isDue({ attempts, updatedAt, dueAt }: repo.DeliveryRow, now: number): boolean {
+  const wait = LATER_DELAYS_MS[Math.max(0, attempts - RETRY_DELAYS_MS.length - 1)] ?? 0;
+  return updatedAt.getTime() + wait <= now && (dueAt === null || dueAt.getTime() <= now);
 }
 
 /**
  * Tries again what a channel has not taken yet, and what the last process was in the middle of. Read
  * from the database each time, so a restart forgets none of it, and a channel corrected since is used
- * as it is now.
+ * as it is now. What waits for a channel that people read goes in one message, however much there is.
  */
 export async function retryDeliveries(deps: AppDeps): Promise<void> {
   const busy = setFor(underWay, deps);
-  const due = repo.listPendingDeliveries(deps.db).filter((row) => {
-    const wait = LATER_DELAYS_MS[Math.max(0, row.attempts - RETRY_DELAYS_MS.length - 1)] ?? 0;
-    return !busy.has(row.id) && row.updatedAt.getTime() + wait <= deps.now();
-  });
+  const due = new Map<string | null, repo.DeliveryRow[]>();
+  for (const row of repo.listPendingDeliveries(deps.db)) {
+    if (setFor(sent, deps).has(row.id)) {
+      noteSent(deps, row.id, row.attempts + 1);
+    } else if (!busy.has(row.id) && isDue(row, deps.now())) {
+      due.set(row.channelId, [...(due.get(row.channelId) ?? []), row]);
+    }
+  }
+  const send = async (channel: repo.ChannelRow, rows: readonly repo.DeliveryRow[]) => {
+    for (const { id } of rows) {
+      busy.add(id);
+    }
+    try {
+      await withWaiting(deps, channel, rows);
+    } finally {
+      for (const { id } of rows) {
+        busy.delete(id);
+      }
+    }
+  };
   await Promise.all(
-    due.map(async (row) => {
-      if (setFor(sent, deps).has(row.id)) {
-        noteSent(deps, row.id, row.attempts + 1);
-        return;
-      }
-      const channel = row.channelId === null ? undefined : repo.findChannel(deps.db, row.channelId);
+    [...due].flatMap(([channelId, rows]) => {
+      const channel = channelId === null ? undefined : repo.findChannel(deps.db, channelId);
       if (channel === undefined) {
-        noteDelivery(deps, row.id, { status: "failed", lastError: "This channel was deleted." });
-        return;
+        for (const { id } of rows) {
+          noteDelivery(deps, id, { status: "failed", lastError: "This channel was deleted." });
+        }
+        return [];
       }
-      busy.add(row.id);
-      try {
-        await attemptDelivery(deps, channel, row, row.attempts + 1);
-      } finally {
-        busy.delete(row.id);
-      }
+      return readByPrograms(channel) ? rows.map((row) => send(channel, [row])) : [send(channel, rows)];
     }),
   );
 }
@@ -706,6 +841,8 @@ export function describeAction(row: ActionRow): PanelEvent | null {
   const where = row.serviceName === null ? (row.projectName ?? "") : `${row.projectName}/${row.serviceName}`;
   // A service names one place already. What a server does for itself has to say which server.
   const server = row.node === null || row.serviceName !== null ? "" : ` on ${row.node}`;
+  // Started by its schedule, and it went well.
+  const planned = succeeded && (row.origin ?? (row.actorEmail === null ? "system" : "session")) === "system";
   if (isDeploymentAction(row.type)) {
     return {
       id: `action:${row.id}`,
@@ -720,6 +857,7 @@ export function describeAction(row: ActionRow): PanelEvent | null {
       name: "backup",
       title: `${row.title}${server} ${ended}`,
       body: succeeded ? "" : (row.error ?? ""),
+      planned,
     };
   }
   if (row.type === "docker.cleanup") {
@@ -728,6 +866,7 @@ export function describeAction(row: ActionRow): PanelEvent | null {
       name: "dockerCleanup",
       title: `${row.title}${server} ${succeeded ? "finished" : ended}`,
       body: succeeded ? "" : (row.error ?? ""),
+      planned,
     };
   }
   return null;

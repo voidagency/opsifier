@@ -13,8 +13,12 @@ const checkpoint = z.object({
   checked: z.number(),
   seen: z.record(z.string(), z.array(z.string())),
   pending: z.array(z.string()),
+  /** Since when a feed can't be read. */
+  unreadSince: z.number().optional(),
 });
 const HOUR = 3600000;
+/** A site that is away for an hour or two is read later, and nobody has to hear of it. */
+const UNREAD_AFTER = 12 * HOUR;
 
 /** Do not interpret HTML, fetch links, or accept DTDs from a feed. */
 export function advisories(feed: Feed, xml: string) {
@@ -80,6 +84,7 @@ export async function pollDrupal(
   const seen = saved.data?.seen ?? {};
   const pending = new Set(saved.data?.pending.filter((id) => branches.some((s) => s.id === id)));
   const changed = new Set<string>();
+  const unread: string[] = [];
   for (const feed of paths) {
     try {
       const response = await request(`https://classic.drupal.org/security/${feed}rss.xml`, {
@@ -96,18 +101,26 @@ export async function pollDrupal(
       seen[feed] = [...new Set([...items.map((i) => i.id), ...(previous ?? [])])].slice(0, 1000);
     } catch {
       signal.throwIfAborted();
-      emitEvent(deps, {
-        id: `drupal-feed:${feed}:${Math.floor(now / HOUR)}`,
-        name: "depsCheckFailed",
-        title: "Drupal advisory feed unavailable",
-        body: `Could not read /security/${feed}rss.xml. Retrying in an hour.`,
-      });
+      unread.push(`/security/${feed}rss.xml`);
     }
   }
+  const unreadSince = unread.length === 0 ? undefined : (saved.data?.unreadSince ?? now);
+  if (unreadSince !== undefined && now - unreadSince >= UNREAD_AFTER)
+    emitEvent(deps, {
+      id: `drupal-feeds:${unreadSince}`,
+      name: "depsCheckFailed",
+      title: "Drupal's security advisories can't be read",
+      body: `Since ${new Date(unreadSince).toISOString()}: ${unread.join(", ")}. The panel tries again every hour.`,
+    });
   for (const row of branches)
     if (changed.has("*") || row.inventory.some((p) => changed.has(p.name))) pending.add(row.id);
   const persist = () =>
-    putSetting(deps.db, key, { checked: now, seen, pending: [...pending] }, new Date(deps.now()));
+    putSetting(
+      deps.db,
+      key,
+      { checked: now, seen, pending: [...pending], unreadSince },
+      new Date(deps.now()),
+    );
   signal.throwIfAborted();
   persist();
   // A restart or a failed audit leaves the affected branch due on the next pass.

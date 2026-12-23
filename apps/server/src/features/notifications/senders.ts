@@ -220,13 +220,31 @@ class SmtpReader {
   }
 }
 
+/** With `Subject: ` before it, a line of this many bytes stays under the 76 characters a header allows. */
+const HEADER_PIECE_BYTES = 39;
+
+/** The text of a header, in pieces short enough for every mail reader, each of whole characters. */
+function encodedHeader(text: string): string {
+  const pieces: string[] = [];
+  let piece = "";
+  for (const character of text) {
+    if (Buffer.byteLength(piece + character) > HEADER_PIECE_BYTES) {
+      pieces.push(piece);
+      piece = "";
+    }
+    piece += character;
+  }
+  return [...pieces, piece]
+    .map((part) => `=?UTF-8?B?${Buffer.from(part, "utf8").toString("base64")}?=`)
+    .join("\r\n ");
+}
+
 function smtpEncode(message: OutgoingMessage, from: string, to: readonly string[]): string {
-  const subject = Buffer.from(message.title, "utf8").toString("base64");
   const boundaryDate = new Date(message.at).toUTCString();
   return [
     `From: ${from}`,
     `To: ${to.join(", ")}`,
-    `Subject: =?UTF-8?B?${subject}?=`,
+    `Subject: ${encodedHeader(message.title)}`,
     `Date: ${boundaryDate}`,
     `Message-ID: <${randomBytes(12).toString("hex")}@opsifier>`,
     "MIME-Version: 1.0",

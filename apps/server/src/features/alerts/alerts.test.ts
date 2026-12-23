@@ -320,6 +320,42 @@ describe("the services of the panel's own server", () => {
     expect(heard).toEqual(["shop/db keeps restarting"]);
   });
 
+  it("tells less and less of one that comes and goes, and says when it will speak again", async () => {
+    const heard: string[] = [];
+    /** Down for ten minutes, then up for as long as given. */
+    const falls = async (upFor: number) => {
+      tasksAre(() => [task()]);
+      heard.push(...(await watcher.look(10)));
+      tasksAre(() => [running()]);
+      heard.push(...(await watcher.look(upFor)));
+    };
+    await falls(20);
+    expect(heard).toEqual(["shop/db is down", "shop/db runs again"]);
+
+    // All night long: once more, and no word of its return until it has held.
+    heard.length = 0;
+    for (let time = 0; time < 12; time += 1) {
+      await falls(20);
+    }
+    expect(heard).toEqual(["shop/db is down"]);
+    expect(watcher.last?.body).toMatch(
+      /\nIt comes and goes: the next message is for when it has held for 60 minutes\.$/,
+    );
+    expect(await watcher.look(40)).toEqual([]);
+    expect(await watcher.look(2)).toEqual(["shop/db runs again"]);
+
+    // Again soon after: it has to hold for longer. A day later, it is a new trouble like any other.
+    heard.length = 0;
+    await falls(110);
+    expect(heard).toEqual(["shop/db is down"]);
+    expect(watcher.last?.body).toContain("held for 2 hours.");
+    expect(await watcher.look(12)).toEqual(["shop/db runs again"]);
+    suite.context.advance(DAY);
+    heard.length = 0;
+    await falls(3);
+    expect(heard).toEqual(["shop/db is down", "shop/db runs again"]);
+  });
+
   it("does not take one restart of several containers, or old ones, for that", async () => {
     const old = new Date(suite.context.deps.now() - 16 * MINUTE).toISOString();
     tasksAre(() => [
@@ -610,6 +646,46 @@ describe("the services of the panel's own server", () => {
       suite.context.advance(DAY);
       diskIs(60);
       expect(await watcher.look(3)).toEqual([]);
+    });
+
+    it("are not told of each day when nothing changed, but when they fill up, and after a week", async () => {
+      channel("ops", 80);
+      const eachDay = async (...percents: number[]) => {
+        const heard: string[] = [];
+        for (const percent of percents) {
+          diskIs(percent);
+          suite.context.advance(DAY - MINUTE);
+          heard.push(...(await watcher.look()));
+        }
+        return heard.map((title) => /\d+/.exec(title)?.[0]);
+      };
+      expect(await eachDay(82, 84, 84, 82, 84)).toEqual(["82"]);
+      expect(watcher.last?.body).toMatch(
+        /^82\.0 GB of 100\.0 GB used on .+\nThe next message is for 3 points more, or in a week\.$/,
+      );
+      expect(await eachDay(85, 86, 87)).toEqual(["85"]);
+      // One that goes a little under the level and back is the same trouble.
+      expect(await eachDay(79, 82, 79)).toEqual([]);
+      // A week after the last word.
+      expect(await eachDay(84, 84)).toEqual(["84"]);
+      // Some room was made, and it fills up again.
+      expect(await eachDay(60, 81)).toEqual(["81"]);
+    });
+
+    it("are told of each on its own: one that is new to a channel, or on a server that was away", async () => {
+      channel("ops", 80);
+      const nextDay = async () => {
+        suite.context.advance(DAY - MINUTE);
+        return watcher.look();
+      };
+      diskIs(82);
+      expect(await nextDay()).toEqual(["Disk usage at 82% on the panel's server"]);
+      dockerDiskIs(85);
+      expect(await nextDay()).toEqual(["2 disks are over 80%"]);
+      dockerDiskIs(null);
+      expect(await nextDay()).toEqual([]);
+      dockerDiskIs(86);
+      expect(await nextDay()).toEqual([]);
     });
   });
 });

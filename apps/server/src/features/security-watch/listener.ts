@@ -1,11 +1,10 @@
 import type { ActionRow } from "../../core/actions";
 import type { AppDeps } from "../../core/context";
-import { emitEvent } from "../notifications/service";
 import { findDependencyRecords } from "../service-tabs/box-dependencies/repo";
 import { CHECK_ACTION_TYPE } from "../service-tabs/box-dependencies/service";
 import { findScan } from "../service-tabs/vulnerabilities/repo";
 import { SCAN_ACTION_TYPE } from "../service-tabs/vulnerabilities/service";
-import { announceRecorded, failureEventOf } from "./events";
+import { announceFailure, announceRecorded } from "./events";
 import { fromDependencyReport, fromImageFindings } from "./keys";
 import { type Observation, recordObservation } from "./record";
 import { SURVEY_ACTION_TYPE, settleInterruptedSurveys } from "./survey";
@@ -65,10 +64,7 @@ export function watchFinishedActions(deps: AppDeps): () => void {
         settleInterruptedSurveys(deps, row);
         return;
       }
-      const failure = failureEventOf(row);
-      if (failure !== null) {
-        emitEvent(deps, failure);
-      }
+      announceFailure(deps, row);
       const observation = observationOf(deps, row);
       if (observation === null) {
         return;

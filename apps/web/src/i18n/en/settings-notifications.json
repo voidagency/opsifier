@@ -1,6 +1,6 @@
 {
   "title": "Notifications",
-  "description": "Where alerts go, and which events each destination wants.",
+  "description": "Where alerts go, and which events each destination wants. What comes up together goes in one message, except to a webhook.",
   "add": "Add channel",
   "edit": "Edit",
   "delete": "Delete",
@@ -69,7 +69,7 @@
     "minPercent": "Above (%)",
     "cron": "Check",
     "cronHint": "Five cron fields.",
-    "minPercentHint": "Warns when usage goes over this percentage, and at once from 90%."
+    "minPercentHint": "Warns when usage goes over this percentage, then for 3 points more or after a week, and at once from 90%."
   },
   "errors": {
     "required": "Required"

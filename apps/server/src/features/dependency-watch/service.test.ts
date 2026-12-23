@@ -14,7 +14,8 @@ import {
 } from "../../testing/harness";
 import { deliveries, subscribe } from "../events/outbox";
 import { evidence, prune } from "../events/retention";
-import { emitEvent } from "../notifications/service";
+import { emitEvent, emitSummary } from "../notifications/service";
+import { SETTLE_MS, tellNews } from "../security-watch/news";
 import { findSurveyById } from "../security-watch/repo";
 import { enqueueSurvey } from "../security-watch/survey";
 import { auditPair } from "./runner";
@@ -29,6 +30,7 @@ vi.mock("./runner", () => ({ auditPair: vi.fn() }));
 vi.mock("../notifications/service", async (original) => ({
   ...(await original<typeof import("../notifications/service")>()),
   emitEvent: vi.fn(),
+  emitSummary: vi.fn(),
 }));
 
 let c: TestContext;
@@ -155,7 +157,18 @@ describe("tracked dependencies", () => {
     expect((await check()).status).toBe("failed");
     expect(inventory(c.deps, "drupal/core")[0]?.stale).toBe(true);
     expect(history(c.deps, branch.id)).toHaveLength(2);
-    expect(emitEvent).toHaveBeenCalledWith(c.deps, expect.objectContaining({ name: "depsCheckFailed" }));
+    c.advance(SETTLE_MS);
+    tellNews(c.deps, { calm: true });
+    expect(emitSummary).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(emitSummary).mock.calls[0]?.[2]).toEqual([
+      {
+        name: "depsCheckFailed",
+        headline: "1 package check failed",
+        body: expect.stringMatching(
+          /^1 package check failed:\nshop: org\/app@main: The composer audit failed\./,
+        ),
+      },
+    ]);
     expect((await api(`${path}/${branch.id}`, "DELETE")).status).toBe(204);
     expect(history(c.deps, branch.id)).toEqual([]);
     expect(inventory(c.deps, "drupal/core")).toEqual([]);
@@ -384,5 +397,33 @@ describe("Drupal feeds", () => {
     await poll();
     expect(auditPair).toHaveBeenCalledTimes(3);
     expect(sources(c.deps)[0]?.error).toBeNull();
+  });
+  it("tells of feeds that stay unreadable, once, and not of a short absence", async () => {
+    await check();
+    let away = true;
+    const fetchFeed = vi.fn(async () => {
+      if (away) throw new Error("no answer");
+      return new Response(xml("A", "other"));
+    });
+    const hours = async (count: number) => {
+      for (let hour = 0; hour < count; hour++) {
+        c.advance(3600000);
+        await pollDrupal(c.deps, new Set(["shop"]), new AbortController().signal, fetchFeed);
+      }
+    };
+    vi.mocked(emitEvent).mockClear();
+    await hours(3);
+    away = false;
+    await hours(1);
+    away = true;
+    await hours(12);
+    expect(emitEvent).not.toHaveBeenCalled();
+    await hours(3);
+    const told = vi.mocked(emitEvent).mock.calls.map(([, event]) => event);
+    expect(new Set(told.map(({ id }) => id)).size).toBe(1);
+    expect(told[0]).toMatchObject({
+      name: "depsCheckFailed",
+      body: expect.stringContaining("/security/rss.xml, /security/contrib/rss.xml, /security/psa/rss.xml"),
+    });
   });
 });

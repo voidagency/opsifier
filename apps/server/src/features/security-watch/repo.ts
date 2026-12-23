@@ -10,6 +10,7 @@ import type { DbHandle } from "../../core/db";
 import {
   securityExceptions,
   securityFindings,
+  securityNews,
   securityResults,
   securitySurveys,
   securityWatchProjects,
@@ -22,10 +23,14 @@ export type ResultRow = typeof securityResults.$inferSelect;
 export type FindingRow = typeof securityFindings.$inferSelect;
 export type NewFinding = typeof securityFindings.$inferInsert;
 export type ExceptionRow = typeof securityExceptions.$inferSelect;
+export type NewsRow = typeof securityNews.$inferSelect;
+export type NewNews = typeof securityNews.$inferInsert;
 
 const SETTINGS_KEY = "security_watch";
 /** When this panel first ran the watch: a window before that was never the watch's to miss. */
 const SINCE_KEY = "security_watch_since";
+/** When each scan that fails, or project that is not surveyed, was last told of. */
+const TOLD_KEY = "security_watch_told";
 
 /** A setting this version can't read comes back as the default rather than stopping the watch. */
 export function readWatchSettings(db: DbHandle): WatchSettings {
@@ -374,6 +379,27 @@ export function exceptionsToAnnounce(db: DbHandle, now: Date): ExceptionRow[] {
 
 export function markAnnounced(db: DbHandle, id: string, at: Date): void {
   db.update(securityExceptions).set({ announcedAt: at }).where(eq(securityExceptions.id, id)).run();
+}
+
+// What is still to be told
+
+export function insertNews(db: DbHandle, row: NewNews): void {
+  db.insert(securityNews).values(row).run();
+}
+
+/** In the order it came. */
+export const listNews = (db: DbHandle): NewsRow[] =>
+  db.select().from(securityNews).orderBy(asc(securityNews.id)).all();
+
+export function deleteNews(db: DbHandle, upTo: number): void {
+  db.delete(securityNews).where(lte(securityNews.id, upTo)).run();
+}
+
+export const readToldFailures = (db: DbHandle): Record<string, number> =>
+  (getSetting(db, TOLD_KEY) ?? {}) as Record<string, number>;
+
+export function saveToldFailures(db: DbHandle, told: Readonly<Record<string, number>>, now: Date): void {
+  putSetting(db, TOLD_KEY, told, now);
 }
 
 // Upkeep

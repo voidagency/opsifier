@@ -148,7 +148,8 @@ function watchServices(deps: AppDeps, book: AlertBook, servers: readonly Watched
         book.wrong(id, LASTS_MS.service) &&
         goesOn(trouble, deps.now() - book.since(id))
       ) {
-        wrong.push({ id, since: book.since(id), ...describeService(trouble) });
+        const { line, title, body } = describeService(trouble);
+        wrong.push({ id, since: book.since(id), line, title, body: withNext(book, id, body) });
       }
     }
   }
@@ -157,6 +158,14 @@ function watchServices(deps: AppDeps, book: AlertBook, servers: readonly Watched
   for (const { id } of wrong) {
     book.told(id);
   }
+}
+
+/** What comes and goes is told of less and less. This says when the next word comes. */
+function withNext(book: AlertBook, id: string, body: string): string {
+  const steady = book.steadyAfter(id);
+  return steady === null
+    ? body
+    : `${body}\nIt comes and goes: the next message is for when it has held for ${duration(steady)}.`;
 }
 
 /** One thing about one server that is wrong or not, told by itself. */
@@ -181,7 +190,8 @@ function watchOne(
       tell({ id: `back:${id}:${over.since}`, name, title: back, body });
     }
   } else if (book.wrong(id, lastsMs)) {
-    tell({ id: `wrong:${id}:${book.since(id)}`, name, ...wrong });
+    const body = withNext(book, id, wrong.body);
+    tell({ id: `wrong:${id}:${book.since(id)}`, name, title: wrong.title, body });
     book.told(id);
   }
 }
