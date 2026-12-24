@@ -1,6 +1,7 @@
 export type Locale = "en" | "fr";
 
 export const REPOSITORY = "https://github.com/voidagency/opsifier";
+export const YOUTUBE = "https://www.youtube.com/@Opsifier";
 export const REPORT_VULNERABILITY = `${REPOSITORY}/security/advisories/new`;
 export const REPORT_ABUSE = `${REPOSITORY}/issues/new?title=Abuse%20report`;
 
@@ -33,7 +34,7 @@ const en = {
   },
   hero: {
     question: "Is everything running?",
-    lead: "Opsifier is an open-source control panel for your own server. It deploys your apps and databases, and tells you how they are doing before you read a word.",
+    lead: "Opsifier is an open-source control panel for your own servers, one or several. It deploys your apps and databases, and tells you how they are doing before you read a word.",
     primary: "Read the code on GitHub",
     secondary: "See what it runs",
     demo: "Try the demo",
@@ -58,7 +59,7 @@ const en = {
     title: "The answer comes before the words.",
     body: "Open the panel and you already know. Every service has one light, and each of the six states has its own colour, shape and motion, so nothing depends on colour alone.",
     rule: "Only work in progress moves. A problem flashes three times, then holds still until you deal with it.",
-    alt: "The Opsifier overview, with a summary of every state, gauges for the server and a list of projects",
+    alt: "The Opsifier overview, with a summary of every state, the gauges of two servers and a list of projects",
     caption: "A demo server with sample data.",
   },
   runs: {
@@ -71,6 +72,46 @@ const en = {
       ["box", "Box", "A runtime with the languages you pick and an editor in the browser."],
       ["schedule", "Scripts", "On a schedule, with a time limit, a real cancel and a history of every run."],
     ],
+  },
+  servers: {
+    title: "One panel, several servers.",
+    label: "Two servers side by side. The service called search can go from one to the other.",
+    memory: "Memory",
+    percent: "%",
+    link: "Encrypted",
+    lanes: [
+      {
+        name: "main",
+        place: "Paris",
+        use: [82, 67],
+        rows: [
+          ["shop/web", "0.9 GB"],
+          ["shop/db", "2.1 GB"],
+          ["shop/search", "1.2 GB"],
+          ["blog/site", "1.1 GB"],
+        ],
+      },
+      {
+        name: "edge",
+        place: "Frankfurt",
+        use: [24, 39],
+        rows: [
+          ["stats/umami", "0.5 GB"],
+          ["stats/db", "0.6 GB"],
+        ],
+      },
+    ],
+    go: "Move search to edge",
+    back: "Move search to main",
+    says: {
+      before: "main is 82% full, and edge has room.",
+      moving: "search is stopped while its data is copied.",
+      after: "search runs on edge. The rest of shop still calls it by the same name.",
+      returned: "search runs on main again.",
+    },
+    body: "Add a server with one command, then choose where each service runs. Those of a project call each other by the same names over an encrypted network. When a server fills up, move a service or a whole project to another, with its data.",
+    safe: "A move that goes wrong puts everything back as it was. And if the panel is away, each server carries on without it.",
+    more: "How several servers work",
   },
   back: {
     title: "Every deployment is a version you can return to.",
@@ -123,12 +164,15 @@ const en = {
       "A one-line installer",
       "Deployments and going back",
       "Domains and HTTPS",
-      "Databases and backups",
+      "Databases, backups and restoring a whole server",
+      "Several servers, and moving from one to another",
+      "Alerts by e-mail, Slack, Discord or Telegram",
       "Logs, console and metrics",
       "Two-factor sign-in and project roles",
     ],
     notYetTitle: "Not yet",
-    notYet: ["WordPress sites", "Moving a project between servers", "Multi-node clusters and tunnels"],
+    notYet: ["WordPress sites", "One service spread over several servers", "Cloudflare tunnels"],
+    production: "What to set up before a site that matters",
   },
   start: {
     title: "Read it, run it, change it.",
@@ -285,7 +329,7 @@ const en = {
     allDone: "That's the tour. The real panel installs on your own server with one command.",
     install: "Install it",
     noscript: "This demo needs JavaScript. The home page shows screenshots of the real panel.",
-    watch: "Rather watch it? Ten short videos",
+    watch: "Rather watch it? See the videos",
   },
   videos: {
     title: "Opsifier videos: the control panel at work, in 20 seconds",
@@ -293,11 +337,22 @@ const en = {
       "Short videos of Opsifier filmed on a demo server: deploy a Docker image, build a Dockerfile, read logs, share behind a password, back up a database, and edit a site with the Studio.",
     eyebrow: "Videos",
     heading: "Watch it work, one task at a time.",
-    lead: "Each video is filmed for real on a demo server and shows one task, from the click to the result. Each one ends on what you no longer have to do.",
-    note: "Voice-overs are generated with AI. Filmed on a demo server with sample apps.",
+    lead: "Filmed for real on a demo server, from the click to the result: a few step-by-step videos, then short ones that show a single task.",
+    note: "Voice-overs are generated with AI. The apps and their data are samples.",
     language: "",
     seconds: (n: string) => `${n} s`,
     tryDemo: "Rather try it yourself? Open the demo",
+    capsules: {
+      name: "Step by step",
+      lead: "One sample app, from its first deployment to its backups, in three to six minutes each. They open on YouTube.",
+      channel: "The Opsifier channel on YouTube",
+      items: [
+        { id: "2tRgRd_V1Dg", file: "capsule-1-voting-app", title: "Five services, one server", text: "Postgres, Redis, Python, .NET and Node.js: a whole voting app, from an empty project to its public address.", length: "5 min 48" },
+        { id: "ayKOX2ADzMo", file: "capsule-2-deleted-database", title: "A deleted database, restored", text: "Back a database up, delete every vote, then bring them back.", length: "2 min 54" },
+        { id: "MKEje938Yew", file: "capsule-3-git-push", title: "Git push, and it is live", text: "Every push goes live by itself. A broken commit brings the previous version back, and the app never stops.", length: "4 min 36" },
+        { id: "k8KdrLwgJqE", file: "capsule-4-compose-file", title: "Templates, and any Compose file", text: "An app in three clicks, then five containers from one Docker Compose file.", length: "5 min 03" },
+      ],
+    },
     series: [
       {
         name: "Opsifier for DevOps",
@@ -353,7 +408,7 @@ const fr: Content = {
   },
   hero: {
     question: `Est-ce que tout tourne${NB}?`,
-    lead: "Opsifier est un panneau de contrôle open source pour votre propre serveur. Il déploie vos applications et vos bases de données, et vous dit comment elles vont avant que vous ayez lu un mot.",
+    lead: "Opsifier est un panneau de contrôle open source pour vos propres serveurs, un seul ou plusieurs. Il déploie vos applications et vos bases de données, et vous dit comment elles vont avant que vous ayez lu un mot.",
     primary: "Lire le code sur GitHub",
     secondary: "Voir ce qu'il fait tourner",
     demo: "Essayer la démo",
@@ -378,7 +433,7 @@ const fr: Content = {
     title: "La réponse arrive avant les mots.",
     body: "Ouvrez le panneau et vous savez déjà. Chaque service a un seul voyant, et chacun des six états a sa couleur, sa forme et son mouvement, pour que rien ne dépende de la couleur seule.",
     rule: "Seul le travail en cours bouge. Un problème clignote trois fois, puis reste immobile jusqu'à ce que vous vous en occupiez.",
-    alt: "La vue d'ensemble d'Opsifier, avec le résumé de chaque état, les jauges du serveur et la liste des projets",
+    alt: "La vue d'ensemble d'Opsifier, avec le résumé de chaque état, les jauges de deux serveurs et la liste des projets",
     caption: "Un serveur de démonstration avec des données d'exemple.",
   },
   runs: {
@@ -391,6 +446,46 @@ const fr: Content = {
       ["box", "Box", "Un environnement avec les langages de votre choix et un éditeur dans le navigateur."],
       ["schedule", "Scripts", "Planifiés, avec une durée maximale, une vraie annulation et l'historique de chaque exécution."],
     ],
+  },
+  servers: {
+    title: "Un panneau, plusieurs serveurs.",
+    label: "Deux serveurs côte à côte. Le service nommé search peut passer de l'un à l'autre.",
+    memory: "Mémoire",
+    percent: `${NB}%`,
+    link: "Chiffré",
+    lanes: [
+      {
+        name: "main",
+        place: "Paris",
+        use: [82, 67],
+        rows: [
+          ["shop/web", "0,9 Go"],
+          ["shop/db", "2,1 Go"],
+          ["shop/search", "1,2 Go"],
+          ["blog/site", "1,1 Go"],
+        ],
+      },
+      {
+        name: "edge",
+        place: "Francfort",
+        use: [24, 39],
+        rows: [
+          ["stats/umami", "0,5 Go"],
+          ["stats/db", "0,6 Go"],
+        ],
+      },
+    ],
+    go: "Déplacer search vers edge",
+    back: "Déplacer search vers main",
+    says: {
+      before: `main est plein à 82${NB}%, et edge a de la place.`,
+      moving: "search est arrêté le temps de copier ses données.",
+      after: "search tourne sur edge. Le reste de shop le joint toujours par le même nom.",
+      returned: "search tourne de nouveau sur main.",
+    },
+    body: "Ajoutez un serveur avec une commande, puis choisissez où tourne chaque service. Ceux d'un même projet se joignent par les mêmes noms, sur un réseau chiffré. Quand un serveur se remplit, déplacez un service ou un projet entier vers un autre, avec ses données.",
+    safe: "Un déplacement qui tourne mal remet tout comme avant. Et si le panneau est absent, chaque serveur continue sans lui.",
+    more: "Comment gérer plusieurs serveurs",
   },
   back: {
     title: "Chaque déploiement est une version où revenir.",
@@ -443,12 +538,15 @@ const fr: Content = {
       "L'installation en une ligne",
       "Les déploiements et le retour en arrière",
       "Les domaines et HTTPS",
-      "Les bases de données et les sauvegardes",
+      "Les bases, les sauvegardes et la restauration d'un serveur entier",
+      "Plusieurs serveurs, et le passage de l'un à l'autre",
+      "Les alertes par e-mail, Slack, Discord ou Telegram",
       "Les journaux, la console et les métriques",
       "La connexion à deux facteurs et les rôles par projet",
     ],
     notYetTitle: "Pas encore",
-    notYet: ["Les sites WordPress", "Le déplacement d'un projet entre serveurs", "Les clusters multi-nœuds et les tunnels"],
+    notYet: ["Les sites WordPress", "Un service réparti sur plusieurs serveurs", "Les tunnels Cloudflare"],
+    production: "Que préparer avant un site qui compte",
   },
   start: {
     title: "Lisez-le, lancez-le, modifiez-le.",
@@ -605,7 +703,7 @@ const fr: Content = {
     allDone: "C'est tout pour le tour. Le vrai panneau s'installe sur votre serveur en une commande.",
     install: "L'installer",
     noscript: "Cette démo a besoin de JavaScript. La page d'accueil montre des captures du vrai panneau.",
-    watch: `Plutôt regarder${NB}? Dix courtes vidéos`,
+    watch: `Plutôt regarder${NB}? Voir les vidéos`,
   },
   videos: {
     title: "Vidéos d'Opsifier : le panneau à l'œuvre, en 20 secondes",
@@ -613,12 +711,23 @@ const fr: Content = {
       "De courtes vidéos d'Opsifier filmées sur un serveur de démo : déployer une image Docker, construire un Dockerfile, lire les logs, partager derrière un mot de passe, sauvegarder une base et modifier un site avec le Studio.",
     eyebrow: "Vidéos",
     heading: "Regardez-le travailler, une tâche à la fois.",
-    lead: "Chaque vidéo est filmée pour de vrai sur un serveur de démo et montre une tâche, du clic au résultat. Chacune se termine sur ce que vous n'avez plus à faire.",
-    note: "Les voix sont générées par IA. Filmé sur un serveur de démo avec des applications d'exemple.",
+    lead: `Filmées pour de vrai sur un serveur de démo, du clic au résultat${NB}: quelques vidéos pas à pas, puis des courtes qui montrent une seule tâche.`,
+    note: "Les voix sont générées par IA. Les applications et leurs données sont des exemples.",
     language: "Vidéos en anglais, sous-titrées en anglais.",
     // A plain no-break space: the duration is set in the mono face, which has no narrow one.
     seconds: (n: string) => `${n}\u00a0s`,
     tryDemo: `Plutôt essayer vous-même${NB}? Ouvrir la démo`,
+    capsules: {
+      name: "Pas à pas",
+      lead: "Une même application d'exemple, de son premier déploiement à ses sauvegardes, en trois à six minutes par vidéo. Elles s'ouvrent sur YouTube.",
+      channel: "La chaîne Opsifier sur YouTube",
+      items: [
+        { id: "2tRgRd_V1Dg", file: "capsule-1-voting-app", title: "Cinq services, un serveur", text: `Postgres, Redis, Python, .NET et Node.js${NB}: toute une application de vote, d'un projet vide à son adresse publique.`, length: "5\u00a0min\u00a048" },
+        { id: "ayKOX2ADzMo", file: "capsule-2-deleted-database", title: "Une base effacée, puis restaurée", text: "Sauvegarder une base, effacer tous les votes, puis les faire revenir.", length: "2\u00a0min\u00a054" },
+        { id: "MKEje938Yew", file: "capsule-3-git-push", title: "Un git push, et c'est en ligne", text: "Chaque push passe en ligne tout seul. Un commit cassé ramène la version d'avant, et l'application ne s'arrête jamais.", length: "4\u00a0min\u00a036" },
+        { id: "k8KdrLwgJqE", file: "capsule-4-compose-file", title: "Des modèles, et n'importe quel fichier Compose", text: "Une application en trois clics, puis cinq conteneurs depuis un seul fichier Docker Compose.", length: "5\u00a0min\u00a003" },
+      ],
+    },
     series: [
       {
         name: "Opsifier pour les DevOps",

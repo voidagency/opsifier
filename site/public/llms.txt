@@ -1,6 +1,6 @@
 # Opsifier
 
-> Opsifier is an open-source, self-hosted control panel that deploys apps and databases on your own server from a web interface, using Docker Swarm and Traefik. It is licensed under Apache 2.0, every feature is included and there are no paid tiers. Status: before 1.0, usable in production for sites that can live on one server each. A new version can still change how something works: its release notes say what.
+> Opsifier is an open-source, self-hosted control panel that deploys apps and databases on your own server from a web interface, using Docker Swarm and Traefik. One panel can manage several servers. It is licensed under Apache 2.0, every feature is included and there are no paid tiers. Status: before 1.0, usable in production for sites that can live on one server each. A new version can still change how something works: its release notes say what.
 
 Opsifier installs on one Linux server with a single command: Ubuntu or Debian, x86_64 or arm64, at least 2 GB of memory, and ports 80, 443 and 3000 free. The installer adds Docker when it is missing, sets up Swarm, Traefik and the panel, then prints a one-time link to create the first account. Docker Swarm runs the workloads, Traefik routes the traffic, and the panel keeps its state in one SQLite file. Each release is a multi-arch image at `ghcr.io/voidagency/opsifier`, and the panel offers new versions itself.
 
@@ -9,9 +9,12 @@ What works today:
 - Deployments from a Docker image, a Git repository, an inline Dockerfile or an uploaded archive, with signed push webhooks and deployment tokens. Source code is built on the server with a Dockerfile, Nixpacks, Railpack or Cloud Native Buildpacks.
 - Every deployment records its exact image, and a service goes back to an earlier release in one action.
 - Domains with HTTPS through Traefik, redirects, basic authentication and maintenance mode.
-- Managed Postgres, MySQL, MariaDB, MongoDB and Redis, with generated credentials, optional public ports, and backups you can download and restore.
+- Managed Postgres, MySQL, MariaDB, MongoDB and Redis, with generated credentials, optional public ports, and backups you can download and restore. MySQL can be told to use less memory and disk.
 - Scheduled backups of databases and volumes to local disk, SFTP, FTP, S3-compatible storage or a cloud drive, with retention, and restores that take a safety copy first.
-- Compose stacks and ready-made templates.
+- Several servers in one panel. Each one is added with a command and reached over SSH, each service of a project runs on the server you choose, and an encrypted WireGuard network lets them call each other by the same names from any of them.
+- Moving a whole project, or a single service, to another server with its data. If anything goes wrong on the way, everything is put back as it was.
+- A backup of the whole server, encrypted, on S3-compatible storage, that brings projects, databases, volumes and certificates back on a new one.
+- Compose stacks and more than thirty ready-made templates.
 - Boxes to develop in: a web server, PHP, Node.js, Python or Ruby, with a browser editor, package updates, a Git repository, and a database in the same step.
 - A copy of a whole project with its variables, databases and volumes, and projects that the panel removes on the date you choose.
 - Known vulnerabilities in the image a service runs, with the version that fixes each one.
@@ -20,11 +23,12 @@ What works today:
 - Live logs with search, an in-browser console, per-service metrics, and scheduled scripts with a run history.
 - Development, staging and production server roles: until a server is in production, every site asks for a password and stays out of search engines.
 - Two-factor sign-in, project roles, invitations and API keys, plus a command-line client and an MCP server held to the same rights as the API.
-- Notifications by e-mail, Slack, Discord, Telegram or webhook, and updates of the panel from the panel itself.
+- Notifications by e-mail, Slack, Discord, Telegram or webhook, when a service goes down, a server can't be reached, a certificate is close to its end, a backup fails or a disk fills up.
+- Updates of the panel from the panel itself, with a way back to the previous version.
 - An optional free `<id>.opsifier.dev` address, issued on request once a person approves it. A server can always use its own domain instead.
 - An interface in English and French, with light and dark themes.
 
-Not yet: WordPress sites, moving a project between servers, multi-node clusters and tunnels.
+Not yet: WordPress sites, one service spread over several servers, and Cloudflare tunnels. Each service runs on one server, so a site is down while its server is.
 
 A server only calls home if it asks for an `opsifier.dev` address: the request, then a daily heartbeat. There is no telemetry.
 
@@ -35,6 +39,8 @@ The documentation is published at https://opsifier.com/docs/, from the repositor
 - [Overview](https://opsifier.com/docs/): what the guides cover
 - [Install on a server](https://opsifier.com/docs/install/): requirements, the one-line installer, its options, and what to do after it
 - [Deploy your first app](https://opsifier.com/docs/first-app/): a project, an app from an image or a repository, its domain, and going back to an earlier version
+- [Run a server in production](https://opsifier.com/docs/production/): what to set up first, what is told when something breaks, and what Opsifier doesn't do
+- [Manage several servers](https://opsifier.com/docs/nodes/): adding one, a project on two of them, the private network, moving a project or a service, and what it doesn't do yet
 - [Run a database](https://opsifier.com/docs/databases/): Postgres, MySQL, MariaDB, MongoDB and Redis, their credentials, a public port, web admin tools and new versions
 - [Domains and HTTPS](https://opsifier.com/docs/domains/): default addresses, your own domains, certificates, paths, wildcards and destinations outside the panel
 - [Back up databases and whole servers](https://opsifier.com/docs/backups/): destinations, schedules, retention, downloads, restores and rebuilding a server
@@ -45,6 +51,7 @@ The documentation is published at https://opsifier.com/docs/, from the repositor
 - [MCP server](https://opsifier.com/docs/mcp/): connecting an AI agent to a panel, its tools and its confirmations
 - [API](https://opsifier.com/docs/api/): API keys, roles, errors and the OpenAPI document
 - [Architecture](https://opsifier.com/docs/architecture/): how the panel is built, decision by decision
+- [Roadmap](https://opsifier.com/docs/roadmap/): what is likely to come, and what was looked at and left out
 - [README](https://raw.githubusercontent.com/voidagency/opsifier/main/README.md): what works today, how to install it, and a short FAQ
 
 ## Project
@@ -56,5 +63,7 @@ The documentation is published at https://opsifier.com/docs/, from the repositor
 
 ## Optional
 
+- [Demo](https://opsifier.com/demo/): a simulated panel that runs in the browser
+- [Videos](https://www.youtube.com/@Opsifier): the panel at work, step by step
 - [Opsifier in French](https://opsifier.com/fr/): the same home page in French
 - [Report abuse of an opsifier.dev address](https://opsifier.com/abuse/): phishing, malware or other abuse on an address

@@ -5,50 +5,108 @@
   </picture>
 </p>
 
-Opsifier is an open-source, self-hosted control panel that deploys apps and databases on your own server from a web interface, using Docker Swarm and Traefik. The interface shows the state of everything at a glance. Every feature is included, and there are no paid tiers.
+<p align="center">
+  <a href="https://opsifier.com">Website</a> ·
+  <a href="https://opsifier.com/docs/">Documentation</a> ·
+  <a href="https://opsifier.com/demo/">Try the demo</a> ·
+  <a href="https://www.youtube.com/@Opsifier">Videos</a> ·
+  <a href="https://github.com/voidagency/opsifier/releases">Releases</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/voidagency/opsifier/releases/latest"><img src="https://img.shields.io/github/v/release/voidagency/opsifier?label=release&color=16264A" alt="Latest release" /></a>
+  <a href="https://github.com/voidagency/opsifier/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/voidagency/opsifier/build.yml?branch=main&label=build" alt="State of the build" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-16264A" alt="Apache 2.0 license" /></a>
+</p>
+
+Opsifier is an open-source, self-hosted control panel that deploys apps and databases on your own server from a web interface, using Docker Swarm and Traefik. One panel can manage several servers. It shows the state of everything at a glance. Every feature is included, and there are no paid tiers.
+
+On an Ubuntu or Debian server with 2 GB of memory:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/voidagency/opsifier/main/scripts/install.sh | sudo bash
+```
+
+[What the server needs](#install-on-a-server) is further down. To look around first, [try the demo](https://opsifier.com/demo/): it runs in your browser, with nothing to install and no account to create.
 
 > **Status: before 1.0, usable in production.** Each service runs on one server, and a new version can still change how something works: its release notes say what. [Run a server in production](docs/PRODUCTION.md) says what to set up before the first site that matters, and what Opsifier doesn't do.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png" />
-    <img src="docs/screenshots/overview.png" alt="The overview page, with the state of the whole server, gauges and every project" width="900" />
+    <img src="docs/screenshots/overview.png" alt="The overview page, with the state of every service, the gauges of two servers and the projects" width="900" />
   </picture>
 </p>
 
+## See it work
+
+<table>
+  <tr>
+    <td width="25%" valign="top"><a href="https://www.youtube.com/watch?v=2tRgRd_V1Dg"><img src="site/public/videos/capsule-1-voting-app.webp" alt="Video: five services on one server" /></a><br /><b>Five services, one server</b><br />5 min 48</td>
+    <td width="25%" valign="top"><a href="https://www.youtube.com/watch?v=ayKOX2ADzMo"><img src="site/public/videos/capsule-2-deleted-database.webp" alt="Video: a deleted database comes back from its backup" /></a><br /><b>A deleted database, restored</b><br />2 min 54</td>
+    <td width="25%" valign="top"><a href="https://www.youtube.com/watch?v=MKEje938Yew"><img src="site/public/videos/capsule-3-git-push.webp" alt="Video: every git push goes live" /></a><br /><b>Git push, and it is live</b><br />4 min 36</td>
+    <td width="25%" valign="top"><a href="https://www.youtube.com/watch?v=k8KdrLwgJqE"><img src="site/public/videos/capsule-4-compose-file.webp" alt="Video: templates, and a Compose file with five containers" /></a><br /><b>Any Docker Compose file</b><br />5 min 03</td>
+  </tr>
+</table>
+
+Filmed on a demo server with sample apps. The voice is generated with AI.
+
 ## What works today
 
-- Projects and services with live status, deployment history and an activity log.
-- A copy of a whole project with its variables, databases and volumes, and projects that the panel removes on the date you choose.
-- Deployments from a Docker image, a Git repository, GitHub, an inline Dockerfile or an uploaded archive, with signed webhooks and deployment tokens.
+### Deploy
+
+- Apps from a Docker image, a Git repository, GitHub, an inline Dockerfile or an uploaded archive, with signed webhooks and deployment tokens.
+- Compose stacks, and more than thirty ready-made templates, such as Ghost, Nextcloud, Grafana and Uptime Kuma.
 - Going back to an earlier release in one action, with the exact image of every deployment recorded.
+- Environment variables sealed at rest, with build inputs kept apart from runtime secrets, plus volumes, published ports, resource limits and replicas.
+- A copy of a whole project with its variables, databases and volumes, and projects that the panel removes on the date you choose.
+
+### Databases and backups
+
+- Postgres, MySQL, MariaDB, MongoDB and Redis, with managed credentials, optional public ports, and networks kept apart between projects. On a small server, MySQL can be told to use less memory and disk.
+- Scheduled backups of databases and volumes to local disk, SFTP, FTP, S3-compatible storage, Dropbox or Google Drive, with retention, and restores that take a safety copy first.
+- A backup of the whole server, encrypted, on S3-compatible storage, that brings everything back on a new server: projects, databases, volumes and certificates.
+- SQL files and archives made elsewhere, brought into a database or a volume after the same safety copy.
+
+### Several servers
+
+- Add a server with one command, then choose which one each service of a project runs on.
+- An encrypted private network between them, so that an app reaches its database by the same name from any of them.
+- Move a project, or a single service, to another server with its data. If anything goes wrong on the way, everything is put back as it was.
+- See how full each server is, side by side, and close one to new services. [Manage several servers](docs/NODES.md) says how it all works.
+
+### Domains and access
+
 - Domains with HTTPS through Traefik, with certificates that renew themselves or your own, redirects, basic authentication and maintenance mode.
 - A free `<id>.opsifier.dev` address on request, with one wildcard certificate. Someone approves each request, and a server can always use its own domain instead.
 - Development, staging and production server roles. Anything that isn't production stays behind a password and out of search engines.
-- Environment variables sealed at rest, with build inputs kept apart from runtime secrets, plus volumes, published ports, resource limits and replicas.
-- Live logs with search, an in-browser console, per-service metrics and scheduled scripts with a run history.
-- Postgres, MySQL, MariaDB, MongoDB and Redis, with managed credentials, optional public ports, backups you can download and restore, and networks kept apart between projects.
-- Scheduled backups of databases and volumes to local disk, SFTP, FTP, S3-compatible storage, Dropbox or Google Drive, with retention, and restores that take a safety copy first.
-- SQL files and archives made elsewhere, brought into a database or a volume after the same safety copy.
+- Sign-in with two-factor authentication and recovery codes, project roles, API keys, and invitations, one or a hundred at a time.
+
+### Know how it goes
+
+- Live status, deployment history and an activity log for every project, live logs with search, an in-browser console and per-service metrics.
+- Notifications by e-mail, Slack, Discord, Telegram or webhook, when a service goes down, a server can't be reached, a certificate is close to its end, a backup fails or a disk fills up.
 - Known vulnerabilities in the image a service runs, with the version that fixes each one, read on the server by Trivy.
 - Tests of your sites, in a real browser on the server: their pages on a computer's screen and on a phone's, after each deployment if you like, and your project's own Playwright tests.
-- Compose stacks and ready-made templates.
+
+### Work with it
+
+- A command line that takes a folder to a running app with `opsifier push`, and an MCP server, both held to the same rights as the API. [A skill](skills/opsifier-cli/SKILL.md) teaches the command line to AI agents.
 - Boxes to develop in: a web server, PHP, Node.js, Python or Ruby, with a browser IDE, package updates, a Git repository, and a database in the same step.
-- A command line that takes a folder to a running app with `opsifier push` and works with projects, boxes and imports, and an MCP server, both held to the same rights as the API.
-- A skill that teaches the command line to AI agents.
-- Sign-in with two-factor authentication and recovery codes, project roles and API keys.
-- Invitations, one or a hundred at a time. Each person gets a link that works once and expires after seven days, sent by e-mail or shown for you to pass on.
-- Several servers in one panel: add one with a command, put each service of a project on the server you choose, let them reach each other over an encrypted private network, and move a project or a single service to another server with its data. See [Manage several servers](docs/NODES.md).
-- Notifications by e-mail, Slack, Discord, Telegram or webhook, when a service goes down, a server can't be reached, a certificate is close to its end, a backup fails or a disk fills up, and for deployments, tests, cleanups and new releases.
-- A backup of the whole server, encrypted, on S3-compatible storage, that brings everything back on a new server: projects, databases, volumes and certificates.
+- Scheduled scripts with a run history.
 - Updates from the panel itself, from the published releases, with a way back to the previous version.
 - English and French, with light and dark themes.
 
-WordPress sites, a service spread over several servers and tunnels are still to come.
+Still to come: WordPress sites, one service spread over several servers, and Cloudflare tunnels. The [roadmap](docs/ROADMAP.md) says what is likely to come next, and what was looked at and left out.
 
 ## Screenshots
 
 Taken on a demo server with sample data.
+
+<p align="center">
+  <img src="docs/screenshots/servers.png" alt="Two servers side by side, with their gauges and the projects each one runs" width="900" /><br />
+  <b>Several servers.</b> How full each one is, what it runs, and a button to move a project to the other.
+</p>
 
 <table>
   <tr>
@@ -114,17 +172,19 @@ A server only calls home if you ask for an address. That is the request, then a 
 
 The guides below are also published, with search, at [opsifier.com/docs](https://opsifier.com/docs/).
 
-- [Configure maintenance for your organization](docs/COMMUNITY.md) with your own repository, policies, scenarios and advisories.
 - [Install on a server](docs/INSTALL.md): requirements, the installer and its options, and the first steps after it.
-- [Run a server in production](docs/PRODUCTION.md): what to set up first, what is told when something breaks, and what Opsifier doesn't do.
 - [Deploy your first app](docs/FIRST-APP.md): a project, an app from an image or a repository, its domain, and going back to an earlier version.
+- [Run a server in production](docs/PRODUCTION.md): what to set up first, what is told when something breaks, and what Opsifier doesn't do.
+- [Manage several servers](docs/NODES.md): adding one, a project on two of them, the private network, and moving a project or a service.
 - [Run a database](docs/DATABASES.md): Postgres, MySQL, MariaDB, MongoDB and Redis, their credentials, a public port and new versions.
 - [Domains and HTTPS](docs/DOMAINS.md): default addresses, your own domains, certificates, paths and wildcards.
 - [Back up databases and whole servers](docs/BACKUPS.md): destinations, schedules, retention, downloads, restores, and rebuilding a server from its backup.
 - [Builders](docs/BUILDERS.md): how source code becomes an image.
 - [Command line](docs/CLI.md) and [MCP server](docs/MCP.md): the panel from a terminal, a script or an AI agent, which has [a skill](skills/opsifier-cli/SKILL.md) of its own.
 - [API](docs/API.md): keys, roles, errors and the OpenAPI document.
+- [Configure maintenance for your organization](docs/COMMUNITY.md) with your own repository, policies, scenarios and advisories.
 - [Architecture](docs/ARCHITECTURE.md): how the panel is built, decision by decision.
+- [Roadmap](docs/ROADMAP.md): what is likely to come, and what was looked at and left out.
 
 ## FAQ
 
@@ -147,6 +207,10 @@ Yes, for sites that can live on one server each. Opsifier starts them again when
 ### Does it send data anywhere?
 
 There is no telemetry. A server only calls home if you ask for an `opsifier.dev` address: the request, then a daily heartbeat. The release feed, the Docker version check and the database of known vulnerabilities, which is fetched when you scan an image, are public documents that the server only reads, without saying anything about itself. The first time you run tests, the server also downloads a browser and what it needs, from Docker Hub, Debian, npm and Playwright.
+
+## Get in touch
+
+Opsifier is maintained by [VOID](https://github.com/voidagency). A bug, a question or something missing? [Open an issue](https://github.com/voidagency/opsifier/issues): they are read, and they decide what comes next.
 
 ## Security
 

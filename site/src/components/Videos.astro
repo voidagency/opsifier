@@ -1,6 +1,6 @@
 ---
 // The produced Shorts, grouped by series. Each loads only when it is played.
-import { content, type Locale } from "../content";
+import { content, type Locale, YOUTUBE } from "../content";
 import "../styles/videos.css";
 
 interface Props {
@@ -18,6 +18,31 @@ const demo = locale === "en" ? "/demo/" : "/fr/demo/";
     <h1 class="videos__title">{t.heading}</h1>
     <p class="videos__lead">{t.lead}</p>
     <p class="videos__note">{t.note} {t.language}</p>
+  </div>
+  <div class="wrap videos__series">
+    <div class="videos__head">
+      <h2>{t.capsules.name}</h2>
+      <p>{t.capsules.lead}</p>
+    </div>
+    <ul class="videos__capsules">
+      {
+        t.capsules.items.map((item) => (
+          <li class="videos__item">
+            <a class="capsule" href={`https://www.youtube.com/watch?v=${item.id}`} rel="noopener">
+              <span class="capsule__frame">
+                <img src={`/videos/${item.file}.webp`} alt="" width="960" height="540" loading="lazy" decoding="async" />
+                <svg class="capsule__play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5V18.5L19 12Z"></path></svg>
+              </span>
+              <h3>
+                {item.title} <span class="videos__len">{item.length}</span>
+              </h3>
+            </a>
+            <p>{item.text}</p>
+          </li>
+        ))
+      }
+    </ul>
+    <p class="videos__channel"><a class="quiet" href={YOUTUBE} rel="noopener">{t.capsules.channel}</a></p>
   </div>
   {
     t.series.map((series) => (

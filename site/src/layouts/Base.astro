@@ -9,7 +9,7 @@ import poppins400 from "@fontsource/poppins/files/poppins-latin-400-normal.woff2
 import poppins500 from "@fontsource/poppins/files/poppins-latin-500-normal.woff2?url";
 // The version the repository is at when the site is built, so the structured data never goes stale.
 import project from "../../../package.json";
-import { content, type Locale, REPORT_VULNERABILITY, REPOSITORY } from "../content";
+import { content, type Locale, REPORT_VULNERABILITY, REPOSITORY, YOUTUBE } from "../content";
 
 interface Props {
   locale: Locale;
@@ -53,7 +53,7 @@ const structured = {
       name: "Opsifier",
       description: t.meta.definition,
       url: site,
-      sameAs: [REPOSITORY],
+      sameAs: [REPOSITORY, YOUTUBE],
       applicationCategory: "DeveloperApplication",
       applicationSubCategory: "Server control panel",
       operatingSystem: "Linux",
@@ -70,8 +70,12 @@ const structured = {
         "Domains with HTTPS through Traefik",
         "Managed Postgres, MySQL, MariaDB, MongoDB and Redis databases",
         "Scheduled backups to local disk, SFTP, FTP, S3-compatible storage or a cloud drive",
+        "Several servers in one panel, with an encrypted private network between them",
+        "Moving a project or a single service to another server, with its data",
         "Compose stacks and ready-made templates",
         "Live logs, an in-browser console and metrics",
+        "Notifications by e-mail, Slack, Discord, Telegram or webhook",
+        "Known vulnerabilities of the images that services run",
         "Two-factor sign-in, project roles and API keys",
         "A command-line client and an MCP server",
       ],

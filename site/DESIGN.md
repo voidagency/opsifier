@@ -33,7 +33,8 @@ The motion rule comes straight from the panel's own: only work in progress moves
 - Type: Poppins for words, IBM Plex Mono for machine values, the same split as the panel.
 - Grid: 12 columns. Radius: 4px, as in the panel.
 - Ease: the panel's `cubic-bezier(0.2, 0.7, 0.2, 1)`.
-- Sections use different layouts: poster hero, heading rail with a bleeding screenshot, ruled list, image and text, single large value, tabs, terminal, two lists.
+- Sections use different layouts: poster hero, heading rail with a bleeding screenshot, ruled list, two lanes, image and text, single large value, tabs, terminal, two lists.
+- The two lanes are the board again, one half for each server. One service crosses from the full one to the other, through the same three states as the hero: a problem, work in progress, then calm. It plays once when it comes into view, then only when asked.
 
 ## Generic test
 

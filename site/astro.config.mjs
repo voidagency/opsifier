@@ -54,8 +54,10 @@ export default defineConfig({
             { label: "Databases", slug: "docs/databases" },
             { label: "Domains and HTTPS", slug: "docs/domains" },
             { label: "Backups", slug: "docs/backups" },
+            { label: "Several servers", slug: "docs/nodes" },
             { label: "Builders", slug: "docs/builders" },
             { label: "Studio", slug: "docs/studio" },
+            { label: "A public demonstration", slug: "docs/demo" },
           ],
         },
         {
@@ -68,7 +70,20 @@ export default defineConfig({
         },
         {
           label: "Reference",
-          items: [{ label: "Architecture", slug: "docs/architecture" }],
+          items: [
+            { label: "Architecture", slug: "docs/architecture" },
+            { label: "Roadmap", slug: "docs/roadmap" },
+          ],
+        },
+        {
+          label: "Maintenance",
+          collapsed: true,
+          items: [
+            { label: "For your organization", slug: "docs/community" },
+            { label: "Evidence", slug: "docs/readiness" },
+            { label: "Review", slug: "docs/review" },
+            { label: "Signed events", slug: "docs/events" },
+          ],
         },
       ],
     }),

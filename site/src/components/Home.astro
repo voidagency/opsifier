@@ -76,6 +76,8 @@ const commands = [
   "opsifier deploy shop/web",
   "opsifier deployments shop/web",
 ];
+const [mainServer, edgeServer] = t.servers.lanes;
+const MOVING = "shop/search";
 // Two lines, so that the copy button never sits on the end of a wrapped one.
 const install = "curl -fsSL https://raw.githubusercontent.com/voidagency/opsifier/main/scripts/install.sh \\\n  | sudo bash";
 const start = "git clone https://github.com/voidagency/opsifier\ncd opsifier\nbun install\nbun run dev";
@@ -212,6 +214,66 @@ const start = "git clone https://github.com/voidagency/opsifier\ncd opsifier\nbu
   </div>
 </section>
 
+<section class="sec servers" id="servers">
+  <div
+    class="wrap"
+    data-servers
+    data-go={t.servers.go}
+    data-back={t.servers.back}
+    data-moving={t.servers.says.moving}
+    data-after={t.servers.says.after}
+    data-returned={t.servers.says.returned}
+    data-unit={t.servers.percent}
+  >
+    <h2 data-reveal>{t.servers.title}</h2>
+    <div class="lanes" role="group" aria-label={t.servers.label}>
+      {
+        [mainServer, edgeServer].map((lane) => (
+          <div class="lane" data-lane={lane.name}>
+            <p class="lane__head">
+              <svg class="lamp lamp--m" data-state="running" aria-hidden="true"><use href="#l-running" /></svg>
+              <span class="lane__name">{lane.name}</span>
+              <span class="lane__place">{lane.place}</span>
+            </p>
+            <p class="lane__use">
+              <span class="lane__what">{t.servers.memory}</span>
+              <span class="lane__bar" data-bar data-full={lane.use[0] > 80 ? "" : undefined} style={`--use:${lane.use[0] / 100}`} />
+              <span class="lane__percent" data-percent data-before={lane.use[0]} data-after={lane.use[1]}>{lane.use[0]}{t.servers.percent}</span>
+            </p>
+            <ul class="lane__rows" data-rows>
+              {lane.rows.map(([name, size]) => (
+                <li class="lane__row" data-mover={name === MOVING ? "" : undefined}>
+                  <svg class="lamp lamp--s" data-state="running" aria-hidden="true"><use href="#l-running" /></svg>
+                  <span>{name}</span>
+                  <span class="lane__size">{size}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))
+      }
+      <p class="lanes__link">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11H18V20H6Z"></path><path d="M8.5 11V7.5a3.5 3.5 0 0 1 7 0V11"></path></svg>
+        <span>{t.servers.link}</span>
+      </p>
+    </div>
+    <div class="servers__foot grid">
+      <div class="servers__act">
+        <button class="btn btn--line" type="button" data-move hidden>{t.servers.go}</button>
+        <p class="servers__says" role="status">
+          <svg class="lamp lamp--s" data-state="degraded" data-says-lamp aria-hidden="true"><use href="#l-degraded"></use></svg>
+          <span data-says>{t.servers.says.before}</span>
+        </p>
+      </div>
+      <div class="servers__text" data-reveal>
+        <p>{t.servers.body}</p>
+        <p class="muted-navy">{t.servers.safe}</p>
+        <p><a class="quiet" href="/docs/nodes/" hreflang="en">{t.servers.more}</a></p>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section class="sec on-light back">
   <div class="wrap grid">
     <figure class="back__shot" data-shot>
@@ -297,6 +359,7 @@ const start = "git clone https://github.com/voidagency/opsifier\ncd opsifier\nbu
     <div class="status__text" data-reveal>
       <h2>{t.status.title}</h2>
       <p>{t.status.body}</p>
+      <p class="status__more"><a href="/docs/production/" hreflang="en">{t.status.production}</a></p>
     </div>
     <div class="status__list" data-reveal>
       <h3>{t.status.worksTitle}</h3>

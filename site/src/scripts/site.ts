@@ -154,6 +154,111 @@ function setupRowLamps() {
   }
 }
 
+/**
+ * A service goes from one server to the other, as the panel moves it: it stops, its data is copied, it
+ * starts again. Once by itself when the board comes into view, then whenever the button is pressed.
+ */
+function setupServers() {
+  const root = document.querySelector<HTMLElement>("[data-servers]");
+  const button = root?.querySelector<HTMLButtonElement>("[data-move]");
+  const mover = root?.querySelector<HTMLElement>("[data-mover]");
+  const lamp = mover?.querySelector<SVGSVGElement>(".lamp");
+  const says = root?.querySelector<HTMLElement>("[data-says]");
+  const saysLamp = root?.querySelector<SVGSVGElement>("[data-says-lamp]");
+  const lanes = [...(root?.querySelectorAll<HTMLElement>("[data-lane]") ?? [])];
+  const [home, away] = lanes.map((lane) => lane.querySelector<HTMLElement>("[data-rows]"));
+  if (!root || !button || !mover || !lamp || !says || !saysLamp || !home || !away) {
+    return;
+  }
+  const text = root.dataset;
+  const place = [...home.children].indexOf(mover);
+  let there = false;
+  let busy = false;
+
+  const measure = (moved: boolean) => {
+    for (const lane of lanes) {
+      const bar = lane.querySelector<HTMLElement>("[data-bar]");
+      const percent = lane.querySelector<HTMLElement>("[data-percent]");
+      const value = Number(moved ? percent?.dataset.after : percent?.dataset.before);
+      bar?.style.setProperty("--use", String(value / 100));
+      bar?.toggleAttribute("data-full", value > 80);
+      if (percent) {
+        const shown = { value: Number.parseInt(percent.textContent ?? "", 10) };
+        const write = () => {
+          percent.textContent = `${Math.round(shown.value)}${text.unit ?? "%"}`;
+        };
+        gsap.to(shown, { value, duration: reduced ? 0 : 0.9, ease: "power2.out", onUpdate: write, onComplete: write });
+      }
+    }
+  };
+  const land = () => {
+    setLamp(lamp, "running");
+    setLamp(saysLamp, "running");
+    mover.removeAttribute("data-moving");
+    says.textContent = (there ? text.after : text.returned) ?? "";
+    button.textContent = (there ? text.back : text.go) ?? "";
+    button.removeAttribute("aria-disabled");
+    busy = false;
+  };
+  const move = () => {
+    if (busy) {
+      return;
+    }
+    busy = true;
+    there = !there;
+    button.setAttribute("aria-disabled", "true");
+    says.textContent = text.moving ?? "";
+    setLamp(lamp, "progress");
+    setLamp(saysLamp, "progress");
+    const rows = [...root.querySelectorAll<HTMLElement>(".lane__row")];
+    const travel = () => {
+      const from = new Map(rows.map((row) => [row, row.getBoundingClientRect()]));
+      if (there) {
+        away.append(mover);
+      } else {
+        home.insertBefore(mover, home.children[place] ?? null);
+      }
+      measure(there);
+      if (reduced) {
+        land();
+        return;
+      }
+      mover.setAttribute("data-moving", "");
+      for (const row of rows) {
+        const before = from.get(row) as DOMRect;
+        const after = row.getBoundingClientRect();
+        const x = before.left - after.left;
+        const y = before.top - after.top;
+        if (x !== 0 || y !== 0) {
+          gsap.from(row, { x, y, duration: 0.95, ease: "power3.inOut", clearProps: "transform" });
+        }
+      }
+      gsap.delayedCall(1.5, land);
+    };
+    if (reduced) {
+      travel();
+    } else {
+      gsap.delayedCall(0.7, travel);
+    }
+  };
+  button.hidden = false;
+  button.addEventListener("click", move);
+  if (!reduced) {
+    ScrollTrigger.create({
+      trigger: root.querySelector(".lanes"),
+      start: "top 45%",
+      once: true,
+      onEnter: () => {
+        gsap.delayedCall(0.6, () => {
+          if (!there) {
+            move();
+          }
+        });
+      },
+    });
+  }
+}
+
 /** Only a chosen link glides. Focus and the skip link have to land at once. */
 function setupAnchors() {
   if (reduced) {
@@ -248,6 +353,7 @@ if (board) {
 }
 setupReveals();
 setupRowLamps();
+setupServers();
 setupAnchors();
 setupAddress();
 setupTabs();
