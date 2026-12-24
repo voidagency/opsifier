@@ -1,8 +1,10 @@
-import type { ProjectNetworkState, ProjectSummary } from "@opsifier/contract";
+import type { FileSource, FileSourceList, ProjectNetworkState, ProjectSummary } from "@opsifier/contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fileSources } from "../../core/db/schema";
 import type { FakeTools } from "../../core/tools";
 import { apiErrorOf } from "../../testing/harness";
 import { SimulatedSsh, TEST_LINK_TIMING, until } from "../../testing/nodes";
+import { FILE_SOURCE_KEY_CONTEXT } from "../file-sources/key";
 import { nodesOf } from "../nodes/manager";
 import { listNodeRows } from "../nodes/repo";
 import { buildState } from "../nodes/state";
@@ -621,5 +623,36 @@ describe("asking for a service", () => {
     expect(told.warnings).toContainEqual(
       expect.objectContaining({ code: "not_asked", params: { server: "west" } }),
     );
+  });
+});
+
+describe("moving an app that takes files from another server", () => {
+  it("takes the key along, which that server then opens with its own", async () => {
+    const web = "/projects/shop/services/web";
+    await makeApp("web", "TITLE=Files");
+    await servers.ask("POST", `${web}/storage/mounts`, {
+      type: "volume",
+      name: "files",
+      mountPath: "/files",
+    });
+    await servers.deploy("web");
+    const source = await servers.ask<FileSource>("POST", `${web}/file-sources`, {
+      host: "old.example.com",
+      user: "deploy",
+      sourceFolder: "/srv/files",
+      volumeName: "files",
+      exclude: ["css"],
+    });
+    const rowOn = (server: string) => servers.on(server).deps.db.select().from(fileSources).get();
+    const keyOn = (server: string): string =>
+      servers.on(server).deps.secrets.unseal(rowOn(server)?.sealedPrivateKey ?? "", FILE_SOURCE_KEY_CONTEXT);
+    const [sealed, key] = [rowOn("main")?.sealedPrivateKey, keyOn("main")];
+
+    succeeded(await move("web", "south"));
+
+    expect((await servers.ask<FileSourceList>("GET", `${web}/file-sources`)).items).toEqual([source]);
+    expect(keyOn("south")).toBe(key);
+    expect(rowOn("south")?.sealedPrivateKey).not.toBe(sealed);
+    expect(rowOn("main")).toBeUndefined();
   });
 });

@@ -2,10 +2,10 @@ import { MAIN_NODE, type ServiceDetail } from "@opsifier/contract";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DropdownMenuItem } from "../../ui";
+import { useFollowedAction } from "../activity/FollowedAction";
 import { useCurrentUser } from "../auth/session";
 import { useServers } from "../nodes/servers";
 import { MoveDialog } from "./MoveDialog";
-import { useMoveLog } from "./MoveProject";
 
 /**
  * Moves one service to another server from the menu of its page: the entry of the menu, and what it opens,
@@ -20,7 +20,7 @@ export function useServiceMove(
   const administrator = useCurrentUser()?.role === "admin";
   const several = useServers().length > 1;
   const [open, setOpen] = useState(false);
-  const log = useMoveLog();
+  const log = useFollowedAction();
   if (!administrator || !several) {
     return { entry: null, dialogs: null };
   }

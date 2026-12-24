@@ -85,7 +85,10 @@
       "scan": "Analyse de l'image",
       "pages-check": "Vérification des pages",
       "tests-run": "Tests du projet",
-      "tests-settings": "Réglages des tests modifiés"
+      "tests-settings": "Réglages des tests modifiés",
+      "file-source": "Serveur d'où copier des fichiers modifié",
+      "files-compare": "Comparaison des fichiers",
+      "files-copy": "Copie des fichiers d'un autre serveur"
     },
     "database": {
       "create": "Base de données créée",
@@ -152,6 +155,11 @@
     "panel": {
       "update": "Opsifier mis à jour",
       "rollback": "Opsifier ramené à une version précédente"
+    },
+    "dns": {
+      "account": "Compte DNS modifié",
+      "point": "Nom dirigé vers un serveur",
+      "undo": "Nom rétabli"
     }
   },
   "healthLabel": "Actions récentes par résultat",
@@ -201,7 +209,13 @@
     "move-start": "Démarrage sur l'autre serveur",
     "move-join": "Redémarrage de ce qui l'utilise",
     "move-clear": "Rangement du serveur quitté",
-    "move-undo": "Retour comme avant"
+    "move-undo": "Retour comme avant",
+    "comparing": "Comparaison des fichiers",
+    "copying": "Copie des fichiers",
+    "dns-check": "Lecture des enregistrements",
+    "dns-write": "Écriture des enregistrements",
+    "dns-spread": "Attente des serveurs de noms",
+    "dns-serve": "Préparation de la réponse"
   },
   "resume": "Déployer à nouveau",
   "resumed": "Déploiement lancé"

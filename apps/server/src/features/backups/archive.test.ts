@@ -1,4 +1,4 @@
-import { chownSync, createWriteStream, readFileSync, statSync } from "node:fs";
+import { chownSync, createWriteStream, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, rename, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +7,7 @@ import { pipeline } from "node:stream/promises";
 import { createGzip, gunzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ArchiveRefused, archiveBlocks, findRefusedEntry, readableBlocks, VolumeExtractor } from "./archive";
+import { directoryBytes } from "./run";
 
 let root: string;
 let source: string;
@@ -68,8 +69,8 @@ vi.mock("node:fs/promises", async (original) => {
   const { chownSync: chownNow } = await import("node:fs");
   return {
     ...actual,
-    chown: async (path: string, uid: number, gid: number) => {
-      ownerCalls.push([path, uid, gid]);
+    chown: async (path: string | Buffer, uid: number, gid: number) => {
+      ownerCalls.push([String(path), uid, gid]);
       if (process.getuid?.() === 0) {
         chownNow(path, uid, gid);
       }
@@ -79,17 +80,23 @@ vi.mock("node:fs/promises", async (original) => {
 
 /** A pax-style entry: what the writer produces for a name or owner the plain header can't hold. */
 function paxRecords(records: Array<[string, string]>): Buffer {
-  const body = records
-    .map(([key, value]) => {
-      const text = ` ${key}=${value}\n`;
-      const rest = Buffer.byteLength(text);
-      let length = rest + 1;
-      while (String(length).length + rest !== length) {
-        length = String(length).length + rest;
-      }
-      return `${length}${text}`;
-    })
-    .join("");
+  return paxBody(
+    records
+      .map(([key, value]) => {
+        const text = ` ${key}=${value}\n`;
+        const rest = Buffer.byteLength(text);
+        let length = rest + 1;
+        while (String(length).length + rest !== length) {
+          length = String(length).length + rest;
+        }
+        return `${length}${text}`;
+      })
+      .join(""),
+  );
+}
+
+/** The same, with whatever a test puts in it. */
+function paxBody(body: string): Buffer {
   const bytes = Buffer.from(body, "utf8");
   return Buffer.concat([
     header({ name: "./PaxHeaders/1", typeflag: "x", size: bytes.length }),
@@ -275,6 +282,95 @@ describe("volume archives", () => {
   });
 });
 
+describe("names (whatever an application calls its files)", () => {
+  it("brings back a name with a line break or another control character in it", async () => {
+    // What a Mac leaves in a folder that has an icon.
+    await writeFile(join(source, "Icon\r"), "icon");
+    await mkdir(join(source, "a\tfolder"));
+    await writeFile(join(source, "a\tfolder", "two\nlines.txt"), "both");
+
+    await extract(await archive());
+
+    expect((await readdir(target)).sort()).toEqual(["Icon\r", "a\tfolder"]);
+    expect(readFileSync(join(target, "a\tfolder", "two\nlines.txt"), "utf8")).toBe("both");
+  });
+
+  it("restores a backup made when such a name was only refused here", async () => {
+    await extract(paxFile("Icon\r", "icon", { uid: 0, gid: 0, mode: 0o644 }));
+
+    expect(readFileSync(join(target, "Icon\r"), "utf8")).toBe("icon");
+  });
+
+  // A Mac's own disk only takes names that are text.
+  it.runIf(process.platform === "linux")("brings back names that are no text, each as it was", async () => {
+    const at = (folder: string, ...bytes: string[]) =>
+      Buffer.concat([Buffer.from(folder), ...bytes.map((name) => Buffer.from(`/${name}`, "latin1"))]);
+    mkdirSync(at(source, "dossier-\xe9t\xe9"));
+    // The same once they are read as text.
+    writeFileSync(at(source, "dossier-\xe9t\xe9", "r\xe9sum\xe9.pdf"), "one");
+    writeFileSync(at(source, "dossier-\xe9t\xe9", "r\xe8sum\xe8.pdf"), "other");
+    writeFileSync(join(source, "été.txt"), "text");
+
+    const tar = await archive();
+    await extract(tar);
+
+    expect(tar.includes(Buffer.from("21 hdrcharset=BINARY\n"))).toBe(true);
+    expect(readFileSync(at(target, "dossier-\xe9t\xe9", "r\xe9sum\xe9.pdf"), "utf8")).toBe("one");
+    expect(readFileSync(at(target, "dossier-\xe9t\xe9", "r\xe8sum\xe8.pdf"), "utf8")).toBe("other");
+    expect(readFileSync(join(target, "été.txt"), "utf8")).toBe("text");
+    expect(await findRefusedEntry(source)).toBeNull();
+    expect(await directoryBytes(source, new AbortController().signal)).toBe(12);
+  });
+
+  it("says a refused name on one line", async () => {
+    await symlink("x", join(source, "two\nlines"));
+
+    await expect(archive()).rejects.toThrow(/^two\?lines is a symbolic link/);
+  });
+
+  // Where folders can't be held open, the walk refuses to go on instead.
+  it.runIf(process.platform === "linux")("takes a folder as empty when it goes just after", async () => {
+    await mkdir(join(source, "a-cache"));
+    await writeFile(join(source, "a-cache", "page"), "x");
+    await writeFile(join(source, "b-stays"), "here");
+    const chunks: Buffer[] = [];
+    for await (const chunk of archiveBlocks(source)) {
+      if (chunk.includes(Buffer.from("a-cache/"))) {
+        await rm(join(source, "a-cache"), { recursive: true });
+      }
+      chunks.push(chunk);
+    }
+
+    await extract(Buffer.concat(chunks));
+
+    expect((await readdir(target)).sort()).toEqual(["a-cache", "b-stays"]);
+    expect(await readdir(join(target, "a-cache"))).toEqual([]);
+  });
+
+  it("goes on without what the application takes away meanwhile, and says so", async () => {
+    await writeFile(join(source, "a-big"), Buffer.alloc(1024 * 1024, 1));
+    await writeFile(join(source, "b-session"), "x");
+    await mkdir(join(source, "c-cache"));
+    await writeFile(join(source, "d-stays"), "here");
+    const skipped: string[] = [];
+    const chunks: Buffer[] = [];
+    for await (const chunk of archiveBlocks(source, {
+      onSkip: (path, reason) => skipped.push(`${path}: ${reason}`),
+    })) {
+      if (chunks.length === 1) {
+        await rm(join(source, "b-session"));
+        await rm(join(source, "c-cache"), { recursive: true });
+      }
+      chunks.push(chunk);
+    }
+
+    await extract(Buffer.concat(chunks));
+
+    expect(skipped).toEqual(["b-session: gone before it was read", "c-cache: gone before it was read"]);
+    expect((await readdir(target)).sort()).toEqual(["a-big", "d-stays"]);
+  });
+});
+
 describe("owners and modes (REQ-696)", () => {
   const name = "dossier-été/données-日本語.txt";
 
@@ -337,6 +433,28 @@ describe("the archive reader refuses", () => {
       Buffer.concat([header({ name: "x", typeflag: "L" }), END]),
       /can't be restored safely/,
     ],
+    [
+      "a name with a NUL in it",
+      Buffer.concat([paxRecords([["path", "a\0b"]]), header({ name: "a" }), END]),
+      /unusable path/,
+    ],
+    [
+      "names in a form that is not theirs",
+      Buffer.concat([paxRecords([["hdrcharset", "ISO-IR 8859"]]), header({ name: "a" }), END]),
+      /names in a form/,
+    ],
+    [
+      "an extended header with a key it doesn't know",
+      Buffer.concat([paxRecords([["linkpath", "/etc/passwd"]]), header({ name: "a" }), END]),
+      /unsupported extension: linkpath/,
+    ],
+    ...["9 path=a", "99 path=a\n", "0 path=a\n", "x path=a\n", "path\n"].map(
+      (text): [string, Buffer, RegExp] => [
+        `an extended header cut short or badly counted (${JSON.stringify(text)})`,
+        Buffer.concat([paxBody(text), header({ name: "a" }), END]),
+        /malformed extended header/,
+      ],
+    ),
     [
       "a corrupted header",
       (() => {

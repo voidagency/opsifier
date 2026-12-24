@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { Duplex } from "node:stream";
+import { Duplex, PassThrough } from "node:stream";
 import {
   assertContainerRef,
   assertImageReference,
@@ -31,6 +31,7 @@ import {
   type NetworkEndpoint,
   type NetworkInfo,
   type NodeInfo,
+  type PipedHelperOptions,
   type PlainContainerInfo,
   type PlainContainerSpec,
   type PullOptions,
@@ -61,6 +62,24 @@ const MAX_LOG_LINES = 1000;
 /** `df -kP` on the simulated host: 200 GiB, half of it free. */
 const SIMULATED_DISK_FREE =
   "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/fake 209715200 104857600 104857600 50% /host\n";
+/** What rsync says of two folders where a few files differ. It names what is only here when it is asked to. */
+const simulatedFiles = ({ command }: PipedHelperOptions): string => {
+  const deleting = command.includes("--delete-after");
+  return [
+    ">f+++++++++ 184320 2026-12/brochure.pdf",
+    ">f+++++++++ 96256 2026-12/team.jpg",
+    ">f.st...... 40960 logo.png",
+    ...(deleting ? ["*deleting   0 old/banner.jpg"] : []),
+    "",
+    "Number of files: 1284 (reg: 1210, dir: 74)",
+    "Number of created files: 2 (reg: 2)",
+    `Number of deleted files: ${deleting ? "1 (reg: 1)" : "0"}`,
+    "Number of regular files transferred: 3",
+    "Total file size: 734003200 bytes",
+    "Total transferred file size: 321536 bytes",
+    "",
+  ].join("\n");
+};
 const FAKE_CPU_CORES = 4;
 const DEFAULT_TAIL = 100;
 const CTRL_C = "\u0003";
@@ -159,20 +178,59 @@ export interface FakeExecReply {
  */
 export type FakeExecResponder = (input: string) => FakeExecReply | Promise<FakeExecReply>;
 
-/** With both outputs in it, each part says which of them it is, as everything Docker sends does. */
-function printed({ output, errors }: FakeExecReply): string | Buffer {
-  if (errors === undefined) {
-    return output;
-  }
-  const parts = [output, errors].map((text) => Buffer.from(text));
-  return Buffer.concat(
-    parts.flatMap((part, index) => {
-      const header = Buffer.alloc(8);
-      header.writeUInt8(index + 1, 0);
-      header.writeUInt32BE(part.length, 4);
-      return [header, part];
-    }),
-  );
+/** Says which of the two outputs it is, as everything Docker sends does. */
+function framed(output: 1 | 2, text: string): Buffer {
+  const part = Buffer.from(text);
+  const header = Buffer.alloc(8);
+  header.writeUInt8(output, 0);
+  header.writeUInt32BE(part.length, 4);
+  return Buffer.concat([header, part]);
+}
+
+const printed = ({ output, errors }: FakeExecReply): string | Buffer =>
+  errors === undefined ? output : Buffer.concat([framed(1, output), framed(2, errors)]);
+
+/** A process that says what it is told to, once its input has ended. Its errors go to `messages` if it has them. */
+function scripted(reply: FakeExecReply | FakeExecResponder, messages?: PassThrough) {
+  const state: ExecState = { running: true, exitCode: null };
+  let finish: (code: number) => void = () => {};
+  const exited = new Promise<number | null>((resolve) => {
+    finish = (code) => {
+      state.running = false;
+      state.exitCode = code;
+      resolve(code);
+    };
+    if (typeof reply !== "function") {
+      queueMicrotask(() => finish(reply.exitCode));
+    }
+  });
+  const input: Buffer[] = [];
+  const say = (to: Duplex, answer: FakeExecReply) => {
+    to.push(messages === undefined ? printed(answer) : framed(1, answer.output));
+    to.push(null);
+    messages?.end(framed(2, answer.errors ?? ""));
+  };
+  const stream = new Duplex({
+    read() {},
+    write(chunk: Buffer, _encoding, callback) {
+      input.push(Buffer.from(chunk));
+      callback();
+    },
+    final(callback) {
+      if (typeof reply !== "function") {
+        say(this, reply);
+        callback();
+        return;
+      }
+      // A responder answers what it was given, so it only ends once its input has.
+      void Promise.resolve(reply(Buffer.concat(input).toString("utf8"))).then((answer) => {
+        say(this, answer);
+        callback();
+        finish(answer.exitCode);
+      });
+    },
+  });
+  return { stream, state, exited };
 }
 
 /**
@@ -697,41 +755,7 @@ export class FakeDriver implements DockerDriver {
 
   /** A process whose whole output is known: it prints it and exits as soon as its input ends. */
   private scriptedExec(options: ExecOptions, reply: FakeExecReply | FakeExecResponder): ExecSession {
-    const state: ExecState = { running: true, exitCode: null };
-    let finish: (code: number) => void = () => {};
-    const exited = new Promise<number | null>((resolve) => {
-      finish = (code) => {
-        state.running = false;
-        state.exitCode = code;
-        resolve(code);
-      };
-      if (typeof reply !== "function") {
-        queueMicrotask(() => finish(reply.exitCode));
-      }
-    });
-    const input: Buffer[] = [];
-    const stream = new Duplex({
-      read() {},
-      write(chunk: Buffer, _encoding, callback) {
-        input.push(Buffer.from(chunk));
-        callback();
-      },
-      final(callback) {
-        if (typeof reply !== "function") {
-          this.push(printed(reply));
-          this.push(null);
-          callback();
-          return;
-        }
-        // A responder answers what it was given, so it only ends once its input has.
-        void Promise.resolve(reply(Buffer.concat(input).toString("utf8"))).then((answer) => {
-          this.push(printed(answer));
-          this.push(null);
-          callback();
-          finish(answer.exitCode);
-        });
-      },
-    });
+    const { stream, state, exited } = scripted(reply);
     const exec: FakeExec = {
       id: randomUUID().replaceAll("-", ""),
       options,
@@ -1057,6 +1081,15 @@ export class FakeDriver implements DockerDriver {
     exitCode: 0,
     stdout: options.command[0] === "df" ? SIMULATED_DISK_FREE : "",
     stderr: "",
+  });
+
+  /** Every helper started with its input and its output connected, in order. */
+  readonly pipedHelpers: PipedHelperOptions[] = [];
+  /** What such a helper answers. Left alone, two folders of files that are nearly the same. */
+  pipedHelper: (options: PipedHelperOptions) => FakeExecResponder = (options) => () => ({
+    output: "",
+    errors: simulatedFiles(options),
+    exitCode: 0,
   });
 
   /** Delivers an event to everyone following `events`. */
@@ -1436,6 +1469,18 @@ export class FakeDriver implements DockerDriver {
     };
     this.openHelpers.add(end);
     return { stream, resize: async () => {}, exited: () => exited, terminate: async () => end() };
+  }
+
+  async pipeHelper(options: PipedHelperOptions): Promise<ExecSession> {
+    this.check("pipeHelper");
+    this.pipedHelpers.push(options);
+    const messages = new PassThrough();
+    const { stream, exited } = scripted(this.pipedHelper(options), messages);
+    const terminate = async () => {
+      stream.destroy();
+      messages.destroy();
+    };
+    return { stream, messages, resize: async () => {}, exited: () => exited, terminate };
   }
 
   async removeLeftoverHelpers(): Promise<number> {

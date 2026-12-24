@@ -24,6 +24,7 @@ import type { SocketAdmission, SocketRoute } from "../../core/realtime";
 import { isPrivateAddress } from "../notifications/destinations";
 import { releasesKept } from "../releases/service";
 import { rewriteAllRoutes } from "../service-tabs/domains/changes";
+import { followRename } from "../service-tabs/domains/repo";
 import { getSetting, putSetting } from "../system/repo";
 import { detectServerIp, SERVER_IP_KEY } from "../system/service";
 import { needsTwoFactorSetup } from "../two-factor-policy/service";
@@ -212,6 +213,7 @@ function takeServerIp(deps: AppDeps, next: string): boolean {
           continue;
         }
         tx.update(domains).set({ host, updatedAt: now }).where(eq(domains.id, row.id)).run();
+        followRename(tx, { from: row.host, to: host, now });
       }
     });
   }

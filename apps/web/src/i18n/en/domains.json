@@ -13,6 +13,7 @@
   "created": "Domain added",
   "updated": "Domain updated",
   "deleted": "Domain removed",
+  "sendsOnTo": "{{service}}, visitors sent on to {{host}}",
   "deleteTitle": "Remove this domain?",
   "deleteDescription": "{{host}} stops answering right away.",
   "dnsHint": "DNS records must point at {{ip}}, with ports 80 and 443 open.",
@@ -84,11 +85,17 @@
     "destinationHint": "Where the traffic for this domain goes.",
     "pathHint": "The part of the URL this rule answers, such as /api.",
     "httpsHint": "Serve this domain over HTTPS, with a certificate.",
-    "hostHint": "The name visitors type, such as shop.example.com."
+    "hostHint": "The name visitors type, such as shop.example.com.",
+    "sendOn": "Send visitors on to another address",
+    "sendOnHint": "For an old name: every link to it opens the same page at the other address, before any password is asked for here.",
+    "sendOnPrimary": "This is the service's main domain, the one that opens it. Make another one the main domain first.",
+    "redirectTo": "Address they are sent to",
+    "redirectToHint": "The hostname alone. The path of each link is kept."
   },
   "errors": {
     "host": "Enter a hostname.",
-    "service": "Choose a project and a service."
+    "service": "Choose a project and a service.",
+    "redirectTo": "Enter the hostname visitors are sent on to."
   },
   "prerequisites": {
     "title": "Before this answers",

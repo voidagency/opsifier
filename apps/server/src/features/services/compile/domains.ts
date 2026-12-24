@@ -4,7 +4,7 @@ import {
   isValidResolverName,
   isValidRoutePath,
 } from "@opsifier/contract";
-import { assertHostname, InvalidProxyInputError, PANEL_SERVICE } from "../../../core/proxy";
+import { assertHostname, InvalidProxyInputError, PANEL_SERVICE, SEND_ON_PREFIX } from "../../../core/proxy";
 import { exceptionRouters } from "./exceptions";
 import { type CompiledMiddlewares, routerMiddlewares } from "./middlewares";
 
@@ -33,6 +33,8 @@ export interface DomainInput {
   upstreamHost?: string | null;
   /** An exception of the service names this whole domain: its routes never ask for its basic auth. */
   skipBasicAuth?: boolean;
+  /** The hostname every visitor is sent on to, instead of reaching the backend. */
+  redirectTo?: string | null;
 }
 
 export interface ProxyRouter {
@@ -157,6 +159,33 @@ export function stripPathMiddleware(
 }
 
 /**
+ * The middleware that sends every visitor of a domain on to another hostname, on the path they asked for.
+ * Null for a domain that leads to its service. Only who already asks for that hostname, which a wildcard
+ * can cover, goes on to the rest of the route, its passwords included.
+ */
+export function sendOnMiddleware(
+  name: string,
+  redirectTo: string | null | undefined,
+  known: ReadonlyArray<Pick<DomainInput, "host" | "https" | "wildcard">>,
+): { name: string; definition: unknown } | null {
+  if (redirectTo === undefined || redirectTo === null) {
+    return null;
+  }
+  assertHostname(redirectTo);
+  const target = known.find(({ host, wildcard }) => host === redirectTo && wildcard !== true);
+  return {
+    name: `${SEND_ON_PREFIX}${name}`,
+    definition: {
+      redirectRegex: {
+        regex: "^https?://[^/]+(.*)$",
+        replacement: `${target?.https === false ? "http" : "https"}://${redirectTo}\${1}`,
+        permanent: false,
+      },
+    },
+  };
+}
+
+/**
  * How an HTTPS upstream's certificate is checked. The proxy dials an internal name that no certificate
  * carries, so the name to check is the public one unless the domain says otherwise. A failed check is
  * an error for that route, which is the point: a certificate is never accepted unseen.
@@ -236,9 +265,19 @@ export function compileDomains({
       domainSpecific.push(prefix);
     }
 
+    const sendOn = sendOnMiddleware(name, domain.redirectTo, domains);
+    if (sendOn !== null) {
+      definitions[sendOn.name] = sendOn.definition;
+    }
+
     const auth = middlewares.auth !== null && domain.skipBasicAuth !== true;
     const chain = (entry: "http" | "https", withAuth = auth) =>
-      routerMiddlewares(domain, entry, middlewares, { stopped, domainSpecific, withAuth });
+      routerMiddlewares(domain, entry, middlewares, {
+        stopped,
+        domainSpecific,
+        withAuth,
+        ...(sendOn === null ? {} : { sendOn: sendOn.name }),
+      });
     // Each route first, then the twins that let its exceptions through, which are only ever narrower.
     const add = (router: string, entry: "http" | "https", route: ProxyRouter) => {
       routers[router] = route;

@@ -1,15 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { useFollowedAction } from "../activity/FollowedAction";
 import { isShown } from "../nodes/chosen";
 import { useServerName, useServers } from "../nodes/servers";
 import { projectQuery } from "../projects/api";
-import { MoveProject, useMoveLog } from "./MoveProject";
+import { MoveProject } from "./MoveProject";
 
 /** The project settings' way to another server: one button for each server that has something of it. */
 export function MoveSection({ project }: { project: string }) {
   const { t } = useTranslation("project-move");
   const nameOf = useServerName();
-  const log = useMoveLog();
+  const log = useFollowedAction();
   const { data } = useQuery({ ...projectQuery(project), refetchInterval: 5_000 });
   const held = useServers()
     .map(({ key }) => ({

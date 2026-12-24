@@ -1,5 +1,5 @@
-import { spawn } from "node:child_process";
-import type { Writable } from "node:stream";
+import { type ChildProcessByStdio, spawn } from "node:child_process";
+import type { Readable, Writable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { Redactor } from "./redact";
 
@@ -32,6 +32,8 @@ export interface ToolRequest {
    * output, and the program waits while it catches up. `onLine` and the tail then only see stderr.
    */
   stdout?: Writable;
+  /** Sent to the program's stdin, which is closed when it ends. Without one there is nothing to read. */
+  stdin?: Readable;
   redact?: Redactor;
 }
 
@@ -118,8 +120,13 @@ export function spawnTool(request: ToolRequest): Promise<ToolResult> {
       env: { ...env },
       detached: true,
       shell: false,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+      stdio: [request.stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+    }) as ChildProcessByStdio<Writable | null, Readable, Readable>;
+    if (child.stdin !== null) {
+      // A program may well end before it has read everything it was sent.
+      child.stdin.on("error", () => {});
+      request.stdin?.pipe(child.stdin);
+    }
 
     const tail: string[] = [];
     const emit = (raw: string) => {

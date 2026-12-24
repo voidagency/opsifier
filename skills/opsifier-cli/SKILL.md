@@ -38,6 +38,9 @@ A secret is never yours to type: for `opsifier login` with a key, and for `opsif
 | Put a new service on another server | `opsifier create shop/front --image nginx:1.27 --node edge --deploy --wait --text` |
 | Move a service, or a project, to another server | `opsifier move shop/db --to edge --check --text`, then the same with `--yes --wait` |
 | Where each service is reached inside its project | `opsifier network shop --text` |
+| Where names lead, and what answers on them | `opsifier dns --text`, `opsifier dns show shop.example.com --text` |
+| Send a name to this panel | `opsifier dns point shop.example.com --check --text`, then the same with `--yes --wait` |
+| Put it back | `opsifier dns undo shop.example.com --yes --wait --text` |
 | Read logs | `opsifier logs shop/web --since 1h --level error --text` |
 | Deploy, and know how it ended | `opsifier deploy shop/web --wait --text` |
 | Send the code of this folder, and deploy it | `opsifier push shop/web --wait --text` |
@@ -60,6 +63,8 @@ A secret is never yours to type: for `opsifier login` with a key, and for `opsif
 | Look at the pictures it took | `opsifier tests pictures shop/web --output pages` |
 | Run Playwright tests of a box, or of a folder here | `opsifier tests run trial/site --folder tests/e2e --text`, `opsifier tests run shop/web --from ./e2e --text` |
 | Load a database or files | `opsifier import sql trial/site-db dump.sql --confirm trial --wait --text` |
+| Say what the files of another server would change here | `opsifier files compare shop/web --text` |
+| Bring them | `opsifier files copy shop/web --confirm uploads --wait --text` |
 
 ## Recipes
 
@@ -107,6 +112,8 @@ opsifier git push trial/site --yes                                  # a person s
 - Exit code 1 from `tests` means that a page or a test failed: what failed is on standard output. `opsifier tests shop/web --text` says it again, and `opsifier tests pictures` saves the pictures, which you can look at.
 - Services of a project on two servers reach each other only once its private network is on: `opsifier network shop` says so, and gives each one's address, the same from everywhere. An app far from its database is slower, page after page.
 - `opsifier move` stops what moves, and the apps that call it, for as long as the data is copied. Give the person what `--check` says, and move only what they asked for.
+- An old name of a site goes on working with `opsifier domains add <project>/<service> <old host> --redirect-to <host>`: its links open the same pages at the new name. Its DNS still has to lead here.
+- `opsifier dns point` sends the visitors of a live site somewhere else. Add the name to its service first, give the person what `--check` says, and change one name after the other: go on once the one before answers. Let's Encrypt gives 50 new certificates a week for all the names under one domain.
 - A service does one thing at a time: a deployment waits for its tests to end. `opsifier cancel <id>` stops tests that take too long.
 - A box is an Alpine Linux, where Playwright has no browser: don't install one there. `opsifier tests run` runs the box's tests next to it, with the browser their version of Playwright needs.
 - Tests find the service at `BASE_URL`. An address written in a test is opened as it is, so it would test another site: have the tests or their configuration read `process.env.BASE_URL`.

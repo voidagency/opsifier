@@ -20,6 +20,7 @@ import {
 } from "../../../../ui";
 import { useCurrentUser } from "../../../auth/session";
 import { VolumeBackupsSection } from "../../../backups/VolumeBackupsSection";
+import { FileSourcesSection } from "../../../file-sources/FileSourcesSection";
 import { useServiceParams } from "../../api";
 import { storageApi, storageQuery } from "./api";
 import { MountDialog, type MountKind } from "./MountDialog";
@@ -198,6 +199,7 @@ export function StorageTab() {
         />
       </section>
       <VolumeBackupsSection />
+      <FileSourcesSection />
     </>
   );
 }

@@ -1,9 +1,10 @@
 import { createReadStream } from "node:fs";
-import { lstat, mkdir, opendir, readdir, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Readable } from "node:stream";
 import { createGzip } from "node:zlib";
 import type { AppDeps } from "../../core/context";
+import { childOf, ifStillThere, namesIn } from "../../core/paths";
 import { archiveBlocks, readableBlocks } from "../backups/archive";
 import { untilDatabaseAnswers } from "../backups/restore";
 import { exportInstanceToFile, volumeDirectory } from "../backups/run";
@@ -127,16 +128,21 @@ export async function changedSince(volume: string, moment: number, signal: Abort
   if ((await lstat(volume)).mtimeMs > moment) {
     return true;
   }
-  const pending = [volume];
+  const pending: Buffer[] = [Buffer.from(volume)];
   for (let folder = pending.pop(); folder !== undefined; folder = pending.pop()) {
     signal.throwIfAborted();
-    for await (const entry of await opendir(folder)) {
-      const path = join(folder, entry.name);
+    const names = await ifStillThere(namesIn(folder));
+    if (names === null) {
+      return true;
+    }
+    for (const name of names) {
+      const path = childOf(folder, name);
       // Nobody can set this date: it moves with whatever is done to an entry, its other dates included.
-      if ((await lstat(path)).ctimeMs > moment) {
+      const found = await ifStillThere(lstat(path));
+      if (found === null || found.ctimeMs > moment) {
         return true;
       }
-      if (entry.isDirectory()) {
+      if (found.isDirectory()) {
         pending.push(path);
       }
     }

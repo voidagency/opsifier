@@ -6,7 +6,11 @@ import type {
   DependencyReport,
   DependencyUpdate,
   DeploymentRecord,
+  DnsZone,
   EventSubscription,
+  FileComparison,
+  FileCopy,
+  FileSourceSettings,
   ImageScanSummary,
   InventoryPackage,
   MaintenanceEvent,
@@ -33,6 +37,7 @@ import type {
   VulnerabilitySeverity,
   WatchSurveyTarget,
 } from "@opsifier/contract";
+import { dnsAccountKinds } from "@opsifier/contract";
 import { sql } from "drizzle-orm";
 import {
   blob,
@@ -354,6 +359,8 @@ export const domains = sqliteTable(
     middlewares: text("middlewares", { mode: "json" }).$type<string[]>().notNull().default([]),
     /** On a Compose stack, the child this routes to. Empty until one is chosen. Null on anything else. */
     composeService: text("compose_service"),
+    /** The hostname every visitor is sent on to, before any password. Null when it leads to the service. */
+    redirectTo: text("redirect_to"),
     createdAt: millis("created_at").notNull(),
     updatedAt: millis("updated_at").notNull(),
   },
@@ -951,6 +958,99 @@ export const siteTestSettings = sqliteTable(
       foreignColumns: [services.projectName, services.name],
     }).onDelete("cascade"),
   ],
+);
+
+/** The folders of other servers a service takes files from. */
+export const fileSources = sqliteTable(
+  "file_sources",
+  {
+    id: text("id").primaryKey(),
+    projectName: text("project_name").notNull(),
+    serviceName: text("service_name").notNull(),
+    settings: text("settings", { mode: "json" }).$type<FileSourceSettings>().notNull(),
+    publicKey: text("public_key").notNull(),
+    sealedPrivateKey: text("sealed_private_key").notNull(),
+    lastComparison: text("last_comparison", { mode: "json" }).$type<FileComparison>(),
+    lastCopy: text("last_copy", { mode: "json" }).$type<FileCopy>(),
+    createdBy: text("created_by"),
+    createdAt: millis("created_at").notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: "file_sources_service_fk",
+      columns: [table.projectName, table.serviceName],
+      foreignColumns: [services.projectName, services.name],
+    }).onDelete("cascade"),
+    index("file_sources_service_idx").on(table.projectName, table.serviceName, table.createdAt),
+  ],
+);
+
+/** The accounts at DNS providers this panel may change records with. */
+export const dnsAccounts = sqliteTable(
+  "dns_accounts",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    kind: text("kind", { enum: dnsAccountKinds }).notNull(),
+    accessKeyId: text("access_key_id").notNull(),
+    sealedSecret: text("sealed_secret").notNull(),
+    /** The zones to keep to. Empty for all those the key can list. */
+    zoneIds: text("zone_ids", { mode: "json" }).$type<string[]>().notNull(),
+    /** What it held when it was last read. */
+    zones: text("zones", { mode: "json" }).$type<DnsZone[]>().notNull(),
+    lastCheckAt: millis("last_check_at"),
+    lastCheckError: text("last_check_error"),
+    createdAt: millis("created_at").notNull(),
+    updatedAt: millis("updated_at").notNull(),
+  },
+  (table) => [uniqueIndex("dns_accounts_name_unique").on(table.name)],
+);
+
+/** A record as its provider holds it, with the text it takes to put it back exactly. */
+export interface StoredRecord {
+  name: string;
+  type: string;
+  ttl: number | null;
+  values: string[];
+  alias: string | null;
+  routed: boolean;
+  raw: string;
+}
+
+/**
+ * The records this panel changed. A row is there before the change is asked for, so that what a name held
+ * is never lost.
+ */
+export const dnsChanges = sqliteTable(
+  "dns_changes",
+  {
+    seq: integer("seq").primaryKey({ autoIncrement: true }),
+    id: text("id").notNull().unique(),
+    /** Null once the account is gone: the record of the change stays. */
+    accountId: text("account_id").references(() => dnsAccounts.id, { onDelete: "set null" }),
+    zoneId: text("zone_id").notNull(),
+    zoneName: text("zone_name").notNull(),
+    name: text("name").notNull(),
+    /** That name, and those that followed it when it was a wildcard. */
+    affected: text("affected", { mode: "json" }).$type<string[]>().notNull(),
+    before: text("before", { mode: "json" }).$type<StoredRecord[]>().notNull(),
+    after: text("after", { mode: "json" }).$type<StoredRecord[]>().notNull(),
+    /** Where the name led, and leads since: a wildcard above it counts. */
+    ledTo: text("led_to", { mode: "json" }).$type<string[]>().notNull(),
+    leadsTo: text("leads_to", { mode: "json" }).$type<string[]>().notNull(),
+    /** The addresses it ended up at, and does since. Null when nobody could say. */
+    addressesBefore: text("addresses_before", { mode: "json" }).$type<string[]>(),
+    addresses: text("addresses", { mode: "json" }).$type<string[]>(),
+    /** Until then, whoever is asked where it leads may still give the answer from before. */
+    settledAt: millis("settled_at").notNull(),
+    actionId: text("action_id"),
+    actorEmail: text("actor_email"),
+    createdAt: millis("created_at").notNull(),
+    /** Null while nobody knows whether the provider took it. */
+    appliedAt: millis("applied_at"),
+    undoneAt: millis("undone_at"),
+  },
+  (table) => [index("dns_changes_name_idx").on(table.name)],
 );
 
 /** What a template created in a project, so its parts can be shown, resumed and removed together. */
@@ -1632,6 +1732,8 @@ export interface ServiceRoute {
   /** Every direct subdomain of `host` rather than `host` itself. */
   wildcard: boolean;
   https: boolean;
+  /** The hostname its visitors are sent on to. Left out for one that leads to the service. */
+  redirectTo?: string | null | undefined;
 }
 
 /**

@@ -65,6 +65,7 @@ const domain = (overrides: Partial<DomainEntry> = {}): DomainEntry => ({
   wildcard: false,
   middlewares: [],
   composeService: null,
+  redirectTo: null,
   url: "https://shop-web.example.test/",
   internalUrl: "http://shop_web:80/",
   ...overrides,
@@ -302,7 +303,64 @@ describe("the domains tab", () => {
       certificateResolver: null,
       wildcard: false,
       middlewares: [],
+      redirectTo: null,
     });
+  });
+
+  it("sends visitors on to another hostname, and then asks for nothing of the service", async () => {
+    const server = installFakeServer(
+      base({
+        [DOMAINS]: { domains: [] },
+        [PORTS]: { ports: [] },
+        "POST /projects/shop/services/web/domains": domain(),
+      }),
+    );
+    renderApp("/projects/shop/app/web/domains");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Add domain" }));
+    fireEvent.change(await screen.findByLabelText("Hostname"), { target: { value: "old.example.test" } });
+    // What is typed there no longer counts once it is out of sight.
+    fireEvent.change(screen.getByLabelText("Port"), { target: { value: "99999" } });
+    fireEvent.click(screen.getByRole("switch", { name: /Send visitors on/ }));
+    expect(screen.queryByLabelText("Port")).toBeNull();
+    expect(screen.queryByRole("switch", { name: /Remove the path/ })).toBeNull();
+
+    const add = within(dialog()).getByRole("button", { name: "Add" });
+    fireEvent.click(add);
+    expect(await screen.findByText(/Enter a full hostname other than this one/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Address they are sent to"), {
+      target: { value: "shop-web.example.test" },
+    });
+    fireEvent.click(add);
+
+    await waitFor(() =>
+      expect(server.calls.filter((entry) => entry.method === "POST").map(({ body }) => body)).toEqual([
+        expect.objectContaining({ host: "old.example.test", redirectTo: "shop-web.example.test", port: 80 }),
+      ]),
+    );
+  });
+
+  it("says where a domain sends its visitors, and never offers to make it the main one", async () => {
+    const old = domain({
+      id: "d2",
+      host: "old.example.test",
+      primary: false,
+      redirectTo: "shop-web.example.test",
+      url: "https://old.example.test/",
+      internalUrl: "http://shop_web:8088/",
+    });
+    installFakeServer(base({ [DOMAINS]: { domains: [domain(), old] }, [PORTS]: { ports: [] } }));
+    renderApp("/projects/shop/app/web/domains");
+
+    expect(await screen.findByText("Visitors sent on to")).toBeTruthy();
+    expect(screen.queryByText("http://shop_web:8088/")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Make this the main domain" })).toBeNull();
+
+    // The main one has to open the service.
+    fireEvent.click(screen.getAllByRole("button", { name: "Edit this domain" })[0] as HTMLElement);
+    const sendOn = await screen.findByRole("switch", { name: /Send visitors on/ });
+    expect((sendOn as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/Make another one the main domain first/)).toBeTruthy();
   });
 
   it("checks the form before sending anything, and goes to the tab with the problem", async () => {

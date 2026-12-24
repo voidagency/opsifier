@@ -10,6 +10,7 @@ import { nodesOf } from "../nodes/manager";
 import { seedProtection } from "../server-purpose/repo";
 import { putSetting } from "../system/repo";
 import { SERVER_IP_KEY } from "../system/service";
+import type { Answer } from "./dns";
 import { siteRelaysOf } from "./panel";
 
 const HERE = "192.0.2.1";
@@ -19,7 +20,7 @@ let context: TestContext;
 let admin: string;
 let engine: TestEngine;
 /** Where each name leads. A name that isn't there leads nowhere, and `null` is a DNS that doesn't answer. */
-let dns: Record<string, string[] | null>;
+let dns: Record<string, string[] | Answer | null>;
 
 beforeEach(async () => {
   dns = {};
@@ -27,8 +28,8 @@ beforeEach(async () => {
   context = panel.context;
   putSetting(context.deps.db, SERVER_IP_KEY, HERE, new Date());
   siteRelaysOf(context.deps).resolve = async (host) => {
-    const found = host in dns ? dns[host] : host === NODE ? [NODE] : [];
-    return found ?? null;
+    const found = (host in dns ? dns[host] : host === NODE ? [NODE] : []) ?? null;
+    return Array.isArray(found) ? { addresses: found, complete: true } : found;
   };
   admin = await setupAdmin(context.app);
   engine = await joinNode(panel, admin, "front", NODE);
@@ -159,6 +160,32 @@ describe("a site of a node whose name leads to the panel's server", () => {
     expect(JSON.stringify(routes)).toContain("certResolver");
   });
 
+  it("keeps being passed on when DNS only answers for half of its name", async () => {
+    dns["shop.example.com"] = [HERE, "2001:db8::1"];
+    await addDomain("site", "shop.example.com");
+    await settled();
+
+    // Its IPv6 address alone says nothing of the other one, which nobody answered for.
+    dns["shop.example.com"] = { addresses: ["2001:db8::1"], complete: false };
+    await settled();
+    expect(await here("shop__site.yaml")).toBeDefined();
+    const kept = Object.values((await there("shop__site.yaml"))?.http?.routers ?? {}).filter(({ rule }) =>
+      rule.includes("shop.example.com"),
+    );
+    expect(kept.some(({ entryPoints }) => entryPoints.includes("relayed"))).toBe(true);
+    expect(JSON.stringify(kept)).not.toContain("certResolver");
+
+    // The one that leads here is enough by itself, for a name nobody knew yet too.
+    dns["new.example.com"] = { addresses: [HERE], complete: false };
+    await addDomain("site", "new.example.com");
+    await settled();
+    expect(JSON.stringify(await here("shop__site.yaml"))).toContain("new.example.com");
+
+    dns["shop.example.com"] = ["2001:db8::1"];
+    await settled();
+    expect(JSON.stringify(await here("shop__site.yaml"))).not.toContain("shop.example.com");
+  });
+
   it("goes with its service", async () => {
     dns["shop.example.com"] = [HERE];
     await addDomain("site", "shop.example.com");
@@ -192,6 +219,33 @@ describe("a site of a node whose name leads to the panel's server", () => {
     });
     expect(refused.status).toBe(409);
     expect(apiErrorOf(refused).code).toBe("domain_taken");
+  });
+
+  it("is sent on to its new name from here, before the password", async () => {
+    dns["old.example.com"] = [HERE];
+    await send("PUT", "/server-purpose", { purpose: "staging" });
+    await addDomain("site", "new.example.com");
+    const old = await addDomain("site", "old.example.com", { redirectTo: "new.example.com" });
+    await settled();
+
+    const visitors = async () => {
+      const { http } = (await here("shop__site.yaml")) ?? {};
+      const [name = ""] = Object.keys(http?.routers ?? {}).filter((one) => one.startsWith("https-"));
+      return { chain: http?.routers?.[name]?.middlewares ?? [], file: JSON.stringify(http) };
+    };
+    const { chain, file } = await visitors();
+    expect(chain.findIndex((name) => name.startsWith("opsifier-send-on-"))).toBe(1);
+    expect(chain[2]).toBe("opsifier-protect-gate");
+    expect(file).toContain("https://new.example.com$");
+
+    // It leads to the site again, and asks again.
+    const { id } = old.body as { id: string };
+    const path = `/projects/shop/services/site/domains/${id}`;
+    await send("PUT", path, { host: "old.example.com", port: 80, redirectTo: null });
+    await settled();
+    const after = await visitors();
+    expect(after.chain[1]).toMatch(/^opsifier-protect-/);
+    expect(after.file).not.toContain("send-on");
   });
 
   it("asks for the password of the panel's server, once", async () => {

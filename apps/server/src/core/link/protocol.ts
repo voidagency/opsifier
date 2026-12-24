@@ -189,6 +189,14 @@ export const linkNetworkState = z.object({
 });
 export type LinkNetworkState = z.infer<typeof linkNetworkState>;
 
+/** POST /api/v1/link/certificates: of these hosts, which does that server's proxy have no certificate for? */
+export const linkCertificatesAsked = z.object({
+  hosts: z.array(z.string().min(1).max(253)).max(1000),
+  /** Has the proxy ask for them again: their names lead there since a moment ago. */
+  ask: z.boolean(),
+});
+export const linkMissingCertificates = z.object({ hosts: z.array(z.string()) });
+
 /** PUT /api/v1/link/state: everything the panel decides and an engine has to know, whole every time. */
 export const linkState = z.object({
   /** Names this state. The engine gives it back, so that a panel does not send what is already there. */
@@ -218,6 +226,8 @@ const linkRoute = z.object({
   path: text(255),
   wildcard: z.boolean(),
   https: z.boolean(),
+  /** The hostname its visitors are sent on to. An engine from before 0.42 never says so. */
+  redirectTo: text(253).nullish(),
 });
 
 /** How many addresses of one service a panel takes in. */

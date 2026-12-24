@@ -67,6 +67,7 @@ Filmed on a demo server with sample apps. The voice is generated with AI.
 - Scheduled backups of databases and volumes to local disk, SFTP, FTP, S3-compatible storage, Dropbox or Google Drive, with retention, and restores that take a safety copy first.
 - A backup of the whole server, encrypted, on S3-compatible storage, that brings everything back on a new server: projects, databases, volumes and certificates.
 - SQL files and archives made elsewhere, brought into a database or a volume after the same safety copy.
+- The files of a folder on another server, copied into a volume over SSH with a key that can only read that folder, after a comparison that says what would change.
 
 ### Several servers
 
@@ -78,6 +79,7 @@ Filmed on a demo server with sample apps. The voice is generated with AI.
 ### Domains and access
 
 - Domains with HTTPS through Traefik, with certificates that renew themselves or your own, redirects, basic authentication and maintenance mode.
+- Your DNS at AWS Route 53: see where each name leads, send it to one of your servers and put it back.
 - A free `<id>.opsifier.dev` address on request, with one wildcard certificate. Someone approves each request, and a server can always use its own domain instead.
 - Development, staging and production server roles. Anything that isn't production stays behind a password and out of search engines.
 - Sign-in with two-factor authentication and recovery codes, project roles, API keys, and invitations, one or a hundred at a time.

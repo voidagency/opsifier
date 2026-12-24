@@ -13,6 +13,7 @@
   "created": "Domaine ajouté",
   "updated": "Domaine modifié",
   "deleted": "Domaine retiré",
+  "sendsOnTo": "{{service}}, visiteurs envoyés vers {{host}}",
   "deleteTitle": "Retirer ce domaine ?",
   "deleteDescription": "{{host}} cesse de répondre immédiatement.",
   "dnsHint": "Les enregistrements DNS doivent pointer vers {{ip}}, ports 80 et 443 ouverts.",
@@ -84,11 +85,17 @@
     "destinationHint": "Où part le trafic de ce domaine.",
     "pathHint": "La partie de l'URL visée par cette règle, par exemple /api.",
     "httpsHint": "Servir ce domaine en HTTPS, avec un certificat.",
-    "hostHint": "Le nom saisi par les visiteurs, par exemple shop.example.com."
+    "hostHint": "Le nom saisi par les visiteurs, par exemple shop.example.com.",
+    "sendOn": "Envoyer les visiteurs vers une autre adresse",
+    "sendOnHint": "Pour un ancien nom : chaque lien vers lui ouvre la même page à l'autre adresse, avant tout mot de passe demandé ici.",
+    "sendOnPrimary": "C'est le domaine principal du service, celui qui l'ouvre. Choisissez d'abord un autre domaine principal.",
+    "redirectTo": "Adresse où ils sont envoyés",
+    "redirectToHint": "Le nom d'hôte seul. Le chemin de chaque lien est conservé."
   },
   "errors": {
     "host": "Saisissez un nom d'hôte.",
-    "service": "Choisissez un projet et un service."
+    "service": "Choisissez un projet et un service.",
+    "redirectTo": "Saisissez le nom d'hôte où envoyer les visiteurs."
   },
   "prerequisites": {
     "title": "Avant que cette adresse réponde",

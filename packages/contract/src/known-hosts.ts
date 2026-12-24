@@ -13,7 +13,7 @@ const SSH_KEY_TYPES = [
   "ssh-rsa",
 ] as const;
 
-const hostField = z
+export const sshHost = z
   .string()
   .trim()
   .toLowerCase()
@@ -21,7 +21,11 @@ const hostField = z
   .max(253, "This is too long")
   .regex(HOST, "Enter a host name such as git.example.com");
 
-const portField = z.coerce.number().int().min(1, "Between 1 and 65535").max(65535, "Between 1 and 65535");
+export const sshPort = z.coerce
+  .number()
+  .int()
+  .min(1, "Between 1 and 65535")
+  .max(65535, "Between 1 and 65535");
 
 /** `ssh-ed25519 AAAA...`, or the same with `host` in front, which `known_hosts` and `ssh-keyscan` print. */
 export const SSH_PUBLIC_KEY = new RegExp(
@@ -49,8 +53,8 @@ export type KnownHostList = z.infer<typeof knownHostList>;
 
 /** POST /api/v1/settings/known-hosts */
 export const addKnownHostRequest = z.object({
-  host: hostField,
-  port: portField.default(22),
+  host: sshHost,
+  port: sshPort.default(22),
   publicKey: z
     .string()
     .trim()
@@ -61,7 +65,7 @@ export const addKnownHostRequest = z.object({
 export type AddKnownHostRequest = z.infer<typeof addKnownHostRequest>;
 
 /** POST /api/v1/settings/known-hosts/scan */
-export const scanKnownHostRequest = z.object({ host: hostField, port: portField.default(22) });
+export const scanKnownHostRequest = z.object({ host: sshHost, port: sshPort.default(22) });
 export type ScanKnownHostRequest = z.infer<typeof scanKnownHostRequest>;
 
 export const scannedHostKey = z.object({

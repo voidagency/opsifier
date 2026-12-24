@@ -1,0 +1,141 @@
+{
+  "title": "Files from another server",
+  "description": "Brings the files of a folder on another server into a volume of this service, over SSH. It only goes this way: nothing is ever written on the other server, and the key made for it can only read that one folder.",
+  "add": "Add a server",
+  "added": "Server added",
+  "changed": "Changes saved",
+  "edit": "Change",
+  "compare": "Compare",
+  "compared": "Files compared",
+  "compareFailed": "The files could not be compared",
+  "copyDone": "Copy finished",
+  "copyFailed": "The copy did not go through",
+  "excluded": "Left alone:",
+  "problems": "Some folders can't be read. What is in them is not counted, nor what is only here.",
+  "details": "Details",
+  "log": "Log",
+  "there_one": "There: {{shown}} file",
+  "there_other": "There: {{shown}} files",
+  "here_one": "Here: {{shown}} file",
+  "here_other": "Here: {{shown}} files",
+  "leftOut_one": "{{shown}} link or special file there, which is never copied.",
+  "leftOut_other": "{{shown}} links or special files there, which are never copied.",
+  "standing": {
+    "no-volume": "Volume missing",
+    "unconfirmed": "Identity to confirm",
+    "never": "Never compared",
+    "copy-failed": "Copy failed",
+    "copy-partial": "Copied in part",
+    "copy-cancelled": "Copy stopped",
+    "copy-unfinished": "Copy not finished",
+    "copied": "Copied",
+    "unread": "Read in part",
+    "same": "Nothing to copy",
+    "differs": "Files to copy",
+    "working": "In progress"
+  },
+  "figures": {
+    "new": "New",
+    "changed": "Changed",
+    "extra": "Only here",
+    "size": "To copy"
+  },
+  "changes": {
+    "new": "new",
+    "changed": "changed",
+    "extra": "only here"
+  },
+  "copied": {
+    "unread": "Nothing new to copy, but not everything could be read.",
+    "nothing": "Every file was already here.",
+    "files_one": "{{shown}} file",
+    "files_other": "{{shown}} files",
+    "deleted_one": "{{shown}} deleted here",
+    "deleted_other": "{{shown}} deleted here",
+    "failed": "The last copy did not go through. Its log says why.",
+    "cancelled": "The last copy was stopped. What had arrived stays, and the next copy goes on from there.",
+    "unfinished": "The last copy began and has not ended. What had arrived stays, and the next copy goes on from there."
+  },
+  "line": {
+    "title": "Reading key",
+    "copy": "Copy the line"
+  },
+  "steps": {
+    "line": "On that server, add this line to ~/.ssh/authorized_keys of the account {{user}}:",
+    "lineHint": "Whole, on one line: the limits come with the key. The key can read all of the folder, the folders left alone included. That server needs rsync.",
+    "identity": "Confirm that server's identity, so that no other one can take its place.",
+    "identityKnown": "That server's identity is confirmed.",
+    "identityConfirm": "Confirm its identity",
+    "identityAdmin": "An administrator does it in Settings, Known hosts.",
+    "compare": "Compare. Nothing is changed, here or there."
+  },
+  "refused": {
+    "volume": "The service is not deployed with this volume any more.",
+    "identity": "That server's identity is not confirmed yet.",
+    "noVolume": "The service has to be deployed with a volume first.",
+    "tooMany": "{{count}} servers at most.",
+    "role": "Only an administrator or a maintainer of this project can change this.",
+    "viewer": "Your role in this project is to look, not to copy.",
+    "busy": "Files are being compared or copied."
+  },
+  "working": {
+    "compare": "Comparing the files",
+    "copy": "Copying the files",
+    "stop": "Stop"
+  },
+  "dialog": {
+    "addTitle": "Take files from another server",
+    "editTitle": "Change this server",
+    "add": "Add",
+    "save": "Save",
+    "host": "Server",
+    "hostHint": "Its name or its IP address.",
+    "port": "Port",
+    "portHint": "Usually 22.",
+    "user": "Account",
+    "userHint": "An account with a shell that can read these files. Better not root.",
+    "sourceFolder": "Folder on that server",
+    "sourceFolderHint": "Its full path. What is in it is copied, with its subfolders.",
+    "sourceFolderChange": "Its full path. Another folder takes another key: there will be a new line to put on that server, in place of the old one.",
+    "volume": "Volume of this service",
+    "volumeHint": "Where the files go, on this server.",
+    "folder": "Folder in the volume",
+    "folderHint": "In the container, the files go to {{path}}",
+    "exclude": "Folders to leave alone",
+    "excludeHint": "One a line, such as cache/images, from the folder copied. They are neither copied nor deleted here."
+  },
+  "copy": {
+    "action": "Copy the files…",
+    "title": "Copy these files here?",
+    "description": "What is new or changed there is copied. A file with the same name here is replaced. The service keeps running.",
+    "found": "New: {{new}}. Changed, and replaced here: {{changed}}. To copy: {{size}}. The service keeps running.",
+    "safetyBackup": "Take a safety copy of the volume first",
+    "safetyBackupHint": "Only when a file here is to be replaced or deleted. It stays on this server, under Volume backups.",
+    "deleteExtra": "Delete the files that are only here",
+    "deleteExtraHint": "Off, they stay. Folders left alone are never touched.",
+    "deleteExtraUnknown": "Not possible for now: some folders could not be read, so what is only here isn't known. Compare again once they can be.",
+    "deleteExtraFound_one": "{{shown}} at the last comparison. Folders left alone are never touched.",
+    "deleteExtraFound_other": "{{shown}} at the last comparison. Folders left alone are never touched.",
+    "deleteLimit": "Stop beyond (%)",
+    "deleteLimitHint": "If more than this share of the files here would go, nothing is copied or deleted.",
+    "confirm": "Copy"
+  },
+  "remove": {
+    "action": "Remove",
+    "title": "Remove this server?",
+    "description": "The files already copied stay. The key is forgotten here: its line can be removed from the account {{user}} on that server too.",
+    "confirm": "Remove",
+    "done": "Server removed"
+  },
+  "errors": {
+    "host": "Enter a server name or an IP address",
+    "port": "Enter a port between 1 and 65535",
+    "user": "Enter the name of an account, such as deploy",
+    "sourceFolder": "Enter the full path of a folder, with no quotes and no ..",
+    "volumeName": "Choose a volume",
+    "folder": "Enter a folder path, without . or ..",
+    "exclude": "Enter folders, one a line, without . or .. or *",
+    "deleteLimitPercent": "Enter a whole number from 1 to 100",
+    "confirm": "Type the name to confirm"
+  }
+}

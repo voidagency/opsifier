@@ -316,6 +316,53 @@ describe("taskAccess", () => {
   });
 });
 
+describe("pipeHelper", () => {
+  it("has the messages come on a connection of their own, from before the start", async () => {
+    const order: string[] = [];
+    const connections = new Map<string, Duplex>();
+    server.on("upgrade", (request, socket) => {
+      const parts = new URL(request.url ?? "", "http://docker").searchParams;
+      const name = ["stdin", "stdout", "stderr"].filter((part) => parts.get(part) === "true").join("+");
+      order.push(name);
+      connections.set(name, socket);
+      socket.on("error", () => {});
+      socket.on("end", () => socket.destroy());
+      socket.resume();
+      socket.write("HTTP/1.1 101 UPGRADED\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n");
+    });
+    let end: () => void = () => {};
+    const over = new Promise<void>((resolve) => (end = resolve));
+    respond = (request, response) => {
+      const [path] = (request.url ?? "").split("?");
+      if (path?.endsWith("/start") === true) {
+        order.push("start");
+        response.statusCode = 204;
+        response.end();
+      } else if (path?.endsWith("/wait") === true) {
+        void over.then(() => json(response, 200, { StatusCode: 23 }));
+      } else {
+        json(response, request.method === "DELETE" ? 204 : 201, { Id: "h1" });
+      }
+    };
+
+    const session = await driver.pipeHelper({ image: "opsifier:1", command: ["cat"], user: "33:33" });
+    const said = { stream: "", messages: "" };
+    session.stream.on("data", (chunk: Buffer) => (said.stream += chunk.toString()));
+    session.messages?.on("data", (chunk: Buffer) => (said.messages += chunk.toString()));
+    connections.get("stdin+stdout")?.end("its output");
+    connections.get("stderr")?.write("its messages");
+    end();
+    // The last of either can still be on its way when the process has ended.
+    setTimeout(() => connections.get("stderr")?.end(", to the last"), 30);
+
+    await expect(session.exited()).resolves.toBe(23);
+    expect(order).toEqual(["stdin+stdout", "stderr", "start"]);
+    expect(said).toEqual({ stream: "its output", messages: "its messages, to the last" });
+    await session.terminate?.();
+    expect(requests.at(-1)).toMatch(/^DELETE \/containers\/h1/);
+  });
+});
+
 describe("execAttach", () => {
   it("ends a command as the user it runs as, who may be the only one able to", async () => {
     const created: Array<{ Cmd: string[]; User?: string }> = [];

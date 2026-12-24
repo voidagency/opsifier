@@ -4,11 +4,7 @@ import {
   isExemptMethod,
   type StoredBasicAuthException,
 } from "@opsifier/contract";
-import {
-  exceptionRouterName,
-  NO_METHOD_OVERRIDE_MIDDLEWARE,
-  REDIRECT_HTTPS_MIDDLEWARE,
-} from "../../../core/proxy";
+import { exceptionRouterName, NO_METHOD_OVERRIDE_MIDDLEWARE, sendsElsewhere } from "../../../core/proxy";
 import type { ProxyRouter } from "./domains";
 
 /** Exactly one path, or everything under a path that ends in `/*`. */
@@ -66,8 +62,8 @@ export const exemptDomainIds = (exceptions: readonly StoredBasicAuthException[])
  * The twin of one route, for the requests its service's exceptions let through without its basic
  * auth: the route's rule and any one of the conditions, its middlewares but that one, and just above
  * the route, so that a twin never takes a request another route would have answered. One twin per
- * route, however many exceptions there are. A route that sends to HTTPS does so before any password
- * is asked, so it needs none.
+ * route, however many exceptions there are. A route that sends to HTTPS or on to another name does so
+ * before any password is asked, so it needs none.
  */
 export function exceptionRouters(
   name: string,
@@ -75,7 +71,7 @@ export function exceptionRouters(
   withoutAuth: readonly string[],
   conditions: readonly string[],
 ): Record<string, ProxyRouter> {
-  if (conditions.length === 0 || router.middlewares?.[0] === REDIRECT_HTTPS_MIDDLEWARE) {
+  if (conditions.length === 0 || sendsElsewhere(router.middlewares)) {
     return {};
   }
   const { middlewares: _ignored, ...route } = router;

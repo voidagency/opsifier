@@ -18,6 +18,7 @@ import { enqueueProxyRestart } from "../server/proxy";
 import { generatedServiceBase, writePanelRoutes } from "../server/settings";
 import { rehostCompanions } from "../service-tabs/companions/service";
 import { rewriteAllRoutes } from "../service-tabs/domains/changes";
+import { followRename } from "../service-tabs/domains/repo";
 import { wildcardOf } from "./certificates";
 import {
   type Credentials,
@@ -162,6 +163,7 @@ async function moveHosts(deps: AppDeps, from: string, to: string): Promise<void>
           .set({ host: moved(row.host), updatedAt })
           .where(eq(table.id, row.id))
           .run();
+        followRename(deps.db, { from: row.host, to: moved(row.host), now: updatedAt });
       } catch (error) {
         deps.logger.warn({ err: error, host: row.host }, "Could not move a hostname to the new address");
       }

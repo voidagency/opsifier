@@ -129,6 +129,8 @@ const upstreamCa = z
   .max(MAX_UPSTREAM_CA_LENGTH, "This is too long")
   .refine((value) => value === "" || PEM_CERTIFICATES.test(value), "Paste one or more PEM certificates");
 
+const SENDS_TO_ITSELF = "Enter another hostname than this one";
+
 /** A wildcard certificate needs a DNS challenge, which the default resolver cannot do. */
 const WILDCARD_NEEDS_RESOLVER = "A wildcard certificate needs a DNS-challenge resolver: name one";
 
@@ -150,6 +152,11 @@ export const saveDomainRequest = z
     /** Empty means the default resolver. */
     certificateResolver: certificateResolverName.nullable().default(null),
     wildcard: z.boolean().default(false),
+    /**
+     * Sends every visitor on to this hostname, on the same path and before any password, so that an old
+     * name goes on working. Null for a domain that leads to the service. Leaving it out keeps what is there.
+     */
+    redirectTo: domainHost.nullable().optional(),
     /** On a Compose stack, which child this domain reaches. Leaving it out keeps what is there. */
     composeService: z
       .string()
@@ -169,6 +176,9 @@ export const saveDomainRequest = z
         path: ["certificateResolver"],
         message: WILDCARD_NEEDS_RESOLVER,
       });
+    }
+    if (value.redirectTo === value.host && !value.wildcard) {
+      context.addIssue({ code: "custom", path: ["redirectTo"], message: SENDS_TO_ITSELF });
     }
   });
 export type SaveDomainRequest = z.input<typeof saveDomainRequest>;
@@ -192,6 +202,8 @@ export const domainEntry = z.object({
   middlewares: z.array(z.string()),
   /** On a Compose stack, the child this reaches: empty until one is chosen, null on anything else. */
   composeService: z.string().nullable().default(null),
+  /** The hostname its visitors are sent on to, instead of reaching the service. */
+  redirectTo: z.string().nullable().default(null),
   /** What a browser opens. */
   url: z.string(),
   /** Where the proxy sends the traffic. Identical to the upstream in the generated configuration. */

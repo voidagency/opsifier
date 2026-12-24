@@ -1,4 +1,5 @@
 import { type AnyRoute, createRoute, type RouteComponent } from "@tanstack/react-router";
+import { DnsPage } from "../dns/DnsPage";
 import { AddressPage } from "../opsifier-address/AddressPage";
 import { AboutPage } from "./AboutPage";
 import { ApiReferencePage } from "./server/ApiReferencePage";
@@ -24,6 +25,7 @@ const pages: readonly SettingsPage[] = [
   { path: "server/address", crumb: "settingsNav.address", component: AddressPage },
   { path: "server/users", crumb: "settingsNav.users", component: UsersPage },
   { path: "server/notifications", crumb: "settingsNav.notifications", component: NotificationsPage },
+  { path: "server/dns", crumb: "settingsNav.dns", component: DnsPage },
   { path: "server/certificates", crumb: "settingsNav.certificates", component: CertificatesPage },
   { path: "server/monitoring", crumb: "settingsNav.monitoring", component: MonitoringPage },
   { path: "server/backup", crumb: "settingsNav.backup", component: ServerBackupPage },

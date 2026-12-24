@@ -42,8 +42,8 @@ interface DomainReply {
 const { api, signIn } = e2ePanel(BASE);
 
 /** What the proxy answers for this host and path, with certificate checks aside. */
-function send(scheme: "http" | "https", host: string, path: string): Promise<Reply> {
-  const options = { host: "127.0.0.1", path, headers: { host } };
+function send(scheme: "http" | "https", host: string, path: string, method = "GET"): Promise<Reply> {
+  const options = { host: "127.0.0.1", path, method, headers: { host } };
   return new Promise((resolve, reject) => {
     const receive = (res: import("node:http").IncomingMessage) => {
       let body = "";
@@ -408,6 +408,47 @@ describe.skipIf(!enabled)("routing on real Traefik", () => {
       await removeDomain(OWNER, "secure", unknown.id);
       await removeDomain(OWNER, "secure", verified.id);
       await removeDomain(OWNER, "secure", wrongName.id);
+    },
+    SLOW,
+  );
+
+  it(
+    "sends an old name's visitors on before any password, and asks for it at the new name",
+    async () => {
+      const [from, to] = [`old.${DOMAIN}`, `new.${DOMAIN}`];
+      const page = "/a/b?c=1&d=%2Fx&e=two%20words";
+      const main = await addDomain(OWNER, "two", { host: to, https: true, port: 8003 });
+      const old = await addDomain(OWNER, "two", { host: from, https: true, port: 8003, redirectTo: to });
+      const url = serviceUrl(OWNER, "two");
+      await api(`${url}/basic-auth`, "POST", { username: "visitor", password: SUFFIX });
+
+      // Its password is there: the new name asks for it, on every path.
+      await settles(to, page, (reply) => reply.status === 401, "https");
+      const sentOn = await settles(from, page, (reply) => reply.status !== 404, "https");
+      expect(sentOn).toMatchObject({ status: 302, location: `https://${to}${page}` });
+      // Over HTTP it goes to HTTPS first, as every name does. A form keeps its method, and so its body.
+      expect((await get(from, page)).location).toBe(`https://${from}${page}`);
+      expect(await send("https", from, "/form", "POST")).toMatchObject({
+        status: 307,
+        location: `https://${to}/form`,
+      });
+
+      // Every name under one, sent to one of them that has no route of its own: that one is served.
+      const every = await addDomain(OWNER, "one", {
+        host: `every.${DOMAIN}`,
+        wildcard: true,
+        port: 8001,
+        https: true,
+        certificateResolver: "letsencrypt",
+        redirectTo: `www.every.${DOMAIN}`,
+      });
+      const there = await settles(`x.every.${DOMAIN}`, "/p", (reply) => reply.status === 302, "https");
+      expect(there.location).toBe(`https://www.every.${DOMAIN}/p`);
+      expect((await send("https", `www.every.${DOMAIN}`, "/p")).body).toContain("name=one ");
+
+      await removeDomain(OWNER, "one", every.id);
+      await removeDomain(OWNER, "two", old.id);
+      await removeDomain(OWNER, "two", main.id);
     },
     SLOW,
   );

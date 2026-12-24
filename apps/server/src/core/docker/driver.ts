@@ -1,4 +1,4 @@
-import type { Duplex } from "node:stream";
+import type { Duplex, Readable } from "node:stream";
 
 /**
  * The one way the panel talks to Docker. `DockerodeDriver` implements it against the socket and
@@ -137,6 +137,12 @@ export interface DockerDriver {
   openHelper(
     options: HelperOptions & { consoleSize?: { columns: number; rows: number } },
   ): Promise<ExecSession>;
+  /**
+   * Starts a helper shut in with what it is given, and connects its input and its output, framed as a
+   * process's are, and its messages apart. Its input ends with the connection: one that reads to the end
+   * never outlives the panel. Ending the session removes the container.
+   */
+  pipeHelper(options: PipedHelperOptions): Promise<ExecSession>;
   /** Removes every helper container there is, running or not, and says how many it removed. */
   removeLeftoverHelpers(): Promise<number>;
 
@@ -378,6 +384,11 @@ export interface ExecSession {
   /** Docker's own id for this process, for asking about it later. Only test doubles leave it out. */
   id?: string;
   stream: Duplex;
+  /**
+   * What it says on its error output, where that has a connection of its own: it can be heard while the
+   * other output has to wait for somebody to take it.
+   */
+  messages?: Readable;
   resize(columns: number, rows: number): Promise<void>;
   /** The exit code once the process ends, or null when Docker does not report one. */
   exited(): Promise<number | null>;
@@ -647,6 +658,13 @@ export interface HelperOptions {
   signal?: AbortSignal;
   /** How long it may take to end by itself once `signal` aborts, for one with something to put away. Killed otherwise. */
   stopGraceSeconds?: number;
+}
+
+/** A helper with no network, no Linux capability, and nothing it can write to but its binds and `/run`. */
+export interface PipedHelperOptions extends Pick<HelperOptions, "image" | "command" | "binds"> {
+  /** The `uid:gid` it runs as. */
+  user: string;
+  env?: string[];
 }
 
 export interface HelperResult {

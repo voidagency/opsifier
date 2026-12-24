@@ -97,12 +97,20 @@ function domainsTable(context: CommandContext, domains: readonly DomainEntry[]):
   if (domains.length === 0) {
     return context.t("empty.domains");
   }
+  const sendsOn = domains.some((domain) => domain.redirectTo);
   return renderTable(
-    [context.t("col.address"), context.t("col.port"), context.t("col.primary")],
+    [
+      context.t("col.address"),
+      context.t("col.port"),
+      context.t("col.primary"),
+      ...(sendsOn ? [context.t("col.redirectTo")] : []),
+    ],
     domains.map((domain) => [
       domain.url,
-      String(domain.port),
+      // One that sends its visitors on sends nobody to a port.
+      domain.redirectTo ? "" : String(domain.port),
       domain.primary ? context.t("domains.primaryMark") : "",
+      ...(sendsOn ? [domain.redirectTo ?? ""] : []),
     ]),
   );
 }
@@ -123,10 +131,15 @@ async function domains(context: CommandContext): Promise<CommandResult> {
     const { host, path: fromAddress } = hostAndPath(context, value);
     const port = portFrom(context, flags.port as string | undefined);
     const path = (flags.path as string | undefined) ?? fromAddress;
+    const redirectTo = flags["redirect-to"] as string | undefined;
+    if (redirectTo !== undefined && (flags.primary === true || port !== undefined)) {
+      throw usage(t("usage.redirectTo"));
+    }
     const added = await context.api.addDomain(target, {
       host,
       ...(path === undefined ? {} : { path }),
       ...(port === undefined ? {} : { port }),
+      ...(redirectTo === undefined ? {} : { redirectTo }),
       https: flags.http !== true,
     });
     const domain = flags.primary === true ? await context.api.primaryDomain(target, added.id) : added;
@@ -134,10 +147,12 @@ async function domains(context: CommandContext): Promise<CommandResult> {
       data: domain,
       text: () =>
         [
-          t(domain.primary ? "domains.addedPrimary" : "domains.added", {
-            url: domain.url,
-            target: label(target),
-          }),
+          domain.redirectTo
+            ? t("domains.addedRedirect", { url: domain.url, host: domain.redirectTo })
+            : t(domain.primary ? "domains.addedPrimary" : "domains.added", {
+                url: domain.url,
+                target: label(target),
+              }),
           context.styles.dim(t("domains.dns", { host: domain.host })),
         ].join("\n"),
     };
@@ -505,6 +520,7 @@ export const OPERATE_COMMANDS: readonly Command[] = [
     args: "[<project>/<service>]",
     more: [
       "domains add [<project>/<service>] <host> [--port 3000] [--path /api] [--primary]",
+      "domains add [<project>/<service>] <old host> --redirect-to <host>",
       "domains primary [<project>/<service>] <host>",
       "domains remove [<project>/<service>] <host> --yes",
     ],
@@ -512,6 +528,7 @@ export const OPERATE_COMMANDS: readonly Command[] = [
       port: { type: "string", description: "flag.port" },
       path: { type: "string", description: "flag.domainPath" },
       primary: { type: "boolean", description: "flag.primary" },
+      "redirect-to": { type: "string", description: "flag.redirectTo" },
       http: { type: "boolean", description: "flag.http" },
       ...yesOption,
     },

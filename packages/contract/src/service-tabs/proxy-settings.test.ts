@@ -113,7 +113,23 @@ describe("the domain request", () => {
     });
   });
 
+  it("sends visitors on to a hostname, written as DNS has it, and never to itself", () => {
+    const sent = parse({ host: "old.example.test", redirectTo: " BÜCHER.example.test " });
+    expect(sent.data?.redirectTo).toBe("xn--bcher-kva.example.test");
+    expect(parse({ host: "old.example.test", redirectTo: null }).data?.redirectTo).toBeNull();
+    // Left out, it says nothing of what is there.
+    expect(parse({ host: "old.example.test" }).data).not.toHaveProperty("redirectTo");
+
+    const itself = parse({ host: "old.example.test", redirectTo: "OLD.example.test" });
+    expect(itself.error?.issues[0]?.path).toEqual(["redirectTo"]);
+    // Every name under it can be sent to one of them.
+    const under = { host: "example.test", wildcard: true, https: false, redirectTo: "example.test" };
+    expect(parse(under).success).toBe(true);
+  });
+
   it.each([
+    [{ host: "a.example.test", redirectTo: "https://b.example.test" }],
+    [{ host: "a.example.test", redirectTo: "" }],
     [{ host: "a.example.test", port: 0 }],
     [{ host: "a.example.test", port: 65536 }],
     [{ host: "a.example.test", port: "80" }],

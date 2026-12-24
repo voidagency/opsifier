@@ -119,11 +119,7 @@ function isFramed(data: Buffer): boolean {
   return kind !== undefined && kind <= 2 && a === 0 && b === 0 && c === 0;
 }
 
-export interface BinaryExecOptions {
-  docker: Pick<DockerDriver, "execAttach">;
-  service: string;
-  /** `user` is a `uid:gid`. Without one, the process runs as the container's own user. */
-  plan: { command: string[]; env?: string[]; user?: string };
+export interface SessionOptions {
   /** Sent to the process's stdin. Null closes stdin straight away. */
   stdin?: Readable | null;
   /** Receives stdout. Never ended here: the caller decides when its pipeline is done. */
@@ -133,6 +129,13 @@ export interface BinaryExecOptions {
   timeoutMs: number;
 }
 
+export interface BinaryExecOptions extends SessionOptions {
+  docker: Pick<DockerDriver, "execAttach">;
+  service: string;
+  /** `user` is a `uid:gid`. Without one, the process runs as the container's own user. */
+  plan: { command: string[]; env?: string[]; user?: string };
+}
+
 /** What Docker said the process exited with. Non-zero is for the caller to report. */
 export interface BinaryExecResult {
   exitCode: number | null;
@@ -140,25 +143,35 @@ export interface BinaryExecResult {
   stdinFailed: boolean;
 }
 
-/**
- * Runs one process in a service's container with its stdin and stdout attached to streams. Docker keeps
- * an orphaned exec running after its client goes away, so cancelling or timing out ends it explicitly.
- */
+/** Runs one process in a service's container with its stdin and stdout attached to streams. */
 export async function runBinaryExec(options: BinaryExecOptions): Promise<BinaryExecResult> {
-  const { docker, service, plan, stdin = null, stdout = null, signal, timeoutMs } = options;
-  signal?.throwIfAborted();
+  const { docker, service, plan, ...streams } = options;
+  streams.signal?.throwIfAborted();
 
-  const session: ExecSession = await docker.execAttach({
+  const session = await docker.execAttach({
     service,
     command: plan.command,
     env: plan.env,
     tty: false,
     ...(plan.user === undefined ? {} : { user: plan.user }),
   });
-  session.stream.on("error", () => {});
+  return driveSession(session, streams);
+}
 
-  const demuxer = new ExecDemuxer(stdout, options.onStderr ?? (() => {}));
-  session.stream.pipe(demuxer);
+/**
+ * Attaches a process that has just started to streams, until it ends. Docker keeps one running after its
+ * client goes away, so cancelling or timing out ends it explicitly.
+ */
+export async function driveSession(session: ExecSession, options: SessionOptions): Promise<BinaryExecResult> {
+  const { stdin = null, stdout = null, onStderr = () => {}, signal, timeoutMs } = options;
+  session.stream.on("error", () => {});
+  session.messages?.on("error", () => {});
+
+  const outputs = [session.stream.pipe(new ExecDemuxer(stdout, onStderr))];
+  if (session.messages !== undefined) {
+    // Heard however long the output has to wait for its destination.
+    outputs.push(session.messages.pipe(new ExecDemuxer(null, onStderr)));
+  }
 
   let stdinFailed = false;
   if (stdin === null) {
@@ -199,13 +212,16 @@ export async function runBinaryExec(options: BinaryExecOptions): Promise<BinaryE
     timer.abort();
   }
 
-  // With a real daemon the stream has already ended by now. Test doubles only end it on request.
+  // With a real daemon the streams have already ended by now. Test doubles only end them on request.
   await new Promise((resolve) => setImmediate(resolve));
-  if (!demuxer.writableEnded) {
-    demuxer.end();
+  for (const output of outputs) {
+    if (!output.writableEnded) {
+      output.end();
+    }
+    await finished(output).catch(() => {});
   }
-  await finished(demuxer).catch(() => {});
   session.stream.destroy();
+  session.messages?.destroy();
   return { exitCode, stdinFailed };
 }
 
@@ -220,4 +236,5 @@ async function stopExec(session: ExecSession): Promise<void> {
     // The container may already be gone, which ended the process as well.
   }
   session.stream.destroy();
+  session.messages?.destroy();
 }

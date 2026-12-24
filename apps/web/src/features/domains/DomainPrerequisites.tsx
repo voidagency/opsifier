@@ -1,6 +1,6 @@
 import type { ChangeEventHandler } from "react";
 import { useTranslation } from "react-i18next";
-import { Field, Input, Textarea } from "../../ui";
+import { Field, Input, Switch, Textarea } from "../../ui";
 
 /** What has to be true outside the panel before an address answers. */
 export function DomainPrerequisites({
@@ -45,6 +45,48 @@ export function DomainPrerequisites({
         )}
       </dl>
     </div>
+  );
+}
+
+/** Sends the visitors of a domain on to another hostname, instead of to its service. */
+export function SendOnFields({
+  value,
+  onChange,
+  primary,
+  error,
+}: {
+  /** Where they are sent on to. Null for a domain that leads to its service. */
+  value: string | null;
+  onChange: (value: string | null) => void;
+  /** The service's main domain, which has to open it. */
+  primary: boolean;
+  error?: string | undefined;
+}) {
+  const { t } = useTranslation("domains");
+  return (
+    <>
+      <Switch
+        label={t("form.sendOn")}
+        hint={t(primary ? "form.sendOnPrimary" : "form.sendOnHint")}
+        checked={value !== null}
+        disabled={primary}
+        onCheckedChange={(checked) => onChange(checked ? "" : null)}
+      />
+      {value !== null && (
+        <Field label={t("form.redirectTo")} hint={t("form.redirectToHint")} error={error}>
+          <Input
+            name="redirectTo"
+            value={value}
+            onChange={(event) => onChange(event.currentTarget.value)}
+            mono
+            placeholder="shop.example.com"
+            autoComplete="off"
+            spellCheck={false}
+            autoCapitalize="none"
+          />
+        </Field>
+      )}
+    </>
   );
 }
 

@@ -5,6 +5,8 @@ import type { AppDeps } from "../../core/context";
 import type { DbHandle } from "../../core/db";
 import type { ServiceRoute } from "../../core/db/schema";
 import { BAD_GATEWAY_MIDDLEWARE, REDIRECT_HTTPS_MIDDLEWARE, serviceFileName } from "../../core/proxy";
+import { dnsAccountsOf } from "../dns/accounts";
+import { justMoved } from "../dns/repo";
 import { findNodeService } from "../nodes/directory";
 import { nodesOf } from "../nodes/manager";
 import { SharedRun } from "../nodes/shared-run";
@@ -12,7 +14,7 @@ import { movingOn } from "../project-move/repo";
 import { isReservedForPanel } from "../server/panel-host";
 import { localRoutes, routesOverlap, sameRoute } from "../service-tabs/domains/repo";
 import { qualifiedName } from "../services/compile";
-import { CERT_RESOLVER, routeRule, wildcardPriority } from "../services/compile/domains";
+import { CERT_RESOLVER, routeRule, sendOnMiddleware, wildcardPriority } from "../services/compile/domains";
 import { findService } from "../services/repo";
 import { getSystemInfo } from "../system/service";
 import { type Resolve, resolveHost } from "./dns";
@@ -49,12 +51,18 @@ const isRoutable = ({ host, path }: ServiceRoute): boolean => isValidHostname(ho
 
 /** Where a name leads. */
 interface Lead {
+  /** Also while some still come with an answer from before. */
   here: boolean;
   /** Nodes it leads to by itself. */
   nodes: ReadonlySet<string>;
+  /** Whether nothing was left unanswered, so that what isn't there is known not to be. */
+  complete: boolean;
 }
 
-/** The routes of one service of a node, on this server: its visitors go on to the node's own proxy. */
+/**
+ * The routes of one service of a node, on this server: its visitors go on to the node's own proxy. Those
+ * of a name that sends them on to another are sent there from here, before this server's password.
+ */
 export function relayConfig(
   service: RelayedService,
   relays: readonly SiteRelayRow[],
@@ -62,8 +70,18 @@ export function relayConfig(
 ): object {
   const name = qualifiedName(service.project, service.service);
   const routers: Record<string, unknown> = {};
+  const middlewares: Record<string, unknown> = {};
   relays.forEach((relay, index) => {
     const { host, path, wildcard, https } = relay;
+    const { redirectTo = null } = service.routes.find((own) => routeKey(own) === routeKey(relay)) ?? {};
+    const sendOn =
+      redirectTo !== null && isValidHostname(redirectTo)
+        ? sendOnMiddleware(`${name}-${index}`, redirectTo, service.routes)
+        : null;
+    if (sendOn !== null) {
+      middlewares[sendOn.name] = sendOn.definition;
+    }
+    const chain = [...(sendOn === null ? [] : [sendOn.name]), BAD_GATEWAY_MIDDLEWARE];
     const route = {
       rule: routeRule(host, path, wildcard),
       service: name,
@@ -72,13 +90,13 @@ export function relayConfig(
     routers[`http-${name}-${index}`] = {
       ...route,
       entryPoints: ["web"],
-      middlewares: [...(https ? [REDIRECT_HTTPS_MIDDLEWARE] : []), BAD_GATEWAY_MIDDLEWARE],
+      middlewares: [...(https ? [REDIRECT_HTTPS_MIDDLEWARE] : []), ...chain],
     };
     if (https) {
       routers[`https-${name}-${index}`] = {
         ...route,
         entryPoints: ["websecure"],
-        middlewares: [BAD_GATEWAY_MIDDLEWARE],
+        middlewares: chain,
         tls: {
           certResolver: relay.certificateResolver ?? CERT_RESOLVER,
           domains: [{ main: wildcard ? `*.${host}` : host }],
@@ -89,6 +107,7 @@ export function relayConfig(
   return {
     http: {
       routers,
+      ...(Object.keys(middlewares).length > 0 ? { middlewares } : {}),
       services: {
         [name]: {
           loadBalancer: {
@@ -119,8 +138,9 @@ export function isRelayConfig(config: unknown): boolean {
  * through the panel.
  */
 export class SiteRelays {
-  /** Both are replaced in tests. */
+  /** All three are replaced in tests. */
   resolve: Resolve = resolveHost;
+  atSource = (): Resolve => dnsAccountsOf(this.deps).atSource();
   ask = (node: RelayNode): Promise<RelayAnswer> => askRelay(this.deps, node);
   private readonly looking = new SharedRun(() => this.look());
   /** What the file of each relayed service last held. Null until the ones on disk were looked at. */
@@ -133,7 +153,8 @@ export class SiteRelays {
   boot(): void {
     if (this.deps.docker.kind === "fake") {
       // Nothing simulated has a name that leads anywhere, and nobody is asked about it.
-      this.resolve = async () => [];
+      this.resolve = async () => ({ addresses: [], complete: true });
+      this.atSource = () => async () => null;
       this.ask = async () => "ready";
     }
     const look = () => {
@@ -186,32 +207,35 @@ export class SiteRelays {
     const { serverIp } = getSystemInfo(this.deps);
     const places = await Promise.all(
       listRelayNodes(this.deps.db).map(async ({ id, address, serverIp: own }) => {
-        const addresses = new Set([...((await this.resolve(address)) ?? []), ...(own === null ? [] : [own])]);
+        const found = (await this.resolve(address))?.addresses ?? [];
+        const addresses = new Set([...found, ...(own === null ? [] : [own])]);
         // Two servers can share one address, whose web ports are this one's.
         addresses.delete(serverIp ?? "");
         return { id, addresses };
       }),
     );
-    const names = [
-      ...new Set(services.flatMap(({ routes }) => routes.filter(isRoutable).map(askedName))),
-    ].values();
+    const moved = justMoved(this.deps.db, new Date(this.deps.now()));
+    const atSource = this.atSource();
+    const routes = services.flatMap((service) => service.routes.filter(isRoutable));
+    const names = new Map(
+      routes.map((route) => [askedName(route), `${route.wildcard ? "*." : ""}${route.host}`]),
+    ).entries();
     const leads = new Map<string, Lead | null>();
     const askNext = async (): Promise<void> => {
-      for (const name of names) {
-        const found = await this.resolve(name);
-        leads.set(
-          name,
-          found === null
-            ? null
-            : {
-                here: serverIp !== null && found.includes(serverIp),
-                nodes: new Set(
-                  places
-                    .filter(({ addresses }) => found.some((one) => addresses.has(one)))
-                    .map(({ id }) => id),
-                ),
-              },
-        );
+      for (const [name, record] of names) {
+        const { to = null, from = [] } = moved.get(record) ?? {};
+        // What this server is told can be an answer from before. So can what brings visitors here.
+        const [told, source] = await Promise.all([
+          this.resolve(name),
+          to === null ? atSource(name) : { addresses: to, complete: true },
+        ]);
+        const found = (source ?? told)?.addresses ?? [];
+        const complete = told?.complete === true && source?.complete !== false;
+        const here = serverIp !== null && [...found, ...from, ...(told?.addresses ?? [])].includes(serverIp);
+        // Half an answer can say that a name leads here, never that it doesn't.
+        const unknown = !here && !complete;
+        const nodes = places.filter(({ addresses }) => found.some((one) => addresses.has(one)));
+        leads.set(name, unknown ? null : { here, nodes: new Set(nodes.map(({ id }) => id)), complete });
       }
     };
     await Promise.all(Array.from({ length: LOOKUPS }, askNext));
@@ -256,7 +280,7 @@ export class SiteRelays {
         serviceId: service.serviceId,
         certificateResolver: row?.certificateResolver ?? null,
         moved: row?.moved ?? false,
-        direct: lead === null ? (row?.direct ?? false) : lead.nodes.has(service.nodeId),
+        direct: lead?.nodes.has(service.nodeId) === true || (lead?.complete !== true && row?.direct === true),
         createdAt: row?.createdAt ?? new Date(this.deps.now()),
       });
     }

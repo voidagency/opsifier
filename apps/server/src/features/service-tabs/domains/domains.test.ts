@@ -464,6 +464,89 @@ describe("an international hostname", () => {
   });
 });
 
+describe("sending a domain's visitors on to another one", () => {
+  const MAIN = "new.example.test";
+  const OLD = { host: "old.example.test", redirectTo: MAIN };
+
+  beforeEach(async () => {
+    await start();
+    await createService();
+  });
+
+  const primaries = async () => {
+    const { domains } = (await listDomains()).body;
+    return domains.filter(({ primary }) => primary).map(({ host }) => host);
+  };
+
+  it("is written in the proxy at once, and stays until it is taken away", async () => {
+    await addDomain({ host: MAIN });
+    const added = await addDomain(OLD);
+
+    expect(added.status).toBe(201);
+    expect(added.body).toMatchObject({ redirectTo: MAIN, primary: false, url: "https://old.example.test/" });
+    const first = () => proxyFile().http.routers["https-shop_web-2"]?.middlewares?.[0];
+    expect(first()).toBe("opsifier-send-on-shop_web-2");
+
+    // A client that doesn't know of it changes something else.
+    const path = `/domains/${added.body.id}`;
+    const kept = await api<DomainEntry>(path, "PUT", { host: OLD.host, port: 81 });
+    expect(kept.body.redirectTo).toBe(MAIN);
+    expect(first()).toBe("opsifier-send-on-shop_web-2");
+
+    const cleared = await api<DomainEntry>(path, "PUT", { host: OLD.host, redirectTo: null });
+    expect(cleared.body.redirectTo).toBeNull();
+    expect(first()).not.toBe("opsifier-send-on-shop_web-2");
+  });
+
+  it("never makes it the service's main address", async () => {
+    const [own] = (await listDomains()).body.domains;
+    await api(`/domains/${own?.id}`, "DELETE");
+
+    const old = await addDomain(OLD);
+    expect(await primaries()).toEqual([]);
+    expect((await api<ServiceDetail>("")).body.primaryUrl).toBeNull();
+    const refused = await api(`/domains/${old.body.id}/primary`, "POST");
+    expect(refused.status).toBe(409);
+    expect(apiErrorOf(refused).code).toBe("domain_redirect_primary");
+
+    // The first one that opens the service is.
+    const main = await addDomain({ host: MAIN });
+    expect(await primaries()).toEqual([MAIN]);
+    const turned = await api(`/domains/${main.body.id}`, "PUT", { host: MAIN, redirectTo: "x.example.test" });
+    expect(apiErrorOf(turned).fields).toHaveProperty("redirectTo");
+  });
+
+  it("follows the other domain when it takes another name", async () => {
+    const main = await addDomain({ host: MAIN });
+    await addDomain(OLD);
+    expect((await api(`/domains/${main.body.id}`, "PUT", { host: "newer.example.test" })).status).toBe(200);
+
+    const { domains } = (await listDomains()).body;
+    expect(domains.find(({ host }) => host === OLD.host)?.redirectTo).toBe("newer.example.test");
+    expect(JSON.stringify(proxyFile().http.middlewares)).toContain("https://newer.example.test");
+  });
+
+  it("keeps the other domain from being removed while visitors are sent there", async () => {
+    const main = await addDomain({ host: MAIN });
+    const old = await addDomain(OLD);
+
+    const refused = await api(`/domains/${main.body.id}`, "DELETE");
+    expect(refused.status).toBe(409);
+    expect(apiErrorOf(refused).code).toBe("domain_sent_to");
+    expect((await api(`/domains/${old.body.id}`, "DELETE")).status).toBe(200);
+    expect((await api(`/domains/${main.body.id}`, "DELETE")).status).toBe(200);
+  });
+
+  it("is refused when the other one sends them back", async () => {
+    await addDomain(OLD);
+
+    const result = await addDomain({ host: MAIN, redirectTo: OLD.host });
+    expect(result.status).toBe(409);
+    expect(apiErrorOf(result)).toMatchObject({ code: "domain_redirect_loop" });
+    expect(apiErrorOf(result).fields).toHaveProperty("redirectTo");
+  });
+});
+
 describe("taking the path off a request", () => {
   it("is off by default, and saved with the domain and compiled when turned on", async () => {
     await start();

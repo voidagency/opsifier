@@ -85,7 +85,10 @@
       "scan": "Image scan",
       "pages-check": "Page check",
       "tests-run": "Project's tests",
-      "tests-settings": "Test settings changed"
+      "tests-settings": "Test settings changed",
+      "file-source": "Server to copy files from changed",
+      "files-compare": "File comparison",
+      "files-copy": "File copy from another server"
     },
     "database": {
       "create": "Database created",
@@ -152,6 +155,11 @@
     "panel": {
       "update": "Opsifier updated",
       "rollback": "Opsifier taken back to an earlier version"
+    },
+    "dns": {
+      "account": "DNS account changed",
+      "point": "Name pointed to a server",
+      "undo": "Name put back"
     }
   },
   "healthLabel": "Recent actions by outcome",
@@ -201,7 +209,13 @@
     "move-start": "Starting on the other server",
     "move-join": "Starting again what uses it",
     "move-clear": "Clearing the server it left",
-    "move-undo": "Putting everything back"
+    "move-undo": "Putting everything back",
+    "comparing": "Comparing the files",
+    "copying": "Copying the files",
+    "dns-check": "Looking at the records",
+    "dns-write": "Writing the records",
+    "dns-spread": "Waiting for the name servers",
+    "dns-serve": "Getting ready to answer"
   },
   "resume": "Deploy again",
   "resumed": "Deployment started"

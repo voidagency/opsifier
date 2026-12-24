@@ -1,6 +1,6 @@
 {
   "title": "Known hosts",
-  "description": "The SSH servers Git may connect to. Before any connection, the server's key must match one listed here: an unlisted or changed key is refused.",
+  "description": "The SSH servers the panel may connect to, for Git and for the files of other servers. Before any connection, the server's key must match one listed here: an unlisted or changed key is refused.",
   "emptyTitle": "No hosts yet",
   "emptyDescription": "Add the Git servers your services clone from over SSH. HTTPS needs nothing here.",
   "add": "Add a host",

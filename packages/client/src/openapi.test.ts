@@ -103,6 +103,13 @@ describe("what an operation is called", () => {
     expect(classifyOperation("POST", "/api/v1/ide/shop/dev/move").kind).toBe("change");
   });
 
+  it("is destructive for a name sent to another server, or put back, not for a look at an account", () => {
+    expect(classifyOperation("POST", "/api/v1/dns/names/shop.example.com/point").kind).toBe("destructive");
+    expect(classifyOperation("POST", "/api/v1/dns/changes/x1/undo").kind).toBe("destructive");
+    expect(classifyOperation("POST", "/api/v1/dns/accounts/x1/check").kind).toBe("change");
+    expect(classifyOperation("GET", "/api/v1/dns/names").kind).toBe("read");
+  });
+
   it("is destructive for a clone, which can replace files, and for commits that leave the server", () => {
     const repository = "/api/v1/projects/shop/services/dev/box/repository";
     for (const work of ["clone", "push"]) {

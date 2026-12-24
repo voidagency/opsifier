@@ -215,6 +215,7 @@ const CHANGES_SOMETHING: Readonly<Record<Exclude<keyof DockerDriver, "kind">, bo
   removeBuildCache: true,
   runHelper: true,
   openHelper: true,
+  pipeHelper: true,
   removeLeftoverHelpers: false,
   dispose: false,
 };

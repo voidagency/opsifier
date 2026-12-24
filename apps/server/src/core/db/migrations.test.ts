@@ -493,4 +493,32 @@ describe("upgrading the database", () => {
       after.close();
     }
   });
+
+  it("keeps every domain opening its service until somebody sends its visitors on", () => {
+    scratch = mkdtempSync(join(tmpdir(), "opsifier-migrations-"));
+    const file = join(scratch, "panel.db");
+    const before = openDatabase(file, migrationsBefore("0052_file_sources"));
+    before.db.$client.exec(`
+      INSERT INTO projects (name,created_at,updated_at) VALUES ('shop',10,10);
+      INSERT INTO services (project_name,name,type,spec,created_at,updated_at)
+        VALUES ('shop','web','app','{}',11,11);
+      INSERT INTO domains (id,project_name,service_name,host,path,port,https,is_primary,wildcard,created_at,updated_at)
+        VALUES ('d1','shop','web','shop.example.com','/',3000,1,1,0,12,12),
+               ('d2','shop','web','old.example.com','/api',3000,0,0,1,12,13);
+    `);
+    const read = "SELECT * FROM domains ORDER BY id";
+    const rows = before.db.$client.prepare(read).all() as object[];
+    before.close();
+
+    const after = openDatabase(file);
+    try {
+      const sql = after.db.$client;
+      expect(rows).toHaveLength(2);
+      expect(sql.prepare(read).all()).toEqual(rows.map((row) => ({ ...row, redirect_to: null })));
+      expect(sql.prepare("SELECT count(*) AS n FROM dns_accounts").get()).toEqual({ n: 0 });
+      expect(sql.pragma("foreign_key_check")).toEqual([]);
+    } finally {
+      after.close();
+    }
+  });
 });

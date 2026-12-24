@@ -1,0 +1,130 @@
+{
+  "title": "DNS",
+  "description": "With an access key of AWS Route 53, the panel sees where your names lead and can send them here, one at a time, with the way back.",
+  "empty": {
+    "title": "No DNS account",
+    "description": "Connect the account that holds your domains at AWS Route 53. The panel then says where each name leads, and sends it here when you ask."
+  },
+  "accounts": "Accounts",
+  "zones": "Domains of this account",
+  "kinds": {
+    "aws-route53": "AWS Route 53"
+  },
+  "menuFor": "Actions for {{name}}",
+  "edit": "Edit",
+  "check": "Check now",
+  "remove": "Remove",
+  "zone": {
+    "inCharge": "The domain uses these records",
+    "elsewhere": "The domain doesn't use these records",
+    "unknown": "Nobody could say which name servers the domain uses",
+    "servers": "It uses {{servers}}.",
+    "expected": "For these records to count, its registrar has to name {{servers}}."
+  },
+  "account": {
+    "connect": "Connect an account",
+    "save": "Save",
+    "createTitle": "Connect AWS Route 53",
+    "editTitle": "Edit the DNS account",
+    "description": "Create a user in AWS IAM for this panel alone, give it the policy below, then an access key.",
+    "connected": "DNS account connected",
+    "saved": "DNS account saved",
+    "checked": "{{name}} answers",
+    "checkFailed": "{{name}} could not be read"
+  },
+  "fields": {
+    "name": "Name",
+    "nameHint": "What to call this account here.",
+    "accessKeyId": "Access key ID",
+    "accessKeyIdHint": "Shown in IAM next to the key, such as AKIAIOSFODNN7EXAMPLE.",
+    "secretAccessKey": "Secret access key",
+    "secretAccessKeyHint": "AWS shows it once, when the key is created. The panel stores it encrypted and never shows it.",
+    "keepSecret": "Leave empty to keep the current one.",
+    "zoneIds": "Hosted zone IDs",
+    "zoneIdsHint": "One per line. The panel keeps to them. Empty means every zone the key can list.",
+    "record": "Name",
+    "recordHint": "A name such as shop.example.com, or *.example.com for all those that have no record of their own.",
+    "target": "Send it to",
+    "targetHint": "The panel's own server passes visitors on to every other one. That is the one to choose unless you know why not.",
+    "other": "Another address",
+    "address": "Address",
+    "addressHint": "IPv4 or IPv6."
+  },
+  "policy": {
+    "title": "Policy for this key",
+    "copy": "Copy the policy",
+    "hint": "It can read these zones and change where their names lead, nothing else: not mail, and not the rest of your AWS account. With zone IDs above, it is limited to them."
+  },
+  "errors": {
+    "accountName": "Enter a name.",
+    "accessKeyId": "An access key ID is 16 letters and digits or more.",
+    "secretAccessKey": "Enter the secret access key.",
+    "zoneIds": "A hosted zone ID starts with Z, such as Z0123456789ABCDEFGHIJ.",
+    "name": "Enter a full name such as shop.example.com or *.example.com.",
+    "address": "Enter an IP address."
+  },
+  "names": {
+    "title": "Names",
+    "none": "No name this panel answers on is in these domains.",
+    "other": "Point another name",
+    "otherHint": "A wildcard, or a name nothing here answers on yet",
+    "unread": "{{zone}} could not be read"
+  },
+  "state": {
+    "here": "Leads here",
+    "elsewhere": "Leads elsewhere",
+    "nowhere": "Leads nowhere",
+    "unknown": "Nobody could say where it leads"
+  },
+  "leadsTo": "DNS leads to",
+  "nowhere": "nowhere",
+  "follows": "(like {{name}})",
+  "point": "Point here",
+  "pointNamed": "Point here: {{name}}",
+  "change": "Change",
+  "changeNamed": "Change where {{name}} leads",
+  "locked": {
+    "routing_policy": "Route 53 picks one of several records for each visitor: change it there.",
+    "not_in_charge": "The domain doesn't use the records of {{zone}} that this account holds: a change there would have no effect.",
+    "not_known": "Nobody could say which name servers {{zone}} uses. Try again in a moment."
+  },
+  "dialog": {
+    "title": "Point {{name}}",
+    "titleAny": "Point a name",
+    "description": "Only the records that say where the name leads are replaced. Its mail and everything else stay as they are, and you can put it back.",
+    "now": "Leads now to",
+    "then": "Will lead to",
+    "when": "In effect",
+    "delay": "Right away for new visitors. Those who came recently can keep going where it led for {{delay}}.",
+    "followers": "Goes with it",
+    "more_one": "and {{count}} more",
+    "more_other": "and {{count}} more",
+    "notAnswered": "Nothing here answers on this name yet: visitors will only find an error until you add it as a domain.",
+    "already": "It already leads there. Going on writes nothing, and only asks again for a certificate it may lack.",
+    "look": "Look it up",
+    "confirm": "Point it",
+    "again": "Check again"
+  },
+  "changes": {
+    "title": "Changes made here",
+    "undo": "Put back",
+    "undoNamed": "Put back {{name}}",
+    "undone": "put back since",
+    "log": "Log",
+    "logOf": "Log of the change of {{name}}"
+  },
+  "undoing": {
+    "title": "Put this name back?",
+    "description": "{{name}} leads to {{from}}. It will lead to {{to}} again, with the records it had."
+  },
+  "removal": {
+    "title": "Remove this DNS account?",
+    "description": "{{name}}: your names keep leading where they do. The panel forgets the access key, and can no longer change them or put them back.",
+    "done": "{{name}} removed"
+  },
+  "offer": {
+    "label": "Point this name here",
+    "hint": "It leads to {{from}}. The panel would send it to {{to}}, once the domain is added.",
+    "failed": "The domain is there, but {{name}} still leads elsewhere"
+  }
+}

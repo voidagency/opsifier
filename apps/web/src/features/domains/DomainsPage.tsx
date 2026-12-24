@@ -1,4 +1,4 @@
-import type { DomainTlsState, OverviewDomain } from "@opsifier/contract";
+import type { DnsName, DomainTlsState, OverviewDomain } from "@opsifier/contract";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, Pencil, Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -20,7 +20,11 @@ import {
   toast,
   type VisualState,
 } from "../../ui";
+import { useFollowedAction } from "../activity/FollowedAction";
 import { useCurrentUser } from "../auth/session";
+import { recordNameOf, useDnsNames } from "../dns/api";
+import { DnsLead } from "../dns/DnsLead";
+import { PointDialog } from "../dns/PointDialog";
 import { isShown, useChosenNode } from "../nodes/chosen";
 import { NodeTag } from "../nodes/NodeTag";
 import { NothingOnNode } from "../nodes/NothingOnNode";
@@ -42,23 +46,31 @@ const tlsStates: Record<DomainTlsState, VisualState> = {
 
 function DomainRow({
   domain,
+  dns,
   canChange,
   onEdit,
   onDelete,
+  onPoint,
 }: {
   domain: OverviewDomain;
+  /** Where its name leads, when the panel holds its records. */
+  dns: DnsName | undefined;
   canChange: boolean;
   onEdit: () => void;
   onDelete: () => void;
+  onPoint: (name: string) => void;
 }) {
   const { t } = useTranslation("domains");
   const node = domain.node ?? null;
   const openSite = useOpenSite(node);
   const stateLabel = t(`tls.${domain.tls}`);
+  const service = domain.destination === "service" ? `${domain.projectName}/${domain.serviceName}` : "";
   const target =
-    domain.destination === "service"
-      ? `${domain.projectName}/${domain.serviceName} → ${domain.internalUrl}`
-      : domain.servers.map((server) => server.url).join(", ");
+    domain.destination === "custom"
+      ? domain.servers.map((server) => server.url).join(", ")
+      : domain.redirectTo === null
+        ? `${service} → ${domain.internalUrl}`
+        : t("sendsOnTo", { service, host: domain.redirectTo });
   return (
     <li className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b py-2.5 last:border-b-0">
       <span className="inline-flex items-center gap-1.5 text-muted" title={stateLabel}>
@@ -75,6 +87,7 @@ function DomainRow({
         <p className="truncate font-mono text-xs text-muted" title={target}>
           {target}
         </p>
+        <DnsLead name={dns} onPoint={onPoint} />
       </div>
       <div className="flex items-center gap-0.5">
         <Tooltip content={t("open")}>
@@ -118,7 +131,10 @@ export function DomainsPage() {
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<OverviewDomain | null>(null);
   const [deleting, setDeleting] = useState<OverviewDomain | null>(null);
+  const [pointing, setPointing] = useState<string | null>(null);
   const [filter, setFilter] = useState<VisualState | null>(null);
+  const dnsOf = useDnsNames();
+  const log = useFollowedAction();
 
   const node = useChosenNode();
   const domains = useMemo(
@@ -197,7 +213,9 @@ export function DomainsPage() {
                 <DomainRow
                   key={`${domain.destination}:${domain.id}`}
                   domain={domain}
+                  dns={dnsOf(recordNameOf(domain))}
                   canChange={canChange(domain)}
+                  onPoint={setPointing}
                   onEdit={() => setEditing(domain)}
                   onDelete={() => setDeleting(domain)}
                 />
@@ -219,6 +237,7 @@ export function DomainsPage() {
         addressOf={(server) => addressOf(data, server)}
         canManageCustom={user?.role === "admin"}
         managedProjects={managed}
+        onPointed={log.follow}
       />
       <ConfirmDialog
         open={deleting !== null}
@@ -228,6 +247,10 @@ export function DomainsPage() {
         confirmLabel={t("remove")}
         onConfirm={remove}
       />
+      {pointing !== null && (
+        <PointDialog name={pointing} onClose={() => setPointing(null)} onStarted={log.follow} />
+      )}
+      {log.dialog}
     </>
   );
 }

@@ -21,6 +21,7 @@ import {
 import { listCertificates } from "../certificates/service";
 import { isDatabaseRecord } from "../databases/service";
 import { certificateCovers } from "../domains/service";
+import { listFileSources } from "../file-sources/repo";
 import { listExceptions } from "../security-watch/repo";
 import { readProtection } from "../server-purpose/repo";
 import { listDomainRows } from "../service-tabs/domains/service";
@@ -316,6 +317,9 @@ export async function packProject(
           .from(siteTestSettings)
           .where(and(eq(siteTestSettings.projectName, project), eq(siteTestSettings.serviceName, name)))
           .get() ?? null,
+      fileSources: listFileSources(db, target).map((row) =>
+        openSecrets(deps, { ...row, createdAt: row.createdAt.toISOString() }),
+      ),
       volumes,
       database: spec.database !== null,
       exported: running && isDatabaseRecord(record) && backupOpsFor(record.spec.database.engine) !== null,

@@ -42,15 +42,28 @@ const scan = (host: string, port: number) =>
 const trust = (host: string, port: number, publicKey: string) =>
   api.post(BASE, { body: { host, port, publicKey } });
 
-function AddHostDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+/** Reads who a server says it is, and has somebody confirm it: that server is then talked to, and no other. */
+export function AddHostDialog({
+  open,
+  onOpenChange,
+  target = { host: "", port: 22 },
+  onTrusted,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** The server somebody came here for, filled in already. */
+  target?: { host: string; port: number };
+  onTrusted?: () => void;
+}) {
   const { t } = useTranslation(["settings-known-hosts", "common"]);
   const queryClient = useQueryClient();
   const [found, setFound] = useState<ScannedHostKey[] | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
 
+  const blank = { host: target.host, port: String(target.port), publicKey: "" };
   const form = useForm({
     t,
-    initialValues: { host: "", port: "22", publicKey: "" },
+    initialValues: blank,
     validate: ({ host, port, publicKey }) => {
       const parsed = addKnownHostRequest.safeParse({
         host,
@@ -89,8 +102,9 @@ function AddHostDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
     void queryClient.invalidateQueries({ queryKey: knownHostsQuery.queryKey });
     toast.success(t("trusted"));
     setFound(null);
-    form.reset({ host: "", port: "22", publicKey: "" });
+    form.reset(blank);
     onOpenChange(false);
+    onTrusted?.();
   };
 
   const trustScanned = async (key: ScannedHostKey) => {

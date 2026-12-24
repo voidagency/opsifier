@@ -2,7 +2,8 @@ import { createContext, Script } from "node:vm";
 import type { RedirectRule } from "@opsifier/contract";
 
 /**
- * Whether a redirect rule, or an address given to the service, would send clients round in circles.
+ * Whether a redirect rule, or an address given to the service, would send clients round in circles. An
+ * address can do so by itself, when it sends its visitors on to another one.
  * Nothing can decide that for every address a pattern might match, so this follows real ones: the
  * service's own addresses, under the paths its rules name, and only for as long as they stay on this
  * service. It refuses only a loop it actually walked. A pattern it can't evaluate, or a search that
@@ -14,6 +15,8 @@ export interface LoopDomain {
   path: string;
   https: boolean;
   wildcard: boolean;
+  /** The hostname its visitors are sent on to, before any rule. */
+  redirectTo?: string | null;
 }
 
 /** What just changed: a loop that was already there, and has nothing to do with it, stays removable. */
@@ -105,13 +108,25 @@ function rewrite(url: string, template: string, matches: readonly Match[]): stri
 const isUnder = (path: string, parent: string): boolean =>
   parent === "/" || path === parent || path.startsWith(`${parent}/`);
 
+/** The one the proxy would take: an exact name before a wildcard, then the longest path. */
 function routeFor(url: URL, domains: readonly LoopDomain[]): LoopDomain | undefined {
-  return domains.find(
-    (domain) =>
-      (domain.wildcard ? url.hostname.slice(url.hostname.indexOf(".") + 1) : url.hostname) === domain.host &&
-      (url.protocol === "http:" || domain.https) &&
-      isUnder(url.pathname, domain.path),
-  );
+  return domains
+    .filter(
+      (domain) =>
+        (domain.wildcard ? url.hostname.slice(url.hostname.indexOf(".") + 1) : url.hostname) ===
+          domain.host &&
+        (url.protocol === "http:" || domain.https) &&
+        isUnder(url.pathname, domain.path),
+    )
+    .sort((a, b) => Number(a.wildcard) - Number(b.wildcard) || b.path.length - a.path.length)[0];
+}
+
+/** Where an address that sends its visitors on takes this one, or null when it is there already. */
+function sentOn(url: URL, redirectTo: string, domains: readonly LoopDomain[]): string | null {
+  const target = domains.find(({ host, wildcard }) => host === redirectTo && !wildcard);
+  const scheme = target?.https === false ? "http" : "https";
+  const next = `${scheme}://${redirectTo}${url.pathname}${url.search}`;
+  return next === url.href ? null : next;
 }
 
 interface Walk {
@@ -136,6 +151,10 @@ function nextHop(url: string, { rules, domains, run }: Walk): Hop | null {
   }
   if (parsed.protocol === "http:" && route.https) {
     return { url: `https:${url.slice("http:".length)}`, rule: null };
+  }
+  const next = route.redirectTo ? sentOn(parsed, route.redirectTo, domains) : null;
+  if (next !== null) {
+    return { url: next, rule: null };
   }
   for (const { rule, pattern } of rules) {
     const [matches = []] = run(pattern, [url]);
@@ -218,7 +237,8 @@ export function findRedirectLoop(
     return pattern === null ? [] : [{ rule, pattern }];
   });
   const own = "rule" in focus ? compiled.find(({ rule }) => rule.id === focus.rule.id) : undefined;
-  if (compiled.length === 0 || ("rule" in focus && own === undefined)) {
+  const nothingRedirects = compiled.length === 0 && !domains.some(({ redirectTo }) => redirectTo);
+  if (nothingRedirects || ("rule" in focus && own === undefined)) {
     return null;
   }
   const run = patternRunner();

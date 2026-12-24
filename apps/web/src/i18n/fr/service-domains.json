@@ -13,6 +13,7 @@
   "edit": "Modifier ce domaine",
   "delete": "Supprimer ce domaine",
   "httpOnly": "HTTP seul",
+  "sendsOnTo": "Visiteurs envoyés vers",
   "wildcard": "Wildcard",
   "created": "Domaine ajouté",
   "updated": "Domaine modifié",
@@ -80,7 +81,8 @@
     "resolverRequired": "Un certificat wildcard demande un résolveur nommé capable de faire des défis DNS. Si vous en avez importé un, indiquez letsencrypt.",
     "middlewares": "Chaque middleware a besoin d'un nom, avec des lettres, chiffres, points, tirets et tirets bas, et un @provider facultatif.",
     "upstreamServerName": "Utilisez le nom porté par le certificat du service, en lettres, chiffres, points, tirets et tirets bas.",
-    "upstreamCa": "Collez un ou plusieurs certificats au format PEM."
+    "upstreamCa": "Collez un ou plusieurs certificats au format PEM.",
+    "redirectTo": "Saisissez un nom d'hôte complet, différent de celui-ci, comme shop.example.com."
   },
   "certificate": {
     "issued": "Certificat valide",

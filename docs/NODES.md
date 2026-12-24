@@ -64,6 +64,7 @@ The rest is the same as for any other service: its page, address in the panel, l
 Point the service's domain at the node, whose IP address the **Domains** page gives, or at the panel's own server. The panel looks up each domain, and passes on the visitors of those that lead to it, over an encrypted connection to the node's port 443. So a name for everything the panel serves, such as `*.apps.example.com`, also works for services on its nodes, and a project keeps its addresses when you [move it](#7-move-to-another-server).
 
 - The name that leads to the node itself is the shorter way, and doesn't depend on the panel's server.
+- With your DNS account connected, [the panel sends a name to either of them](DOMAINS.md#point-a-name-here-from-the-panel) by itself.
 - A site passed on asks for the password of the panel's server, or of its node when the panel's server is in production, and never for both. It still sees each visitor's own IP address.
 - A domain behind a service such as a CDN isn't recognised, since its name leads there. Point the CDN at the node.
 - A domain on the panel's server can only be used by one project, wherever that project runs.

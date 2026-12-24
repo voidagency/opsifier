@@ -134,6 +134,26 @@ describe("domains", () => {
     expect(jsonOf<DomainEntry>(result)).toMatchObject({ host: "api.example.test", path: "/v1", https: true });
   });
 
+  it("send the visitors of an old name on, and say where in the list", async () => {
+    const before = await run(["domains", "shop/web", "--text"]);
+    expect(before.stdout).not.toContain("SENDS VISITORS TO");
+
+    const old = ["domains", "add", "shop/web", "old.example.test", "--redirect-to", "www.example.test"];
+    const added = await run([...old, "--text"]);
+    expect(added.stdout).toContain(
+      "https://old.example.test/ now sends its visitors on to www.example.test.",
+    );
+    const listed = (await run(["domains", "shop/web", "--text"])).stdout.split("\n");
+    expect(listed[0]).toContain("SENDS VISITORS TO");
+    expect(listed.find((line) => line.includes("old.example.test"))).toMatch(/\/ +www\.example\.test$/);
+
+    // It never opens the service: neither a port nor the first place means anything there.
+    for (const flags of [["--primary"], ["--port", "3000"]]) {
+      expect((await run([...old, ...flags])).code).toBe(2);
+    }
+    expect((await run(["domains", "remove", "shop/web", "old.example.test", "--yes"])).code).toBe(0);
+  });
+
   it("ask which path when a host has several", async () => {
     await run(["domains", "add", "shop/web", "https://api.example.test/v2"]);
 

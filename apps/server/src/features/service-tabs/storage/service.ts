@@ -11,6 +11,7 @@ import {
 import type { AppDeps } from "../../../core/context";
 import type { SwarmServiceSpec } from "../../../core/docker";
 import { badRequest, conflict, notFound } from "../../../core/errors";
+import { childOf, ifStillThere, namesIn, shownPath } from "../../../core/paths";
 import { writeFileAtomic } from "../../../core/proxy";
 import { requireHostAccess, requireHostAccessFor } from "../../access/guard";
 import type { Access } from "../../access/rules";
@@ -269,19 +270,24 @@ async function unwritableEntries(
 ): Promise<{ checked: number; unwritable: string[] }> {
   let checked = 0;
   const unwritable: string[] = [];
-  const pending = [directory];
+  const pending: Buffer[] = [Buffer.from(directory)];
   while (pending.length > 0 && checked < MAX_CHECKED_ENTRIES) {
-    const current = pending.shift() as string;
-    for (const entry of await readdir(current, { withFileTypes: true }).catch(() => [])) {
+    const current = pending.shift() as Buffer;
+    for (const name of await namesIn(current).catch(() => [])) {
       if (checked >= MAX_CHECKED_ENTRIES) {
         break;
       }
-      const path = join(current, entry.name);
-      checked += 1;
-      if (!canWrite(await lstat(path), uid, groups)) {
-        unwritable.push(relative(directory, path));
+      const path = childOf(current, name);
+      // A task that still runs goes on with its files meanwhile.
+      const found = await ifStillThere(lstat(path));
+      if (found === null) {
+        continue;
       }
-      if (entry.isDirectory()) {
+      checked += 1;
+      if (!canWrite(found, uid, groups)) {
+        unwritable.push(relative(directory, shownPath(path)));
+      }
+      if (found.isDirectory()) {
         pending.push(path);
       }
     }

@@ -51,7 +51,7 @@ async function showOptions(context: CommandContext, next: number): Promise<Comma
 }
 
 /** The exact name of what the file goes into, given with --confirm before anything is sent. */
-function confirmName(context: CommandContext, name: string, message: string): void {
+export function confirmName(context: CommandContext, name: string, message: string): void {
   if (confirmValue(context, message) !== name) {
     throw new ClientError("confirmation_mismatch", context.t("import.confirmName", { name }), 409);
   }
@@ -152,7 +152,11 @@ async function importSql(context: CommandContext, next: number): Promise<Command
 }
 
 /** The volume the archive goes into: the only one there is, or the one named. */
-function volumeOf(context: CommandContext, target: ServiceRef, volumes: ImportOptions["volumes"]): string {
+export function volumeOf(
+  context: CommandContext,
+  target: ServiceRef,
+  volumes: ImportOptions["volumes"],
+): string {
   const { t } = context;
   const names = volumes.map(({ name }) => name);
   const wanted = textFlag(context, "volume");

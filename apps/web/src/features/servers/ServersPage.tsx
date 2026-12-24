@@ -19,13 +19,14 @@ import {
   Skeleton,
   stateFromNode,
 } from "../../ui";
+import { type FollowedAction, useFollowedAction } from "../activity/FollowedAction";
 import { useCurrentUser } from "../auth/session";
 import { READINGS_GRID, useServerReadings } from "../monitor/EveryServer";
 import { nodesQuery } from "../nodes/api";
 import { chooseNode, isShown } from "../nodes/chosen";
 import { ServerMenu } from "../nodes/ServerMenu";
 import { type PanelServerEntry, useServers } from "../nodes/servers";
-import { type MoveLog, MoveProject, useMoveLog } from "../project-move/MoveProject";
+import { MoveProject } from "../project-move/MoveProject";
 import { projectsQuery } from "../projects/api";
 import { resourcesKey, type ServiceResources, useAllServiceResources } from "../service-runtime/resources";
 import { ServiceChip } from "../services/ServiceRow";
@@ -83,7 +84,7 @@ function useHeaviestFirst(parts: readonly Part[]): Part[] {
   return [...parts].sort((a, b) => weightOf(b) - weightOf(a) || a.project.localeCompare(b.project));
 }
 
-function PartRow({ part, server, moves }: { part: Part; server: string; moves: MoveLog | null }) {
+function PartRow({ part, server, moves }: { part: Part; server: string; moves: FollowedAction | null }) {
   const { t } = useTranslation("nodes");
   const { project, moving, services, memory } = part;
   return (
@@ -134,7 +135,7 @@ function ServerSection({
   parts: readonly Part[];
   searching: boolean;
   admin: boolean;
-  moves: MoveLog;
+  moves: FollowedAction;
 }) {
   const { t } = useTranslation("nodes");
   const navigate = useNavigate();
@@ -216,7 +217,7 @@ export function ServersPage() {
   const nodes = useQuery(nodesQuery);
   const projects = useQuery({ ...projectsQuery, refetchInterval: 5_000 });
   const resources = useAllServiceResources();
-  const moves = useMoveLog();
+  const moves = useFollowedAction();
   const [search, setSearch] = useState("");
   const wanted = search.trim().toLowerCase();
 

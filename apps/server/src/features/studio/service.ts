@@ -17,6 +17,7 @@ import {
 import type { AppDeps } from "../../core/context";
 import { AppError, badRequest, conflict, notFound, serviceUnavailable } from "../../core/errors";
 import { findUserById } from "../access/repo";
+import { mainDomain } from "../service-tabs/domains/repo";
 import { listDomainRows, primaryUrl } from "../service-tabs/domains/service";
 import { findService, findServiceById, type ServiceRecord } from "../services/repo";
 import { requireService, type ServiceTarget, writeProxyConfig } from "../services/service";
@@ -60,8 +61,7 @@ export function studioContext(
   workspaceDir: string,
   own = false,
 ): string {
-  const rows = listDomainRows(deps.db, target);
-  const port = (rows.find((row) => row.isPrimary) ?? rows[0])?.port ?? PREVIEW_PORT;
+  const port = mainDomain(listDomainRows(deps.db, target))?.port ?? PREVIEW_PORT;
   // The agent server reaches a service of its own project by the service's name.
   const inside =
     agent.project === target.projectName

@@ -24,11 +24,12 @@ import {
   TabsTrigger,
   toast,
 } from "../../ui";
+import { usePointHere } from "../dns/PointHere";
 import { NodeField, useNodeForNew } from "../nodes/NodeField";
 import { projectsQuery } from "../projects/api";
 import { exposedPortsQuery } from "../services/tabs/domains/api";
 import { domainsOverviewKey, overviewApi } from "./api";
-import { DomainPrerequisites, UpstreamCertificateFields } from "./DomainPrerequisites";
+import { DomainPrerequisites, SendOnFields, UpstreamCertificateFields } from "./DomainPrerequisites";
 
 type Destination = "service" | "custom";
 
@@ -66,6 +67,8 @@ interface FormValues {
   upstreamCa: string;
   certificateResolver: string;
   wildcard: boolean;
+  /** The hostname its visitors are sent on to. Null for a domain that leads to the service. */
+  redirectTo: string | null;
   [key: string]: unknown;
 }
 
@@ -83,6 +86,7 @@ const emptyValues: FormValues = {
   upstreamCa: "",
   certificateResolver: "",
   wildcard: false,
+  redirectTo: null,
 };
 
 function valuesOf(domain: OverviewDomain | null): FormValues {
@@ -114,8 +118,19 @@ function valuesOf(domain: OverviewDomain | null): FormValues {
     upstreamCa: domain.upstreamCa ?? "",
     certificateResolver: domain.certificateResolver ?? "",
     wildcard: domain.wildcard,
+    redirectTo: domain.redirectTo,
   };
 }
+
+/** What leads into the service. */
+const destinationOf = (values: FormValues) => ({
+  stripPath: values.stripPath,
+  protocol: values.protocol,
+  port: values.port,
+  destinationPath: values.destinationPath,
+  upstreamServerName: values.upstreamServerName,
+  upstreamCa: values.upstreamCa,
+});
 
 /** What the service's image declares, for filling in the port. */
 function PortSuggestions({
@@ -165,6 +180,8 @@ interface DomainFormDialogProps {
   canManageCustom: boolean;
   /** Null when every project can be changed. */
   managedProjects: readonly string[] | null;
+  /** Given the Action that sends the name of a new domain here, when that was asked for along with it. */
+  onPointed: (actionId: string) => void;
 }
 
 /** Create or change a domain: where it answers, where it goes, and how its traffic is handled. */
@@ -175,6 +192,7 @@ export function DomainFormDialog({
   addressOf,
   canManageCustom,
   managedProjects,
+  onPointed,
 }: DomainFormDialogProps) {
   const { t } = useTranslation(["domains", "common"]);
   const queryClient = useQueryClient();
@@ -196,9 +214,14 @@ export function DomainFormDialog({
       if (destination === "service" && (values.project === "" || values.service === "")) {
         errors.project = t("errors.service");
       }
+      if (sendsOn && values.redirectTo?.trim() === "") {
+        errors.redirectTo = t("errors.redirectTo");
+      }
       return errors;
     },
-    onSubmit: async (values) => {
+    onSubmit: async (typed) => {
+      // Its destination isn't on the screen while a domain sends its visitors on: it stays what it was.
+      const values = sendsOn ? { ...typed, ...destinationOf(valuesOf(domain)) } : typed;
       const shared = {
         host: values.host,
         path: values.path,
@@ -224,6 +247,7 @@ export function DomainFormDialog({
           destinationPath: values.destinationPath,
           upstreamServerName: values.upstreamServerName === "" ? null : values.upstreamServerName,
           upstreamCa: values.upstreamCa === "" ? null : values.upstreamCa,
+          redirectTo: values.redirectTo,
         };
         await (domain?.destination === "service"
           ? overviewApi.updateService(values.project, values.service, domain.id, body)
@@ -232,9 +256,11 @@ export function DomainFormDialog({
       await queryClient.invalidateQueries({ queryKey: domainsOverviewKey });
       toast.success(t(domain === null ? "created" : "updated"));
       onOpenChange(false);
+      await pointHere.follow();
     },
   });
   const { reset } = form;
+  const sendsOn = destination === "service" && form.values.redirectTo !== null;
 
   useEffect(() => {
     if (open) {
@@ -282,6 +308,7 @@ export function DomainFormDialog({
         : customNode === MAIN_NODE
           ? null
           : customNode;
+  const pointHere = usePointHere(form.values, servedBy, open && domain === null, onPointed);
 
   const updateServer = (key: number, changes: Partial<ServerRow>) =>
     setServers((rows) => rows.map((row) => (row.key === key ? { ...row, ...changes } : row)));
@@ -335,12 +362,14 @@ export function DomainFormDialog({
             <Field label={t("form.path")} error={form.errors.path} hint={t("form.pathHint")}>
               <Input {...form.field("path")} mono />
             </Field>
-            <Switch
-              label={t("form.stripPath")}
-              hint={t("form.stripPathHint")}
-              checked={form.values.stripPath}
-              onCheckedChange={(checked) => form.set("stripPath", checked)}
-            />
+            {!sendsOn && (
+              <Switch
+                label={t("form.stripPath")}
+                hint={t("form.stripPathHint")}
+                checked={form.values.stripPath}
+                onCheckedChange={(checked) => form.set("stripPath", checked)}
+              />
+            )}
             <DomainPrerequisites
               host={form.values.host}
               wildcard={form.values.wildcard}
@@ -348,6 +377,7 @@ export function DomainFormDialog({
               serverIp={addressOf(servedBy)}
               passedOnBy={servedBy === null ? null : addressOf(null)}
             />
+            {pointHere.offer}
             {canManageCustom && (
               <Field label={t("form.destination")} hint={t("form.destinationHint")}>
                 <Segmented
@@ -388,36 +418,44 @@ export function DomainFormDialog({
                     />
                   </Field>
                 </div>
-                <div className="grid gap-4 sm:grid-cols-3">
-                  <Field label={t("form.protocol")} hint={t("form.protocolHint")}>
-                    <Select
-                      value={form.values.protocol}
-                      onValueChange={(value) => form.set("protocol", value as FormValues["protocol"])}
-                      options={[
-                        { value: "http", label: "HTTP" },
-                        { value: "https", label: "HTTPS" },
-                      ]}
-                    />
-                  </Field>
-                  <Field label={t("form.port")} error={form.errors.port} hint={t("form.portHint")}>
-                    <div className="flex items-center gap-1.5">
-                      <Input {...form.field("port")} mono inputMode="numeric" />
-                      <PortSuggestions
-                        project={form.values.project}
-                        service={form.values.service}
-                        onPick={(port) => form.set("port", String(port))}
+                <SendOnFields
+                  value={form.values.redirectTo}
+                  onChange={(value) => form.set("redirectTo", value)}
+                  primary={domain?.destination === "service" && domain.primary}
+                  error={form.errors.redirectTo}
+                />
+                {!sendsOn && (
+                  <div className="grid gap-4 sm:grid-cols-3">
+                    <Field label={t("form.protocol")} hint={t("form.protocolHint")}>
+                      <Select
+                        value={form.values.protocol}
+                        onValueChange={(value) => form.set("protocol", value as FormValues["protocol"])}
+                        options={[
+                          { value: "http", label: "HTTP" },
+                          { value: "https", label: "HTTPS" },
+                        ]}
                       />
-                    </div>
-                  </Field>
-                  <Field
-                    label={t("form.internalPath")}
-                    error={form.errors.destinationPath}
-                    hint={t("form.internalPathHint")}
-                  >
-                    <Input {...form.field("destinationPath")} mono />
-                  </Field>
-                </div>
-                {form.values.protocol === "https" && (
+                    </Field>
+                    <Field label={t("form.port")} error={form.errors.port} hint={t("form.portHint")}>
+                      <div className="flex items-center gap-1.5">
+                        <Input {...form.field("port")} mono inputMode="numeric" />
+                        <PortSuggestions
+                          project={form.values.project}
+                          service={form.values.service}
+                          onPick={(port) => form.set("port", String(port))}
+                        />
+                      </div>
+                    </Field>
+                    <Field
+                      label={t("form.internalPath")}
+                      error={form.errors.destinationPath}
+                      hint={t("form.internalPathHint")}
+                    >
+                      <Input {...form.field("destinationPath")} mono />
+                    </Field>
+                  </div>
+                )}
+                {!sendsOn && form.values.protocol === "https" && (
                   <UpstreamCertificateFields
                     serverName={form.field("upstreamServerName")}
                     certificates={form.field("upstreamCa")}

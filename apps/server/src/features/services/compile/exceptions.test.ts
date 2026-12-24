@@ -162,6 +162,12 @@ describe("the routes an exception adds", () => {
     });
   });
 
+  it("leaves the route that sends on to another hostname alone, which asks nobody for a password", () => {
+    const moved = plain({ https: true, redirectTo: "new.example.test" });
+
+    expect(twins(compile([moved], [POST_WEBFORM]))).toEqual([]);
+  });
+
   it("stays one above a wildcard's own priority, below every exact host", () => {
     const compiled = compile([plain({ wildcard: true, certificateResolver: "cloudflare" })], [POST_WEBFORM]);
     const priority = compiled.routers["http-shop_web-0"]?.priority ?? 0;

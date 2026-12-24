@@ -105,6 +105,41 @@ They belong to whoever owns the folder they go into, which is usually the app, a
 
 The app's image needs a shell and `tar`, which most have.
 
+## Take files from another server
+
+When the files are still on a server Opsifier doesn't manage, such as the one a site is leaving, a volume can take them from there over SSH. The same **Storage** tab has it, under **Files from another server**. The first copy brings everything, and each one after it only what is new or changed since: copy once while the old site still runs, then again just before you switch.
+
+It only goes one way. Nothing is ever written on the other server, and the key made for this can read one folder there, and do nothing else.
+
+You need, on the other server, an account that signs in over SSH, with a shell that prints nothing by itself, and that can read the files, and preferably little else. `rsync` has to be installed there. A server as old as Ubuntu 14.04 or Debian 8 will do, and so will a Mac with the `rsync` it comes with. The service has to be deployed with the volume here.
+
+1. Choose **Add a server**. Give its name or address, the account, the full path of the folder, and the volume the files go to, with a folder inside it if you want one.
+2. **Folders to leave alone** are neither copied nor deleted, and neither is a link of that name. For the files of a Drupal site, the panel proposes `private`, which holds what isn't for visitors, and `css`, `js`, `styles` and `php`, which the site makes again. Change the list as you like, before you add the server.
+3. The panel shows one line. Add it to `~/.ssh/authorized_keys` of that account, whole and on one line: the limits come with the key. If only the key is there, without them, the panel says so and doesn't use it. A key is for one folder: when you change the folder on that server later, there is a new line to put there, in place of the old one.
+4. Confirm the identity of the server, so that no other can take its place. It takes an administrator.
+5. Choose **Compare**. It counts the files that are new, changed and only here, names a few of each, and changes nothing on either side.
+6. Choose **Copy the files…** and type the name of the volume.
+
+A file of the same name is replaced when its size or its date differs. The files that are only here stay, unless you tick **Delete the files that are only here**. Then they go at the very end, once all the others have arrived, and only those that were just counted: a file your app writes meanwhile stays. The copy stops before it changes anything:
+
+- when more of the files here would go than the limit you set, 10 % at first;
+- when the folder there holds no file at all;
+- when some folder there can't be read, since what is only here can't be told then;
+- when more than 50,000 files and folders would go.
+
+**Take a safety copy of the volume first** is on, and only takes one when a file is to be replaced or deleted. A volume that holds a symbolic link can't be copied that way: the panel then copies nothing and says so, and you can go on without a safety copy if you can do without one.
+
+The files belong to whoever owns the folder they go into, which is usually the app, and keep their dates. If that folder belongs to root and the app runs as another user, it may be unable to read some of them, and to write into the folders that were copied: the copy's log says so, and `chown` gives them to the app, from its console if it opens as root, or else from the server's.
+
+Links and special files are never copied: the comparison counts them. The app keeps running. A copy leaves 500 MB free on this server's disk: it doesn't start without room for all it has to bring, and stops if more comes than was counted and the room runs out. If the connection is cut or you stop the copy, the files that had arrived stay, none is left half written, and the next copy goes on from there.
+
+Two things to know:
+
+- The key can read the whole folder, the folders left alone included. If something in it must not be read at all, use an account that can't read it. The account is the real limit: with an old `rsync` there, a stolen key could also show a line of other files the account can read.
+- A comparison finds the folders that can't be read, not the files. Those only show when they are copied: the copy then ends as failed, its log names them, and the others are there.
+
+Nothing is copied by itself on a schedule. From a terminal, it is [`opsifier files`](CLI.md#files-of-another-server).
+
 ## Back up the whole server
 
 Under **Settings, Server, Server backup**, one switch backs up everything on the server every day: the panel's own state with its key, an export of every managed database server, taken the way a whole-server backup is in its **Backups** tab, and the files of every volume, those of Compose stacks included. It goes to an S3-compatible destination, or to the server's own disk, kept with [restic](https://restic.net): encrypted, deduplicated, and each run sends only what changed. Only the owner, and the administrators the owner lets manage the server, see this page.

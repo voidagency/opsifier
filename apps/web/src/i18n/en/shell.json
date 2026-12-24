@@ -30,6 +30,7 @@
     "address": "Address",
     "users": "Users",
     "notifications": "Notifications",
+    "dns": "DNS",
     "certificates": "Certificates",
     "monitoring": "Monitoring",
     "purpose": "Purpose",

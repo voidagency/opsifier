@@ -7,12 +7,12 @@ import {
   NO_METHOD_OVERRIDE_MIDDLEWARE,
   PANEL_SERVICE,
   PROXY_PAGES_PREFIX,
-  REDIRECT_HTTPS_MIDDLEWARE,
   RELAY_FILE,
   RELAYED_ENTRY_POINT,
   SERVICE_AUTH_PREFIX,
   STUDIO_GUEST_ROUTER_PREFIX,
   STUDIO_SIGNIN_PREFIX,
+  sendsElsewhere,
 } from "../../../core/proxy";
 import { isMethodCondition, requestCondition } from "./exceptions";
 
@@ -304,9 +304,9 @@ const exemptionMatcher = ({ kind, value, path }: ProtectionExemption): string | 
 
 function gatedChain(chain: readonly string[], gate: string | readonly string[] | null): string[] {
   const gates = gate === null ? [] : typeof gate === "string" ? [gate] : gate;
-  return chain[0] === REDIRECT_HTTPS_MIDDLEWARE
-    ? [NOINDEX_MIDDLEWARE, REDIRECT_HTTPS_MIDDLEWARE, ...gates, ...chain.slice(1)]
-    : [NOINDEX_MIDDLEWARE, ...gates, ...chain];
+  // The gate comes right after what sends people elsewhere: should that let anyone by, they are asked.
+  const first = sendsElsewhere(chain) ? 1 : 0;
+  return [NOINDEX_MIDDLEWARE, ...chain.slice(0, first), ...gates, ...chain.slice(first)];
 }
 
 /** A route that asks for the panel's own sign-in, which says who someone is, needs no shared password. */
@@ -354,14 +354,14 @@ const twinRule = (rule: string, tokens: readonly string[], basic: boolean): stri
 
 /**
  * The cookie values a route lets through, or none when the route is better left to Traefik's own
- * gate: it sends to HTTPS rather than answers, or its rule does not say for certain which one host
+ * gate: it sends elsewhere rather than answers, or its rule does not say for certain which one host
  * it is for, as for a domain with all its subdomains. A value is valid on one host only, and the
  * twin's rule must match that host and no other.
  */
 function rememberedTokens(router: Router, remember: GateRemember | null): readonly string[] {
   if (
     remember === null ||
-    router.middlewares?.[0] === REDIRECT_HTTPS_MIDDLEWARE ||
+    sendsElsewhere(router.middlewares) ||
     (router.ruleSyntax !== undefined && router.ruleSyntax !== "v3")
   ) {
     return [];
@@ -482,8 +482,9 @@ export function protectServiceConfig(input: unknown, plan: ProtectionPlan): Rout
 
     // Where a pass from the panel lets a browser in, on every host a route names for certain, behind
     // the gate or behind a sign-in of its own: a pass sent to a host without it would reach the site.
-    // A route that sends to HTTPS gets none: the request goes on to HTTPS, and finds it there.
-    const host = chain[0] === REDIRECT_HTTPS_MIDDLEWARE ? null : soleHost(router.rule);
+    // A route that sends to HTTPS gets none: the request goes on to HTTPS, and finds it there. Nor does
+    // one that sends on to another name, which has a gate of its own.
+    const host = sendsElsewhere(chain) ? null : soleHost(router.rule);
     const entry = `${host}|${entryKey(router)}`;
     if (host !== null && !seenEntries.has(entry)) {
       seenEntries.add(entry);

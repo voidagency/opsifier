@@ -1,4 +1,5 @@
 import type { Locale } from "@opsifier/client";
+import { dnsEn, dnsFr } from "./messages-dns";
 import { securityEn, securityFr } from "./messages-security";
 import { serversEn, serversFr } from "./messages-servers";
 import { testsEn, testsFr } from "./messages-tests";
@@ -9,6 +10,7 @@ const en = {
   ...testsEn,
   ...securityEn,
   ...serversEn,
+  ...dnsEn,
   "help.title":
     "opsifier: the command line for an Opsifier panel. Every command is a call to the panel's API.",
   "help.usage": "Usage: opsifier <command> [arguments] [options]",
@@ -308,6 +310,7 @@ const en = {
   "flag.port": "The port the service listens on, inside its container. 80 when not given",
   "flag.domainPath": "Only this path of the domain, such as /api",
   "flag.primary": "Make it the service's primary address",
+  "flag.redirectTo": "Send its visitors on to this hostname, on the same path, for an old name",
   "flag.http": "Plain HTTP only, with no certificate",
   "flag.title": "The maintenance page's title",
   "flag.subtitle": "The line under the title",
@@ -323,6 +326,7 @@ const en = {
   "col.address": "ADDRESS",
   "col.port": "PORT",
   "col.primary": "PRIMARY",
+  "col.redirectTo": "SENDS VISITORS TO",
   "col.name": "NAME",
   "col.schedule": "SCHEDULE",
   "col.afterDeploy": "AFTER DEPLOY",
@@ -351,6 +355,7 @@ const en = {
   "domains.primaryMark": "yes",
   "domains.added": "{target} now answers at {url}.",
   "domains.addedPrimary": "{target} now answers at {url}, its primary address.",
+  "domains.addedRedirect": "{url} now sends its visitors on to {host}.",
   "domains.dns": "Point {host} at this server in its DNS: the certificate comes once it answers there.",
   "domains.removed": "Removed {url}.",
   "domains.madePrimary": "{url} is now the primary address of {target}.",
@@ -390,6 +395,8 @@ const en = {
   "usage.host":
     'Give a host such as example.com, or a whole address such as https://example.com/api, not "{value}".',
   "usage.domainPath": "{host} has several paths ({paths}): name one with --path.",
+  "usage.redirectTo":
+    "--redirect-to goes without --port and --primary: a domain that sends its visitors on never opens the service.",
   "usage.scriptBody": "Give the script with --command, or a file holding it with --file.",
   "usage.tzWithoutCron": "--tz goes with --cron.",
   "usage.backupConfig": "This service has several backup settings: name one of {ids}.",
@@ -512,6 +519,7 @@ const fr: Record<MessageKey, string> = {
   ...testsFr,
   ...securityFr,
   ...serversFr,
+  ...dnsFr,
   "help.title":
     "opsifier : la ligne de commande d'un panneau Opsifier. Chaque commande est un appel à l'API du panneau.",
   "help.usage": "Utilisation : opsifier <commande> [arguments] [options]",
@@ -820,6 +828,7 @@ const fr: Record<MessageKey, string> = {
   "flag.port": "Le port qu'écoute le service dans son conteneur. 80 par défaut",
   "flag.domainPath": "Seulement ce chemin du domaine, comme /api",
   "flag.primary": "En faire l'adresse principale du service",
+  "flag.redirectTo": "Envoyer ses visiteurs vers ce nom d'hôte, au même chemin, pour un ancien nom",
   "flag.http": "HTTP simple uniquement, sans certificat",
   "flag.title": "Le titre de la page de maintenance",
   "flag.subtitle": "La ligne sous le titre",
@@ -835,6 +844,7 @@ const fr: Record<MessageKey, string> = {
   "col.address": "ADRESSE",
   "col.port": "PORT",
   "col.primary": "PRINCIPAL",
+  "col.redirectTo": "VISITEURS ENVOYÉS VERS",
   "col.name": "NOM",
   "col.schedule": "PLANIFICATION",
   "col.afterDeploy": "APRÈS DÉPLOIEMENT",
@@ -864,6 +874,7 @@ const fr: Record<MessageKey, string> = {
   "domains.primaryMark": "oui",
   "domains.added": "{target} répond désormais à {url}.",
   "domains.addedPrimary": "{target} répond désormais à {url}, son adresse principale.",
+  "domains.addedRedirect": "{url} envoie désormais ses visiteurs vers {host}.",
   "domains.dns":
     "Faites pointer {host} vers ce serveur dans son DNS : le certificat vient dès qu'il y répond.",
   "domains.removed": "{url} retiré.",
@@ -906,6 +917,8 @@ const fr: Record<MessageKey, string> = {
   "usage.host":
     "Indiquez un hôte comme example.com, ou une adresse complète comme https://example.com/api, et non « {value} ».",
   "usage.domainPath": "{host} a plusieurs chemins ({paths}) : indiquez-en un avec --path.",
+  "usage.redirectTo":
+    "--redirect-to va sans --port ni --primary : un domaine qui envoie ses visiteurs ailleurs n'ouvre jamais le service.",
   "usage.scriptBody": "Donnez le script avec --command, ou un fichier qui le contient avec --file.",
   "usage.tzWithoutCron": "--tz va avec --cron.",
   "usage.backupConfig": "Ce service a plusieurs réglages de sauvegarde : indiquez l'un de {ids}.",

@@ -77,6 +77,40 @@ describe("the domains page", () => {
     expect(screen.getByText(/shop\/web → http:\/\/shop_web:80\//)).toBeTruthy();
   });
 
+  it("says where a domain sends its visitors, and changes that alone", async () => {
+    const old = {
+      ...SERVICE_DOMAIN,
+      id: "d2",
+      host: "old.example.com",
+      url: "https://old.example.com/",
+      primary: false,
+      port: 8080,
+      redirectTo: "app.example.com",
+    };
+    const server = installFakeServer({
+      "GET /domains": { domains: [old], serverIp: "203.0.113.10" },
+      "GET /projects": PROJECTS,
+      "PUT /projects/shop/services/web/domains/d2": old,
+    });
+    renderApp("/domains");
+    expect(await screen.findByText("shop/web, visitors sent on to app.example.com")).toBeTruthy();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    const target = (await screen.findByLabelText("Address they are sent to")) as HTMLInputElement;
+    expect(target.value).toBe("app.example.com");
+    expect(screen.queryByLabelText("Port")).toBeNull();
+    fireEvent.change(target, { target: { value: "new.example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(server.calls.find(({ method }) => method === "PUT")?.body).toMatchObject({
+        host: "old.example.com",
+        port: 8080,
+        redirectTo: "new.example.com",
+      }),
+    );
+  });
+
   it("states the prerequisites of the domain being added", async () => {
     installFakeServer({
       "GET /domains": { domains: [], serverIp: "2001:db8::1" },

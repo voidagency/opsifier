@@ -1,6 +1,6 @@
 # Domains and HTTPS
 
-Every app on Opsifier gets an HTTPS address as soon as it is created. This guide covers that default address, your own domains and their certificates, paths, wildcards, and domains that lead to servers outside the panel.
+Every app on Opsifier gets an HTTPS address as soon as it is created. This guide covers that default address, your own domains, where their DNS leads and their certificates, paths, wildcards, and domains that lead to servers outside the panel.
 
 ## The address every service gets
 
@@ -12,7 +12,7 @@ A new service is published as `<project>-<service>` under the server's service d
 
 ## Use your own domain
 
-1. **Point it at the server.** Add a DNS `A` record for the hostname with the server's IP address, which the **Domains** page shows. Ports 80 and 443 must be open.
+1. **Point it at the server.** Add a DNS `A` record for the hostname with the server's IP address, which the **Domains** page shows. Ports 80 and 443 must be open. When your DNS is at AWS Route 53, [the panel can do it for you](#point-a-name-here-from-the-panel).
 2. **Add it to the service.** On the service's **Domains** tab, under **Access**, choose **Add domain** and fill in:
    - **Hostname**: the full name, such as `shop.example.com`. A name typed with accents or in another script is turned into the form DNS uses.
    - **Port**, under **Destination inside the service**: the port the app listens on inside its container. **Choose** lists the ports its image declares.
@@ -23,6 +23,50 @@ The proxy renews certificates by itself, starting a month ahead. Let's Encrypt n
 
 A service can have several domains. **Make primary** chooses the one **Open this site** opens.
 
+## Point a name here from the panel
+
+With an access key to the account that holds your domains at AWS Route 53, the panel says where each name leads and sends it here, one name at a time. Each change can be put back.
+
+### Connect the account
+
+1. **Create a user in AWS IAM** for this panel alone, without access to the AWS console.
+2. **Give it the policy the panel shows.** Under **Settings, DNS**, choose **Connect an account** and type the ID of each hosted zone the panel may change: the policy is written for those. It lets the key read these zones and change their `A`, `AAAA` and `CNAME` records, and nothing else, neither the mail of a domain nor the rest of your AWS account.
+3. **Create an access key** for that user and paste it in the same form. The panel reads the zones with it before it keeps it, encrypted, and never shows its secret again.
+
+Connecting, changing or removing an account takes an administrator signed in, not an API key. Once an account is removed, names go on leading where they do.
+
+A zone can hold every record of a domain and still have no effect, when the domain's registrar names other servers. So the panel asks the domain which servers it uses, says so when they are others, and changes nothing in a zone nobody reads.
+
+A domain you have just moved to Route 53 counts for the panel as soon as its registrar names the new servers. Some visitors go on asking the former ones, for up to two days: keep the old zone until then, and make the same changes in both.
+
+### Send a name here
+
+**Settings, DNS** lists the names this panel answers on in these domains, with those that don't lead here first. The **Domains** page and a service's **Domains** tab say it next to each domain that leads elsewhere.
+
+1. **Add the name to its service**, as [above](#use-your-own-domain). The form can point it here at the same time.
+2. **Choose Point here.** The panel says where the name leads and where it will, how long those who came recently can go on being sent where it led, and which other names go with it. It goes to the panel's own server, which passes visitors on to its [nodes](NODES.md#its-address), unless you choose another one.
+3. **Point it.** The panel writes one record, waits for every server of the zone to answer with it, then for the certificate. If the certificate doesn't come, the log says so and the name stays where you sent it, until you put it back.
+
+**Put back**, in the list of changes, gives a name the very records it had before its last change.
+
+- A name without a record of its own follows a wildcard, such as `*.example.com`. Pointed here, it gets its own record, and the wildcard stays as it is for all the others.
+- Other records under the same name, such as those for mail, stay as they are.
+- A name whose record Route 53 chooses among several, by weight or by place for instance, has to be changed there.
+- The panel's own address only ever leads to its own server.
+
+An API key of an administrator, and so [the command line](CLI.md#where-names-lead) or a script, can do this too, within limits: one name at a time, only to a server of this panel, and only when something there answers on it.
+
+### Bring sites over from another server
+
+Go name by name, and leave the old server running:
+
+1. Copy a site here and open it at [its default address](#the-address-every-service-gets).
+2. Add its name to its service. Visitors still go to the old server. When the site goes on under a new name, have the old one [send them on](#keep-an-old-name-working) to it.
+3. Point the name here, and open the site at its own name.
+4. Leave the old site running for as long as the panel said its visitors could still be sent there, then go on with the next name.
+
+Let's Encrypt gives [50 new certificates a week](https://letsencrypt.org/docs/rate-limits/) for all the names of one registered domain, such as `example.com` with everything under it. Once they are used up, a new name shows a warning in browsers until the next one can be had. For more names than that, [import a certificate](#use-your-own-certificate) for `*.example.com` first.
+
 ## Route a path
 
 A domain can route a path only, such as `/api`, so that several services of one project share a hostname. Only that path and what is below it reach the service: `/api` never answers for `/apix`, and `/api` and `/api/` mean the same.
@@ -31,6 +75,19 @@ A domain can route a path only, such as `/api`, so that several services of one 
 - **Destination path**: added in front of the path the app receives, when it is not `/`.
 
 Two routes that could answer the same request are refused unless they belong to one project. Another project cannot add a longer path under your hostname, nor a wildcard over it.
+
+## Keep an old name working
+
+A site that changed its name still has links to the old one, in mails, documents and bookmarks. Add the old name to the same service, turn on **Send visitors on to another address** and give the new one, as a hostname alone. Every link to the old name then opens the same page at the new one, with its path and its parameters.
+
+- **They are sent on before any password**, the service's own and [the server's](#protected-servers) alike, so that nobody types it twice: the new address asks for it, once.
+- The old name needs its DNS and its certificate like any other domain. [Point it here](#send-a-name-here) in the same form.
+- The site never sees the old name. An application that only accepts the hostnames it knows needs no change.
+- Links go to `https`, unless the new address is a domain of the same service with HTTPS off.
+- The answer is a temporary redirect, which browsers don't keep: change your mind whenever you like. A form sent to the old name arrives whole at the new one.
+- The service's main domain can't send its visitors on, since it is the one that opens it. A domain others send their visitors to can't be deleted before they are changed, and when it takes another name, they follow.
+
+It also serves for `www`: with `example.com` as the main domain, add `www.example.com` and send it on to `example.com`. For anything finer, such as one page to another, use the service's [redirects](#redirects-passwords-and-maintenance), which come after its passwords.
 
 ## Reach a container over HTTPS
 
@@ -61,7 +118,7 @@ A domain's **Middlewares** tab applies Traefik middlewares by name, with an opti
 
 Each service has tabs of its own for what happens in front of it:
 
-- **Redirects**: send one address to another, for example `www.example.com` to `example.com`.
+- **Redirects**: send some addresses to others by rules, such as `/old-page` to `/new-page`. For a whole hostname, let [its domain](#keep-an-old-name-working) do it.
 - **Security**: ask for a user name and password before the site opens.
 - **Maintenance**: show a maintenance page while you work.
 

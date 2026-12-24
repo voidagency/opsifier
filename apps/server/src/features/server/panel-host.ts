@@ -86,7 +86,7 @@ export function isPanelOwnName(
  * server asked for and may get at any time, approved while nobody looks. A name taken by a service
  * first would otherwise be the panel's later.
  */
-function panelNames(deps: Pick<AppDeps, "db" | "config">): string[] {
+export function panelNames(deps: Pick<AppDeps, "db" | "config">): string[] {
   const { serverIp } = getSystemInfo(deps as AppDeps);
   const sslip = serverIp === null ? null : sslipBase(serverIp);
   const address = readAddress(deps.db);

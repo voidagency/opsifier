@@ -1,7 +1,7 @@
 import { databaseEngineInfo, isDatabaseEngine } from "@opsifier/contract";
-import { and, eq } from "drizzle-orm";
 import type { DbHandle } from "../../core/db";
-import { domains, type ServiceEndpoint } from "../../core/db/schema";
+import type { ServiceEndpoint } from "../../core/db/schema";
+import { listServiceDomains, mainDomain } from "../service-tabs/domains/repo";
 import { formerNames } from "../services/compile/names";
 import type { ServiceRecord } from "../services/repo";
 
@@ -10,12 +10,7 @@ function portOf(db: DbHandle, record: ServiceRecord): number | null {
   if (isDatabaseEngine(record.type)) {
     return databaseEngineInfo[record.type].port;
   }
-  const rows = db
-    .select({ port: domains.port, primary: domains.isPrimary })
-    .from(domains)
-    .where(and(eq(domains.projectName, record.projectName), eq(domains.serviceName, record.name)))
-    .all();
-  return (rows.find(({ primary }) => primary) ?? rows[0])?.port ?? null;
+  return mainDomain(listServiceDomains(db, record.projectName, record.name))?.port ?? null;
 }
 
 /**

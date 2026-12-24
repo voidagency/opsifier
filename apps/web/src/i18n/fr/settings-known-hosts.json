@@ -1,6 +1,6 @@
 {
   "title": "Hôtes connus",
-  "description": "Les serveurs SSH auxquels Git peut se connecter. Avant toute connexion, la clé du serveur doit correspondre à l'une de celles listées ici : une clé absente ou modifiée est refusée.",
+  "description": "Les serveurs SSH auxquels le panneau peut se connecter, pour Git et pour les fichiers d'autres serveurs. Avant toute connexion, la clé du serveur doit correspondre à l'une de celles listées ici : une clé absente ou modifiée est refusée.",
   "emptyTitle": "Aucun hôte pour le moment",
   "emptyDescription": "Ajoutez les serveurs Git depuis lesquels vos services clonent en SSH. HTTPS ne nécessite rien ici.",
   "add": "Ajouter un hôte",

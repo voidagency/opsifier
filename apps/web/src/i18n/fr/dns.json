@@ -1,0 +1,130 @@
+{
+  "title": "DNS",
+  "description": "Avec une clé d'accès d'AWS Route 53, le panneau voit où mènent vos noms et peut les diriger ici, un par un, avec retour en arrière.",
+  "empty": {
+    "title": "Aucun compte DNS",
+    "description": "Connectez le compte AWS Route 53 qui porte vos domaines. Le panneau dit alors où mène chaque nom, et le dirige ici quand vous le demandez."
+  },
+  "accounts": "Comptes",
+  "zones": "Domaines de ce compte",
+  "kinds": {
+    "aws-route53": "AWS Route 53"
+  },
+  "menuFor": "Actions pour {{name}}",
+  "edit": "Modifier",
+  "check": "Vérifier maintenant",
+  "remove": "Retirer",
+  "zone": {
+    "inCharge": "Le domaine utilise ces enregistrements",
+    "elsewhere": "Le domaine n'utilise pas ces enregistrements",
+    "unknown": "Impossible de savoir quels serveurs de noms le domaine utilise",
+    "servers": "Il utilise {{servers}}.",
+    "expected": "Pour que ces enregistrements comptent, son bureau d'enregistrement doit indiquer {{servers}}."
+  },
+  "account": {
+    "connect": "Connecter un compte",
+    "save": "Enregistrer",
+    "createTitle": "Connecter AWS Route 53",
+    "editTitle": "Modifier le compte DNS",
+    "description": "Créez dans AWS IAM un utilisateur réservé à ce panneau, donnez-lui la règle ci-dessous, puis une clé d'accès.",
+    "connected": "Compte DNS connecté",
+    "saved": "Compte DNS enregistré",
+    "checked": "{{name}} répond",
+    "checkFailed": "{{name}} n'a pas pu être lu"
+  },
+  "fields": {
+    "name": "Nom",
+    "nameHint": "Le nom de ce compte dans le panneau.",
+    "accessKeyId": "ID de clé d'accès",
+    "accessKeyIdHint": "Affiché dans IAM à côté de la clé, comme AKIAIOSFODNN7EXAMPLE.",
+    "secretAccessKey": "Clé d'accès secrète",
+    "secretAccessKeyHint": "AWS ne la montre qu'une fois, à la création de la clé. Le panneau la garde chiffrée et ne l'affiche jamais.",
+    "keepSecret": "Laissez vide pour garder la clé actuelle.",
+    "zoneIds": "ID des zones hébergées",
+    "zoneIdsHint": "Un par ligne. Le panneau s'en tient à elles. Vide : toutes celles que la clé peut lister.",
+    "record": "Nom",
+    "recordHint": "Un nom comme boutique.example.com, ou *.example.com pour tous ceux qui n'ont pas d'enregistrement à eux.",
+    "target": "Le diriger vers",
+    "targetHint": "Le serveur du panneau fait suivre les visiteurs vers tous les autres. C'est lui qu'il faut choisir, sauf raison précise.",
+    "other": "Une autre adresse",
+    "address": "Adresse",
+    "addressHint": "IPv4 ou IPv6."
+  },
+  "policy": {
+    "title": "Règle à donner à cette clé",
+    "copy": "Copier la règle",
+    "hint": "Elle permet de lire ces zones et de changer où mènent leurs noms, rien d'autre : ni les e-mails, ni le reste de votre compte AWS. Avec des ID de zones ci-dessus, elle s'y limite."
+  },
+  "errors": {
+    "accountName": "Saisissez un nom.",
+    "accessKeyId": "Un ID de clé d'accès a au moins 16 lettres et chiffres.",
+    "secretAccessKey": "Saisissez la clé d'accès secrète.",
+    "zoneIds": "Un ID de zone hébergée commence par Z, comme Z0123456789ABCDEFGHIJ.",
+    "name": "Saisissez un nom complet comme boutique.example.com ou *.example.com.",
+    "address": "Saisissez une adresse IP."
+  },
+  "names": {
+    "title": "Noms",
+    "none": "Aucun nom auquel ce panneau répond n'est dans ces domaines.",
+    "other": "Diriger un autre nom",
+    "otherHint": "Un joker, ou un nom auquel rien ne répond encore ici",
+    "unread": "{{zone}} n'a pas pu être lu"
+  },
+  "state": {
+    "here": "Mène ici",
+    "elsewhere": "Mène ailleurs",
+    "nowhere": "Ne mène nulle part",
+    "unknown": "Impossible de savoir où il mène"
+  },
+  "leadsTo": "Le DNS mène à",
+  "nowhere": "nulle part",
+  "follows": "(comme {{name}})",
+  "point": "Diriger ici",
+  "pointNamed": "Diriger ici : {{name}}",
+  "change": "Changer",
+  "changeNamed": "Changer la destination de {{name}}",
+  "locked": {
+    "routing_policy": "Route 53 choisit un enregistrement parmi plusieurs pour chaque visiteur : changez-le là-bas.",
+    "not_in_charge": "Le domaine n'utilise pas les enregistrements de {{zone}} que porte ce compte : un changement là-bas n'aurait aucun effet.",
+    "not_known": "Impossible de savoir quels serveurs de noms {{zone}} utilise. Réessayez dans un instant."
+  },
+  "dialog": {
+    "title": "Diriger {{name}}",
+    "titleAny": "Diriger un nom",
+    "description": "Seuls les enregistrements qui disent où mène le nom sont remplacés. Ses e-mails et tout le reste ne changent pas, et vous pourrez revenir en arrière.",
+    "now": "Mène maintenant à",
+    "then": "Mènera à",
+    "when": "Prise d'effet",
+    "delay": "Tout de suite pour les nouveaux visiteurs. Ceux qui sont venus récemment peuvent aller encore là où il menait pendant {{delay}}.",
+    "followers": "Suivent avec lui",
+    "more_one": "et {{count}} autre",
+    "more_other": "et {{count}} autres",
+    "notAnswered": "Rien ne répond encore à ce nom ici : les visiteurs ne trouveront qu'une erreur tant que vous ne l'aurez pas ajouté comme domaine.",
+    "already": "Il y mène déjà. Continuer n'écrit rien, et redemande seulement un certificat s'il en manque un.",
+    "look": "Regarder",
+    "confirm": "Diriger",
+    "again": "Vérifier à nouveau"
+  },
+  "changes": {
+    "title": "Changements faits ici",
+    "undo": "Rétablir",
+    "undoNamed": "Rétablir {{name}}",
+    "undone": "rétabli depuis",
+    "log": "Journal",
+    "logOf": "Journal du changement de {{name}}"
+  },
+  "undoing": {
+    "title": "Rétablir ce nom ?",
+    "description": "{{name}} mène à {{from}}. Il mènera de nouveau à {{to}}, avec les enregistrements qu'il avait."
+  },
+  "removal": {
+    "title": "Retirer ce compte DNS ?",
+    "description": "{{name}} : vos noms continuent de mener là où ils mènent. Le panneau oublie la clé d'accès, et ne peut plus ni les changer ni les rétablir.",
+    "done": "{{name}} retiré"
+  },
+  "offer": {
+    "label": "Diriger ce nom ici",
+    "hint": "Il mène à {{from}}. Le panneau l'enverrait vers {{to}}, une fois le domaine ajouté.",
+    "failed": "Le domaine est là, mais {{name}} mène encore ailleurs"
+  }
+}

@@ -15,6 +15,7 @@ import type {
   CliLoginSession,
   CliLoginStart,
   CliLoginStarted,
+  CopyFilesRequest,
   CreateDatabaseRequest,
   CreatedInvitations,
   CreateInvitationsRequest,
@@ -27,6 +28,10 @@ import type {
   DeploymentPage,
   DeployRequest,
   DestroyRequest,
+  DnsAccountList,
+  DnsChangeList,
+  DnsNameDetail,
+  DnsNameList,
   DomainEntry,
   DomainList,
   DuplicateProjectRequest,
@@ -36,6 +41,8 @@ import type {
   EvidenceCategory,
   EvidencePage,
   EvidenceRetention,
+  FileSource,
+  FileSourceList,
   GrantRequest,
   ImportFilesRequest,
   ImportOptions,
@@ -55,6 +62,7 @@ import type {
   MoveProjectRequest,
   PanelProfile,
   PanelUser,
+  PointDnsNameRequest,
   PrivateNetworkState,
   ProfileDocument,
   ProjectList,
@@ -71,6 +79,7 @@ import type {
   ReviewRow,
   RollbackRequest,
   SaveDomainRequest,
+  SaveFileSourceRequest,
   SaveSourceRequest,
   ScenarioArchive,
   ScenarioInput,
@@ -130,6 +139,12 @@ export const ROUTES = {
   identity: { method: "GET", path: "/api/v1/auth/identity" },
   projects: { method: "GET", path: "/api/v1/projects" },
   createProject: { method: "POST", path: "/api/v1/projects" },
+  dnsAccounts: { method: "GET", path: "/api/v1/dns/accounts" },
+  dnsNames: { method: "GET", path: "/api/v1/dns/names" },
+  dnsName: { method: "GET", path: "/api/v1/dns/names/{name}" },
+  pointDnsName: { method: "POST", path: "/api/v1/dns/names/{name}/point" },
+  dnsChanges: { method: "GET", path: "/api/v1/dns/changes" },
+  undoDnsChange: { method: "POST", path: "/api/v1/dns/changes/{id}/undo" },
   nodes: { method: "GET", path: "/api/v1/nodes" },
   node: { method: "GET", path: "/api/v1/nodes/{node}" },
   project: { method: "GET", path: "/api/v1/projects/{project}" },
@@ -182,6 +197,12 @@ export const ROUTES = {
   importSql: { method: "POST", path: `${SERVICE}/import/sql` },
   uploadFiles: { method: "POST", path: `${SERVICE}/import/files/upload` },
   importFiles: { method: "POST", path: `${SERVICE}/import/files` },
+  fileSources: { method: "GET", path: `${SERVICE}/file-sources` },
+  addFileSource: { method: "POST", path: `${SERVICE}/file-sources` },
+  saveFileSource: { method: "PUT", path: `${SERVICE}/file-sources/{source}` },
+  removeFileSource: { method: "DELETE", path: `${SERVICE}/file-sources/{source}` },
+  compareFiles: { method: "POST", path: `${SERVICE}/file-sources/{source}/compare` },
+  copyFiles: { method: "POST", path: `${SERVICE}/file-sources/{source}/copy` },
   vulnerabilities: { method: "GET", path: `${SERVICE}/vulnerabilities` },
   scanImage: { method: "POST", path: `${SERVICE}/vulnerabilities` },
   vulnerabilityHistory: { method: "GET", path: `${SERVICE}/vulnerabilities/history` },
@@ -296,6 +317,15 @@ export function panelApi(client: PanelClient) {
       ),
     project: (project: string) => call<ProjectSummary>(ROUTES.project, { project }),
     /** The servers this panel manages beside its own, among those the caller has a part in. */
+    /** The accounts the panel writes DNS records with. A key isn't told: a person is. */
+    dnsAccounts: () => call<DnsAccountList>(ROUTES.dnsAccounts),
+    /** Every name something here answers on whose records an account holds, and where it leads. */
+    dnsNames: () => call<DnsNameList>(ROUTES.dnsNames),
+    dnsName: (name: string) => call<DnsNameDetail>(ROUTES.dnsName, { name }),
+    pointDnsName: (name: string, request: PointDnsNameRequest) =>
+      call<ActionEntry>(ROUTES.pointDnsName, { name }, { body: request }),
+    dnsChanges: () => call<DnsChangeList>(ROUTES.dnsChanges),
+    undoDnsChange: (id: string) => call<ActionEntry>(ROUTES.undoDnsChange, { id }),
     nodes: () => call<ManagedNodeList>(ROUTES.nodes),
     node: (node: string) => call<ManagedNode>(ROUTES.node, { node }),
     /** What is created goes on the panel's own server, unless `node` names another. */
@@ -457,6 +487,20 @@ export function panelApi(client: PanelClient) {
       }),
     importFiles: (target: ServiceRef, request: ImportFilesRequest) =>
       call<ActionEntry>(ROUTES.importFiles, target, { body: request }),
+    /** Folders of other servers, and the volumes that take their files from them. */
+    fileSources: {
+      list: (target: ServiceRef) => call<FileSourceList>(ROUTES.fileSources, target),
+      add: (target: ServiceRef, body: SaveFileSourceRequest) =>
+        call<FileSource>(ROUTES.addFileSource, target, { body }),
+      save: (target: ServiceRef, source: string, body: SaveFileSourceRequest) =>
+        call<FileSource>(ROUTES.saveFileSource, { ...target, source }, { body }),
+      remove: (target: ServiceRef, source: string) =>
+        call<void>(ROUTES.removeFileSource, { ...target, source }),
+      compare: (target: ServiceRef, source: string) =>
+        call<ActionEntry>(ROUTES.compareFiles, { ...target, source }),
+      copy: (target: ServiceRef, source: string, body: CopyFilesRequest) =>
+        call<ActionEntry>(ROUTES.copyFiles, { ...target, source }, { body }),
+    },
 
     vulnerabilities: (target: ServiceRef) => call<ServiceVulnerabilities>(ROUTES.vulnerabilities, target),
     scanImage: (target: ServiceRef) => call<ActionEntry>(ROUTES.scanImage, target),

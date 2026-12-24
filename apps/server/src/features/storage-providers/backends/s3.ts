@@ -1,10 +1,17 @@
-import { createHash, createHmac } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { open, rm } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as WebReadableStream } from "node:stream/web";
 import type { S3ProviderKind } from "@opsifier/contract";
+import {
+  canonicalQuery,
+  encodeSegment,
+  sha256Hex,
+  signRequest,
+  xmlBlocks,
+  xmlValue,
+} from "../../../core/aws";
 import {
   assertRemotePath,
   isAbortError,
@@ -33,45 +40,9 @@ const MAX_PARTS = 9000;
 const REQUEST_TIMEOUT_MS = 60_000;
 /** A part of the largest size allowed, over a slow link. */
 const TRANSFER_TIMEOUT_MS = 30 * 60 * 1000;
-const EMPTY_SHA256 = createHash("sha256").digest("hex");
-
-const sha256Hex = (data: string | Buffer): string => createHash("sha256").update(data).digest("hex");
-
-const hmac = (key: Buffer | string, value: string): Buffer =>
-  createHmac("sha256", key).update(value, "utf8").digest();
-
-/** `encodeURIComponent` leaves `!'()*` alone, and S3 canonicalizes them. */
-function encodeSegment(value: string): string {
-  return encodeURIComponent(value).replace(
-    /[!'()*]/g,
-    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
-}
+const EMPTY_SHA256 = sha256Hex("");
 
 const encodeKey = (key: string): string => key.split("/").map(encodeSegment).join("/");
-
-function decodeXml(value: string): string {
-  return value
-    .replaceAll("&lt;", "<")
-    .replaceAll("&gt;", ">")
-    .replaceAll("&quot;", '"')
-    .replaceAll("&apos;", "'")
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_, decimal: string) => String.fromCodePoint(Number.parseInt(decimal, 10)))
-    .replaceAll("&amp;", "&");
-}
-
-/** The first value of a simple tag, which is all these flat documents need. */
-function xmlValue(xml: string, tag: string): string | null {
-  const match = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`).exec(xml);
-  return match?.[1] === undefined ? null : decodeXml(match[1]);
-}
-
-function xmlBlocks(xml: string, tag: string): string[] {
-  return [...xml.matchAll(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`, "g"))].map(
-    (match) => match[1] ?? "",
-  );
-}
 
 export function defaultEndpoint(kind: S3ProviderKind, region: string): string | null {
   switch (kind) {
@@ -154,72 +125,17 @@ export class S3Backend implements StorageBackend {
     };
   }
 
-  /** The SigV4 headers for one request. The URL is exactly what `fetch` will send. */
-  private sign(
-    method: string,
-    url: URL,
-    canonicalPath: string,
-    canonicalQuery: string,
-    payloadHash: string,
-    extraHeaders: Record<string, string>,
-  ): Record<string, string> {
-    const timestamp = this.now()
-      .toISOString()
-      .replace(/[-:]|\.\d{3}/g, "");
-    const date = timestamp.slice(0, 8);
-    const signed: Record<string, string> = {
-      host: url.host,
-      "x-amz-content-sha256": payloadHash,
-      "x-amz-date": timestamp,
-    };
-    for (const [name, value] of Object.entries(extraHeaders)) {
-      if (name.startsWith("x-amz-")) {
-        signed[name] = value;
-      }
-    }
-    const names = Object.keys(signed).sort();
-    const canonicalHeaders = names.map((name) => `${name}:${signed[name]?.trim()}\n`).join("");
-    const signedHeaderNames = names.join(";");
-    const canonicalRequest = [
-      method,
-      canonicalPath,
-      canonicalQuery,
-      canonicalHeaders,
-      signedHeaderNames,
-      payloadHash,
-    ].join("\n");
-
-    const scope = `${date}/${this.config.region}/s3/aws4_request`;
-    const stringToSign = ["AWS4-HMAC-SHA256", timestamp, scope, sha256Hex(canonicalRequest)].join("\n");
-    const dateKey = hmac(`AWS4${this.config.secretAccessKey}`, date);
-    const regionKey = hmac(dateKey, this.config.region);
-    const serviceKey = hmac(regionKey, "s3");
-    const signingKey = hmac(serviceKey, "aws4_request");
-    const signature = createHmac("sha256", signingKey).update(stringToSign, "utf8").digest("hex");
-
-    return {
-      ...extraHeaders,
-      "x-amz-content-sha256": payloadHash,
-      "x-amz-date": timestamp,
-      authorization:
-        `AWS4-HMAC-SHA256 Credential=${this.config.accessKeyId}/${scope}, ` +
-        `SignedHeaders=${signedHeaderNames}, Signature=${signature}`,
-    };
-  }
-
-  private canonicalQuery(query: Record<string, string>): string {
-    return Object.keys(query)
-      .sort()
-      .map((name) => `${encodeSegment(name)}=${encodeSegment(query[name] ?? "")}`)
-      .join("&");
-  }
-
   private async send(options: RequestOptions): Promise<S3Response> {
     const { method, key, query = {}, headers = {}, body, signal, timeoutMs = REQUEST_TIMEOUT_MS } = options;
-    const canonicalQuery = this.canonicalQuery(query);
-    const { url, canonicalPath } = this.urlFor(key, canonicalQuery);
+    const search = canonicalQuery(query);
+    const { url, canonicalPath } = this.urlFor(key, search);
     const payloadHash = options.bodyHash ?? (body === undefined ? EMPTY_SHA256 : sha256Hex(body));
-    const signedHeaders = this.sign(method, url, canonicalPath, canonicalQuery, payloadHash, headers);
+    const signedHeaders = signRequest(
+      { method, url, canonicalPath, query: search, headers, payloadHash },
+      { service: "s3", region: this.config.region },
+      this.config,
+      this.now(),
+    );
 
     const timeout = AbortSignal.timeout(timeoutMs);
     const combined = signal === undefined ? timeout : AbortSignal.any([signal, timeout]);

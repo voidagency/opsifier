@@ -33,10 +33,12 @@ import { completionScript, SHELLS, type Shell } from "./completion";
 import { readCredentials, writeCredentials } from "./credentials";
 import { IMPORT_COMMAND } from "./data-import";
 import { DEPS_COMMAND } from "./dependencies";
+import { DNS_COMMAND } from "./dns";
 import { ENV_NAME, readEnv, setEnv, unsetEnv } from "./env";
 import { EPHEMERAL_COMMANDS, expiryFlag, expiryOptions, expiryText } from "./ephemeral";
 import { EVENTS_COMMAND } from "./events";
 import { APPROVE_COMMAND, EXECUTIONS_COMMAND } from "./executions";
+import { FILES_COMMAND } from "./files";
 import { bySeverity, formatTime, renderFields, renderTable, WAKE_MARK } from "./format";
 import { INVENTORY_COMMAND } from "./inventory";
 import { findLink, removeLink, writeLink } from "./link";
@@ -513,6 +515,7 @@ export const COMMANDS: readonly Command[] = [
   },
   NODES_COMMAND,
   ...SERVERS_COMMANDS,
+  DNS_COMMAND,
   {
     name: "status",
     group: "everyday",
@@ -755,6 +758,7 @@ export const COMMANDS: readonly Command[] = [
   INVENTORY_COMMAND,
   TESTS_COMMAND,
   IMPORT_COMMAND,
+  FILES_COMMAND,
   ...EPHEMERAL_COMMANDS,
   {
     name: "destroy",

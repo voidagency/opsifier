@@ -1,13 +1,30 @@
-/** Words of `opsifier move` and `opsifier network`. */
+/** Words of `opsifier move`, `opsifier network` and `opsifier files`: what goes from one server to another. */
 export const serversEn = {
   "cmd.move": "Move a project, or one of its services, to another server with its data",
   "cmd.network": "Show the private address of each service, and connect a project's services across servers",
+  "cmd.files": "Bring the files of another server into a volume, over SSH",
   "flag.moveTo": "The server it goes to: the name of a node, or main for the panel's own",
   "flag.moveFrom": "The server it leaves, for a project that is on several",
   "flag.moveCheck": "Only say what it would do, and what stands in the way",
   "flag.noPrivateNetwork":
     "Leave the private network of the project off. Refused when what moves and what stays call each other",
+  "flag.filesFrom": "The account, the server and the folder the files come from",
+  "flag.sshPort": "The port its SSH server listens on. 22 when not given",
+  "flag.excludeFolder":
+    "A folder to leave alone on both sides, from the folder copied. Repeat it, or separate several with commas",
+  "flag.deleteExtra": "Delete the files that are only here, once the others have arrived",
+  "flag.deleteLimit":
+    "Stop before anything changes when more than this share of the files here would go, in percent. 10 when not given",
+  "flag.confirmVolume": "The exact name of the volume, to confirm",
   "col.data": "DATA",
+  "col.from": "FROM",
+  "col.into": "INTO",
+  "field.newFiles": "New files",
+  "field.changedFiles": "Changed files",
+  "field.extraFiles": "Only here",
+  "field.toCopy": "To copy",
+  "field.there": "Files there",
+  "field.here": "Files here",
   "col.udpPort": "UDP PORT",
   "col.privateAddress": "PRIVATE ADDRESS",
   "col.reachedFrom": "REACHED FROM",
@@ -42,18 +59,85 @@ export const serversEn = {
   "network.problem.range_taken": "{server} already uses one of the address ranges the private network takes.",
   "network.problem.no_image": "The panel can't tell which image Opsifier runs from on {server}.",
   "network.problem.failed": "The private network doesn't start on {server}.",
+  "files.none": "{target} takes no files from another server: opsifier files add {target} {form}",
+  "files.unknown": "{target} takes no files from {name}. It does from {names}.",
+  "files.identity":
+    "An administrator confirms the identity of that server in the panel, under Settings, Known hosts.",
+  "files.nextLine":
+    "Next: opsifier files line {target} {server} --text prints the line that server needs, and opsifier files compare {target} {server} says what a copy would bring.",
+  "files.added": "{from} added, for {place} of {target}.",
+  "files.changed": "{from} saved, for {place} of {target}.",
+  "files.leftAlone": "Left alone on both sides: {folders}. --exclude says which.",
+  "files.addLine":
+    "On that server, add this line to ~/.ssh/authorized_keys of the account {user}, whole and on one line. It lets the panel read that one folder, and nothing else:",
+  "files.nextCompare":
+    "Next: opsifier files compare {target} {server} says what a copy would bring, and changes nothing.",
+  "files.nextCopy":
+    "Next: opsifier files copy {target} {server} --confirm {volume} brings them. The files that are only here stay, unless --delete says otherwise.",
+  "files.nothingToCopy": "Nothing to copy.",
+  "files.notKnown": "not known",
+  "files.problems": "Some folders can't be read. What is in them is not counted, nor what is only here:",
+  "files.leftOut": "Links and special files there, which are never copied: {count}.",
+  "files.copying": "{target}: copy of {from} queued as action {action} ({status}).",
+  "files.removed":
+    "{target} takes no files from {from} any more. Those already copied stay. Its line can go from the account {user} of {host} too.",
+  "files.change.new": "new",
+  "files.change.changed": "changed",
+  "files.change.extra": "only here",
+  "files.state.no-volume": "volume missing",
+  "files.state.unconfirmed": "identity to confirm",
+  "files.state.never": "never compared",
+  "files.state.copy-failed": "copy failed",
+  "files.state.copy-partial": "copied in part",
+  "files.state.copy-cancelled": "copy stopped",
+  "files.state.copy-unfinished": "copy not finished",
+  "files.state.copied": "copied",
+  "files.state.unread": "read in part",
+  "files.state.same": "nothing to copy",
+  "files.state.differs": "{new} new, {changed} changed, {size} to copy",
+  "usage.filesPlace": 'Not a folder of another server: "{value}". Write it {form}, with a full path.',
+  "usage.filesSource": "Several folders fit: name one by its id. There is {names}.",
+  "usage.deleteLimitAlone": "--delete-limit goes with --delete.",
+  "confirm.copyFiles":
+    "This copies what is new or changed in {from} into {place} of {target}, and replaces files of the same name.",
+  "confirm.copyFilesBackup":
+    "A safety copy of the volume is taken first when one is to be replaced or deleted.",
+  "confirm.copyFilesNoBackup": "No safety copy of the volume is taken.",
+  "confirm.copyFilesDelete":
+    "It then deletes the files that are only here, and stops before anything changes if they are more than {limit} % of them.",
+  "confirm.copyFilesKeep": "The files that are only here stay.",
+  "confirm.copyFilesName": "Run it again with --confirm {name} to confirm.",
+  "confirm.removeFiles":
+    "{target} stops taking files from {from}, and the panel forgets its key. The files already copied stay. Run it again with --yes to confirm.",
 };
 
 export const serversFr: Record<keyof typeof serversEn, string> = {
   "cmd.move": "Déplacer un projet, ou un de ses services, sur un autre serveur avec ses données",
   "cmd.network":
     "Afficher l'adresse privée de chaque service, et relier les services d'un projet d'un serveur à l'autre",
+  "cmd.files": "Récupérer les fichiers d'un autre serveur dans un volume, par SSH",
   "flag.moveTo": "Le serveur où il va : le nom d'un nœud, ou main pour celui du panneau",
   "flag.moveFrom": "Le serveur qu'il quitte, pour un projet qui est sur plusieurs",
   "flag.moveCheck": "Dire seulement ce que cela ferait, et ce qui l'empêche",
   "flag.noPrivateNetwork":
     "Laisser éteint le réseau privé du projet. Refusé quand ce qui part et ce qui reste s'appellent",
+  "flag.filesFrom": "Le compte, le serveur et le dossier d'où viennent les fichiers",
+  "flag.sshPort": "Le port de son serveur SSH. 22 s'il n'est pas donné",
+  "flag.excludeFolder":
+    "Un dossier à laisser de côté, ici et là-bas, depuis le dossier copié. À répéter, ou à séparer par des virgules",
+  "flag.deleteExtra": "Supprimer les fichiers qui ne sont qu'ici, une fois les autres arrivés",
+  "flag.deleteLimit":
+    "S'arrêter avant de rien changer quand plus que cette part des fichiers d'ici devrait partir, en pour cent. 10 si elle n'est pas donnée",
+  "flag.confirmVolume": "Le nom exact du volume, pour confirmer",
   "col.data": "DONNÉES",
+  "col.from": "DEPUIS",
+  "col.into": "VERS",
+  "field.newFiles": "Nouveaux",
+  "field.changedFiles": "Modifiés",
+  "field.extraFiles": "Seulement ici",
+  "field.toCopy": "À copier",
+  "field.there": "Fichiers là-bas",
+  "field.here": "Fichiers ici",
   "col.udpPort": "PORT UDP",
   "col.privateAddress": "ADRESSE PRIVÉE",
   "col.reachedFrom": "JOIGNABLE DEPUIS",
@@ -89,4 +173,57 @@ export const serversFr: Record<keyof typeof serversEn, string> = {
   "network.problem.range_taken": "{server} utilise déjà une des plages d'adresses que prend le réseau privé.",
   "network.problem.no_image": "Le panneau ne sait pas quelle image fait tourner Opsifier sur {server}.",
   "network.problem.failed": "Le réseau privé ne démarre pas sur {server}.",
+  "files.none": "{target} ne prend les fichiers d'aucun autre serveur : opsifier files add {target} {form}",
+  "files.unknown": "{target} ne prend pas de fichiers de {name}. Il en prend de {names}.",
+  "files.identity":
+    "Un administrateur confirme l'identité de ce serveur dans le panneau, sous Réglages, Hôtes connus.",
+  "files.nextLine":
+    "Ensuite : opsifier files line {target} {server} --text affiche la ligne qu'il faut à ce serveur, et opsifier files compare {target} {server} dit ce qu'une copie apporterait.",
+  "files.added": "{from} ajouté, pour {place} de {target}.",
+  "files.changed": "{from} enregistré, pour {place} de {target}.",
+  "files.leftAlone": "Laissés de côté, ici et là-bas : {folders}. --exclude dit lesquels.",
+  "files.addLine":
+    "Sur ce serveur, ajoutez cette ligne au fichier ~/.ssh/authorized_keys du compte {user}, entière et d'un seul tenant. Elle laisse le panneau lire ce dossier, et rien d'autre :",
+  "files.nextCompare":
+    "Ensuite : opsifier files compare {target} {server} dit ce qu'une copie apporterait, sans rien changer.",
+  "files.nextCopy":
+    "Ensuite : opsifier files copy {target} {server} --confirm {volume} les récupère. Les fichiers qui ne sont qu'ici restent, sauf avec --delete.",
+  "files.nothingToCopy": "Rien à copier.",
+  "files.notKnown": "on ne sait pas",
+  "files.problems":
+    "Des dossiers sont illisibles. Leur contenu n'est pas compté, ni ce qui est seulement ici :",
+  "files.leftOut": "Liens et fichiers spéciaux là-bas, qui ne sont jamais copiés : {count}.",
+  "files.copying": "{target} : copie de {from} en file, action {action} ({status}).",
+  "files.removed":
+    "{target} ne prend plus de fichiers de {from}. Ceux qui sont déjà copiés restent. Sa ligne peut aussi être retirée du compte {user} de {host}.",
+  "files.change.new": "nouveau",
+  "files.change.changed": "modifié",
+  "files.change.extra": "ici seul",
+  "files.state.no-volume": "volume absent",
+  "files.state.unconfirmed": "identité à confirmer",
+  "files.state.never": "jamais comparé",
+  "files.state.copy-failed": "copie échouée",
+  "files.state.copy-partial": "copié en partie",
+  "files.state.copy-cancelled": "copie arrêtée",
+  "files.state.copy-unfinished": "copie non terminée",
+  "files.state.copied": "copié",
+  "files.state.unread": "lu en partie",
+  "files.state.same": "rien à copier",
+  "files.state.differs": "{new} nouveaux, {changed} modifiés, {size} à copier",
+  "usage.filesPlace":
+    'Pas un dossier d\'un autre serveur : "{value}". Écrivez-le {form}, avec un chemin complet.',
+  "usage.filesSource":
+    "Plusieurs dossiers correspondent : donnez l'identifiant de l'un d'eux. Il y a {names}.",
+  "usage.deleteLimitAlone": "--delete-limit va avec --delete.",
+  "confirm.copyFiles":
+    "Ceci copie ce qui est nouveau ou modifié dans {from} vers {place} de {target}, et remplace les fichiers du même nom.",
+  "confirm.copyFilesBackup":
+    "Une copie de sécurité du volume est prise avant, si un fichier doit être remplacé ou supprimé.",
+  "confirm.copyFilesNoBackup": "Aucune copie de sécurité du volume n'est prise.",
+  "confirm.copyFilesDelete":
+    "Les fichiers qui ne sont qu'ici sont ensuite supprimés, et tout s'arrête avant de rien changer s'ils font plus de {limit} % de ceux d'ici.",
+  "confirm.copyFilesKeep": "Les fichiers qui ne sont qu'ici restent.",
+  "confirm.copyFilesName": "Relancez avec --confirm {name} pour confirmer.",
+  "confirm.removeFiles":
+    "{target} ne prendra plus de fichiers de {from}, et le panneau oubliera sa clé. Les fichiers déjà copiés restent. Relancez avec --yes pour confirmer.",
 };

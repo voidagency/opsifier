@@ -129,6 +129,8 @@ export interface RouterMiddlewareOptions {
   domainSpecific?: readonly string[];
   /** False for a route that lets requests through without the service's own basic auth. */
   withAuth?: boolean;
+  /** Sends the domain's visitors on to another hostname, before anything else is asked of them. */
+  sendOn?: string;
 }
 
 /** The middlewares one router of one domain gets, in order. */
@@ -141,6 +143,7 @@ export function routerMiddlewares(
   const inMaintenance = middlewares.maintenance !== null;
   return [
     ...(entry === "http" && domain.https ? [REDIRECT_HTTPS_MIDDLEWARE] : []),
+    ...(options.sendOn === undefined ? [] : [options.sendOn]),
     BAD_GATEWAY_MIDDLEWARE,
     ...(options.stopped === true && !inMaintenance ? [STOPPED_MIDDLEWARE] : []),
     ...(domain.middlewares ?? []),

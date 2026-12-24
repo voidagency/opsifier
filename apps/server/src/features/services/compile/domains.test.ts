@@ -27,6 +27,65 @@ const compile = (
     middlewares: options.middlewares ?? compileMiddlewares({ qualifiedName: "shop_web" }),
   });
 
+describe("a domain that sends its visitors on to another hostname", () => {
+  const old = { host: "old.example.test", https: true, redirectTo: "new.example.test" };
+  const follow = (compiled: CompiledDomains, url: string): string => {
+    const { redirectRegex: rule } = compiled.middlewares["opsifier-send-on-shop_web-0"] as {
+      redirectRegex: { regex: string; replacement: string; permanent: boolean };
+    };
+    expect(rule.permanent).toBe(false);
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: how Go names a group of the pattern
+    return url.replace(new RegExp(rule.regex), rule.replacement.replace("${1}", "$1"));
+  };
+
+  it("keeps the path and the query", () => {
+    const compiled = compile([plain(old)]);
+
+    expect(follow(compiled, "https://old.example.test/")).toBe("https://new.example.test/");
+    expect(follow(compiled, "https://old.example.test:443/a/b?c=https://x/&d=$1")).toBe(
+      "https://new.example.test/a/b?c=https://x/&d=$1",
+    );
+    // What looks like another host in the path stays a path.
+    expect(follow(compiled, "https://old.example.test//evil.test/")).toBe(
+      "https://new.example.test//evil.test/",
+    );
+  });
+
+  it("does so first, before any password, and only then what its route does anyway", () => {
+    const middlewares = compileMiddlewares({
+      qualifiedName: "shop_web",
+      basicAuth: [{ id: "u1", username: "alice", passwordHash: `$2y$10$${"a".repeat(53)}` }],
+    });
+    const { routers } = compile([plain(old), plain({ host: "new.example.test", https: true })], {
+      middlewares,
+    });
+
+    const rest = [BAD_GATEWAY_MIDDLEWARE, middlewares.auth];
+    expect(routers["http-shop_web-0"]?.middlewares).toEqual([
+      REDIRECT_HTTPS_MIDDLEWARE,
+      "opsifier-send-on-shop_web-0",
+      ...rest,
+    ]);
+    expect(routers["https-shop_web-0"]?.middlewares).toEqual(["opsifier-send-on-shop_web-0", ...rest]);
+    expect(routers["https-shop_web-0"]?.tls).toBeDefined();
+    expect(routers["https-shop_web-1"]?.middlewares).toEqual(rest);
+  });
+
+  it("goes over HTTP only to a hostname of the service that has no HTTPS", () => {
+    const bare = compile([plain(old), plain({ host: "new.example.test", https: false })]);
+    expect(follow(bare, "https://old.example.test/a")).toBe("http://new.example.test/a");
+    // The wildcard of that name is another address.
+    const wildcard = compile([plain(old), plain({ host: "new.example.test", https: false, wildcard: true })]);
+    expect(follow(wildcard, "https://old.example.test/a")).toBe("https://new.example.test/a");
+  });
+
+  it("is refused a hostname that could be anything else in the file", () => {
+    expect(() => compile([plain({ ...old, redirectTo: "new.example.test/$1" })])).toThrow(
+      InvalidProxyInputError,
+    );
+  });
+});
+
 describe("WRK-19 domains", () => {
   it("gains only the http router when HTTPS is off", () => {
     const compiled = compile([plain({ host: "first.example.test", https: true }), plain()]);

@@ -8,6 +8,7 @@ import { GATE_COOKIE } from "../../services/compile/protection";
 import type { ServiceRecord } from "../../services/repo";
 import type { ServiceTarget } from "../../services/service";
 import { BASIC_AUTH_PASSWORD_CONTEXT } from "../../services/spec";
+import { mainDomain } from "../domains/repo";
 import { externalUrl, listDomainRows } from "../domains/service";
 
 /** Where a service's site is, as its visitors know it. */
@@ -25,7 +26,7 @@ const namedDomains = (deps: Pick<AppDeps, "db">, target: ServiceTarget) =>
 /** Null for a service nobody can visit. */
 export function siteOf(deps: Pick<AppDeps, "db">, target: ServiceTarget): Site | null {
   const rows = namedDomains(deps, target);
-  const main = rows.find((row) => row.isPrimary) ?? rows[0];
+  const main = mainDomain(rows);
   if (main === undefined) {
     return null;
   }
@@ -34,8 +35,7 @@ export function siteOf(deps: Pick<AppDeps, "db">, target: ServiceTarget): Site |
 
 /** The port the service's program listens on, as its main domain sends visitors there. */
 export function portOf(deps: Pick<AppDeps, "db">, target: ServiceTarget): number | null {
-  const rows = listDomainRows(deps.db, target);
-  return (rows.find((row) => row.isPrimary) ?? rows[0])?.port ?? null;
+  return mainDomain(listDomainRows(deps.db, target))?.port ?? null;
 }
 
 export interface SiteRoute {

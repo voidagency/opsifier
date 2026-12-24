@@ -60,6 +60,15 @@ export function tlsStateFor(
   return states.includes("expired") ? "expired" : "unreadable";
 }
 
+/** Those of these hosts this server's proxy has no working certificate for. */
+export async function withoutCertificate(deps: AppDeps, hosts: readonly string[]): Promise<string[]> {
+  const certificates = await certificatesInForce(deps);
+  return hosts.filter((host) => {
+    const state = tlsStateFor({ https: true, host, wildcard: false }, certificates);
+    return state !== "issued" && state !== "expiring";
+  });
+}
+
 function toCustomOverview(row: CustomRow, certificates: readonly Certificate[]): OverviewDomain {
   return {
     destination: "custom",

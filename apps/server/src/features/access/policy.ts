@@ -135,6 +135,10 @@ function projectRequirement(method: string, project: string, rest: readonly stri
   if (rest[2] === "box" && rest[3] === "repository") {
     return boxRepositoryRequirement(method, project, rest[4]);
   }
+  if (rest[2] === "file-sources" && !safe && rest[4] === undefined) {
+    // Which other server a service takes its files from. Whoever works on it then compares and copies.
+    return { kind: "project", project, level: "maintainer", session: false };
+  }
   return {
     kind: "project",
     project,
@@ -282,6 +286,10 @@ export function requirementFor(method: string, path: string): Requirement {
       return (second === "info" || second === "storage" || second === "about") && isSafeMethod(method)
         ? OPEN
         : SERVER_ADMIN;
+    case "dns":
+      // The accounts hold credentials for a server of somebody else's. What is done with them is an
+      // administrator's, and what a key may ask for is narrower: its route says so.
+      return second === "accounts" ? SERVER_ADMIN : ADMIN;
     case "domains":
       return second === undefined && isSafeMethod(method) ? OPEN : SERVER_ADMIN;
     case "studio":

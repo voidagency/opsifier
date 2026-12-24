@@ -20,6 +20,41 @@ const rule = (regex: string, replacement: string, overrides: Partial<RedirectRul
 const loopOf = (saved: RedirectRule, others: RedirectRule[] = [], domains = [domain()]) =>
   findRedirectLoop({ rule: saved }, [...others, saved], domains);
 
+describe("addresses that send their visitors on", () => {
+  const sending = (host: string, redirectTo: string, more: Partial<LoopDomain> = {}) =>
+    domain({ host, redirectTo, https: true, ...more });
+  const loopAt = (host: string, domains: LoopDomain[], rules: RedirectRule[] = []) =>
+    findRedirectLoop({ host }, rules, domains);
+
+  it("finds two that send to each other, and not one that sends to a page", () => {
+    const old = sending("old.example.test", "app.example.test");
+    const back = sending("app.example.test", "old.example.test");
+
+    expect(loopAt("app.example.test", [old, back])).toBe("https://app.example.test/");
+    expect(loopAt("old.example.test", [old, domain({ https: true })])).toBeNull();
+    // Where it leads is not this service's: nothing says that it comes back.
+    expect(loopAt("old.example.test", [old])).toBeNull();
+  });
+
+  it("finds one that a rule sends back", () => {
+    const old = sending("old.example.test", "app.example.test");
+    const back = rule("^https://app\\.example\\.test/(.*)$", "https://old.example.test/${1}");
+
+    expect(loopAt("old.example.test", [old, domain({ https: true })], [back])).not.toBeNull();
+    expect(loopOf(back, [], [old, domain({ https: true })])).not.toBeNull();
+  });
+
+  it("lets every name under one be sent to one of them", () => {
+    const all = sending("example.test", "www.example.test", { wildcard: true });
+
+    expect(loopAt("x.example.test", [all])).toBeNull();
+    expect(loopAt("x.example.test", [all, domain({ host: "www.example.test", https: true })])).toBeNull();
+    // An exact name comes before the wildcard, wherever it is in the list.
+    const away = sending("www.example.test", "a.example.test");
+    expect(loopAt("x.example.test", [all, away])).not.toBeNull();
+  });
+});
+
 describe("the search for a redirect loop", () => {
   it("finds two rules pointing at each other", () => {
     const toTwo = rule("^(https?://[^/]+)/one$", "${1}/two");

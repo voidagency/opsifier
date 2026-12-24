@@ -500,6 +500,19 @@ describe("checking a volume against the user its image runs as", () => {
     expect(deployed.log).toMatch(/runs as the user www-data, whose number only the image knows/);
   });
 
+  // A Mac's own disk only takes names that are text.
+  it.runIf(process.platform === "linux")("deploys over names that are no text", async () => {
+    const name = Buffer.concat([Buffer.from(`${volume()}/`), Buffer.from("r\xe9sum\xe9.pdf", "latin1")]);
+    writeFileSync(name, "old");
+    chmodSync(name, 0o644);
+    context.docker.imageUsers.set(IMAGE, someoneElse());
+
+    const deployed = await deploy();
+
+    expect(deployed.status, deployed.log).toBe("succeeded");
+    expect(deployed.log).toMatch(/can't write 1 of the/);
+  });
+
   it("stops looking after a bounded number of files", async () => {
     for (let index = 0; index < 1100; index += 1) {
       keepFile(0o644, `file-${index}.txt`);

@@ -216,6 +216,50 @@ describe("protecting a service's routes", () => {
   });
 });
 
+describe("a name that sends its visitors on to another", () => {
+  const remember = { address: "http://opsifier:3000/gate", tokensFor: () => ["0".repeat(64)] };
+  const moved = () =>
+    compileDomains({
+      qualifiedName: "shop_web",
+      domains: [{ host: HOST, path: "/", port: 80, https: true, redirectTo: "new.example.test" }],
+      stopped: false,
+      middlewares: compileMiddlewares({ qualifiedName: "shop_web" }),
+    });
+
+  it("does so before the server's password, which stays behind it", () => {
+    const { routers, services, middlewares } = moved();
+    const config = { http: { routers, services, middlewares } };
+    const plan: ProtectionPlan = { ...on, remember };
+    const made = protect(config, plan).http.routers;
+
+    expect(made["https-shop_web-0"]?.middlewares).toEqual([
+      NOINDEX_MIDDLEWARE,
+      "opsifier-send-on-shop_web-0",
+      GATE_MIDDLEWARE,
+      "opsifier-error-bad-gateway",
+    ]);
+    // Nobody signs in there: no way past the gate is made for a browser it remembers, nor for a pass.
+    expect(Object.keys(made).sort()).toEqual([
+      "http-shop_web-0",
+      "https-shop_web-0",
+      `${ROBOTS_ROUTER_PREFIX}http-shop_web-0`,
+      `${ROBOTS_ROUTER_PREFIX}https-shop_web-0`,
+    ]);
+
+    const base = protectBaseConfig(parse(renderBaseConfig({ panelHost: "panel.example.test" })), plan);
+    const { domains } = auditRoutingFiles(
+      [
+        { file: BASE_FILE, config: base },
+        { file: "shop__web.yaml", config: protectServiceConfig(config, plan) },
+      ],
+      true,
+    );
+    expect(domains).toEqual([
+      { host: HOST, path: "/", wildcard: false, file: "shop__web.yaml", protected: true },
+    ]);
+  });
+});
+
 describe("the gate remembering a browser", () => {
   const TOKENS = ["a".repeat(64), "b".repeat(64), "c".repeat(64)];
   const asked: string[] = [];

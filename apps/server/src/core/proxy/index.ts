@@ -61,6 +61,8 @@ export const NO_METHOD_OVERRIDE_MIDDLEWARE = "opsifier-no-method-override";
 
 export const PANEL_SERVICE = "opsifier-panel";
 export const REDIRECT_HTTPS_MIDDLEWARE = "opsifier-redirect-https";
+/** What sends the visitors of one domain on to another hostname, and the domain it does so for. */
+export const SEND_ON_PREFIX = "opsifier-send-on-";
 export const BAD_GATEWAY_MIDDLEWARE = "opsifier-error-bad-gateway";
 export const STOPPED_MIDDLEWARE = "opsifier-error-stopped";
 const NOT_FOUND_MIDDLEWARE = "opsifier-error-not-found";
@@ -70,6 +72,15 @@ export const BACKEND_TLS_TRANSPORT = "opsifier-backend-tls";
 export type ProxyPageName = "bad-gateway" | "not-found" | "stopped";
 
 export const proxyPagePath = (name: ProxyPageName): string => `${PROXY_PAGES_PREFIX}/${name}`;
+
+/**
+ * Whether the first thing a route does is to send whoever asks somewhere else: to HTTPS, or on to
+ * another hostname. It has nothing of the site to show, so it does so before asking for a password.
+ */
+export function sendsElsewhere(middlewares: readonly string[] | undefined): boolean {
+  const first = middlewares?.[0];
+  return first === REDIRECT_HTTPS_MIDDLEWARE || first?.startsWith(SEND_ON_PREFIX) === true;
+}
 
 /** The page shown for one service while it is in maintenance. */
 export const maintenancePagePath = (project: string, service: string): string =>

@@ -1,18 +1,9 @@
+import { isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";
 import { constants, existsSync, type Stats } from "node:fs";
-import {
-  chmod,
-  chown,
-  type FileHandle,
-  lstat,
-  mkdir,
-  open,
-  opendir,
-  readdir,
-  utimes,
-} from "node:fs/promises";
-import { dirname, join, posix } from "node:path";
+import { chmod, chown, type FileHandle, lstat, mkdir, open, utimes } from "node:fs/promises";
 import { Readable, Transform, Writable } from "node:stream";
+import { childOf, ifStillThere, namesIn, shownPath } from "../../core/paths";
 
 /**
  * Our own tar. A backup of a volume is a tar archive this module writes and reads, so that every rule
@@ -22,6 +13,9 @@ import { Readable, Transform, Writable } from "node:stream";
  * Only regular files and directories are stored. A hard link is stored as a plain copy of the file.
  * Sockets are skipped, because they mean nothing at rest. A symbolic link or a device is refused
  * outright, on the way in and on the way out, so a backup is either complete or it does not exist.
+ *
+ * A name is bytes from one end to the other, since that is all it is on the disk. One that is no text, or
+ * has a line break in it, is as good as any other.
  */
 
 const BLOCK = 512;
@@ -29,7 +23,13 @@ const MAX_OCTAL_FILE_SIZE = 8 ** 11 - 1;
 const MAX_OCTAL_ID = 8 ** 7 - 1;
 const ZERO_BLOCK = Buffer.alloc(BLOCK);
 /** Only what the writer below produces is accepted back. */
-const ALLOWED_PAX_KEYS = new Set(["path", "size", "uid", "gid", "mtime"]);
+const ALLOWED_PAX_KEYS = new Set(["path", "size", "uid", "gid", "mtime", "hdrcharset"]);
+/** The standard's way of saying that a name is bytes and no text, which every value is otherwise. */
+const BYTES = "BINARY";
+const SPACE = 0x20;
+const SLASH = 0x2f;
+const EQUALS = 0x3d;
+const LINE_END = 0x0a;
 const READ_CHUNK_BYTES = 256 * 1024;
 
 export class ArchiveRefused extends Error {
@@ -49,7 +49,7 @@ class EntryRefused extends ArchiveRefused {
 }
 
 interface TarEntry {
-  path: string;
+  path: Buffer;
   type: "file" | "directory";
   size: number;
   mode: number;
@@ -104,16 +104,17 @@ function buildHeader(entry: {
   return header;
 }
 
-const ascii = (value: string): boolean => /^[\x20-\x7e]*$/.test(value);
+const isAscii = (value: Buffer): boolean => value.every((byte) => byte >= 0x20 && byte <= 0x7e);
 
-function paxRecord(key: string, value: string): string {
-  const body = ` ${key}=${value}\n`;
+function paxRecord(key: string, value: string | Buffer): Buffer {
+  const text = typeof value === "string" ? Buffer.from(value) : value;
+  const body = Buffer.concat([Buffer.from(` ${key}=`), text, Buffer.from([LINE_END])]);
   // The length prefix counts its own digits, so it may need a second pass to settle.
-  let length = Buffer.byteLength(body, "utf8") + 1;
+  let length = body.length + 1;
   for (;;) {
-    const candidate = Buffer.byteLength(body, "utf8") + String(length).length;
+    const candidate = body.length + String(length).length;
     if (candidate === length) {
-      return `${length}${body}`;
+      return Buffer.concat([Buffer.from(String(length)), body]);
     }
     length = candidate;
   }
@@ -124,9 +125,12 @@ function padded(buffer: Buffer): Buffer[] {
   return remainder === 0 ? [buffer] : [buffer, Buffer.alloc(BLOCK - remainder)];
 }
 
-function headersFor(entry: TarEntry, name: string, counter: { value: number }): Buffer[] {
-  const records: string[] = [];
-  if (Buffer.byteLength(name, "utf8") > 100 || !ascii(name)) {
+function headersFor(entry: TarEntry, name: Buffer, counter: { value: number }): Buffer[] {
+  const records: Buffer[] = [];
+  if (name.length > 100 || !isAscii(name)) {
+    if (!isUtf8(name)) {
+      records.push(paxRecord("hdrcharset", BYTES));
+    }
     records.push(paxRecord("path", name));
   }
   if (entry.size > MAX_OCTAL_FILE_SIZE) {
@@ -142,7 +146,7 @@ function headersFor(entry: TarEntry, name: string, counter: { value: number }): 
   const blocks: Buffer[] = [];
   if (records.length > 0) {
     counter.value += 1;
-    const body = Buffer.from(records.join(""), "utf8");
+    const body = Buffer.concat(records);
     blocks.push(
       buildHeader({
         name: `./PaxHeaders/${counter.value}`,
@@ -161,7 +165,7 @@ function headersFor(entry: TarEntry, name: string, counter: { value: number }): 
   // Pax readers ignore these fields whenever the extended header overrides them.
   blocks.push(
     buildHeader({
-      name: ascii(name) ? name.slice(0, 100) : "./non-ascii-name",
+      name: isAscii(name) ? name.toString("latin1", 0, 100) : "./non-ascii-name",
       mode: entry.mode,
       uid: entry.uid,
       gid: entry.gid,
@@ -179,7 +183,7 @@ function statMode(stats: Stats): number {
 }
 
 export interface ArchiveProgress {
-  /** A socket was left out: it can only exist while its server is running. */
+  /** Left out: a socket, which only exists while its server runs, or what went away before it was read. */
   onSkip?: (path: string, reason: string) => void;
   /** A file changed size while it was being read, so the copy of it is not a snapshot. */
   onChanged?: (path: string) => void;
@@ -187,24 +191,26 @@ export interface ArchiveProgress {
 
 /** One entry of a volume, and how to open it as it was found. */
 interface WalkedEntry {
-  relative: string;
+  relative: Buffer;
   stats: Stats;
   /** Opens the file found, and nothing else. Null for a folder. */
   open: (() => Promise<FileHandle>) | null;
 }
 
+const GONE = "gone before it was read";
+
 /** What one name in a folder is, or why it can't be part of a backup. Null when it is left out. */
-function sortOut(child: string, stats: Stats, progress: ArchiveProgress): "directory" | "file" | null {
+function sortOut(child: Buffer, stats: Stats, progress: ArchiveProgress): "directory" | "file" | null {
   if (stats.isSocket()) {
-    progress.onSkip?.(child, "socket");
+    progress.onSkip?.(shownPath(child), "socket");
     return null;
   }
   if (stats.isFIFO() || stats.isBlockDevice() || stats.isCharacterDevice()) {
-    throw new EntryRefused(child, "is a device or a named pipe, which can't be part of a backup.");
+    throw new EntryRefused(shownPath(child), "is a device or a named pipe, which can't be part of a backup.");
   }
   if (stats.isSymbolicLink()) {
     throw new EntryRefused(
-      child,
+      shownPath(child),
       "is a symbolic link, which can't be part of a backup. Replace it with what it points to.",
     );
   }
@@ -213,11 +219,16 @@ function sortOut(child: string, stats: Stats, progress: ArchiveProgress): "direc
 
 const sameEntry = (a: Stats, b: Stats): boolean => a.dev === b.dev && a.ino === b.ino;
 
-const changedUnderneath = (child: string) =>
-  new ArchiveRefused(`${child || "The volume"} was replaced while the backup read it. Run the backup again.`);
+const changedUnderneath = (child: Buffer) =>
+  new ArchiveRefused(
+    `${child.length === 0 ? "The volume" : shownPath(child)} was replaced while the backup read it. Run the backup again.`,
+  );
+
+const below = (relative: Buffer, name: string): Buffer =>
+  relative.length === 0 ? Buffer.from(name, "latin1") : childOf(relative, name);
 
 /** Opens a file without following a link, and only if it is still the file that was listed. */
-async function openListed(path: string, stats: Stats, child: string): Promise<FileHandle> {
+async function openListed(path: Buffer, stats: Stats, child: Buffer): Promise<FileHandle> {
   const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   if (!sameEntry(await handle.stat(), stats)) {
     await handle.close();
@@ -240,20 +251,30 @@ const canPinFolders = existsSync(OPEN_FOLDERS);
  */
 async function* walkPinned(
   folder: FileHandle,
-  relative: string,
+  relative: Buffer,
   progress: ArchiveProgress,
   signal?: AbortSignal,
 ): AsyncGenerator<WalkedEntry> {
   const here = `${OPEN_FOLDERS}/${folder.fd}`;
-  const names = (await readdir(here)).sort();
-  for (const name of names) {
+  // One taken away since it was opened has nothing in it any more.
+  for (const name of ((await ifStillThere(namesIn(here))) ?? []).sort()) {
     signal?.throwIfAborted();
-    const child = relative === "" ? name : `${relative}/${name}`;
-    const path = `${here}/${name}`;
-    const stats = await lstat(path);
+    const child = below(relative, name);
+    const path = childOf(here, name);
+    const stats = await ifStillThere(lstat(path));
+    if (stats === null) {
+      progress.onSkip?.(shownPath(child), GONE);
+      continue;
+    }
     const kind = sortOut(child, stats, progress);
     if (kind === "directory") {
-      const inner = await open(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+      const inner = await ifStillThere(
+        open(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW),
+      );
+      if (inner === null) {
+        progress.onSkip?.(shownPath(child), GONE);
+        continue;
+      }
       try {
         if (!sameEntry(await inner.stat(), stats)) {
           throw changedUnderneath(child);
@@ -274,13 +295,12 @@ async function* walkPinned(
  * that each folder on the way is still the one that was listed, and refuses to go on if not.
  */
 async function* walkChecked(
-  root: string,
-  relative: string,
+  directory: Buffer,
+  relative: Buffer,
   expected: Stats,
   progress: ArchiveProgress,
   signal?: AbortSignal,
 ): AsyncGenerator<WalkedEntry> {
-  const directory = relative === "" ? root : join(root, relative);
   const stillHere = async () => {
     const now = await lstat(directory).catch(() => null);
     if (now === null || !now.isDirectory() || !sameEntry(now, expected)) {
@@ -288,21 +308,20 @@ async function* walkChecked(
     }
   };
   await stillHere();
-  const names: string[] = [];
-  for await (const entry of await opendir(directory)) {
-    names.push(entry.name);
-  }
-  names.sort();
-  for (const name of names) {
+  for (const name of (await namesIn(directory)).sort()) {
     signal?.throwIfAborted();
-    const child = relative === "" ? name : `${relative}/${name}`;
-    const path = join(directory, name);
+    const child = below(relative, name);
+    const path = childOf(directory, name);
     await stillHere();
-    const stats = await lstat(path);
+    const stats = await ifStillThere(lstat(path));
+    if (stats === null) {
+      progress.onSkip?.(shownPath(child), GONE);
+      continue;
+    }
     const kind = sortOut(child, stats, progress);
     if (kind === "directory") {
       yield { relative: child, stats, open: null };
-      yield* walkChecked(root, child, stats, progress, signal);
+      yield* walkChecked(path, child, stats, progress, signal);
     } else if (kind === "file") {
       yield {
         relative: child,
@@ -323,12 +342,12 @@ async function* walk(
   signal?: AbortSignal,
 ): AsyncGenerator<WalkedEntry> {
   if (!canPinFolders) {
-    yield* walkChecked(root, "", await lstat(root), progress, signal);
+    yield* walkChecked(Buffer.from(root), Buffer.alloc(0), await lstat(root), progress, signal);
     return;
   }
   const folder = await open(root, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
   try {
-    yield* walkPinned(folder, "", progress, signal);
+    yield* walkPinned(folder, Buffer.alloc(0), progress, signal);
   } finally {
     await folder.close();
   }
@@ -356,29 +375,24 @@ export async function findRefusedEntry(
 
 /** Reads one file, tolerating a live application shrinking it underneath the backup. */
 async function* fileChunks(
-  opened: Promise<FileHandle>,
+  handle: FileHandle,
   size: number,
-  relative: string,
+  relative: Buffer,
   progress: ArchiveProgress,
 ): AsyncGenerator<Buffer> {
-  const handle = await opened;
-  try {
-    let remaining = size;
-    while (remaining > 0) {
-      const buffer = Buffer.allocUnsafe(Math.min(READ_CHUNK_BYTES, remaining));
-      const { bytesRead } = await handle.read(buffer, 0, buffer.length, size - remaining);
-      if (bytesRead === 0) {
-        break;
-      }
-      yield buffer.subarray(0, bytesRead);
-      remaining -= bytesRead;
+  let remaining = size;
+  while (remaining > 0) {
+    const buffer = Buffer.allocUnsafe(Math.min(READ_CHUNK_BYTES, remaining));
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, size - remaining);
+    if (bytesRead === 0) {
+      break;
     }
-    if (remaining > 0) {
-      progress.onChanged?.(relative);
-      yield Buffer.alloc(remaining);
-    }
-  } finally {
-    await handle.close();
+    yield buffer.subarray(0, bytesRead);
+    remaining -= bytesRead;
+  }
+  if (remaining > 0) {
+    progress.onChanged?.(shownPath(relative));
+    yield Buffer.alloc(remaining);
   }
 }
 
@@ -398,15 +412,20 @@ export async function* archiveBlocks(
       mtime: stats.mtimeMs / 1000,
     };
     if (openFile === null) {
-      yield* headersFor({ ...base, type: "directory", size: 0 }, `${relative}/`, counter);
-    } else {
-      // Opened before its header goes out, so a file that changed is refused before it is half written.
-      const opened = openFile();
-      opened.catch(() => undefined);
-      await opened;
+      const name = Buffer.concat([relative, Buffer.from([SLASH])]);
+      yield* headersFor({ ...base, type: "directory", size: 0 }, name, counter);
+      continue;
+    }
+    // Opened before its header goes out, so a file that changed is refused before it is half written.
+    const handle = await ifStillThere(openFile());
+    if (handle === null) {
+      progress.onSkip?.(shownPath(relative), GONE);
+      continue;
+    }
+    try {
       yield* headersFor({ ...base, type: "file", size: stats.size }, relative, counter);
       let written = 0;
-      for await (const chunk of fileChunks(opened, stats.size, relative, progress)) {
+      for await (const chunk of fileChunks(handle, stats.size, relative, progress)) {
         written += chunk.length;
         yield chunk;
       }
@@ -414,6 +433,8 @@ export async function* archiveBlocks(
       if (remainder !== 0) {
         yield Buffer.alloc(BLOCK - remainder);
       }
+    } finally {
+      await handle.close();
     }
   }
   yield ZERO_BLOCK;
@@ -451,26 +472,27 @@ function parseOctal(field: Buffer, what: string): number {
   return text === "" ? 0 : Number.parseInt(text, 8);
 }
 
-function fieldText(field: Buffer): string {
+function fieldBytes(field: Buffer): Buffer {
   const nul = field.indexOf(0);
-  return field.subarray(0, nul === -1 ? field.length : nul).toString("utf8");
+  return field.subarray(0, nul === -1 ? field.length : nul);
 }
 
-const hasControlCharacter = (value: string): boolean => {
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    if (code < 0x20 || code === 0x7f) {
-      return true;
-    }
+/** A copy: what is read is a piece of the archive, which would stay in memory for as long as its names do. */
+function withoutLastSlashes(path: Buffer): Buffer {
+  let end = path.length;
+  while (end > 0 && path[end - 1] === SLASH) {
+    end -= 1;
   }
-  return false;
-};
+  return Buffer.from(path.subarray(0, end));
+}
 
-function assertSafePath(path: string): void {
-  if (path === "" || posix.isAbsolute(path) || hasControlCharacter(path)) {
+const folderOf = (path: Buffer): Buffer => path.subarray(0, Math.max(0, path.lastIndexOf(SLASH)));
+
+function assertSafePath(path: Buffer): void {
+  if (path.length === 0 || path[0] === SLASH || path.includes(0)) {
     throw new ArchiveRefused("The archive contains an entry with an unusable path.");
   }
-  for (const segment of path.split("/")) {
+  for (const segment of path.toString("latin1").split("/")) {
     if (segment === "" || segment === "." || segment === "..") {
       throw new ArchiveRefused("The archive contains an entry that would leave its folder.");
     }
@@ -478,7 +500,7 @@ function assertSafePath(path: string): void {
 }
 
 interface PaxOverrides {
-  path?: string;
+  path?: Buffer;
   size?: number;
   uid?: number;
   gid?: number;
@@ -487,34 +509,30 @@ interface PaxOverrides {
 
 function parsePaxRecords(body: Buffer): PaxOverrides {
   const overrides: PaxOverrides = {};
-  const text = body.toString("utf8");
   let offset = 0;
-  while (offset < text.length) {
-    const space = text.indexOf(" ", offset);
-    if (space === -1) {
+  while (offset < body.length) {
+    // `length key=value` and a line end, where the length counts all of it, itself included.
+    const space = body.indexOf(SPACE, offset);
+    const length = space === -1 ? 0 : Number(body.toString("latin1", offset, space));
+    const end = offset + length - 1;
+    if (!Number.isInteger(length) || length <= 0 || body[end] !== LINE_END) {
       throw new ArchiveRefused("The archive has a malformed extended header.");
     }
-    const length = Number(text.slice(offset, space));
-    if (!Number.isInteger(length) || length <= 0) {
-      throw new ArchiveRefused("The archive has a malformed extended header.");
-    }
-    const record = body.subarray(Buffer.byteLength(text.slice(0, offset), "utf8"));
-    const recordText = record.subarray(0, length).toString("utf8");
-    offset += recordText.length;
-    if (!recordText.endsWith("\n")) {
-      throw new ArchiveRefused("The archive has a malformed extended header.");
-    }
-    const firstSpace = recordText.indexOf(" ");
-    const equals = recordText.indexOf("=", firstSpace);
-    const key = recordText.slice(firstSpace + 1, equals);
-    const value = recordText.slice(equals + 1, -1);
+    const equals = body.subarray(0, end).indexOf(EQUALS, space);
+    const key = body.toString("latin1", space + 1, equals === -1 ? end : equals);
+    const value = body.subarray(equals + 1, end);
+    offset = end + 1;
     if (equals === -1 || !ALLOWED_PAX_KEYS.has(key)) {
       throw new ArchiveRefused(`The archive uses an unsupported extension: ${key}.`);
     }
     if (key === "path") {
       overrides.path = value;
+    } else if (key === "hdrcharset") {
+      if (value.toString("latin1") !== BYTES) {
+        throw new ArchiveRefused("The archive has names in a form the panel can't read.");
+      }
     } else {
-      const number = Number(value);
+      const number = Number(value.toString("latin1"));
       if (!Number.isFinite(number) || number < 0) {
         throw new ArchiveRefused(`The archive has an invalid ${key}.`);
       }
@@ -698,18 +716,19 @@ export class VolumeExtractor extends Writable {
 
     const pax = this.pendingPax;
     this.pendingPax = null;
-    const rawPath = pax?.path ?? fieldText(header.subarray(0, 100));
-    const path = rawPath.replace(/\/+$/, "");
+    const path = withoutLastSlashes(pax?.path ?? fieldBytes(header.subarray(0, 100)));
     const size = pax?.size ?? parseOctal(header.subarray(124, 136), "size");
     if (!Number.isInteger(size) || size < 0) {
       throw new ArchiveRefused("The archive has an invalid size.");
     }
 
     assertSafePath(path);
-    if (this.seen.has(path)) {
+    // A character for each byte.
+    const name = path.toString("latin1");
+    if (this.seen.has(name)) {
       throw new ArchiveRefused("The archive names the same path twice.");
     }
-    this.seen.add(path);
+    this.seen.add(name);
 
     this.entryCount += 1;
     const entry: TarEntry = {
@@ -726,7 +745,7 @@ export class VolumeExtractor extends Writable {
       if (size !== 0) {
         throw new ArchiveRefused("The archive has an invalid size.");
       }
-      await mkdir(join(this.options.root, path), { recursive: true, mode: 0o700 });
+      await mkdir(this.placeOf(path), { recursive: true, mode: 0o700 });
       this.directories.push(entry);
       return;
     }
@@ -735,9 +754,9 @@ export class VolumeExtractor extends Writable {
     if (this.options.maxBytes !== null && this.totalBytes > this.options.maxBytes) {
       throw new ArchiveRefused("The archive holds more data than its manifest says it should.");
     }
-    await mkdir(dirname(join(this.options.root, path)), { recursive: true, mode: 0o700 });
+    await mkdir(this.placeOf(folderOf(path)), { recursive: true, mode: 0o700 });
     const handle = await open(
-      join(this.options.root, path),
+      this.placeOf(path),
       constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
       0o600,
     );
@@ -753,9 +772,13 @@ export class VolumeExtractor extends Writable {
     }
   }
 
+  private placeOf(path: Buffer): Buffer {
+    return childOf(this.options.root, path);
+  }
+
   private async finishFile(file: ActiveFile): Promise<void> {
     await file.handle.close();
-    const target = join(this.options.root, file.entry.path);
+    const target = this.placeOf(file.entry.path);
     await chmod(target, file.entry.mode);
     if (!this.options.ignoreOwners) {
       await chown(target, file.entry.uid, file.entry.gid);
@@ -766,7 +789,7 @@ export class VolumeExtractor extends Writable {
   /** Directories come last, deepest first, so that a read-only one can still receive its files. */
   private async applyDirectories(): Promise<void> {
     for (const entry of [...this.directories].reverse()) {
-      const target = join(this.options.root, entry.path);
+      const target = this.placeOf(entry.path);
       await chmod(target, entry.mode);
       if (!this.options.ignoreOwners) {
         await chown(target, entry.uid, entry.gid);

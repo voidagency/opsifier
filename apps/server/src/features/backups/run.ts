@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { lstat, mkdir, mkdtemp, opendir, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { PassThrough, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -15,6 +15,7 @@ import type {
 import { nanoid } from "nanoid";
 import type { ActionContext } from "../../core/actions";
 import type { AppDeps } from "../../core/context";
+import { childOf, ifStillThere, namesIn } from "../../core/paths";
 import { Redactor } from "../../core/tools";
 import { type ExecPlan, redactSecrets, runInDatabase, SUCCESS_MARKER } from "../databases/exec";
 import { type DatabaseRecord, requireDatabase, unsealSecrets } from "../databases/service";
@@ -640,16 +641,16 @@ export interface VolumeBackupInput {
 /** How many bytes a directory holds. A rough figure, good for a disk check. */
 export async function directoryBytes(root: string, signal: AbortSignal): Promise<number> {
   let total = 0;
-  const pending = [root];
-  while (pending.length > 0) {
+  const pending: Buffer[] = [Buffer.from(root)];
+  for (let directory = pending.pop(); directory !== undefined; directory = pending.pop()) {
     signal.throwIfAborted();
-    const directory = pending.pop() as string;
-    for await (const entry of await opendir(directory)) {
-      const path = join(directory, entry.name);
-      if (entry.isDirectory()) {
+    for (const name of (await ifStillThere(namesIn(directory))) ?? []) {
+      const path = childOf(directory, name);
+      const found = await ifStillThere(lstat(path));
+      if (found?.isDirectory() === true) {
         pending.push(path);
-      } else if (entry.isFile()) {
-        total += (await lstat(path)).size;
+      } else if (found?.isFile() === true) {
+        total += found.size;
       }
     }
   }

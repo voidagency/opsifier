@@ -8,8 +8,8 @@ Opsifier is an open-source, self-hosted control panel that deploys apps and data
 - [Run a server in production](PRODUCTION.md): what to set up first, what is told when something breaks, and what Opsifier doesn't do.
 - [Deploy your first app](FIRST-APP.md): a project, an app from an image or a repository, its domain, a database, and going back to an earlier version.
 - [Run a database](DATABASES.md): Postgres, MySQL, MariaDB, MongoDB and Redis, their credentials, a public port, web admin tools and new versions.
-- [Domains and HTTPS](DOMAINS.md): default addresses, your own domains, certificates, paths, wildcards and destinations outside the panel.
-- [Back up databases and whole servers](BACKUPS.md): destinations, schedules, retention, downloads, restores, and rebuilding a server from its backup.
+- [Domains and HTTPS](DOMAINS.md): default addresses, your own domains, where their DNS leads, certificates, paths, wildcards and destinations outside the panel.
+- [Back up databases and whole servers](BACKUPS.md): destinations, schedules, retention, downloads, restores, rebuilding a server from its backup, and bringing in databases and files made elsewhere.
 - [Manage several servers](NODES.md): adding servers to a panel, a project on two of them, updates, and what it doesn't do yet.
 - [Change a project by talking to an agent](STUDIO.md): the optional Studio, its agent server, its previews and its limits.
 - [Run a public demonstration](DEMO.md): a panel anyone can sign in to, with simulated services, that starts again every night.

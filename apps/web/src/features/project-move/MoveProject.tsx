@@ -1,36 +1,10 @@
 import type { ProjectMoving } from "@opsifier/contract";
-import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, type ButtonProps, FormBanner } from "../../ui";
-import { ActionLogDialog } from "../activity/ActionLogDialog";
-import { actionDetailQuery } from "../activity/api";
+import { type FollowedAction, useFollowedAction } from "../activity/FollowedAction";
 import { useServerName } from "../nodes/servers";
 import { MoveDialog } from "./MoveDialog";
-
-const FOLLOW_MS = 2_000;
-
-export interface MoveLog {
-  follow: (actionId: string) => void;
-  /** For the page to hold. A row of the project can't: it goes to another server along with it. */
-  dialog: ReactNode;
-}
-
-/** What a move is doing, line by line, and how it ended. */
-export function useMoveLog(): MoveLog {
-  const [actionId, setActionId] = useState<string | null>(null);
-  const { data } = useQuery({
-    ...actionDetailQuery(actionId ?? ""),
-    enabled: actionId !== null,
-    refetchInterval: ({ state }) => (state.data?.finishedAt == null ? FOLLOW_MS : false),
-  });
-  return {
-    follow: setActionId,
-    dialog: (
-      <ActionLogDialog action={actionId === null ? null : (data ?? null)} onClose={() => setActionId(null)} />
-    ),
-  };
-}
 
 /** Moves what a project has on a server to another one. Once it is on its way, shows where it is at. */
 export function MoveProject({
@@ -43,7 +17,7 @@ export function MoveProject({
   project: string;
   from: string;
   moving: ProjectMoving | null;
-  log: MoveLog;
+  log: FollowedAction;
 } & Pick<ButtonProps, "size" | "variant">) {
   const { t } = useTranslation("project-move");
   const nameOf = useServerName();
@@ -86,7 +60,7 @@ export function MoveProject({
 export function MovingNotice({ project, moving }: { project: string; moving: ProjectMoving | null }) {
   const { t } = useTranslation("project-move");
   const nameOf = useServerName();
-  const log = useMoveLog();
+  const log = useFollowedAction();
   const actionId = moving?.actionId ?? null;
   const service = moving?.service ?? null;
   return (

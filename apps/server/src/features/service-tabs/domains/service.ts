@@ -32,6 +32,7 @@ export const toCompileDomains = (rows: readonly DomainRow[]): CompileDomain[] =>
     certificateResolver: row.certificateResolver,
     wildcard: row.wildcard,
     middlewares: row.middlewares,
+    redirectTo: row.redirectTo,
     ...composeUpstream(row),
   }));
 
@@ -72,6 +73,7 @@ export function toEntry(row: DomainRow): DomainEntry {
     wildcard: row.wildcard,
     middlewares: row.middlewares,
     composeService: row.composeService,
+    redirectTo: row.redirectTo,
     url: externalUrl(row),
     internalUrl: internalUrl(
       composeUpstream(row).upstreamHost ?? qualifiedName(row.projectName, row.serviceName),

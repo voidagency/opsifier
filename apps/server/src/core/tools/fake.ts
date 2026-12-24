@@ -88,6 +88,11 @@ export class FakeTools implements ToolRunner {
     if (request.command === "ssh-keyscan") {
       return ok([`${request.args.at(-1)} ${FAKE_HOST_KEY}`]);
     }
+    if (request.command === "ssh" && request.stdout !== undefined) {
+      // Another server that has nothing to say: what is asked of it is simulated on this side.
+      request.stdout.end();
+      return ok();
+    }
     return request.command === "git"
       ? ((await this.repositories?.(request)) ?? this.simulateGit(request))
       : this.simulateBuild(request, inside);

@@ -1,4 +1,4 @@
-import type { DomainEntry, DomainTlsState } from "@opsifier/contract";
+import type { DnsName, DomainEntry, DomainTlsState } from "@opsifier/contract";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, Pencil, Plus, Star, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -18,6 +18,10 @@ import {
   toast,
   type VisualState,
 } from "../../../../ui";
+import { useFollowedAction } from "../../../activity/FollowedAction";
+import { recordNameOf, useDnsNames } from "../../../dns/api";
+import { DnsLead } from "../../../dns/DnsLead";
+import { PointDialog } from "../../../dns/PointDialog";
 import { useOpenSite } from "../../../server-purpose/open-site";
 import { DomainProtectionLamp } from "../../../server-purpose/ProtectionIndicator";
 import { domainsQuery, serviceKey, useServiceParams } from "../../api";
@@ -30,7 +34,8 @@ type Pending =
   | { kind: "create" }
   | { kind: "edit"; domain: DomainEntry }
   | { kind: "delete"; domain: DomainEntry }
-  | { kind: "primary"; domain: DomainEntry };
+  | { kind: "primary"; domain: DomainEntry }
+  | { kind: "point"; name: string };
 
 const tlsStates: Record<DomainTlsState, VisualState> = {
   issued: "running",
@@ -66,20 +71,25 @@ function DomainRow({
   domain,
   node,
   tls,
+  dns,
   exempt,
   onEdit,
   onDelete,
   onMakePrimary,
+  onPoint,
 }: {
   domain: DomainEntry;
   /** The node that serves it, or null for the panel's own server. */
   node: string | null;
   tls: DomainTlsState | undefined;
+  /** Where its name leads, when the panel holds its records. */
+  dns: DnsName | undefined;
   /** An exception of the service's basic auth names this domain. */
   exempt: boolean;
   onEdit: () => void;
   onDelete: () => void;
   onMakePrimary: () => void;
+  onPoint: (name: string) => void;
 }) {
   const { t } = useTranslation("service-domains");
   const openSite = useOpenSite(node);
@@ -92,7 +102,7 @@ function DomainRow({
             <Star aria-hidden="true" className="size-4 fill-current text-ink" />
           </span>
         </Tooltip>
-      ) : domain.wildcard ? (
+      ) : domain.wildcard || domain.redirectTo !== null ? (
         <span aria-hidden="true" className="size-7" />
       ) : (
         <Tooltip content={t("makePrimary")}>
@@ -123,10 +133,18 @@ function DomainRow({
           {domain.stripPath && domain.path !== "/" && <Badge>{t("pathStripped")}</Badge>}
           {exempt && <Badge>{t("noBasicAuth")}</Badge>}
         </span>
-        <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
-          <span aria-hidden="true">→</span>
-          <MonoValue value={domain.internalUrl} copy copyLabel={t("copyInternal")} truncate />
-        </span>
+        {domain.redirectTo === null ? (
+          <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
+            <span aria-hidden="true">→</span>
+            <MonoValue value={domain.internalUrl} copy copyLabel={t("copyInternal")} truncate />
+          </span>
+        ) : (
+          <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted">
+            {t("sendsOnTo")}
+            <MonoValue value={domain.redirectTo} truncate />
+          </span>
+        )}
+        <DnsLead name={dns} onPoint={onPoint} />
       </span>
       <span className="col-span-full flex items-center justify-end gap-1 sm:col-span-1">
         {!domain.wildcard && (
@@ -182,6 +200,8 @@ export function DomainsTab({ composeServices }: { composeServices?: readonly str
     [exceptions],
   );
   const [pending, setPending] = useState<Pending | null>(null);
+  const dnsOf = useDnsNames();
+  const log = useFollowedAction();
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: serviceKey(project, service) });
   const close = () => setPending(null);
@@ -230,10 +250,12 @@ export function DomainsTab({ composeServices }: { composeServices?: readonly str
                 domain={domain}
                 node={node}
                 tls={tlsById.get(domain.id)}
+                dns={dnsOf(recordNameOf(domain))}
                 exempt={exempt.has(domain.id)}
                 onEdit={() => setPending({ kind: "edit", domain })}
                 onDelete={() => setPending({ kind: "delete", domain })}
                 onMakePrimary={() => setPending({ kind: "primary", domain })}
+                onPoint={(name) => setPending({ kind: "point", name })}
               />
             ))}
           </ul>
@@ -255,6 +277,7 @@ export function DomainsTab({ composeServices }: { composeServices?: readonly str
           }
         }}
         onSaved={refresh}
+        onPointed={log.follow}
       />
 
       <ConfirmDialog
@@ -293,6 +316,10 @@ export function DomainsTab({ composeServices }: { composeServices?: readonly str
           }
         }}
       />
+      {pending?.kind === "point" && (
+        <PointDialog name={pending.name} onClose={close} onStarted={log.follow} />
+      )}
+      {log.dialog}
     </div>
   );
 }

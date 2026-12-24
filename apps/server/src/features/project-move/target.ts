@@ -21,6 +21,7 @@ import { importExportIntoVolume, removeImportServer } from "../backups/restore";
 import { freeBytes, humanSize, PLAIN_SPACE_RATIO, SPACE_MARGIN_BYTES, volumeDirectory } from "../backups/run";
 import { nextRunFrom } from "../backups/service";
 import { isDatabaseRecord, pickVolumeName } from "../databases/service";
+import { type FileSourceRow, insertFileSource } from "../file-sources/repo";
 import { isGithubConfigured } from "../github/service";
 import { deleteRetainedVolume, saveRetainedVolume } from "../retained-volumes/repo";
 import { removeDockerVolume, removeEmptyParents } from "../retained-volumes/service";
@@ -78,18 +79,19 @@ import {
 } from "./files";
 import { sealSecrets } from "./secrets";
 import { removeRoutes, volumesOf } from "./source";
-import type {
-  About,
-  AboutArrivals,
-  AboutServices,
-  AboutVersion,
-  MovingFile,
-  PackedProject,
-  PackedService,
-  Reception,
-  RunningVersion,
-  SurveyedService,
-  Written,
+import {
+  type About,
+  type AboutArrivals,
+  type AboutServices,
+  type AboutVersion,
+  fileSourceRow,
+  type MovingFile,
+  type PackedProject,
+  type PackedService,
+  type Reception,
+  type RunningVersion,
+  type SurveyedService,
+  type Written,
 } from "./wire";
 
 /** Lines of a service that did not start, for the log of its move. */
@@ -234,7 +236,8 @@ function assertDomainsFit(deps: AppDeps, project: string, services: readonly Pac
         isValidRoutePath(destinationPath) &&
         Array.isArray(middlewares) &&
         middlewares.every((entry) => typeof entry === "string" && isValidMiddlewareName(entry)) &&
-        (certificateResolver === null || isValidResolverName(certificateResolver));
+        (certificateResolver === null || isValidResolverName(certificateResolver)) &&
+        (row.redirectTo === null || isValidHostname(row.redirectTo));
       if (!valid) {
         throw new Error(`A domain of ${name} can't be taken in as it is: ${host}${path}.`);
       }
@@ -257,7 +260,7 @@ export async function receiveProject(
   const { db } = deps;
   requireProject(deps, project);
   assertDomainsFit(deps, project, services);
-  const arriving: Array<{ packed: PackedService; spec: AppServiceSpec }> = [];
+  const arriving: Array<{ packed: PackedService; fileSources: FileSourceRow[]; spec: AppServiceSpec }> = [];
   for (const packed of services) {
     const { id, name } = packed;
     const target = targetOf({ project, service: name });
@@ -277,6 +280,11 @@ export async function receiveProject(
     }
     arriving.push({
       packed,
+      fileSources: packed.fileSources.map((row) => ({
+        ...fileSourceRow.parse(sealSecrets(deps, row)),
+        projectName: project,
+        serviceName: name,
+      })),
       spec:
         spec.database === null
           ? spec
@@ -300,7 +308,7 @@ export async function receiveProject(
         .onConflictDoNothing()
         .run();
     }
-    for (const { packed, spec } of arriving) {
+    for (const { packed, fileSources, spec } of arriving) {
       const { id, name, type, createdAt } = packed;
       receiveService(tx, { id, projectName: project, name, type, createdAt, spec }, now);
       if (packed.tests !== null) {
@@ -308,6 +316,9 @@ export async function receiveProject(
       }
       for (const exception of packed.exceptions) {
         insertException(tx, { ...exception, projectName: project, serviceName: name });
+      }
+      for (const row of fileSources) {
+        insertFileSource(tx, row);
       }
       for (const backup of packed.backups) {
         // Every server has a destination on its own disk, by the same identifier.

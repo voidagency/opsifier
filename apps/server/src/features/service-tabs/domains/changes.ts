@@ -17,8 +17,10 @@ import {
   deleteDomain as deleteDomainRow,
   findDomain,
   findRouteConflict,
+  followRename,
   insertDomain,
   listServiceDomains,
+  ofService,
   type RouteClaim,
   sameRoute,
   setPrimaryDomain,
@@ -57,11 +59,14 @@ function assertReadableCertificates(pem: string | null): void {
   }
 }
 
-/** An address can complete a loop the rules could not make alone, by bringing their target here. */
+/**
+ * An address can complete a loop the rules could not make alone, by bringing their target here, or by
+ * sending its visitors on to one that sends them back.
+ */
 function assertNoRedirectLoop(
   db: DbHandle,
   target: ServiceTarget,
-  domain: Pick<DomainRow, "host" | "wildcard">,
+  domain: Pick<SaveDomainFields, "host" | "wildcard" | "redirectTo">,
 ): void {
   const record = findService(db, target.projectName, target.serviceName);
   if (record === undefined) {
@@ -73,7 +78,7 @@ function assertNoRedirectLoop(
     throw conflict(
       "domain_redirect_loop",
       "This address would send visitors round in a loop with this service's redirects.",
-      { host: "This service's redirects would loop on this address" },
+      { [domain.redirectTo ? "redirectTo" : "host"]: "This service's redirects would loop on this address" },
     );
   }
 }
@@ -87,12 +92,38 @@ function requireDomain(db: DbHandle, target: ServiceTarget, id: string): DomainR
 }
 
 const WILDCARD_CANNOT_BE_PRIMARY = "A wildcard domain can't be the primary domain";
+const REDIRECT_CANNOT_BE_PRIMARY = "A domain that sends its visitors on can't be the primary domain";
 
-function assertCanBePrimary(row: Pick<DomainRow, "wildcard">): void {
-  if (row.wildcard) {
+type Openable = Pick<SaveDomainFields, "wildcard" | "redirectTo">;
+
+/** Whether the service itself is what a browser finds there. */
+const opensService = ({ wildcard, redirectTo }: Openable): boolean => !wildcard && !redirectTo;
+
+function assertCanBePrimary({ wildcard, redirectTo }: Openable): void {
+  if (wildcard) {
     throw conflict("domain_wildcard_primary", WILDCARD_CANNOT_BE_PRIMARY, {
       wildcard: WILDCARD_CANNOT_BE_PRIMARY,
     });
+  }
+  if (redirectTo) {
+    throw conflict("domain_redirect_primary", REDIRECT_CANNOT_BE_PRIMARY, {
+      redirectTo: REDIRECT_CANNOT_BE_PRIMARY,
+    });
+  }
+}
+
+/** Whether another domain of the service answers on the same hostname, under another path. */
+const isHostKept = (rows: readonly DomainRow[], { id, host }: DomainRow): boolean =>
+  rows.some((row) => row.id !== id && row.host === host && !row.wildcard);
+
+/** Removing a hostname others send their visitors to would leave them nowhere to go. */
+function assertNobodySentThere(rows: readonly DomainRow[], leaving: DomainRow): void {
+  const sending = rows.find(({ id, redirectTo }) => id !== leaving.id && redirectTo === leaving.host);
+  if (sending !== undefined && !leaving.wildcard && !isHostKept(rows, leaving)) {
+    throw conflict(
+      "domain_sent_to",
+      `${sending.host} sends its visitors here. Change it or remove it first.`,
+    );
   }
 }
 
@@ -146,6 +177,7 @@ const toColumns = (fields: SaveDomainFields) => ({
   wildcard: fields.wildcard,
   middlewares: fields.middlewares,
   ...(fields.composeService === undefined ? {} : { composeService: fields.composeService }),
+  ...(fields.redirectTo === undefined ? {} : { redirectTo: fields.redirectTo }),
 });
 
 export async function createDomain(
@@ -169,8 +201,8 @@ export async function createDomain(
       projectName: target.projectName,
       serviceName: target.serviceName,
       ...toColumns(fields),
-      // The first domain becomes the primary one, unless it is a wildcard that can't be opened.
-      isPrimary: existing.length === 0 && !fields.wildcard,
+      // The first domain the service can be opened at becomes the primary one.
+      isPrimary: opensService(fields) && !existing.some((row) => row.isPrimary),
       createdAt: now,
       updatedAt: now,
     });
@@ -201,8 +233,10 @@ export async function updateDomain(
     if (current.host !== fields.host || current.path !== fields.path) {
       assertRuntimeCertain(deps, target);
     }
+    // Leaving it out keeps what is there.
+    const { redirectTo = current.redirectTo } = fields;
     if (current.isPrimary) {
-      assertCanBePrimary(fields);
+      assertCanBePrimary({ ...fields, redirectTo });
     }
     // What a route already holds is not a new claim, so one that predates these rules can be edited.
     if (!sameRoute(current, fields)) {
@@ -212,9 +246,14 @@ export async function updateDomain(
     // An exception names the domain as it was: under another name, it starts out asking again.
     if (current.host !== fields.host || current.wildcard !== fields.wildcard) {
       forgetDomainExceptions(tx, target, id, now);
+      const rows = listServiceDomains(tx, target.projectName, target.serviceName);
+      if (!current.wildcard && !fields.wildcard && !isHostKept(rows, current)) {
+        const within = ofService(target.projectName, target.serviceName);
+        followRename(tx, { from: current.host, to: fields.host, now, within });
+      }
     }
-    if (!sameRoute(current, fields) || current.https !== fields.https) {
-      assertNoRedirectLoop(tx, target, fields);
+    if (!sameRoute(current, fields) || current.https !== fields.https || current.redirectTo !== redirectTo) {
+      assertNoRedirectLoop(tx, target, { ...fields, redirectTo });
     }
     return findDomain(tx, id);
   });
@@ -249,13 +288,12 @@ export async function deleteDomain(deps: AppDeps, target: ServiceTarget, id: str
   const now = new Date(deps.now());
   await applyRouteChange(deps, target, (tx) => {
     const current = requireDomain(tx, target, id);
+    assertNobodySentThere(listServiceDomains(tx, target.projectName, target.serviceName), current);
     deleteDomainRow(tx, id);
     forgetDomainExceptions(tx, target, id, now);
     if (current.isPrimary) {
       // The service keeps something to Open and to offer `$(PRIMARY_DOMAIN)`, if it can.
-      const next = listServiceDomains(tx, target.projectName, target.serviceName).find(
-        (row) => !row.wildcard,
-      );
+      const next = listServiceDomains(tx, target.projectName, target.serviceName).find(opensService);
       if (next !== undefined) {
         setPrimaryDomain(tx, next, now);
       }

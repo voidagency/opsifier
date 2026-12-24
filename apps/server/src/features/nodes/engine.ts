@@ -19,12 +19,15 @@ import {
   type LinkEvent,
   type LinkInfo,
   type LinkService,
+  linkCertificatesAsked,
   linkState,
   MAX_OPEN_ACTIONS,
   reachedAt,
   SEQ_HEADER,
 } from "../../core/link/protocol";
 import { readHealth } from "../alerts/health";
+import { askAgain } from "../certificates/ask-again";
+import { withoutCertificate } from "../domains/service";
 import { panelUpdates } from "../panel-update/service";
 import { endpointOf } from "../private-network/endpoint";
 import { networkIdentity } from "../private-network/identity";
@@ -257,6 +260,16 @@ export function registerEngine(app: ApiApp, deps: AppDeps, link: { socket: strin
   app.get(`${LINK_PREFIX}/network`, async (c) => {
     assertPanel(c);
     return c.json(await privateNetworkOf(deps).read());
+  });
+
+  app.post(`${LINK_PREFIX}/certificates`, async (c) => {
+    assertPanel(c);
+    const { hosts, ask } = await readBody(c, linkCertificatesAsked);
+    const missing = await withoutCertificate(deps, hosts);
+    if (ask && missing.length > 0) {
+      await askAgain(deps);
+    }
+    return c.json({ hosts: missing });
   });
 
   app.get(`${LINK_PREFIX}/health`, async (c) => {

@@ -1,4 +1,11 @@
-import { moveBlocker, moveWarning, serverPurpose } from "@opsifier/contract";
+import {
+  fileComparison,
+  fileCopy,
+  moveBlocker,
+  moveWarning,
+  saveFileSourceRequest,
+  serverPurpose,
+} from "@opsifier/contract";
 import { getTableColumns, type InferSelectModel } from "drizzle-orm";
 import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
@@ -45,6 +52,17 @@ const backupRow = rowOf(backupConfigs);
 const exceptionRow = rowOf(securityExceptions);
 const installRow = rowOf(templateInstalls);
 const testSettingsRow = rowOf(siteTestSettings);
+/** Read as strictly as what a person types: it says whom this server will connect to, and as whom. */
+export const fileSourceRow = z.object({
+  id: z.string().min(1),
+  settings: saveFileSourceRequest,
+  publicKey: z.string().regex(/^ssh-ed25519 [A-Za-z0-9+/=]+ [ -~]*$/),
+  sealedPrivateKey: z.string().min(1),
+  lastComparison: fileComparison.nullable(),
+  lastCopy: fileCopy.nullable(),
+  createdBy: z.string().nullable(),
+  createdAt: z.coerce.date(),
+});
 
 const volume = z.object({ name: z.string().min(1), bytes: z.number() });
 
@@ -102,6 +120,8 @@ export const packedService = z.object({
   backups: z.array(backupRow),
   exceptions: z.array(exceptionRow),
   tests: testSettingsRow.nullable(),
+  /** The folders of other servers it takes files from, their keys opened. */
+  fileSources: z.array(z.unknown()),
   volumes: z.array(volume),
   database: z.boolean(),
   /** Whether its data goes through an export: its engine has one, and it runs. */

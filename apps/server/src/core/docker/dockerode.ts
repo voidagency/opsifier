@@ -38,6 +38,7 @@ import {
   type NodeAvailability,
   type NodeInfo,
   type NodeState,
+  type PipedHelperOptions,
   type PlainContainerInfo,
   type PlainContainerSpec,
   type PullOptions,
@@ -61,6 +62,8 @@ const DEFAULT_TCP_PORT = 2375;
 const DEFAULT_TAIL = 100;
 const UPDATE_ATTEMPTS = 3;
 const ENDED_POLL_MS = 100;
+/** How long the output of a helper that ended may take to arrive. */
+const HELPER_DRAIN_MS = 5000;
 
 /**
  * What a plain container may keep of what it prints. The proxy writes a line for each request and is
@@ -1472,8 +1475,87 @@ export class DockerodeDriver implements DockerDriver {
     };
   }
 
-  private async createHelper(options: HelperOptions, how: { tty: boolean }): Promise<Dockerode.Container> {
-    const create = () =>
+  async pipeHelper({ image, command, binds = [], user, env = [] }: PipedHelperOptions): Promise<ExecSession> {
+    assertImageReference(image);
+    const container = await this.createFrom(image, undefined, () =>
+      this.docker.createContainer({
+        Image: image,
+        Entrypoint: command,
+        Cmd: [],
+        Healthcheck: { Test: ["NONE"] },
+        User: user,
+        Env: env,
+        Tty: false,
+        OpenStdin: true,
+        // What ends its input is the end of the one connection to it, however that comes.
+        StdinOnce: true,
+        AttachStdin: true,
+        AttachStdout: true,
+        AttachStderr: true,
+        Labels: { [HELPER_LABEL]: "true" },
+        HostConfig: {
+          AutoRemove: false,
+          NetworkMode: "none",
+          CapDrop: ["ALL"],
+          SecurityOpt: ["no-new-privileges", "label=disable"],
+          ReadonlyRootfs: true,
+          // Room for the names of the files that a copy may delete.
+          Tmpfs: { "/run": "rw,nosuid,nodev,noexec,size=32m,mode=1777" },
+          Binds: binds,
+          // It may hold a long list in memory. When the server runs out of it, this goes first, and no app.
+          OomScoreAdj: 1000,
+          // What goes through is the data itself, which nobody would read in a log.
+          LogConfig: { Type: "none", Config: {} },
+        },
+      }),
+    );
+    const remove = async () => {
+      await container.remove({ force: true }).catch(() => undefined);
+    };
+    try {
+      const attach = (parts: { stdin?: true; stdout?: true; stderr?: true }) =>
+        this.call("attach helper", () =>
+          container.attach({ stream: true, hijack: true, ...parts }),
+        ) as unknown as Promise<Duplex>;
+      const stream = await attach({ stdin: true, stdout: true });
+      // On the same connection, its messages would wait behind an output that nobody takes yet. A program
+      // held up on a message reads no more of its input, which may be what the others are waiting for.
+      const messages = await attach({ stderr: true });
+      const closed = Promise.all(
+        [stream, messages].map(
+          (connection) =>
+            new Promise<void>((resolve) => connection.on("error", () => {}).once("close", () => resolve())),
+        ),
+      );
+      await this.call("start helper", () => container.start());
+      const ended = (container.wait() as Promise<{ StatusCode?: number }>).then(
+        ({ StatusCode }) => StatusCode ?? null,
+        () => null,
+      );
+      return {
+        stream,
+        messages,
+        resize: async () => undefined,
+        exited: async () => {
+          const code = await ended;
+          // The last of its output can still be on its way.
+          await Promise.race([closed, sleep(HELPER_DRAIN_MS, undefined, { ref: false })]);
+          return code;
+        },
+        terminate: async () => {
+          stream.destroy();
+          messages.destroy();
+          await remove();
+        },
+      };
+    } catch (error) {
+      await remove();
+      throw error;
+    }
+  }
+
+  private createHelper(options: HelperOptions, how: { tty: boolean }): Promise<Dockerode.Container> {
+    return this.createFrom(options.image, options.signal, () =>
       this.docker.createContainer({
         Image: options.image,
         // The panel's image starts the panel: a helper runs this command and nothing before it.
@@ -1495,7 +1577,15 @@ export class DockerodeDriver implements DockerDriver {
           ...(options.hostNetwork === true ? { NetworkMode: "host" } : {}),
           ...(options.binds === undefined ? {} : { Binds: options.binds }),
         },
-      });
+      }),
+    );
+  }
+
+  private async createFrom(
+    image: string,
+    signal: AbortSignal | undefined,
+    create: () => Promise<Dockerode.Container>,
+  ): Promise<Dockerode.Container> {
     try {
       return await create();
     } catch (error) {
@@ -1504,7 +1594,7 @@ export class DockerodeDriver implements DockerDriver {
       }
     }
     // The image isn't on this daemon yet. Fetching it is the only thing a helper ever pulls.
-    await this.pullImage(options.image, { signal: options.signal });
+    await this.pullImage(image, { signal });
     return this.call("create helper", create);
   }
 

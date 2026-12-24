@@ -1,6 +1,6 @@
 # The public API, one fact per line. Generated: see apps/server/src/api-surface.test.ts.
 # Operation, then its inputs and each field of its answers (`!` means required).
-# documented-changes: 118
+# documented-changes: 121
 GET /api/v1/actions
   200 items![].actorEmail!: null|string
   200 items![].createdAt!: string
@@ -479,6 +479,214 @@ POST /api/v1/deploy/{token}
   409
   413
   path token!: string
+GET /api/v1/dns/accounts
+  200 accounts![].accessKeyId!: string
+  200 accounts![].createdAt!: string
+  200 accounts![].id!: string
+  200 accounts![].kind!: enum(aws-route53)
+  200 accounts![].lastCheckAt!: null|string
+  200 accounts![].lastCheckError!: null|string
+  200 accounts![].name!: string
+  200 accounts![].updatedAt!: string
+  200 accounts![].zoneIds![]: string
+  200 accounts![].zones![].id!: string
+  200 accounts![].zones![].inCharge!: boolean|null
+  200 accounts![].zones![].name!: string
+  200 accounts![].zones![].nameServers![]: string
+  200 accounts![].zones![].otherNameServers![]: string
+  401
+  403
+POST /api/v1/dns/accounts
+  201 accessKeyId!: string
+  201 createdAt!: string
+  201 id!: string
+  201 kind!: enum(aws-route53)
+  201 lastCheckAt!: null|string
+  201 lastCheckError!: null|string
+  201 name!: string
+  201 updatedAt!: string
+  201 zoneIds![]: string
+  201 zones![].id!: string
+  201 zones![].inCharge!: boolean|null
+  201 zones![].name!: string
+  201 zones![].nameServers![]: string
+  201 zones![].otherNameServers![]: string
+  400
+  401
+  403
+  409
+  503
+  body accessKeyId!: string
+  body kind: enum(aws-route53)
+  body name!: string
+  body secretAccessKey!: string
+  body zoneIds[]: string
+DELETE /api/v1/dns/accounts/{id}
+  204
+  401
+  403
+  404
+  path id!: string
+PUT /api/v1/dns/accounts/{id}
+  200 accessKeyId!: string
+  200 createdAt!: string
+  200 id!: string
+  200 kind!: enum(aws-route53)
+  200 lastCheckAt!: null|string
+  200 lastCheckError!: null|string
+  200 name!: string
+  200 updatedAt!: string
+  200 zoneIds![]: string
+  200 zones![].id!: string
+  200 zones![].inCharge!: boolean|null
+  200 zones![].name!: string
+  200 zones![].nameServers![]: string
+  200 zones![].otherNameServers![]: string
+  400
+  401
+  403
+  404
+  409
+  503
+  body accessKeyId!: string
+  body name!: string
+  body secretAccessKey: string
+  body zoneIds[]: string
+  path id!: string
+POST /api/v1/dns/accounts/{id}/check
+  200 accessKeyId!: string
+  200 createdAt!: string
+  200 id!: string
+  200 kind!: enum(aws-route53)
+  200 lastCheckAt!: null|string
+  200 lastCheckError!: null|string
+  200 name!: string
+  200 updatedAt!: string
+  200 zoneIds![]: string
+  200 zones![].id!: string
+  200 zones![].inCharge!: boolean|null
+  200 zones![].name!: string
+  200 zones![].nameServers![]: string
+  200 zones![].otherNameServers![]: string
+  401
+  403
+  404
+  path id!: string
+GET /api/v1/dns/changes
+  200 changes![].actionId!: null|string
+  200 changes![].after![].ttl!: integer|null
+  200 changes![].after![].type!: string
+  200 changes![].after![].values![]: string
+  200 changes![].before![].ttl!: integer|null
+  200 changes![].before![].type!: string
+  200 changes![].before![].values![]: string
+  200 changes![].canUndo!: boolean
+  200 changes![].changedAt!: string
+  200 changes![].changedBy!: null|string
+  200 changes![].from![]: string
+  200 changes![].id!: string
+  200 changes![].name!: string
+  200 changes![].to![]: string
+  200 changes![].undone!: boolean
+  200 changes![].zone!: string
+  401
+  403
+POST /api/v1/dns/changes/{id}/undo
+  202 actorEmail!: null|string
+  202 createdAt!: string
+  202 error!: null|string
+  202 finishedAt!: null|string
+  202 hasLog!: boolean
+  202 id!: string
+  202 node: null|string
+  202 origin: enum(api_key|session|system|trigger|webhook)
+  202 originDetail: null|string
+  202 phase: null|string
+  202 projectName!: null|string
+  202 serviceName!: null|string
+  202 startedAt!: null|string
+  202 status!: enum(cancelled|failed|queued|running|succeeded|uncertain)
+  202 title!: string
+  202 type!: string
+  401
+  403
+  404
+  409
+  503
+  path id!: string
+GET /api/v1/dns/names
+  200 names![].account!: string
+  200 names![].answered!: boolean
+  200 names![].follows!: null|string
+  200 names![].leadsTo![]: string
+  200 names![].locked!: enum(not_in_charge|not_known|null|routing_policy)
+  200 names![].name!: string
+  200 names![].seen!: string
+  200 names![].server!: null|string
+  200 names![].services![].node!: null|string
+  200 names![].services![].project!: string
+  200 names![].services![].service!: string
+  200 names![].state!: enum(elsewhere|here|nowhere|unknown)
+  200 names![].zone!: string
+  200 problems![].account!: string
+  200 problems![].message!: string
+  200 problems![].zone!: string
+  200 servers![].address!: string
+  200 servers![].node!: string
+  401
+  403
+GET /api/v1/dns/names/{name}
+  200 account!: string
+  200 answered!: boolean
+  200 followers![]: string
+  200 follows!: null|string
+  200 keptFor!: integer
+  200 leadsTo![]: string
+  200 locked!: enum(not_in_charge|not_known|null|routing_policy)
+  200 name!: string
+  200 seen!: string
+  200 server!: null|string
+  200 servers![].address!: string
+  200 servers![].node!: string
+  200 services![].node!: null|string
+  200 services![].project!: string
+  200 services![].service!: string
+  200 state!: enum(elsewhere|here|nowhere|unknown)
+  200 zone!: string
+  400
+  401
+  403
+  404
+  409
+  503
+  path name!: string
+POST /api/v1/dns/names/{name}/point
+  202 actorEmail!: null|string
+  202 createdAt!: string
+  202 error!: null|string
+  202 finishedAt!: null|string
+  202 hasLog!: boolean
+  202 id!: string
+  202 node: null|string
+  202 origin: enum(api_key|session|system|trigger|webhook)
+  202 originDetail: null|string
+  202 phase: null|string
+  202 projectName!: null|string
+  202 serviceName!: null|string
+  202 startedAt!: null|string
+  202 status!: enum(cancelled|failed|queued|running|succeeded|uncertain)
+  202 title!: string
+  202 type!: string
+  400
+  401
+  403
+  404
+  409
+  503
+  body seen: string
+  body to!.address!: string
+  body to!.node!: string
+  path name!: string
 GET /api/v1/domains
   200 domains![].certificateResolver!: null|string
   200 domains![].composeService: null|string
@@ -496,6 +704,7 @@ GET /api/v1/domains
   200 domains![].port!: integer
   200 domains![].primary!: boolean
   200 domains![].projectName!: string
+  200 domains![].redirectTo: null|string
   200 domains![].servers![].url!: string
   200 domains![].servers![].weight!: integer
   200 domains![].serviceName!: string
@@ -528,6 +737,7 @@ POST /api/v1/domains/custom
   201 port!: integer
   201 primary!: boolean
   201 projectName!: string
+  201 redirectTo: null|string
   201 servers![].url!: string
   201 servers![].weight!: integer
   201 serviceName!: string
@@ -574,6 +784,7 @@ PUT /api/v1/domains/custom/{id}
   200 port!: integer
   200 primary!: boolean
   200 projectName!: string
+  200 redirectTo: null|string
   200 servers![].url!: string
   200 servers![].weight!: integer
   200 serviceName!: string
@@ -3371,6 +3582,7 @@ POST /api/v1/projects/{project}/services/definition
   body domains[].middlewares[]: string
   body domains[].path: string
   body domains[].port: integer
+  body domains[].redirectTo: null|string
   body domains[].stripPath: boolean
   body domains[].upstreamCa: null|string
   body domains[].upstreamServerName: null|string
@@ -5357,6 +5569,7 @@ GET /api/v1/projects/{project}/services/{service}/domains
   200 domains![].path!: string
   200 domains![].port!: integer
   200 domains![].primary!: boolean
+  200 domains![].redirectTo: null|string
   200 domains![].stripPath!: boolean
   200 domains![].upstreamCa!: null|string
   200 domains![].upstreamServerName!: null|string
@@ -5380,6 +5593,7 @@ POST /api/v1/projects/{project}/services/{service}/domains
   201 path!: string
   201 port!: integer
   201 primary!: boolean
+  201 redirectTo: null|string
   201 stripPath!: boolean
   201 upstreamCa!: null|string
   201 upstreamServerName!: null|string
@@ -5398,6 +5612,7 @@ POST /api/v1/projects/{project}/services/{service}/domains
   body middlewares[]: string
   body path: string
   body port: integer
+  body redirectTo: null|string
   body stripPath: boolean
   body upstreamCa: null|string
   body upstreamServerName: null|string
@@ -5432,6 +5647,7 @@ PUT /api/v1/projects/{project}/services/{service}/domains/{domain}
   200 path!: string
   200 port!: integer
   200 primary!: boolean
+  200 redirectTo: null|string
   200 stripPath!: boolean
   200 upstreamCa!: null|string
   200 upstreamServerName!: null|string
@@ -5450,6 +5666,7 @@ PUT /api/v1/projects/{project}/services/{service}/domains/{domain}
   body middlewares[]: string
   body path: string
   body port: integer
+  body redirectTo: null|string
   body stripPath: boolean
   body upstreamCa: null|string
   body upstreamServerName: null|string
@@ -5470,6 +5687,7 @@ POST /api/v1/projects/{project}/services/{service}/domains/{domain}/primary
   200 path!: string
   200 port!: integer
   200 primary!: boolean
+  200 redirectTo: null|string
   200 stripPath!: boolean
   200 upstreamCa!: null|string
   200 upstreamServerName!: null|string
@@ -5591,6 +5809,203 @@ PUT /api/v1/projects/{project}/services/{service}/expose
   body port!: integer
   path project!: string
   path service!: string
+GET /api/v1/projects/{project}/services/{service}/file-sources
+  200 items![].authorizedKey!: string
+  200 items![].createdAt!: string
+  200 items![].createdBy!: null|string
+  200 items![].exclude![]: string
+  200 items![].folder!: string
+  200 items![].host!: string
+  200 items![].hostKnown!: boolean
+  200 items![].id!: string
+  200 items![].keyFingerprint!: string
+  200 items![].lastComparison!.changedFiles!: integer
+  200 items![].lastComparison!.comparedAt!: string
+  200 items![].lastComparison!.copyBytes!: number
+  200 items![].lastComparison!.examples![].change!: enum(changed|extra|new)
+  200 items![].lastComparison!.examples![].path!: string
+  200 items![].lastComparison!.extraFiles!: integer|null
+  200 items![].lastComparison!.leftOut!: integer
+  200 items![].lastComparison!.localFiles!: integer|null
+  200 items![].lastComparison!.newFiles!: integer
+  200 items![].lastComparison!.problems![]: string
+  200 items![].lastComparison!.sourceBytes!: number
+  200 items![].lastComparison!.sourceFiles!: integer
+  200 items![].lastCopy!.actionId!: string
+  200 items![].lastCopy!.copiedBytes!: number
+  200 items![].lastCopy!.copiedFiles!: integer
+  200 items![].lastCopy!.deletedFiles!: integer
+  200 items![].lastCopy!.finishedAt!: string
+  200 items![].lastCopy!.outcome!: enum(cancelled|failed|partial|succeeded|unfinished)
+  200 items![].port!: integer
+  200 items![].sourceFolder!: string
+  200 items![].user!: string
+  200 items![].volumeMounted!: boolean
+  200 items![].volumeName!: string
+  200 volumes![].name!: string
+  200 volumes![].path!: string
+  401
+  404
+  path project!: string
+  path service!: string
+POST /api/v1/projects/{project}/services/{service}/file-sources
+  201 authorizedKey!: string
+  201 createdAt!: string
+  201 createdBy!: null|string
+  201 exclude![]: string
+  201 folder!: string
+  201 host!: string
+  201 hostKnown!: boolean
+  201 id!: string
+  201 keyFingerprint!: string
+  201 lastComparison!.changedFiles!: integer
+  201 lastComparison!.comparedAt!: string
+  201 lastComparison!.copyBytes!: number
+  201 lastComparison!.examples![].change!: enum(changed|extra|new)
+  201 lastComparison!.examples![].path!: string
+  201 lastComparison!.extraFiles!: integer|null
+  201 lastComparison!.leftOut!: integer
+  201 lastComparison!.localFiles!: integer|null
+  201 lastComparison!.newFiles!: integer
+  201 lastComparison!.problems![]: string
+  201 lastComparison!.sourceBytes!: number
+  201 lastComparison!.sourceFiles!: integer
+  201 lastCopy!.actionId!: string
+  201 lastCopy!.copiedBytes!: number
+  201 lastCopy!.copiedFiles!: integer
+  201 lastCopy!.deletedFiles!: integer
+  201 lastCopy!.finishedAt!: string
+  201 lastCopy!.outcome!: enum(cancelled|failed|partial|succeeded|unfinished)
+  201 port!: integer
+  201 sourceFolder!: string
+  201 user!: string
+  201 volumeMounted!: boolean
+  201 volumeName!: string
+  400
+  401
+  403
+  404
+  409
+  body exclude[]: string
+  body folder: string
+  body host!: string
+  body port: integer
+  body sourceFolder!: string
+  body user!: string
+  body volumeName!: string
+  path project!: string
+  path service!: string
+DELETE /api/v1/projects/{project}/services/{service}/file-sources/{source}
+  204
+  401
+  403
+  404
+  409
+  path project!: string
+  path service!: string
+  path source!: string
+PUT /api/v1/projects/{project}/services/{service}/file-sources/{source}
+  200 authorizedKey!: string
+  200 createdAt!: string
+  200 createdBy!: null|string
+  200 exclude![]: string
+  200 folder!: string
+  200 host!: string
+  200 hostKnown!: boolean
+  200 id!: string
+  200 keyFingerprint!: string
+  200 lastComparison!.changedFiles!: integer
+  200 lastComparison!.comparedAt!: string
+  200 lastComparison!.copyBytes!: number
+  200 lastComparison!.examples![].change!: enum(changed|extra|new)
+  200 lastComparison!.examples![].path!: string
+  200 lastComparison!.extraFiles!: integer|null
+  200 lastComparison!.leftOut!: integer
+  200 lastComparison!.localFiles!: integer|null
+  200 lastComparison!.newFiles!: integer
+  200 lastComparison!.problems![]: string
+  200 lastComparison!.sourceBytes!: number
+  200 lastComparison!.sourceFiles!: integer
+  200 lastCopy!.actionId!: string
+  200 lastCopy!.copiedBytes!: number
+  200 lastCopy!.copiedFiles!: integer
+  200 lastCopy!.deletedFiles!: integer
+  200 lastCopy!.finishedAt!: string
+  200 lastCopy!.outcome!: enum(cancelled|failed|partial|succeeded|unfinished)
+  200 port!: integer
+  200 sourceFolder!: string
+  200 user!: string
+  200 volumeMounted!: boolean
+  200 volumeName!: string
+  400
+  401
+  403
+  404
+  409
+  body exclude[]: string
+  body folder: string
+  body host!: string
+  body port: integer
+  body sourceFolder!: string
+  body user!: string
+  body volumeName!: string
+  path project!: string
+  path service!: string
+  path source!: string
+POST /api/v1/projects/{project}/services/{service}/file-sources/{source}/compare
+  202 actorEmail!: null|string
+  202 createdAt!: string
+  202 error!: null|string
+  202 finishedAt!: null|string
+  202 hasLog!: boolean
+  202 id!: string
+  202 node: null|string
+  202 origin: enum(api_key|session|system|trigger|webhook)
+  202 originDetail: null|string
+  202 phase: null|string
+  202 projectName!: null|string
+  202 serviceName!: null|string
+  202 startedAt!: null|string
+  202 status!: enum(cancelled|failed|queued|running|succeeded|uncertain)
+  202 title!: string
+  202 type!: string
+  400
+  401
+  403
+  404
+  409
+  path project!: string
+  path service!: string
+  path source!: string
+POST /api/v1/projects/{project}/services/{service}/file-sources/{source}/copy
+  202 actorEmail!: null|string
+  202 createdAt!: string
+  202 error!: null|string
+  202 finishedAt!: null|string
+  202 hasLog!: boolean
+  202 id!: string
+  202 node: null|string
+  202 origin: enum(api_key|session|system|trigger|webhook)
+  202 originDetail: null|string
+  202 phase: null|string
+  202 projectName!: null|string
+  202 serviceName!: null|string
+  202 startedAt!: null|string
+  202 status!: enum(cancelled|failed|queued|running|succeeded|uncertain)
+  202 title!: string
+  202 type!: string
+  400
+  401
+  403
+  404
+  409
+  body confirm!: string
+  body deleteExtra: boolean
+  body deleteLimitPercent: integer
+  body safetyBackup: boolean
+  path project!: string
+  path service!: string
+  path source!: string
 GET /api/v1/projects/{project}/services/{service}/import
   200 fromStorage!: boolean
   200 maxUploadBytes!: integer

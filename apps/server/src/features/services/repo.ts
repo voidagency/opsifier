@@ -10,6 +10,7 @@ import {
 } from "../../core/db/schema";
 import { moveBackupRecords } from "../backups/repo";
 import { withoutRepositoryAccess } from "../box/spec";
+import { moveFileSources } from "../file-sources/repo";
 import { moveWatchRecords } from "../security-watch/repo";
 import { moveDependencyRecords } from "../service-tabs/box-dependencies/repo";
 import { moveScriptRecords } from "../service-tabs/scripts/repo";
@@ -251,6 +252,7 @@ export function moveServiceRow(db: Db, from: ServiceKey, to: ServiceKey, now: Da
     moveScanRecords(tx, from, to);
     moveDependencyRecords(tx, from, to);
     moveTestRecords(tx, from, to);
+    moveFileSources(tx, from, to);
     moveWatchRecords(tx, from, to);
     tx.delete(services)
       .where(and(eq(services.projectName, from.project), eq(services.name, from.name)))

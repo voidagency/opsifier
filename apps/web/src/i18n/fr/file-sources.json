@@ -1,0 +1,141 @@
+{
+  "title": "Fichiers d'un autre serveur",
+  "description": "Récupère les fichiers d'un dossier d'un autre serveur dans un volume de ce service, par SSH. Toujours dans ce sens : rien n'est jamais écrit sur l'autre serveur, et la clé créée pour cela ne peut lire que ce dossier.",
+  "add": "Ajouter un serveur",
+  "added": "Serveur ajouté",
+  "changed": "Modifications enregistrées",
+  "edit": "Modifier",
+  "compare": "Comparer",
+  "compared": "Fichiers comparés",
+  "compareFailed": "Les fichiers n'ont pas pu être comparés",
+  "copyDone": "Copie terminée",
+  "copyFailed": "La copie n'a pas abouti",
+  "excluded": "Laissés de côté :",
+  "problems": "Des dossiers sont illisibles. Leur contenu n'est pas compté, ni ce qui est seulement ici.",
+  "details": "Détails",
+  "log": "Journal",
+  "there_one": "Là-bas : {{shown}} fichier",
+  "there_other": "Là-bas : {{shown}} fichiers",
+  "here_one": "Ici : {{shown}} fichier",
+  "here_other": "Ici : {{shown}} fichiers",
+  "leftOut_one": "{{shown}} lien ou fichier spécial là-bas, qui n'est jamais copié.",
+  "leftOut_other": "{{shown}} liens ou fichiers spéciaux là-bas, qui ne sont jamais copiés.",
+  "standing": {
+    "no-volume": "Volume absent",
+    "unconfirmed": "Identité à confirmer",
+    "never": "Jamais comparé",
+    "copy-failed": "Copie échouée",
+    "copy-partial": "Copié en partie",
+    "copy-cancelled": "Copie arrêtée",
+    "copy-unfinished": "Copie non terminée",
+    "copied": "Copié",
+    "unread": "Lu en partie",
+    "same": "Rien à copier",
+    "differs": "Fichiers à copier",
+    "working": "En cours"
+  },
+  "figures": {
+    "new": "Nouveaux",
+    "changed": "Modifiés",
+    "extra": "Seulement ici",
+    "size": "À copier"
+  },
+  "changes": {
+    "new": "nouveau",
+    "changed": "modifié",
+    "extra": "ici seul"
+  },
+  "copied": {
+    "unread": "Rien de nouveau à copier, mais tout n'a pas pu être lu.",
+    "nothing": "Tous les fichiers étaient déjà ici.",
+    "files_one": "{{shown}} fichier",
+    "files_other": "{{shown}} fichiers",
+    "deleted_one": "{{shown}} supprimé ici",
+    "deleted_other": "{{shown}} supprimés ici",
+    "failed": "La dernière copie n'a pas abouti. Son journal dit pourquoi.",
+    "cancelled": "La dernière copie a été arrêtée. Ce qui était arrivé reste, et la prochaine copie continue à partir de là.",
+    "unfinished": "La dernière copie a commencé et ne s'est pas terminée. Ce qui était arrivé reste, et la prochaine copie continue à partir de là."
+  },
+  "line": {
+    "title": "Clé de lecture",
+    "copy": "Copier la ligne"
+  },
+  "steps": {
+    "line": "Sur ce serveur, ajoutez cette ligne au fichier ~/.ssh/authorized_keys du compte {{user}} :",
+    "lineHint": "Entière et d'un seul tenant : les limites vont avec la clé. La clé peut lire tout le dossier, y compris les dossiers laissés de côté. Ce serveur a besoin de rsync.",
+    "identity": "Confirmez l'identité de ce serveur, pour qu'aucun autre ne puisse prendre sa place.",
+    "identityKnown": "L'identité de ce serveur est confirmée.",
+    "identityConfirm": "Confirmer son identité",
+    "identityAdmin": "Un administrateur le fait dans Réglages, Hôtes connus.",
+    "compare": "Comparez. Rien ne change, ni ici ni là-bas."
+  },
+  "refused": {
+    "volume": "Le service n'est plus déployé avec ce volume.",
+    "identity": "L'identité de ce serveur n'est pas encore confirmée.",
+    "noVolume": "Le service doit d'abord être déployé avec un volume.",
+    "tooMany": "{{count}} serveurs au plus.",
+    "role": "Seuls un administrateur et les mainteneurs de ce projet peuvent changer cela.",
+    "viewer": "Votre rôle dans ce projet permet de regarder, pas de copier.",
+    "busy": "Des fichiers sont en cours de comparaison ou de copie."
+  },
+  "working": {
+    "compare": "Comparaison des fichiers",
+    "copy": "Copie des fichiers",
+    "stop": "Arrêter"
+  },
+  "dialog": {
+    "addTitle": "Récupérer les fichiers d'un autre serveur",
+    "editTitle": "Modifier ce serveur",
+    "add": "Ajouter",
+    "save": "Enregistrer",
+    "host": "Serveur",
+    "hostHint": "Son nom ou son adresse IP.",
+    "port": "Port",
+    "portHint": "En général 22.",
+    "user": "Compte",
+    "userHint": "Un compte qui a un shell et peut lire ces fichiers. De préférence pas root.",
+    "sourceFolder": "Dossier sur ce serveur",
+    "sourceFolderHint": "Son chemin complet. Son contenu est copié, sous-dossiers compris.",
+    "sourceFolderChange": "Son chemin complet. Un autre dossier demande une autre clé : il y aura une nouvelle ligne à mettre sur ce serveur, à la place de l'ancienne.",
+    "volume": "Volume de ce service",
+    "volumeHint": "Où vont les fichiers, sur ce serveur-ci.",
+    "folder": "Dossier dans le volume",
+    "folderHint": "Dans le conteneur, les fichiers vont dans {{path}}",
+    "exclude": "Dossiers à laisser de côté",
+    "excludeHint": "Un par ligne, comme cache/images, depuis le dossier copié. Ils ne sont ni copiés, ni supprimés ici."
+  },
+  "copy": {
+    "action": "Copier les fichiers…",
+    "title": "Copier ces fichiers ici ?",
+    "description": "Ce qui est nouveau ou modifié là-bas est copié. Un fichier du même nom ici est remplacé. Le service continue de tourner.",
+    "found": "Nouveaux : {{new}}. Modifiés, donc remplacés ici : {{changed}}. À copier : {{size}}. Le service continue de tourner.",
+    "safetyBackup": "Prendre d'abord une copie de sécurité du volume",
+    "safetyBackupHint": "Seulement si un fichier d'ici doit être remplacé ou supprimé. Elle reste sur ce serveur, dans Sauvegardes de volumes.",
+    "deleteExtra": "Supprimer les fichiers qui ne sont qu'ici",
+    "deleteExtraHint": "Sans cette case, ils restent. Les dossiers laissés de côté ne sont jamais touchés.",
+    "deleteExtraUnknown": "Impossible pour l'instant : des dossiers sont illisibles, donc on ne sait pas ce qui est seulement ici. Comparez à nouveau quand ils seront lisibles.",
+    "deleteExtraFound_one": "{{shown}} à la dernière comparaison. Les dossiers laissés de côté ne sont jamais touchés.",
+    "deleteExtraFound_other": "{{shown}} à la dernière comparaison. Les dossiers laissés de côté ne sont jamais touchés.",
+    "deleteLimit": "S'arrêter au-delà de (%)",
+    "deleteLimitHint": "Si plus que cette part des fichiers d'ici devait partir, rien n'est copié ni supprimé.",
+    "confirm": "Copier"
+  },
+  "remove": {
+    "action": "Retirer",
+    "title": "Retirer ce serveur ?",
+    "description": "Les fichiers déjà copiés restent. La clé est oubliée ici : sa ligne peut aussi être retirée du compte {{user}} sur ce serveur.",
+    "confirm": "Retirer",
+    "done": "Serveur retiré"
+  },
+  "errors": {
+    "host": "Indiquez un nom de serveur ou une adresse IP",
+    "port": "Indiquez un port entre 1 et 65535",
+    "user": "Indiquez le nom d'un compte, comme deploy",
+    "sourceFolder": "Indiquez le chemin complet d'un dossier, sans guillemets ni ..",
+    "volumeName": "Choisissez un volume",
+    "folder": "Indiquez le chemin d'un dossier, sans . ni ..",
+    "exclude": "Indiquez des dossiers, un par ligne, sans . ni .. ni *",
+    "deleteLimitPercent": "Indiquez un nombre entier de 1 à 100",
+    "confirm": "Saisissez le nom pour confirmer"
+  }
+}

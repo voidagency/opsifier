@@ -86,7 +86,7 @@ opsifier login --web https://panel.example.com
 
 The command prints a link and a code such as `BCDF-GHJK`, then waits. Open the link in a browser where you are signed in to the panel, check that it shows the same code, and approve with your two-factor code, or your password if your account has none. The page also says when the request came from another address than your browser's: refuse it if you did not run the command yourself. A request waits ten minutes.
 
-The command line then keeps a session of your own account, valid for a day, next to any key kept for that panel. Commands use the key when there is one, and the session otherwise. What takes a person always uses the session: `opsifier users`, `opsifier capacity`, `opsifier network port`, `opsifier box editor`, what links a box to its repository or opens it, `opsifier git push`, and any call of `opsifier api` with `--person`. Without a session, these stop before anything is sent, with exit code 3. `opsifier logout` ends the session on the panel too, and forgets the panel.
+The command line then keeps a session of your own account, valid for a day, next to any key kept for that panel. Commands use the key when there is one, and the session otherwise. What takes a person always uses the session: `opsifier users`, `opsifier capacity`, `opsifier network port`, `opsifier dns accounts`, `opsifier box editor`, what links a box to its repository or opens it, `opsifier git push`, and any call of `opsifier api` with `--person`. Without a session, these stop before anything is sent, with exit code 3. `opsifier logout` ends the session on the panel too, and forgets the panel.
 
 ## Work from a project's folder
 
@@ -128,6 +128,8 @@ opsifier open
 | The panel's other servers              | `opsifier nodes`                                                        |
 | Move a service to another server       | `opsifier move shop/db --to edge --yes --wait`                          |
 | Where services find each other         | `opsifier network shop`                                                 |
+| Where names lead                       | `opsifier dns`                                                          |
+| Send a name here                       | `opsifier dns point shop.example.com --yes --wait`                      |
 | Recent logs                            | `opsifier logs shop/web`                                                |
 | Logs of the last hour, only errors     | `opsifier logs shop/web --since 1h --level error`                       |
 | Search logs                            | `opsifier logs shop/web --grep timeout -n 50`                           |
@@ -150,6 +152,7 @@ opsifier open
 | What it uses: processor, memory        | `opsifier ps shop/web`                                                  |
 | Its domains                            | `opsifier domains shop/web`                                             |
 | Add a domain                           | `opsifier domains add shop/web shop.example.com --port 3000`            |
+| Keep an old name working               | `opsifier domains add shop/web example.org --redirect-to example.com`   |
 | Show a maintenance page                | `opsifier maintenance on shop/web --yes`                                |
 | A database's credentials, masked       | `opsifier db shop/db`                                                   |
 | Run a saved script                     | `opsifier run shop/web migrate`                                         |
@@ -163,6 +166,7 @@ opsifier open
 | Open a site's pages in a browser       | `opsifier tests pages shop/web`                                         |
 | Run a project's Playwright tests       | `opsifier tests run shop/web --from ./e2e`                              |
 | Load a SQL file into a database        | `opsifier import sql shop/db dump.sql --confirm shop --wait`            |
+| Take the files of another server       | `opsifier files shop/web`, `opsifier files compare shop/web`            |
 
 A deployment, a restart and anything else slow is an Action on the panel: the command returns as soon as the panel has taken it on, with the Action's id. Read it with `opsifier action <id>` to see how it is going and how it ended, including its output.
 
@@ -196,7 +200,7 @@ Changes apply at the next deployment. `--deploy` deploys the service as soon as 
 
 ### Domains and the maintenance page
 
-`opsifier domains add` takes a host, or a whole address such as `https://example.com/api` whose path is then used, and `--port` names the port the service listens on inside its container (80 when not given). `--primary` makes it the address `open` and `$(PRIMARY_DOMAIN)` use, and `opsifier domains primary` changes that later. A host with several paths takes `--path` to say which one. Point the host at the server in its DNS: the certificate comes once it answers there. Domains and the maintenance page apply at once, without a deployment. `opsifier maintenance on --yes` shows the maintenance page to every visitor while the service keeps running, `--title` and `--subtitle` change its words, and `opsifier maintenance off` brings the service back.
+`opsifier domains add` takes a host, or a whole address such as `https://example.com/api` whose path is then used, and `--port` names the port the service listens on inside its container (80 when not given). `--primary` makes it the address `open` and `$(PRIMARY_DOMAIN)` use, and `opsifier domains primary` changes that later. A host with several paths takes `--path` to say which one. `--redirect-to` is for an old name: [its visitors are sent on](DOMAINS.md#keep-an-old-name-working) to the host you give, on the same path and before any password. Point the host at the server in its DNS: the certificate comes once it answers there. Domains and the maintenance page apply at once, without a deployment. `opsifier maintenance on --yes` shows the maintenance page to every visitor while the service keeps running, `--title` and `--subtitle` change its words, and `opsifier maintenance off` brings the service back.
 
 ### Databases, scripts and backups
 
@@ -213,6 +217,25 @@ Changes apply at the next deployment. `--deploy` deploys the service as soon as 
 ### The address
 
 `opsifier open` prints the service's primary address. At a terminal it is a link most terminals open with a click. The command line starts no other program, browsers included: on a Mac, `open "$(opsifier open shop/web --text)"` does that.
+
+### Where names lead
+
+With [a DNS account connected](DOMAINS.md#point-a-name-here-from-the-panel), the panel says where the names it answers on lead, and sends them here:
+
+```sh
+opsifier dns                                        # each name, where it leads and what answers on it
+opsifier dns show shop.example.com
+opsifier dns point shop.example.com --check         # what it would do, and nothing more
+opsifier dns point shop.example.com --yes --wait    # to the panel's own server, which passes visitors on
+opsifier dns point shop.example.com --to edge --yes
+opsifier dns changes
+opsifier dns undo shop.example.com --yes --wait     # the records it had before its last change
+opsifier dns accounts                               # as yourself: a key can't
+```
+
+`--wait` goes on until every name server of the domain answers with the change and the name has its certificate, and exits with 1 when the certificate doesn't come. A command changes one name, so a script that goes through a list can stop at the first one that goes wrong. A name that leads there already needs no `--yes`: nothing is written, and only a missing certificate is asked for again.
+
+This takes the key of an administrator that isn't narrowed to some projects. A key sends a name to the servers of the panel only, and only once something there answers on it. For a wildcard, an address elsewhere or a name nothing answers on, [sign in as a person](#sign-in-as-a-person).
 
 ## Several servers
 
@@ -555,6 +578,31 @@ A safety copy of the database or the volume is taken first, and listed with the 
 
 A file of this machine is sent as it is read, up to 4 GiB. `--provider` names a storage provider instead, and the file is then a path there, which takes someone who sees every project.
 
+### Files of another server
+
+```sh
+opsifier files add shop/web deploy@old.example.com:/var/www/shop/uploads --volume uploads
+opsifier files line shop/web --text                    # the line that server needs, alone
+opsifier files compare shop/web                        # what a copy would bring: nothing changes
+opsifier files copy shop/web --confirm uploads --wait  # new and changed files, none deleted
+opsifier files copy shop/web --delete --delete-limit 5 --confirm uploads --wait
+opsifier files shop/web                                # where its files come from, and how each stands
+opsifier files set shop/web --exclude cache,tmp        # change it
+opsifier files remove shop/web --yes
+```
+
+`opsifier files` brings a folder of a server Opsifier doesn't manage into a volume, over SSH, and never the other way. The panel does it: nothing goes through this machine. `files add` makes a key that can only read that folder, and prints the line to add to `~/.ssh/authorized_keys` of the account there. If your own key opens that account, this adds it:
+
+```sh
+opsifier files line shop/web --text | ssh deploy@old.example.com 'cat >> ~/.ssh/authorized_keys'
+```
+
+An administrator then confirms the identity of that server in the panel, under **Settings, Known hosts**. `--exclude` names folders left alone on both sides. Without it, `files add` applies the ones it knows for that kind of folder, and says which: `--exclude ""` leaves none out. `files set` changes a source and keeps its key, unless `--from` names another folder: that takes another key, and prints its line.
+
+`files compare` waits for the comparison and prints its figures. `files copy` keeps the files that are only here. With `--delete` they go once the others have arrived, and nothing changes at all if they are more than 10 % of the files here, or more than `--delete-limit` says. A safety copy of the volume is taken when a file is to be replaced or deleted, unless `--no-safety-backup` is there. `--confirm` takes the exact name of the volume.
+
+When a service takes files from several servers, name the one you mean after the service, as in `opsifier files compare shop/web old.example.com`, or give its id when that server is there twice. Setting it up takes a maintainer of the project, comparing and copying an operator. See [Take files from another server](BACKUPS.md#take-files-from-another-server).
+
 ## Output for scripts and agents
 
 When standard output is not a terminal, every command prints JSON: exactly what the API answered, so a script written against the API works unchanged, and `opsifier projects | jq .` does what you expect. At a terminal it prints tables, and `--json` or `--text` choose one or the other. With `--node`, a list keeps the API's shape and has only what is on that server. Following logs as JSON prints one log line per line. Some answers are long, a box's above all, since it holds its whole Dockerfile: `--text` says the same in a few lines.
@@ -601,11 +649,15 @@ opsifier config unset shop/web OLD_FLAG --yes
 opsifier config get shop/web API_TOKEN --yes   # prints a secret
 opsifier domains remove shop/web old.example.com --yes
 opsifier maintenance on shop/web --yes
+opsifier dns point shop.example.com --yes      # its visitors go to another server
+opsifier dns undo shop.example.com --yes
 opsifier db password shop/db --yes             # prints a secret
 opsifier scripts remove shop/web migrate --yes
 opsifier expiry set shop 7d --yes              # the project is removed on that date
 opsifier import sql shop/db dump.sql --confirm shop        # the database's exact name
 opsifier import files shop/web photos.zip --confirm uploads  # the volume's exact name
+opsifier files copy shop/web --confirm uploads  # the volume's exact name
+opsifier files remove shop/web --yes           # forgets the key, the files stay
 opsifier box preset lab/site php-site --yes
 opsifier box process remove lab/site worker --yes
 opsifier box hook remove lab/site build --yes

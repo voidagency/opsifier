@@ -11,7 +11,7 @@ export type OperationRisk = "low" | "medium" | "high";
  * read, it can't be unread.
  */
 const DESTRUCTIVE_ENDING =
-  /\/(?:stop|restore|discard-earlier-copy|resolve|rollback|reboot|disconnect|rotate|reveal|remove)$|\/import\/(?:sql|files)(?:\/upload)?$|\/box\/repository\/(?:clone|push)$|\/docker\/cleanup\/[^/]+$|\/projects\/[^/]+\/move$|\/(?:panel|proxy)\/restart$|\/(?:system|nodes\/[^/]+)\/update$/;
+  /\/(?:stop|restore|discard-earlier-copy|resolve|rollback|reboot|disconnect|rotate|reveal|remove)$|\/import\/(?:sql|files)(?:\/upload)?$|\/file-sources\/[^/]+\/copy$|\/box\/repository\/(?:clone|push)$|\/docker\/cleanup\/[^/]+$|\/projects\/[^/]+\/move$|\/dns\/(?:names\/[^/]+\/point|changes\/[^/]+\/undo)$|\/(?:panel|proxy)\/restart$|\/(?:system|nodes\/[^/]+)\/update$/;
 
 /** Reads that can return a secret: an environment, a credential. */
 const SENSITIVE_READ = /\/(?:env|environment|env-file|credentials|basic-auth)$/;

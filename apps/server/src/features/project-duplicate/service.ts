@@ -18,7 +18,7 @@ import { listNodeServices } from "../nodes/directory";
 import { assertTakesNew } from "../nodes/panel-server";
 import { deleteProject, findProject, updateProjectEnv } from "../projects/repo";
 import { createProject } from "../projects/service";
-import type { DomainRow } from "../service-tabs/domains/repo";
+import { type DomainRow, mainDomain } from "../service-tabs/domains/repo";
 import { assignDefaultDomain, type DomainTreatment, listDomainRows } from "../service-tabs/domains/service";
 import { saveSchedule } from "../service-tabs/scripts/repo";
 import { nextRunOf } from "../service-tabs/scripts/schedule";
@@ -212,8 +212,7 @@ function writeCopy(
       }
       insertService(tx, copy, record.name, record.type, spec, now);
       if (!unattended) copyTestSettings(tx, targetOf(sourceName, record.name), target);
-      const domains = listDomainRows(tx, targetOf(sourceName, record.name));
-      const primary = domains.find((domain) => domain.isPrimary) ?? domains[0];
+      const primary = mainDomain(listDomainRows(tx, targetOf(sourceName, record.name)));
       if (primary !== undefined) {
         // Hosts are unique on the server, so the copy gets a default one of its own.
         assignDefaultDomain(deps, tx, target, now, {

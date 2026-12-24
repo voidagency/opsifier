@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, type SQL, sql } from "drizzle-orm";
 import type { DbHandle } from "../../../core/db";
 import {
   customDomains,
@@ -131,6 +131,7 @@ export function routesByService(db: DbHandle): Map<string, ServiceRoute[]> {
       path: domains.path,
       wildcard: domains.wildcard,
       https: domains.https,
+      redirectTo: domains.redirectTo,
       project: domains.projectName,
       service: domains.serviceName,
     })
@@ -138,12 +139,13 @@ export function routesByService(db: DbHandle): Map<string, ServiceRoute[]> {
     .orderBy(asc(domains.createdAt), sql`rowid`)
     .all();
   const found = new Map<string, ServiceRoute[]>();
-  for (const { project, service, host, path, wildcard, https } of [
+  for (const { project, service, host, path, wildcard, https, redirectTo } of [
     ...rows,
-    ...toolRoutes(db).map((route) => ({ ...route, https: true })),
+    ...toolRoutes(db).map((route) => ({ ...route, https: true, redirectTo: null })),
   ]) {
     const key = `${project}/${service}`;
-    found.set(key, [...(found.get(key) ?? []), { host, path, wildcard, https }]);
+    const route = { host, path, wildcard, https, ...(redirectTo === null ? {} : { redirectTo }) };
+    found.set(key, [...(found.get(key) ?? []), route]);
   }
   return found;
 }
@@ -176,7 +178,7 @@ export function listServiceDomains(db: DbHandle, project: string, service: strin
   return db
     .select()
     .from(domains)
-    .where(and(eq(domains.projectName, project), eq(domains.serviceName, service)))
+    .where(ofService(project, service))
     .orderBy(asc(domains.createdAt), sql`rowid`)
     .all();
 }
@@ -197,6 +199,29 @@ export function insertDomain(db: DbHandle, row: typeof domains.$inferInsert): vo
 export function updateDomain(db: DbHandle, id: string, changes: Partial<typeof domains.$inferInsert>): void {
   db.update(domains).set(changes).where(eq(domains.id, id)).run();
 }
+
+/** The addresses that send their visitors on to a hostname go on doing so once it has become another. */
+export function followRename(
+  db: DbHandle,
+  { from, to, now, within }: { from: string; to: string; now: Date; within?: SQL | undefined },
+): void {
+  db.update(domains)
+    .set({ redirectTo: to, updatedAt: now })
+    .where(and(eq(domains.redirectTo, from), within))
+    .run();
+}
+
+/**
+ * The domain that stands for a service: its primary one, or else the first that leads to it. One that
+ * sends its visitors on to another name says nothing of the service.
+ */
+export const mainDomain = <Row extends Pick<DomainRow, "isPrimary" | "redirectTo">>(
+  rows: readonly Row[],
+): Row | undefined => rows.find((row) => row.isPrimary) ?? rows.find((row) => row.redirectTo === null);
+
+/** Every domain of one service. */
+export const ofService = (project: string, service: string): SQL | undefined =>
+  and(eq(domains.projectName, project), eq(domains.serviceName, service));
 
 export function deleteDomain(db: DbHandle, id: string): void {
   db.delete(domains).where(eq(domains.id, id)).run();
