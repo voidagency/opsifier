@@ -5,8 +5,11 @@ import type { DbHandle } from "../../core/db";
 import { gitKnownHosts, projectMembers, projects, services, settings, users } from "../../core/db/schema";
 import type { LinkState } from "../../core/link/protocol";
 import { receiveGithubToken } from "../github/service";
-import { HELD_SETTING } from "../project-move/hold";
-import { movingOn, projectsHeldOn } from "../project-move/repo";
+import { privateNetworkOf } from "../private-network/network";
+import { networkOf } from "../private-network/plan";
+import { holdNetwork, NETWORK_SETTING } from "../private-network/repo";
+import { CLOSED_SETTING, closedHere, HELD_SETTING } from "../project-move/hold";
+import { closedOn, heldOn, movingOn } from "../project-move/repo";
 import {
   ensureProjectNetwork,
   ensureProxyNetwork,
@@ -18,7 +21,8 @@ import { getLetsEncryptEmail, LETS_ENCRYPT_EMAIL_KEY } from "../server/settings"
 import { readProtection } from "../server-purpose/repo";
 import { revokeTriggersOfAccount } from "../service-tabs/deployments/trigger";
 import { openEnv, sealEnv, sealRetired, valuesGone } from "../services/env-store";
-import { countServices } from "../services/repo";
+import { countServices, findService } from "../services/repo";
+import { writeProxyConfig } from "../services/service";
 import { relayIdentity } from "../site-relay/identity";
 import { applyRelay } from "../site-relay/node";
 import { RELAY_SETTING } from "../site-relay/node-routes";
@@ -115,7 +119,9 @@ export function buildState(deps: AppDeps, nodeId: string): LinkState {
       gated: isProtectedPurpose(readProtection(db).purpose),
       hosts: relayedHosts(db, nodeId),
     },
-    held: projectsHeldOn(db, nodeId).sort(),
+    held: heldOn(db, nodeId),
+    closed: closedOn(db, nodeId),
+    network: networkOf(deps, nodeId),
   };
   // Keyed, so that a node learns nothing from it but whether two states are the same.
   return { id: deps.secrets.fingerprint(JSON.stringify(state), "node-state"), ...state };
@@ -140,7 +146,16 @@ export function forgetPanel(deps: Pick<AppDeps, "config" | "db" | "secrets" | "n
     tx.delete(users).run();
     handBackCredentials(deps, tx);
     tx.delete(settings)
-      .where(inArray(settings.key, [STATE_SETTING, TAKEN_SETTING, RELAY_SETTING, HELD_SETTING]))
+      .where(
+        inArray(settings.key, [
+          STATE_SETTING,
+          TAKEN_SETTING,
+          RELAY_SETTING,
+          HELD_SETTING,
+          CLOSED_SETTING,
+          NETWORK_SETTING,
+        ]),
+      )
       .run();
   });
   deps.logger.info("This server is no longer a node: it can be claimed as a panel of its own");
@@ -165,6 +180,7 @@ export async function applyState(deps: AppDeps, state: LinkState): Promise<void>
     }
   }
 
+  const closed = closedHere(deps);
   deps.db.transaction((tx) => {
     receiveUsers(tx, state.users, now);
     receiveProjects(deps, tx, state.projects, now);
@@ -183,10 +199,30 @@ export async function applyState(deps: AppDeps, state: LinkState): Promise<void>
     putSetting(tx, STATE_SETTING, state.id, now);
     putSetting(tx, RELAY_SETTING, state.relay, now);
     putSetting(tx, HELD_SETTING, state.held, now);
+    putSetting(tx, CLOSED_SETTING, state.closed, now);
+    holdNetwork(tx, state.network, now);
   });
 
   await applyRelay(deps);
+  await followClosed(deps, closed);
+  privateNetworkOf(deps).refresh();
   await dropEmptyProjects(deps, new Set(state.projects.map(({ name }) => name)));
+}
+
+/** Writes the routes of the apps that were closed to visitors, or are now, and were not before. */
+async function followClosed(deps: AppDeps, before: readonly string[]): Promise<void> {
+  const now = closedHere(deps);
+  const changed = [
+    ...before.filter((name) => !now.includes(name)),
+    ...now.filter((name) => !before.includes(name)),
+  ];
+  for (const name of changed) {
+    const [projectName = "", serviceName = ""] = name.split("/");
+    const record = findService(deps.db, projectName, serviceName);
+    if (record !== undefined) {
+      await writeProxyConfig(deps, { projectName, serviceName }, record.spec);
+    }
+  }
 }
 
 function receiveUsers(db: DbHandle, shared: LinkState["users"], now: Date): void {

@@ -11,7 +11,7 @@ import { actions } from "../../core/db/schema";
 import { conflict } from "../../core/errors";
 import { projectMoving } from "./hold";
 import { chooseWay, planMove } from "./plan";
-import { findOpenMove } from "./repo";
+import { findOpenMove, subjectOf } from "./repo";
 import { moveProject } from "./run";
 
 export async function previewMove(
@@ -20,7 +20,7 @@ export async function previewMove(
   query: ProjectMoveQuery,
   signal: AbortSignal,
 ): Promise<ProjectMovePlan> {
-  const way = chooseWay(deps, project, query);
+  const way = chooseWay(deps, project, { ...query, privateNetwork: query.privateNetwork !== "false" });
   const { plan } = await planMove(deps, project, way, { log: () => {}, signal });
   return plan;
 }
@@ -44,13 +44,14 @@ const isAskedFor = (deps: Pick<AppDeps, "db">, project: string): boolean =>
 export function requestMove(
   deps: AppDeps,
   project: string,
-  { confirm, ...servers }: MoveProjectFields,
+  { confirm, ...asked }: MoveProjectFields,
   actorEmail: string | undefined,
 ): ActionRow {
-  const way = chooseWay(deps, project, servers);
-  if (confirm !== project) {
-    throw conflict("confirmation_mismatch", "Type the project's exact name to confirm.", {
-      confirm: "Does not match the project's name",
+  const way = chooseWay(deps, project, asked);
+  if (confirm !== (way.service ?? project)) {
+    const what = way.service === null ? "project" : "service";
+    throw conflict("confirmation_mismatch", `Type the ${what}'s exact name to confirm.`, {
+      confirm: `Does not match the ${what}'s name`,
     });
   }
   if (findOpenMove(deps.db, project) !== undefined || isAskedFor(deps, project)) {
@@ -58,7 +59,7 @@ export function requestMove(
   }
   return deps.actions.enqueue({
     type: moveActionType,
-    title: `Move ${project} to ${servers.to}`,
+    title: `Move ${subjectOf(project, way.service)} to ${asked.to}`,
     projectName: project,
     actorEmail,
     run: (ctx) => moveProject(deps, { project, way }, ctx),

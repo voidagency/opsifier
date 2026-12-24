@@ -298,6 +298,10 @@ describe("moving a project to another server", () => {
       confirm: "shop",
     });
     await until(engine.held, (held) => held === 1);
+    const networksOf = async () =>
+      (await servers.context.docker.inspectService("shop_db"))?.spec.TaskTemplate.Networks;
+    // What is written to it now would be lost, so nobody can.
+    expect(await networksOf()).toEqual([]);
 
     // Meanwhile nobody changes anything in it, and everybody can go on looking.
     const refused = await servers.send("POST", "/projects/shop/services/web/deploy");
@@ -324,6 +328,7 @@ describe("moving a project to another server", () => {
     expect((await servers.finished(id)).status).toBe("cancelled");
     engine.holdDumps = false;
     await expectAllAt("main", "south");
+    expect(await networksOf()).toHaveLength(1);
     expect((await servers.run("POST", "/projects/shop/services/web/deploy")).status).toBe("succeeded");
   });
 });
@@ -348,7 +353,9 @@ describe("a move that is cut short", () => {
 
     const action = await servers.finished(id);
     expect(action.status).toBe("failed");
-    expect(action.error).toContain("south can't be reached");
+    expect(action.error).toBe(
+      "south went away meanwhile. south can't be reached: its services are started again there as soon as it is back.",
+    );
     expect(listOpenMoves(servers.context.deps.db)).toMatchObject([{ step: "copy" }]);
 
     engine.holdDumps = false;

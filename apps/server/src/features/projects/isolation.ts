@@ -12,14 +12,15 @@ import type { ServiceTarget } from "../services/service";
 import { isOnSharedNetwork, SUPPORTED_WAY } from "./network";
 import { findProject } from "./repo";
 
-/** A URL's hosts: `scheme://user:password@host:port,host:port/...`. */
-const URL_HOSTS = /[a-z][a-z0-9+.-]*:\/\/(?:[^\s/?#@]*@)?([^\s/?#]+)/gi;
+/** A URL's hosts: `scheme://user:password@host:port,host:port/...`. Only tried where a word begins. */
+const URL_HOSTS = /(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:\/\/(?:[^\s/?#@]*@)?([^\s/?#]+)/gi;
 /** `host:port`, standing on its own. */
 const HOST_AND_PORT = /(?:^|[\s,;="'(])([a-z0-9][a-z0-9._-]*):\d{1,5}(?=$|[\s,;"')/?])/gi;
 /** Variables whose whole value is a host, by their name. Anything else can be a coincidence. */
-const NAMES_A_HOST = /HOST|ADDR|SERVER|ENDPOINT/i;
+export const NAMES_A_HOST = /HOST|ADDR|SERVER|ENDPOINT/i;
 
-function hostsIn({ key, value }: Mention): string[] {
+/** The hosts something a service was given names, in lower case and without their ports. */
+export function hostsIn({ key, value }: Mention): string[] {
   const inUrls = [...value.matchAll(URL_HOSTS)].flatMap((match) => (match[1] ?? "").split(","));
   const withPorts = [...value.matchAll(HOST_AND_PORT)].map((match) => match[1] ?? "");
   const whole = key === null ? value.split(/[\s=,'"]+/) : NAMES_A_HOST.test(key) ? [value.trim()] : [];
@@ -50,7 +51,7 @@ function namesInProject(deps: Pick<AppDeps, "db">, project: string): Set<string>
 }
 
 /** Everything a service is told to connect to, opened only for as long as this check takes. */
-async function mentionsOf(
+export async function mentionsOf(
   deps: Pick<AppDeps, "db" | "config" | "secrets">,
   target: ServiceTarget,
   record: ServiceRecord,

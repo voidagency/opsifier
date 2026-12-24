@@ -59,6 +59,7 @@ const familyPictograms: Readonly<Record<string, PictogramName>> = {
   compose: "compose",
   system: "node",
   node: "node",
+  "private-network": "network",
   studio: "editor",
 };
 

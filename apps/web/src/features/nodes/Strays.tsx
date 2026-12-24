@@ -4,6 +4,9 @@ import { useTranslation } from "react-i18next";
 import { Button, FormBanner } from "../../ui";
 import { BringInDialog, isToBring, useNamed } from "./BringInDialog";
 
+/** Why one can't be brought in as it is. */
+const KEPT_OUT = ["name_taken", "same_service", "project_full"] as const;
+
 /** What a server runs that this panel doesn't show among its services, and what would bring it in. */
 export function Strays({ node }: { node: ManagedNode }) {
   const { t } = useTranslation("nodes");
@@ -14,7 +17,6 @@ export function Strays({ node }: { node: ManagedNode }) {
     return null;
   }
   const toBring = strays.filter(isToBring);
-  const taken = strays.filter((stray) => !isToBring(stray));
   return (
     <FormBanner tone="warning" title={t("strays.title", { count: strays.length })}>
       {toBring.length > 0 && (
@@ -29,13 +31,16 @@ export function Strays({ node }: { node: ManagedNode }) {
           )}
         </>
       )}
-      {taken.length > 0 && (
-        <p className="max-w-[70ch]">
-          {t("strays.name_taken", {
-            services: named(taken.map(({ projectName, name }) => `${projectName}/${name}`)),
-          })}
-        </p>
-      )}
+      {KEPT_OUT.map((reason) => {
+        const services = strays.filter((stray) => stray.reason === reason);
+        return services.length === 0 ? null : (
+          <p key={reason} className="max-w-[70ch]">
+            {t(`strays.${reason}`, {
+              services: named(services.map(({ projectName, name }) => `${projectName}/${name}`)),
+            })}
+          </p>
+        );
+      })}
       {bringing && <BringInDialog node={node} onClose={() => setBringing(false)} />}
     </FormBanner>
   );

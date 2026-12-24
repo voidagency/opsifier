@@ -16,7 +16,7 @@ import type { AppDeps } from "../../core/context";
 import { AppError, badRequest, conflict } from "../../core/errors";
 import { LINK_PREFIX } from "../../core/link/protocol";
 import { type Access, canReachHost, canSeeProject } from "../access/rules";
-import { isUnderWay, listOpenMoves } from "../project-move/repo";
+import { isUnderWay, listOpenMoves, serversOf } from "../project-move/repo";
 import { findProject } from "../projects/repo";
 import { createProject } from "../projects/service";
 import { sshFingerprint } from "../service-tabs/source/build/ssh-key";
@@ -338,17 +338,18 @@ export const bringToVersion = (deps: AppDeps, name: string, caller: Caller): Pro
  * when it can be told.
  */
 /**
- * A project on its way from one server to another is seen to its end first. A node that can't be reached
- * can go all the same, unless the move is being worked on: otherwise nobody could give up on it.
+ * A project on its way from one server to another is seen to its end first, by those that only have apps
+ * stopped for it too. A node that can't be reached can go all the same, unless the move is being worked on:
+ * otherwise nobody could give up on it.
  */
 function assertNothingMoves(deps: Pick<AppDeps, "db">, { id, name }: NodeRow, connected: boolean): void {
   const move = listOpenMoves(deps.db).find(
-    (open) => (open.fromNode === id || open.toNode === id) && (connected || isUnderWay(deps.db, open)),
+    (open) => serversOf(open).includes(id) && (connected || isUnderWay(deps.db, open)),
   );
   if (move !== undefined) {
     throw conflict(
       "node_moving",
-      `${move.projectName} is moving to or from ${name}. Remove the node once that is over.`,
+      `${name} has a part in the move of ${move.projectName}. Remove the node once that is over.`,
       undefined,
       { project: move.projectName, node: name },
     );

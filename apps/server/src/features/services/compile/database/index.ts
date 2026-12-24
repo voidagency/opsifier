@@ -63,6 +63,7 @@ export function compileDatabaseService(input: CompileDatabaseInput): CompiledSer
     engine: database.engine,
     volume: database.volume,
     configFile: database.configFile,
+    lean: database.lean,
     project: project.name,
     service: service.name,
     dataDir: input.dataDir,

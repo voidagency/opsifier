@@ -120,9 +120,48 @@ const moveId = z.string().regex(/^[\w-]{1,64}$/);
 export const about = z.object({ move: moveId, project: name });
 export type About = z.infer<typeof about>;
 
-export const movingEntry = z.object({ id: z.string().min(1), name, running: z.boolean() });
+export const movingEntry = z.object({
+  id: z.string().min(1),
+  name,
+  running: z.boolean(),
+  /** Whether it ran as it should. That one which didn't goes on not doing so is no news. */
+  steady: z.boolean().default(true),
+});
 export const aboutServices = about.extend({ services: z.array(movingEntry) });
 export type AboutServices = z.infer<typeof aboutServices>;
+
+/** What became of services that were to run again. */
+export const startedAgain = z.object({
+  /** What each that Docker runs and that doesn't come up had to say. It is for its owners to look at. */
+  failed: z.array(z.string()),
+  /** What Docker would not do now. Nothing else puts it right, so it is worth asking again. */
+  waiting: z.array(z.object({ service: name, reason: z.string() })),
+});
+export type StartedAgain = z.infer<typeof startedAgain>;
+
+/** Services of a project, by every name the others can call them under. */
+export const askedUses = z.object({
+  project: name,
+  services: z.array(z.object({ name, names: z.array(z.string()) })),
+});
+export type AskedUses = z.infer<typeof askedUses>;
+
+/** What a service calls, as far as its settings say. */
+export const usingService = z.object({
+  id: z.string().min(1),
+  name,
+  kind: z.enum(["app", "database", "compose", "box"]),
+  /** Whether it runs as it should, and so answers. */
+  running: z.boolean(),
+  /** Whether it is to run. One that is not all there yet, or fails over and over, calls the others all the same. */
+  up: z.boolean(),
+  uses: z.array(name),
+  /** Those of them whose address and password it takes from the panel when it is deployed. */
+  refersTo: z.array(name),
+});
+export type UsingService = z.infer<typeof usingService>;
+export const uses = z.object({ services: z.array(usingService) });
+export type Uses = z.infer<typeof uses>;
 
 export const aboutVersion = about.extend({ service: name, version: runningVersion });
 export type AboutVersion = z.infer<typeof aboutVersion>;
@@ -134,6 +173,16 @@ export const aboutArrivals = about.extend({
   ),
 });
 export type AboutArrivals = z.infer<typeof aboutArrivals>;
+
+/** Servers this one has to have met on the private network, by their addresses there. */
+export const aboutServers = about.extend({ addresses: z.array(z.string()) });
+export type AboutServers = z.infer<typeof aboutServers>;
+
+/** Services other servers run, which this one has to reach over the private network. */
+export const aboutDistant = about.extend({
+  services: z.array(z.object({ id: z.string().min(1), name, port: z.number().int().min(1).max(65535) })),
+});
+export type AboutDistant = z.infer<typeof aboutDistant>;
 
 /** One file or folder of a service, as it goes over: a volume, the uploaded archive, a database's export. */
 export const movingFile = about.extend({

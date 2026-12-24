@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, open, readdir, readFile, rename, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { isValidHostname, resourceName } from "@opsifier/contract";
 import { parse, stringify } from "yaml";
 
@@ -11,6 +12,10 @@ export const BASE_FILE = "_base.yaml";
 const DEFAULT_PANEL_UPSTREAM = "http://opsifier:3000";
 const DEFAULT_CERT_RESOLVER = "letsencrypt";
 const DEFAULT_FILE_MODE = 0o640;
+/** Time left to Traefik to list its directory before a file there is replaced. */
+const LISTING_MS = 200;
+/** How long after that others can be replaced at once: Traefik takes one change every 2 s, the last it read. */
+const LISTED_FOR_MS = 1000;
 /** The certificates an administrator brought, with their private keys. */
 export const CERTIFICATES_FILE = "_certificates.yaml";
 
@@ -273,9 +278,15 @@ async function writeTemporary(path: string, contents: string, mode = modeOf(path
  * Writes to a temporary file, then renames, so a reader only ever sees a complete file, and a disk
  * that fills up partway leaves the old one exactly as it was.
  */
-export async function writeFileAtomic(path: string, contents: string, mode = modeOf(path)): Promise<void> {
+export async function writeFileAtomic(
+  path: string,
+  contents: string,
+  mode = modeOf(path),
+  beforeRename?: () => Promise<void>,
+): Promise<void> {
   const temporary = await writeTemporary(path, contents, mode);
   try {
+    await beforeRename?.();
     await rename(temporary, path);
   } catch (error) {
     await rm(temporary, { force: true });
@@ -328,10 +339,13 @@ function hasNoRoutes(config: object): boolean {
 export class ProxyFiles {
   /** One operation at a time across every file, so a rewrite of all of them can't be overtaken. */
   private tail: Promise<unknown> = Promise.resolve();
+  private listedAt = Number.NEGATIVE_INFINITY;
 
   constructor(
     private readonly dynamicDir: string,
     private readonly guard: ProxyGuard,
+    /** Nothing to wait for where no proxy reads the directory. */
+    private readonly listingMs = LISTING_MS,
   ) {}
 
   async writeBase(input: BaseProxyConfig = {}): Promise<void> {
@@ -351,7 +365,10 @@ export class ProxyFiles {
 
   /** Writes one of the panel's own routing files, whose name starts with an underscore. */
   async writeOwnFile(name: string, config: object | string): Promise<void> {
-    return this.enqueue(ownFileName(name), typeof config === "string" ? config : stringify(config));
+    // What somebody typed can name files of theirs: saving it again has Traefik read those again.
+    return typeof config === "string"
+      ? this.enqueue(ownFileName(name), config, { evenSame: true })
+      : this.enqueue(ownFileName(name), stringify(config));
   }
 
   /** Removing a file that does not exist is not an error. */
@@ -411,7 +428,7 @@ export class ProxyFiles {
           const before = await readFile(path, "utf8");
           const after = toYaml(render(file, parse(before)));
           if (after !== before) {
-            await writeFileAtomic(path, after);
+            await this.replace(path, after);
           }
         } catch {
           failed.push(file);
@@ -472,6 +489,9 @@ export class ProxyFiles {
 
     const swapped: StagedFile[] = [];
     try {
+      if (ordered.length > 0) {
+        await this.listed();
+      }
       if (plan.protecting) {
         plan.commit();
       }
@@ -509,13 +529,42 @@ export class ProxyFiles {
     }
   }
 
-  /** The one way into the directory, which is what makes the guard unavoidable. */
-  private enqueue(name: string, contents: string): Promise<void> {
+  /**
+   * The one way into the directory, which is what makes the guard unavoidable. A file that says the same
+   * already is left alone.
+   */
+  private enqueue(name: string, contents: string, { evenSame = false } = {}): Promise<void> {
     return this.serialize(async () => {
+      const path = join(this.dynamicDir, name);
       const guarded = toYaml(this.guard.apply(name, parse(contents)));
+      const before = await readFile(path, "utf8").catch(() => null);
+      if (!evenSame && guarded === before) {
+        return;
+      }
+      if (before !== null) {
+        return this.replace(path, guarded);
+      }
       await mkdir(this.dynamicDir, { recursive: true, mode: 0o755 });
-      await writeFileAtomic(join(this.dynamicDir, name), guarded);
+      await writeFileAtomic(path, guarded);
     });
+  }
+
+  private replace(path: string, contents: string): Promise<void> {
+    return writeFileAtomic(path, contents, modeOf(path), () => this.listed());
+  }
+
+  /**
+   * Lets Traefik finish the listing that a temporary file's arrival sets off, before a file is replaced.
+   * On Btrfs, one replaced between the opening of the directory and its reading, which can be 10 ms apart,
+   * is missing from it, and Traefik would answer 404 for its sites until it takes the next change, two
+   * seconds later. Only the last of what it lists in those two seconds counts, so a run of changes waits
+   * once.
+   */
+  private async listed(): Promise<void> {
+    if (this.listingMs > 0 && performance.now() - this.listedAt > LISTED_FOR_MS) {
+      await delay(this.listingMs);
+      this.listedAt = performance.now();
+    }
   }
 
   private serialize<T>(operation: () => Promise<T>): Promise<T> {

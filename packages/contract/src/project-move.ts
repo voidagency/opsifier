@@ -10,6 +10,8 @@ export const movePhases = [
   "move-stop",
   "move-copy",
   "move-start",
+  /** What stays and calls what moved starts again, now that it finds it where it went. */
+  "move-join",
   "move-clear",
   "move-undo",
 ] as const;
@@ -42,6 +44,8 @@ export const moveBlockerCode = z.enum([
   "github",
   /** The panel's server can't pass visitors on to the other one. */
   "relay",
+  /** What moves and what stays call each other, and the private network was asked to stay off. */
+  "private_network",
 ]);
 export type MoveBlockerCode = z.infer<typeof moveBlockerCode>;
 
@@ -67,6 +71,16 @@ export const moveWarningCode = z.enum([
   "name_leads_away",
   /** The two servers were given different purposes, so different people get in. */
   "purpose",
+  /** The move turns the private network of the project on. */
+  "private_network",
+  /** A service and one it calls are on two servers from then on: each call takes the time to get there. */
+  "apart",
+  /** A service takes the password of a database from the panel, and keeps today's once they are apart. */
+  "reference",
+  /** A stack, a box or a database that uses what moves, and which the move doesn't start again. */
+  "not_restarted",
+  /** A server that can't be asked whether what it runs uses what moves. */
+  "not_asked",
 ]);
 export type MoveWarningCode = z.infer<typeof moveWarningCode>;
 
@@ -85,14 +99,23 @@ export type MoveWarning = z.infer<typeof moveWarning>;
 /** A server by the name of its node, or `main` for the panel's own. */
 const server = z.string().min(1, "Required").max(32);
 
-const servers = {
-  /** The server whose services move. Can be left out for a project that is on one server only. */
+const asked = {
+  /**
+   * The server whose services move. Can be left out for a project that is on one server only, and for a
+   * service, which is on one anyway.
+   */
   from: nodeChoice,
   to: server,
+  /** The one service that moves. Without it, everything the project has on the server it leaves does. */
+  service: z.string().min(1).max(63).optional(),
 };
 
 /** GET /api/v1/projects/{project}/move */
-export const projectMoveQuery = z.object(servers);
+export const projectMoveQuery = z.object({
+  ...asked,
+  /** See {@link moveProjectRequest}. */
+  privateNetwork: z.enum(["true", "false"]).optional(),
+});
 export type ProjectMoveQuery = z.input<typeof projectMoveQuery>;
 
 export const serviceMovePlan = z.object({
@@ -105,12 +128,25 @@ export const serviceMovePlan = z.object({
 });
 export type ServiceMovePlan = z.infer<typeof serviceMovePlan>;
 
-/** What moving a project would do. Asking changes nothing. */
+/** What moving a project, or one of its services, would do. Asking changes nothing. */
 export const projectMovePlan = z.object({
   from: server,
   to: server,
-  /** Everything the project has on the server it leaves: all of it goes. */
+  /** The one service that was asked for. Null when it is everything the project has there. */
+  service: z.string().nullable(),
+  /** What goes. */
   services: z.array(serviceMovePlan),
+  /** Apps that stay and call what goes. They stop for as long as it is on its way, and start again after. */
+  restarts: z.array(z.object({ service: z.string(), server })),
+  /** Without it, services on two servers can't call each other by name. */
+  privateNetwork: z.object({
+    /** Whether the project has it already. */
+    enabled: z.boolean(),
+    /** Whether something that goes and something that stays call each other. */
+    needed: z.boolean(),
+    /** Whether this move turns it on. */
+    turnsOn: z.boolean(),
+  }),
   volumeBytes: z.number().int().nonnegative(),
   /** What the disk of the other server still takes. */
   freeBytes: z.number().int().nonnegative().nullable(),
@@ -121,8 +157,16 @@ export type ProjectMovePlan = z.infer<typeof projectMovePlan>;
 
 /** POST /api/v1/projects/{project}/move */
 export const moveProjectRequest = z.object({
-  ...servers,
-  /** The project's name, typed again: its sites are away for as long as their data is copied. */
+  ...asked,
+  /**
+   * Turns the private network of the project on when a service leaves others behind, so that they go on
+   * calling each other by the same names. One that is on stays on either way.
+   */
+  privateNetwork: z.boolean().default(true),
+  /**
+   * The name of the project, or of the service when only one moves, typed again: its sites are away for as
+   * long as their data is copied.
+   */
   confirm: z.string().min(1, "Required"),
 });
 export type MoveProjectRequest = z.input<typeof moveProjectRequest>;

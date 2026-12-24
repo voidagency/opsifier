@@ -23,6 +23,7 @@ import {
   enqueueComposeStop,
   removeComposeStack,
 } from "../compose/lifecycle";
+import { assertBinaryLogsUnread, removeUnreadBinaryLogs } from "../databases/binary-logs";
 import { copyBeforeMajorChange } from "../databases/major-version";
 import { databaseAvailability, isDatabaseRecord } from "../databases/service";
 import { deleteRepositoryHook } from "../github/hooks";
@@ -80,7 +81,7 @@ function registryServer(image: string): string {
   return isHost ? first : DOCKER_HUB;
 }
 
-function registryAuthFor(deps: AppDeps, source: StoredSource): RegistryAuth | undefined {
+export function registryAuthFor(deps: AppDeps, source: StoredSource): RegistryAuth | undefined {
   if (source.type !== "image" || source.username === null || source.sealedPassword === null) {
     return undefined;
   }
@@ -385,7 +386,13 @@ export async function replaceRunningTasks(
   const replacedFiles = await readMountFiles(compiled.files);
   await prepareMounts(deps, target, { ...compiled, swarmSpec }, ctx.log);
   if (beforeReplacing !== undefined) {
-    await beforeReplacing();
+    try {
+      await beforeReplacing();
+    } catch (error) {
+      // What runs reads these files again each time it starts, and it is staying.
+      await writeMountFiles(replacedFiles);
+      throw error;
+    }
     ctx.phase("rollout");
   }
 
@@ -501,6 +508,9 @@ export async function runDeploy(
   }
 
   await assertProjectBoundaries(deps, target, record);
+  if (existing !== null && isDatabaseRecord(record)) {
+    await assertBinaryLogsUnread(deps, target, record);
+  }
   const leavingSharedNetwork =
     existing !== null && isDatabaseRecord(record) && (await isOnSharedNetwork(deps.docker, existing));
   if (leavingSharedNetwork) {
@@ -588,6 +598,9 @@ export async function runDeploy(
     desired: currentReplicas(swarmSpec),
   });
   await releaseOutgoingImage(deps, outgoing);
+  if (isDatabaseRecord(record)) {
+    await removeUnreadBinaryLogs(deps, target, record, ctx);
+  }
   if (leavingSharedNetwork) {
     await moveCompanionsToProxyNetwork(deps, target, ctx);
   }
@@ -595,21 +608,26 @@ export async function runDeploy(
   ctx.log(`Deployed ${identity.digest ?? identity.ref}`);
 }
 
-/** Says whether the engine that just started really lets the panel in. It changes nothing either way. */
-async function logDatabaseAvailability(
+/**
+ * Says whether the engine that just started really lets the panel in, and fails nothing if it doesn't. It
+ * is of use to others too: until somebody has signed in with an account, MySQL keeps out the clients that
+ * can't offer it a safe connection, and it forgets who did each time it stops.
+ */
+export async function logDatabaseAvailability(
   deps: AppDeps,
   target: ServiceTarget,
-  ctx: ActionContext,
+  ctx: Pick<ActionContext, "log" | "signal">,
+  done: "Deployed" | "Started" | "Restarted",
 ): Promise<void> {
   try {
     const { signIn, detail } = await databaseAvailability(deps, target, ctx.signal);
     if (signIn === "accepted") {
       ctx.log("The database accepts the panel's credentials.");
     } else {
-      ctx.log(`Deployed, but the panel could not sign in: ${detail ?? "no answer from the database."}`);
+      ctx.log(`${done}, but the panel could not sign in: ${detail ?? "no answer from the database."}`);
     }
   } catch (error) {
-    ctx.log(`Deployed, but the panel could not check that it can sign in: ${(error as Error).message}`);
+    ctx.log(`${done}, but the panel could not check that it can sign in: ${(error as Error).message}`);
   }
 }
 
@@ -719,6 +737,11 @@ export async function runStart(deps: AppDeps, target: ServiceTarget, ctx: Action
     recordApplied(deps, target, plan.effective);
   }
   ctx.log("Started");
+  if (isDatabaseRecord(record)) {
+    await logDatabaseAvailability(deps, target, ctx, "Started");
+    // Settings saved and applied while it was stopped take effect here.
+    await removeUnreadBinaryLogs(deps, target, record, ctx);
+  }
 }
 
 async function runRestart(deps: AppDeps, target: ServiceTarget, ctx: ActionContext): Promise<void> {
@@ -746,6 +769,9 @@ async function runRestart(deps: AppDeps, target: ServiceTarget, ctx: ActionConte
     log: ctx.log,
   });
   ctx.log("Restarted");
+  if (isDatabaseRecord(record)) {
+    await logDatabaseAvailability(deps, target, ctx, "Restarted");
+  }
 }
 
 /** Everything in the service's folder except its volumes, which are not a service's to take with it. */
@@ -922,7 +948,7 @@ export function enqueueDeploy(
   const work = async (request: DeployRequest, ctx: ActionContext) => {
     await deploy(deps, target, ctx, request);
     if (isDatabaseRecord(record)) {
-      await logDatabaseAvailability(deps, target, ctx);
+      await logDatabaseAvailability(deps, target, ctx, "Deployed");
     }
   };
   return deps.actions.enqueue({

@@ -39,7 +39,9 @@ export function insertMove(db: DbHandle, row: typeof projectMoves.$inferInsert):
 export function updateMove(
   db: DbHandle,
   id: string,
-  changes: Partial<Pick<MoveRow, "services" | "step" | "actionId" | "finishedAt">>,
+  changes: Partial<
+    Pick<MoveRow, "services" | "users" | "turnedNetworkOn" | "step" | "actionId" | "finishedAt">
+  >,
   now: Date,
 ): MoveRow {
   return db
@@ -59,57 +61,115 @@ export const isUnderWay = (db: DbHandle, { actionId }: Pick<MoveRow, "actionId">
     .where(and(eq(actions.id, actionId), inArray(actions.status, ["queued", "running"])))
     .get() !== undefined;
 
+/**
+ * Whether what moves has not arrived yet, and can still come back to where it was. Nothing changes in the
+ * project meanwhile.
+ */
+export const isOnItsWay = ({ step }: Pick<MoveRow, "step">): boolean =>
+  step === "prepare" || step === "copy" || step === "join";
+
+/** Whether a server was removed from this panel, which has nothing more to do with what is on it. */
+export const isGone = (db: DbHandle, server: ServerId): boolean =>
+  server !== null && findNode(db, server) === undefined;
+
+/**
+ * Whether what has arrived stays where it is, for want of the server it came from: nobody can start it again
+ * there, and there may be nothing else left of it.
+ */
+export const staysThere = (db: DbHandle, { step, fromNode, toNode }: MoveRow): boolean =>
+  (step === "copy" || step === "join") && isGone(db, fromNode) && !isGone(db, toNode);
+
 /** The server that has the services for everybody else, while they are on two. */
 const holderOf = ({ step, fromNode, toNode }: MoveRow): ServerId => (step === "clear" ? toNode : fromNode);
 
-const involves = ({ fromNode, toNode }: MoveRow, server: ServerId): boolean =>
+const isEndOf = ({ fromNode, toNode }: MoveRow, server: ServerId): boolean =>
   fromNode === server || toNode === server;
+
+/** Every server a move has something to do on: its two ends, and those whose apps call what moves. */
+export const serversOf = ({ fromNode, toNode, users }: MoveRow): ServerId[] => [
+  ...new Set([fromNode, toNode, ...users.map(({ server }) => server)]),
+];
 
 const keyOf = (project: string, service: string): string => `${project}/${service}`;
 
+/** What moves, as an Action is titled: the one service that was asked for, or the project. */
+export const subjectOf = (project: string, service: string | null): string =>
+  service === null ? project : `${service} of ${project}`;
+
 export interface MovingHere {
-  /** They are this server's, whichever other one has something under their names. */
-  held: ReadonlySet<string>;
+  /** They are this server's, whichever other one has something under their names. With the id of each. */
+  held: ReadonlyMap<string, string>;
   /** What this server has under these names counts for nothing: it is on its way in, or on its way out. */
   passing: ReadonlySet<string>;
 }
 
-/** The services of moves this server has a part in, by `project/service`. */
+/** The services of moves this server is an end of, by `project/service`. */
 export function movingOn(db: DbHandle, server: ServerId): MovingHere {
-  const held = new Set<string>();
+  const held = new Map<string, string>();
   const passing = new Set<string>();
-  for (const move of listOpenMoves(db)) {
-    if (involves(move, server)) {
-      const names = holderOf(move) === server ? held : passing;
-      for (const { name } of move.services) {
-        names.add(keyOf(move.projectName, name));
+  for (const move of listOpenMoves(db).filter((open) => isEndOf(open, server))) {
+    for (const { id, name } of move.services) {
+      const key = keyOf(move.projectName, name);
+      if (holderOf(move) === server) {
+        held.set(key, id);
+      } else {
+        passing.add(key);
       }
     }
   }
   return { held, passing };
 }
 
-/** Between which servers a project is on its way, for whoever looks at it. Null once it is there. */
+/** What is on its way in a project, and between which servers, for whoever looks at it. Null once it is there. */
 export function movingOf(db: DbHandle, project: string): ProjectMoving | null {
   const move = findOpenMove(db, project);
-  if (move?.step !== "copy") {
+  if (move === undefined || !isOnItsWay(move)) {
     return null;
   }
   const nameOf = (id: ServerId) => (id === null ? MAIN_NODE : (findNode(db, id)?.name ?? id));
-  return { from: nameOf(move.fromNode), to: nameOf(move.toNode), actionId: move.actionId };
+  return {
+    from: nameOf(move.fromNode),
+    to: nameOf(move.toNode),
+    service: move.service,
+    actionId: move.actionId,
+  };
 }
 
 /** The projects a node has to know for the length of a move, whether or not it has a service of theirs. */
 export const projectsMovingOn = (db: DbHandle, server: ServerId): string[] =>
   listOpenMoves(db)
-    .filter((move) => involves(move, server))
+    .filter((move) => isEndOf(move, server))
     .map(({ projectName }) => projectName);
 
 /**
- * The projects in which a server starts nothing by itself: their data is being copied, or what it has of
- * them is about to go.
+ * What a server starts nothing in by itself. A whole project, by its name, while something of it is on its
+ * way; then, as `project/service`, what is about to go from there, and what the move has yet to start again.
  */
-export const projectsHeldOn = (db: DbHandle, server: ServerId): string[] =>
+export function heldOn(db: DbHandle, server: ServerId): string[] {
+  const held = new Set<string>();
+  for (const move of listOpenMoves(db)) {
+    if (isOnItsWay(move)) {
+      if (serversOf(move).includes(server)) {
+        held.add(move.projectName);
+      }
+      continue;
+    }
+    const going = isEndOf(move, server) && holderOf(move) !== server ? move.services : [];
+    for (const { name } of [...going, ...move.users.filter((user) => user.server === server)]) {
+      held.add(keyOf(move.projectName, name));
+    }
+  }
+  return [...held].sort();
+}
+
+/**
+ * Apps of a server that nobody gets into yet, as `project/service`. They were stopped for what moves, and
+ * start again before it is certain that it stays there: what visitors changed by then could be lost.
+ */
+export const closedOn = (db: DbHandle, server: ServerId): string[] =>
   listOpenMoves(db)
-    .filter((move) => involves(move, server) && (move.step === "copy" || holderOf(move) !== server))
-    .map(({ projectName }) => projectName);
+    .filter(({ step }) => step !== "prepare")
+    .flatMap(({ projectName, users }) =>
+      users.filter((user) => user.server === server).map(({ name }) => keyOf(projectName, name)),
+    )
+    .sort();

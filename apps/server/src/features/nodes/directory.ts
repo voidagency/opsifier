@@ -1,4 +1,4 @@
-import type { ServiceSummary, StrayService } from "@opsifier/contract";
+import { MAX_SERVICES_PER_PROJECT, type ServiceSummary, type StrayService } from "@opsifier/contract";
 import { and, eq, inArray, isNotNull, isNull, ne } from "drizzle-orm";
 import type { Db, DbHandle } from "../../core/db";
 import { actions, nodeProjects, nodeServices, nodes, projects, services } from "../../core/db/schema";
@@ -216,7 +216,7 @@ export function subjectOf(db: DbHandle, nodeId: string, { projectName, serviceNa
 
 /** What came of reading the services of a node. */
 export interface Recorded {
-  /** Left out, because nobody brought their project there or their name is taken elsewhere. */
+  /** Left out: nobody brought their project there, another server has them, or their project is full. */
   strays: StrayService[];
   /** Whether it holds other services than before, or the same ones under other names. */
   changed: boolean;
@@ -232,11 +232,12 @@ export const factsOf = (service: LinkService) => ({
   webhookId: service.webhookId,
   reachesServer: service.reachesServer,
   routes: service.routes,
+  endpoint: service.endpoint,
 });
 
 function says(row: NodeServiceRow, facts: ReturnType<typeof factsOf>): boolean {
-  const { serviceId, summary, deployTokenHash, webhookId, reachesServer, routes } = row;
-  const known = { serviceId, summary, deployTokenHash, webhookId, reachesServer, routes };
+  const { serviceId, summary, deployTokenHash, webhookId, reachesServer, routes, endpoint } = row;
+  const known = { serviceId, summary, deployTokenHash, webhookId, reachesServer, routes, endpoint };
   return JSON.stringify(known) === JSON.stringify(facts);
 }
 
@@ -255,8 +256,8 @@ const addressesOf = (
 
 /**
  * Brings the directory in line with what a node says it holds: renamed services move, new ones come in
- * and those it no longer has go. A node takes no name from another server by saying it has it, and gets
- * no project that way: it is only believed about those somebody brought to it.
+ * and those it no longer has go. A node takes no name from another server by saying it has it, nor a
+ * service by its id, and gets no project that way: it is only believed about those somebody brought to it.
  */
 export function recordServices(db: Db, nodeId: string, found: readonly LinkService[], now: Date): Recorded {
   return db.transaction((tx) => {
@@ -279,18 +280,56 @@ export function recordServices(db: Db, nodeId: string, found: readonly LinkServi
         .all()
         .map(({ name }) => name),
     );
-    const elsewhere = new Set(
-      [
-        ...tx.select({ projectName: services.projectName, name: services.name }).from(services).all(),
-        ...tx
-          .select({ projectName: nodeServices.projectName, name: nodeServices.name })
-          .from(nodeServices)
-          .where(ne(nodeServices.nodeId, nodeId))
-          .all(),
-      ].map(keyOf),
-    );
+    const elsewhere = [
+      ...tx
+        .select({ projectName: services.projectName, name: services.name, id: services.id })
+        .from(services)
+        .all(),
+      ...tx
+        .select({
+          projectName: nodeServices.projectName,
+          name: nodeServices.name,
+          id: nodeServices.serviceId,
+        })
+        .from(nodeServices)
+        .where(ne(nodeServices.nodeId, nodeId))
+        .all(),
+    ];
+    const names = new Set(elsewhere.map(keyOf));
+    const ids = new Set(elsewhere.map(({ id }) => id));
+    // All that a project has so far, wherever it is, each name once: what moves is on two servers.
+    const inProject = new Map<string, Set<string>>();
+    const namesIn = (project: string): Set<string> => {
+      const found = inProject.get(project) ?? new Set();
+      inProject.set(project, found);
+      return found;
+    };
+    for (const { projectName, name } of elsewhere) {
+      namesIn(projectName).add(name);
+    }
     const known = tx.select().from(nodeServices).where(eq(nodeServices.nodeId, nodeId)).all();
     const moving = movingOn(tx, nodeId);
+
+    const whyNot = ({ id, summary }: LinkService): StrayService["reason"] | null => {
+      const key = keyOf(summary);
+      if (!exists.has(summary.projectName)) {
+        return "no_project";
+      }
+      if (!open.has(summary.projectName)) {
+        return "not_brought";
+      }
+      if (moving.held.get(key) === id) {
+        return null;
+      }
+      if (names.has(key)) {
+        return "name_taken";
+      }
+      if (ids.has(id)) {
+        return "same_service";
+      }
+      const all = namesIn(summary.projectName);
+      return all.size >= MAX_SERVICES_PER_PROJECT && !all.has(summary.name) ? "project_full" : null;
+    };
 
     const strays: StrayService[] = [];
     const kept = new Map<string, LinkService>();
@@ -301,15 +340,11 @@ export function recordServices(db: Db, nodeId: string, found: readonly LinkServi
         // Half here, on its way in or out: the other server has it, and that is no surprise.
         continue;
       }
-      const reason = !exists.has(projectName)
-        ? "no_project"
-        : !open.has(projectName)
-          ? "not_brought"
-          : elsewhere.has(key) && !moving.held.has(key)
-            ? "name_taken"
-            : null;
+      const reason = whyNot(service);
       if (reason === null) {
         kept.set(key, service);
+        ids.add(service.id);
+        namesIn(projectName).add(name);
       } else {
         strays.push({ projectName, name, reason });
       }

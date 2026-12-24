@@ -53,6 +53,8 @@
     "passwordHint": "Laissez vide : un mot de passe robuste sera généré.",
     "image": "Image",
     "imageHint": "Une version précise uniquement : latest ou un simple numéro majeur évolueraient tout seuls. Laissez vide pour {{image}}.",
+    "lean": "Consommer moins de mémoire et de disque",
+    "leanHint": "Démarre MySQL sans ses mesures internes ni ses journaux binaires, qui ne servent qu'à une réplique ou à revenir à une minute précise. Modifiable plus tard.",
     "submit": "Ajouter la base",
     "required": "Donnez un nom au service.",
     "invalidName": "Utilisez des lettres minuscules, chiffres, tirets et underscores, et terminez par une lettre ou un chiffre.",

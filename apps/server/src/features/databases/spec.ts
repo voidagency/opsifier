@@ -43,6 +43,8 @@ export const storedDatabase = z.object({
   /** A host port, or 0 when the database is only reachable from inside. */
   exposedPort: z.number().int().min(0).max(65535).default(0),
   configFile: z.string().default(""),
+  /** MySQL without what only a replica or a repair to the minute reads. */
+  lean: z.boolean().default(false),
   companions: z.record(z.string(), storedCompanion).default({}),
   rotation: storedRotation.nullable().default(null),
 });

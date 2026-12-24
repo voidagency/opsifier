@@ -38,13 +38,13 @@ Opsifier is an open-source, self-hosted control panel that deploys apps and data
 - A skill that teaches the command line to AI agents.
 - Sign-in with two-factor authentication and recovery codes, project roles and API keys.
 - Invitations, one or a hundred at a time. Each person gets a link that works once and expires after seven days, sent by e-mail or shown for you to pass on.
-- Several servers in one panel: add one with a command, put each service of a project on the server you choose, and move a project to another one. See [Manage several servers](docs/NODES.md).
+- Several servers in one panel: add one with a command, put each service of a project on the server you choose, let them reach each other over an encrypted private network, and move a project or a single service to another server with its data. See [Manage several servers](docs/NODES.md).
 - Notifications by e-mail, Slack, Discord, Telegram or webhook, when a service goes down, a server can't be reached, a certificate is close to its end, a backup fails or a disk fills up, and for deployments, tests, cleanups and new releases.
 - A backup of the whole server, encrypted, on S3-compatible storage, that brings everything back on a new server: projects, databases, volumes and certificates.
 - Updates from the panel itself, from the published releases, with a way back to the previous version.
 - English and French, with light and dark themes.
 
-WordPress sites, a service spread over several servers, a private network between them and tunnels are still to come.
+WordPress sites, a service spread over several servers and tunnels are still to come.
 
 ## Screenshots
 

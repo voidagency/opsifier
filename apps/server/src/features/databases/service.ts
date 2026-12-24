@@ -128,6 +128,9 @@ const engineClientScript: Record<DatabaseEngine, string> = {
   redis: 'REDISCLI_AUTH="$REDIS_PASSWORD" exec redis-cli',
 };
 
+/** Said wherever the choice is made for an engine that has nothing to leave out. */
+export const NOT_LEAN = "Only MySQL has something to leave out";
+
 const MYSQL_SYSTEM_SCHEMAS = ["mysql", "information_schema", "performance_schema", "sys"];
 
 function assertFieldsFit(request: CreateDatabaseRequest): void {
@@ -143,6 +146,9 @@ function assertFieldsFit(request: CreateDatabaseRequest): void {
   }
   if (!info.hasRootPassword && request.rootPassword !== undefined) {
     fields.rootPassword = "This engine has no separate root account";
+  }
+  if (!info.canBeLean && request.lean === true) {
+    fields.lean = NOT_LEAN;
   }
   if (engine === "mysql" || engine === "mariadb") {
     if (request.user === "root") {
@@ -206,6 +212,7 @@ export async function prepareDatabaseSpec(
     volume: await pickVolumeName(deps, projectName, request.name),
     exposedPort: 0,
     configFile: "",
+    lean: request.lean === true,
     companions: {},
     rotation: null,
   };

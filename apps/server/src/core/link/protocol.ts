@@ -3,6 +3,7 @@ import {
   actionStatus,
   activeAction,
   nodeSystem,
+  privateNetworkProblemCode,
   projectName,
   projectRole,
   serviceSummary,
@@ -22,8 +23,13 @@ export const LINK_PREFIX = "/api/v1/link";
  */
 const text = (max: number) => z.string().transform((value) => value.slice(0, max));
 const linkId = z.string().regex(/^[\w-]{1,64}$/);
+/** What a service is known by on whichever server runs it, for as long as it lives. */
+const serviceId = z.uuid();
 /** Whatever a project or a service can have been called. Which of them it takes in is up to the panel. */
 const linkName = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,62}$/);
+
+/** A WireGuard public key. */
+const networkKey = z.string().regex(/^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/);
 
 /** What a node says of the server it runs on. */
 export const linkSystem = nodeSystem.extend({
@@ -46,6 +52,8 @@ export const linkInfo = z.object({
   seq: z.number().int(),
   /** What its proxy shows the panel's own, which asks for it before it passes a visitor on. */
   relayCertificate: z.string().max(10_000).nullable().default(null),
+  /** What the other servers know it by on the private network. Null for an engine that has none. */
+  networkKey: networkKey.nullable().default(null),
 });
 export type LinkInfo = z.infer<typeof linkInfo>;
 
@@ -125,6 +133,62 @@ export const linkRelay = z.object({
 });
 export type LinkRelay = z.infer<typeof linkRelay>;
 
+/** An address of the private network, or of a container on it. */
+const networkAddress = z.ipv4();
+const udpPort = z.number().int().min(1).max(65535);
+/** What a service can be called on a network: its own names, or those of one it is a copy of. */
+export const hostLabel = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,126}$/);
+
+/** The part one server has in the private network: who it meets there, and what for. */
+export const linkNetwork = z.object({
+  /** This server's own address there. */
+  address: networkAddress,
+  /** The UDP port the others look for it on. */
+  port: udpPort,
+  /** The servers it shares a project with. */
+  peers: z.array(
+    z.object({
+      key: networkKey,
+      address: networkAddress,
+      /** Where it can be met. Null when nobody knows: it is the one that comes. */
+      endpoint: z.object({ host: z.string().min(1).max(253), port: udpPort }).nullable(),
+      /** The addresses of the services this server can call there. */
+      services: z.array(networkAddress),
+    }),
+  ),
+  /** Its own services that others can call. */
+  exports: z.array(
+    z.object({
+      project: projectName,
+      /** The name it answers to here. */
+      host: hostLabel,
+      address: networkAddress,
+      /** The servers that can: those its project is on. */
+      callers: z.array(networkAddress),
+    }),
+  ),
+  /** Services of the others that its own can call, by the names they would have here. */
+  standIns: z.array(
+    z.object({
+      id: serviceId,
+      project: projectName,
+      service: linkName,
+      address: networkAddress,
+      names: z.array(hostLabel).min(1),
+    }),
+  ),
+});
+export type LinkNetwork = z.infer<typeof linkNetwork>;
+
+/** GET /api/v1/link/network: how it goes on the node's side. */
+export const linkNetworkState = z.object({
+  state: z.enum(["off", "starting", "up", "failed"]),
+  problem: z.object({ code: privateNetworkProblemCode, detail: text(500).nullable() }).nullable(),
+  /** How long ago each of the others was last made sure of. Nothing of one it never met. */
+  seen: z.array(z.object({ address: networkAddress, secondsAgo: z.number().int().min(0) })).max(256),
+});
+export type LinkNetworkState = z.infer<typeof linkNetworkState>;
+
 /** PUT /api/v1/link/state: everything the panel decides and an engine has to know, whole every time. */
 export const linkState = z.object({
   /** Names this state. The engine gives it back, so that a panel does not send what is already there. */
@@ -136,8 +200,15 @@ export const linkState = z.object({
   storageProviders: z.array(linkProvider),
   letsEncryptEmail: z.string().nullable(),
   relay: linkRelay.nullable().default(null),
-  /** Projects on their way from one server to another: nothing starts in them by itself meanwhile. */
-  held: z.array(projectName).default([]),
+  /**
+   * What is on its way from one server to another, a project by its name or a service as
+   * `project/service`: nothing starts in it by itself meanwhile.
+   */
+  held: z.array(text(128)).default([]),
+  /** Apps that nobody gets into for now, as `project/service`, whether or not they run. */
+  closed: z.array(text(128)).default([]),
+  /** Null for a server that shares no project whose services call each other. */
+  network: linkNetwork.nullable().default(null),
 });
 export type LinkState = z.infer<typeof linkState>;
 
@@ -151,10 +222,12 @@ const linkRoute = z.object({
 
 /** How many addresses of one service a panel takes in. */
 const MAX_LINK_ROUTES = 200;
+/** How many names of services it was copied from. */
+const MAX_FORMER_NAMES = 40;
 
 /** One service of a node, as its panel lists it. */
 export const linkService = z.object({
-  id: linkId,
+  id: serviceId,
   summary: serviceSummary.extend({
     projectName: linkName,
     name: linkName,
@@ -170,6 +243,17 @@ export const linkService = z.object({
     .array(linkRoute)
     .transform((routes) => routes.slice(0, MAX_LINK_ROUTES))
     .default([]),
+  /**
+   * What it answers to among its project, beside the names every service has. Null for one that no name
+   * leads to, such as a Compose stack, and for an engine that doesn't say.
+   */
+  endpoint: z
+    .object({
+      formerNames: z.array(hostLabel).transform((names) => names.slice(0, MAX_FORMER_NAMES)),
+      port: udpPort.nullable(),
+    })
+    .nullable()
+    .default(null),
 });
 export type LinkService = z.infer<typeof linkService>;
 

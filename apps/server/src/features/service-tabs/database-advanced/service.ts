@@ -1,6 +1,7 @@
 import {
   type DatabaseAdvancedSettings,
   databaseActionTypes,
+  databaseEngineInfo,
   databaseImageRule,
   isFixedDatabaseImage,
   isMajorVersionChange,
@@ -12,7 +13,7 @@ import { badRequest, conflict } from "../../../core/errors";
 import { requireHostAccessFor } from "../../access/guard";
 import type { Access } from "../../access/rules";
 import { assertCopyPossible } from "../../databases/major-version";
-import { type DatabaseRecord, requireDatabase } from "../../databases/service";
+import { type DatabaseRecord, NOT_LEAN, requireDatabase } from "../../databases/service";
 import { managedEnvKeys, supportsConfigFile } from "../../services/compile/database";
 import { envNames, openEnv, sealEnv, sealRetired, valuesGone } from "../../services/env-store";
 import { assertImageAllowed } from "../../services/foreign-images";
@@ -48,6 +49,10 @@ function validate(settings: SaveDatabaseAdvancedFields, deps: AppDeps, target: S
     fields.configFile = "Only MySQL and MariaDB read a config file";
   }
 
+  if (settings.lean === true && !databaseEngineInfo[engine].canBeLean) {
+    fields.lean = NOT_LEAN;
+  }
+
   if (Object.keys(fields).length > 0) {
     throw badRequest("validation_failed", "Some fields need attention.", fields);
   }
@@ -61,6 +66,7 @@ export function getAdvanced(deps: AppDeps, target: ServiceTarget): DatabaseAdvan
     command: deploy.command ?? "",
     envNames: envNames(openEnv(deps, sealedEnv)),
     configFile: database.configFile,
+    lean: database.lean,
   };
 }
 
@@ -75,7 +81,8 @@ function changesWhatRuns(
     settings.image !== imageOf(record) ||
     (settings.command === "" ? null : settings.command) !== spec.deploy.command ||
     (settings.env !== undefined && settings.env !== openEnv(deps, spec.sealedEnv)) ||
-    settings.configFile !== spec.database.configFile
+    settings.configFile !== spec.database.configFile ||
+    (settings.lean !== undefined && settings.lean !== spec.database.lean)
   );
 }
 
@@ -121,7 +128,11 @@ export function saveAdvanced(
       deploy: { ...spec.deploy, command: settings.command === "" ? null : settings.command },
       sealedEnv: settings.env === undefined ? spec.sealedEnv : sealEnv(deps, settings.env),
       sealedRetired: sealRetired(deps, spec.sealedRetired, gone),
-      database: { ...spec.database, configFile: settings.configFile },
+      database: {
+        ...spec.database,
+        configFile: settings.configFile,
+        lean: settings.lean ?? spec.database.lean,
+      },
     },
     new Date(deps.now()),
   );

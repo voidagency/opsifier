@@ -565,6 +565,92 @@ describe("a helper container", () => {
   });
 });
 
+describe("a container shut in for the private network", () => {
+  it("runs its own program with the rights it is given and no other", async () => {
+    const sent: Array<Record<string, unknown>> = [];
+    respond = (request, response) => {
+      void bodyOf(request).then((body) => {
+        sent.push(body);
+        json(response, 201, { Id: "c0ffee", Warnings: [] });
+      });
+    };
+
+    const id = await driver.createPlainContainer({
+      name: "opsifier-private-gateway",
+      image: "opsifier:1",
+      env: [],
+      labels: {},
+      binds: [{ source: "/data/private-network", target: "/config", readOnly: true }],
+      ports: [],
+      udpPorts: [51820],
+      networks: [],
+      stopTimeoutSeconds: 1,
+      command: ["/bin/sh", "-c", "exec sleep infinity"],
+      confined: { capabilities: ["NET_ADMIN"], sysctls: { "net.ipv4.ip_forward": "1" } },
+      nameServers: ["127.0.0.1"],
+    });
+    await driver.connectNetwork("opsifier-private", id, { address: "10.212.0.2" });
+    await driver.connectNetwork("opsifier-shop", id, { aliases: ["shop_db", "db"] });
+
+    expect(sent[0]).toMatchObject({
+      Entrypoint: ["/bin/sh", "-c", "exec sleep infinity"],
+      Cmd: [],
+      Healthcheck: { Test: ["NONE"] },
+      ExposedPorts: { "51820/udp": {} },
+      HostConfig: {
+        Mounts: [{ Type: "bind", Source: "/data/private-network", Target: "/config", ReadOnly: true }],
+        PortBindings: { "51820/udp": [{ HostPort: "51820" }] },
+        CapDrop: ["ALL"],
+        CapAdd: ["NET_ADMIN"],
+        Sysctls: { "net.ipv4.ip_forward": "1" },
+        SecurityOpt: ["no-new-privileges"],
+        ReadonlyRootfs: true,
+        Dns: ["127.0.0.1"],
+      },
+    });
+    expect(sent.slice(1)).toEqual([
+      { Container: id, EndpointConfig: { Aliases: [], IPAMConfig: { IPv4Address: "10.212.0.2" } } },
+      { Container: id, EndpointConfig: { Aliases: ["shop_db", "db"] } },
+    ]);
+  });
+
+  it("is on a network of its own that leads nowhere else", async () => {
+    let sent: Record<string, unknown> = {};
+    respond = (request, response) => {
+      if (request.method === "GET") {
+        json(response, 200, {
+          Id: "n1",
+          Name: "opsifier-private",
+          Driver: "overlay",
+          Scope: "swarm",
+          Attachable: true,
+          IPAM: { Config: [{ Subnet: "10.212.0.0/20" }] },
+        });
+        return;
+      }
+      void bodyOf(request).then((body) => {
+        sent = body;
+        json(response, 201, { Id: "n1" });
+      });
+    };
+
+    const network = await driver.createNetwork({
+      name: "opsifier-private",
+      attachable: true,
+      internal: true,
+      addresses: { subnet: "10.212.0.0/20", range: "10.212.8.0/21" },
+    });
+
+    expect(sent).toMatchObject({
+      Driver: "overlay",
+      Attachable: true,
+      Internal: true,
+      IPAM: { Config: [{ Subnet: "10.212.0.0/20", IPRange: "10.212.8.0/21" }] },
+    });
+    expect(network.subnets).toEqual(["10.212.0.0/20"]);
+  });
+});
+
 describe("the proxy's plain container", () => {
   it("is created on the default bridge with its ports and folder, then joins its networks", async () => {
     let sent: Record<string, unknown> = {};
@@ -652,7 +738,11 @@ describe("the proxy's plain container", () => {
         Config: { Image: "traefik:3", Env: ["A=1"], Labels: { "opsifier.managed": "true" } },
         HostConfig: {
           Mounts: [{ Type: "bind", Source: "/data/traefik", Target: "/data/traefik" }],
-          PortBindings: { "80/tcp": [{ HostPort: "80" }], "443/tcp": [{ HostPort: "443" }] },
+          PortBindings: {
+            "80/tcp": [{ HostPort: "80" }],
+            "443/tcp": [{ HostPort: "443" }],
+            "443/udp": [{ HostPort: "443" }],
+          },
         },
         NetworkSettings: {
           Networks: {
@@ -677,6 +767,7 @@ describe("the proxy's plain container", () => {
       labels: { "opsifier.managed": "true" },
       binds: [{ source: "/data/traefik", target: "/data/traefik" }],
       ports: [80, 443],
+      udpPorts: [443],
       networks: [
         { name: "opsifier", id: "n1", address: "10.0.1.7" },
         { name: "shop_proxy", id: "n2", address: null },

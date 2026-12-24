@@ -6,7 +6,7 @@ import { Button, type ButtonProps, FormBanner } from "../../ui";
 import { ActionLogDialog } from "../activity/ActionLogDialog";
 import { actionDetailQuery } from "../activity/api";
 import { useServerName } from "../nodes/servers";
-import { MoveProjectDialog } from "./MoveProjectDialog";
+import { MoveDialog } from "./MoveDialog";
 
 const FOLLOW_MS = 2_000;
 
@@ -49,14 +49,15 @@ export function MoveProject({
   const nameOf = useServerName();
   const [open, setOpen] = useState(false);
   if (moving !== null) {
-    const { actionId } = moving;
+    const { actionId, service } = moving;
+    const to = nameOf(moving.to);
     return (
       <Button
         {...look}
         disabled={actionId === null}
         onClick={() => actionId !== null && log.follow(actionId)}
       >
-        {t("moving", { to: nameOf(moving.to) })}
+        {service === null ? t("moving", { to }) : t("serviceMoving", { service, to })}
       </Button>
     );
   }
@@ -70,7 +71,7 @@ export function MoveProject({
         {t("button")}
       </Button>
       {open && (
-        <MoveProjectDialog
+        <MoveDialog
           project={project}
           from={from}
           onClose={() => setOpen(false)}
@@ -87,15 +88,20 @@ export function MovingNotice({ project, moving }: { project: string; moving: Pro
   const nameOf = useServerName();
   const log = useMoveLog();
   const actionId = moving?.actionId ?? null;
+  const service = moving?.service ?? null;
   return (
     <>
       {moving !== null && (
         <FormBanner
           tone="info"
-          title={t("notice.title", { project, to: nameOf(moving.to) })}
+          title={t("notice.title", { project: service ?? project, to: nameOf(moving.to) })}
           className="mb-6"
         >
-          <p className="max-w-[70ch]">{t("notice.description", { from: nameOf(moving.from) })}</p>
+          <p className="max-w-[70ch]">
+            {service === null
+              ? t("notice.description", { from: nameOf(moving.from) })
+              : t("notice.serviceDescription", { project, from: nameOf(moving.from) })}
+          </p>
           {actionId !== null && (
             <Button size="sm" className="mt-2" onClick={() => log.follow(actionId)}>
               {t("notice.follow")}

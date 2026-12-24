@@ -13,6 +13,7 @@ In a project, choose **Add service**, then **Postgres**, **MySQL**, **MariaDB**,
 - **User**: empty uses the engine's usual account. Redis has a single account, `default`.
 - **Password**: empty generates a strong one. MySQL and MariaDB also have a **Root password**.
 - **Image**: a fixed version, such as `postgres:18.6`. `latest`, no tag, or a bare major such as `postgres:18` would move to a new version on its own at the next pull, under the data, so they are refused. A digest is accepted too.
+- **Use less memory and disk**: for MySQL, off unless you tick it. See [what it leaves out](#change-its-version-or-settings).
 
 The database starts deploying as soon as it is added.
 
@@ -30,13 +31,13 @@ The database's **Overview** says which version it runs, and whether the server a
 
 The database's **Credentials** tab shows how to reach it from its project: the user, the password, the database name, the internal host and port, and a ready-made connection URL. Revealing a password or a URL is written to the activity log, with who asked.
 
-Copy the internal connection URL into the app's **Environment** tab, under the name the app reads, then deploy the app again:
+Copy the internal connection URL into the app's **Environment** tab, in its **Configuration**, under the name the app reads, then deploy the app again:
 
 ```text
 DATABASE_URL=postgresql://postgres:<password>@<internal host>:5432/demo
 ```
 
-Services of the same project reach the database over the project's private network. Services in other projects, and everything outside the server, cannot, unless you expose it.
+Services of the same project reach the database over the project's private network, from the same server or, once [the project's servers are connected](NODES.md#6-let-services-reach-each-other-across-servers), from another one, at the same host and port. Services in other projects, and everything outside, cannot, unless you expose it.
 
 ## Bring in existing data
 
@@ -71,6 +72,9 @@ redis-server --requirepass "$REDIS_PASSWORD" --maxmemory 256mb
 
 - **Environment**: variables added to the engine's own, one `NAME=value` per line.
 - **Config file**: for MySQL and MariaDB, kept beside the server's own configuration.
+- **Use less memory and disk**: for MySQL. The server stops measuring itself (`performance_schema`), which frees about 230 MB of memory, and stops writing binary logs, a second copy of every change that it keeps for thirty days.
+
+Leave that last one off if a replica or another tool follows this database's changes, or if you may have to go back to an exact minute between two backups: that is what binary logs are for. The deployment that applies it deletes the ones already written, for good. While a replica is connected, it stops before it changes anything. Lines of your own in the config file have the last word, so `log_bin=binlog` there keeps them.
 
 The **Resources** tab caps the memory and CPU a database may use, and sets aside what it must have. On both tabs, saving only stores the settings: redeploying applies them, and restarts the database.
 

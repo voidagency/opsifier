@@ -6,6 +6,7 @@ import { formatBytes } from "../../../lib/format";
 import { errorMessage } from "../../../lib/forms";
 import { Badge, ErrorState, Lamp, Skeleton, Table, TBody, TD, TH, THead, TR } from "../../../ui";
 import { ManagedNodes } from "../../nodes/ManagedNodes";
+import { ServersNetwork } from "../../private-network/ServersNetwork";
 
 export const serverNodesQuery = {
   queryKey: ["server", "nodes"] as const,
@@ -119,6 +120,7 @@ export function NodesPage() {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-8 px-4 py-6 md:px-6 lg:px-8">
       <ManagedNodes />
+      <ServersNetwork />
       <SwarmNodes />
     </div>
   );

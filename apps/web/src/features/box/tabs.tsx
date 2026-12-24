@@ -20,8 +20,8 @@ import { BoxOverviewTab } from "./BoxOverviewTab";
 const BASE = "/projects/$project/box/$service" as const;
 
 /**
- * The tabs of a box, in display order. `key` is the tab's label in the `box` namespace and its URL
- * segment. What a box has of its own is everything about its workspace and what runs in it: the rest is
+ * The tabs of a box. `services/section.ts` says where each shows. `key` is the tab's label in the `box`
+ * namespace and its URL segment. What a box has of its own is everything about its workspace and what runs in it: the rest is
  * the same tab an App has, because those only need the service to exist.
  */
 export const boxTabs = [

@@ -28,6 +28,7 @@ import {
   type ImageInfo,
   type LogLine,
   type LogOptions,
+  type NetworkEndpoint,
   type NetworkInfo,
   type NodeInfo,
   type PlainContainerInfo,
@@ -128,8 +129,8 @@ interface FakePlainContainer {
   exitCode: number | null;
   startedAt: string | null;
   restartCount: number;
-  /** The names of the networks it is on. */
-  networks: Set<string>;
+  /** The networks it is on, by their names, and what it is there. */
+  networks: Map<string, NetworkEndpoint>;
 }
 
 export interface FakeDriverOptions {
@@ -373,7 +374,7 @@ export class FakeDriver implements DockerDriver {
       scope: "swarm",
       attachable: options.attachable ?? false,
       labels: options.labels ?? {},
-      subnets: [`10.0.${this.networks.size}.0/24`],
+      subnets: [options.addresses?.subnet ?? `10.0.${this.networks.size}.0/24`],
     };
     this.networks.set(options.name, network);
     return { ...network };
@@ -1215,7 +1216,7 @@ export class FakeDriver implements DockerDriver {
       exitCode: null,
       startedAt: null,
       restartCount: 0,
-      networks: new Set(joined),
+      networks: new Map(joined.map((name) => [name, {}])),
     });
     return id;
   }
@@ -1240,10 +1241,11 @@ export class FakeDriver implements DockerDriver {
       labels: { ...container.spec.labels },
       binds: container.spec.binds.map((bind) => ({ ...bind })),
       ports: [...container.spec.ports],
-      networks: [...container.networks].map((name, index) => ({
+      udpPorts: [...(container.spec.udpPorts ?? [])],
+      networks: [...container.networks].map(([name, { address }], index) => ({
         name,
         id: this.networks.get(name)?.id ?? "",
-        address: container.state === "running" ? `10.0.${index}.2` : null,
+        address: container.state === "running" ? (address ?? `10.0.${index}.2`) : null,
       })),
     };
   }
@@ -1254,7 +1256,7 @@ export class FakeDriver implements DockerDriver {
     if (container.state === "running") {
       return;
     }
-    for (const name of container.networks) {
+    for (const name of container.networks.keys()) {
       if (!this.networks.has(name)) {
         throw new DockerDriverError(`network ${name} not found`, 404);
       }
@@ -1295,7 +1297,7 @@ export class FakeDriver implements DockerDriver {
     container.name = name;
   }
 
-  async connectNetwork(network: string, container: string): Promise<void> {
+  async connectNetwork(network: string, container: string, endpoint: NetworkEndpoint = {}): Promise<void> {
     this.check("connectNetwork");
     assertNetworkName(network);
     const target = this.requirePlainContainer(container);
@@ -1309,7 +1311,9 @@ export class FakeDriver implements DockerDriver {
         403,
       );
     }
-    target.networks.add(found.name);
+    if (!target.networks.has(found.name)) {
+      target.networks.set(found.name, { ...endpoint });
+    }
   }
 
   async disconnectNetwork(network: string, container: string): Promise<void> {
@@ -1323,11 +1327,22 @@ export class FakeDriver implements DockerDriver {
     }
   }
 
+  /** For tests: what a container answers to on a network, besides its own name. */
+  aliasesOf(nameOrId: string, network: string): readonly string[] {
+    return this.requirePlainContainer(nameOrId).networks.get(network)?.aliases ?? [];
+  }
+
   /** For tests: the proxy's process ends on its own, as a crash would end it. */
   crashPlainContainer(nameOrId: string): void {
     const container = this.requirePlainContainer(nameOrId);
     container.state = "exited";
     container.exitCode = 1;
+  }
+
+  /** For tests: as if another version had made it, which wrote something else on it. */
+  relabelPlainContainer(nameOrId: string, labels: Record<string, string>): void {
+    const container = this.requirePlainContainer(nameOrId);
+    container.spec = { ...container.spec, labels: { ...container.spec.labels, ...labels } };
   }
 
   private findPlainContainer(nameOrId: string): FakePlainContainer | undefined {

@@ -258,6 +258,8 @@ export const projects = sqliteTable("projects", {
   expiryStartedAt: millis("expiry_started_at"),
   /** What last held the removal up, until it goes on. */
   expiryBlocked: text("expiry_blocked"),
+  /** Whether its services reach each other by their names from one server to another. */
+  privateNetwork: integer("private_network", { mode: "boolean" }).notNull().default(false),
   createdAt: millis("created_at").notNull(),
   updatedAt: millis("updated_at").notNull(),
 });
@@ -1542,6 +1544,10 @@ export const nodes = sqliteTable(
     system: text("system", { mode: "json" }).$type<NodeSystem | null>(),
     /** What its proxy shows this panel's own, which passes on the visitors of sites whose names lead here. */
     relayCertificate: text("relay_certificate"),
+    /** What the other servers know it by on the private network. Null for one that has no such network yet. */
+    networkKey: text("network_key"),
+    /** The UDP port they look for it on. Null for the usual one. */
+    networkPort: integer("network_port"),
     /** How far into the node's own activity this panel has copied. */
     actionsSeq: integer("actions_seq").notNull().default(0),
     /** The GitHub account it was given the token of. Another one connected since is not given with it. */
@@ -1556,6 +1562,13 @@ export const nodes = sqliteTable(
     uniqueIndex("nodes_join_unique").on(table.joinId),
   ],
 );
+
+/** What a service answers to on its project's network, beside the names every service has. */
+export interface ServiceEndpoint {
+  /** Those of the services it is a copy of. */
+  formerNames: string[];
+  port: number | null;
+}
 
 /** Which node holds a service that isn't on this server, with what was last known of it. */
 export const nodeServices = sqliteTable(
@@ -1578,6 +1591,8 @@ export const nodeServices = sqliteTable(
     reachesServer: integer("reaches_server", { mode: "boolean" }).notNull().default(false),
     /** The addresses it answers on, as the node says. */
     routes: text("routes", { mode: "json" }).$type<ServiceRoute[]>().notNull().default([]),
+    /** What it answers to among its project. Null when no name leads to it, or the node doesn't say. */
+    endpoint: text("endpoint", { mode: "json" }).$type<ServiceEndpoint | null>(),
     /** Set while the service is being created: the name is taken, and nothing answers to it yet. */
     reservedAt: millis("reserved_at"),
     updatedAt: millis("updated_at").notNull(),
@@ -1655,6 +1670,15 @@ export interface MovingService {
   running: boolean;
 }
 
+/** An app that calls what moves, and where it runs: a node's identifier, or null for the panel's own server. */
+export interface MovingUser {
+  id: string;
+  name: string;
+  server: string | null;
+  /** Whether it ran as it should. That one which didn't goes on not doing so is no reason to go back. */
+  running: boolean;
+}
+
 /**
  * Services of a project on their way from one server to another. The row outlives the panel: a move that
  * was cut short is undone, or finished once the services had changed servers.
@@ -1668,18 +1692,48 @@ export const projectMoves = sqliteTable(
     fromNode: text("from_node"),
     toNode: text("to_node"),
     services: text("services", { mode: "json" }).$type<MovingService[]>().notNull().default([]),
+    /** The one service that was asked for. Null when it was everything the project had there. */
+    service: text("service"),
     /**
-     * `copy` until they run on the other server and count as its own, then `clear`, for what they leave
-     * behind. A move that goes back is at `discard` once they run again where they were, for what was made
-     * of them on the other server.
+     * Apps that stay where they are and call what moves: stopped for the length of the copy, and taken off
+     * this list one server at a time, once they run and are open to visitors again.
      */
-    step: text("step", { enum: ["copy", "discard", "clear", "done", "undone"] }).notNull(),
+    users: text("users", { mode: "json" }).$type<MovingUser[]>().notNull().default([]),
+    /** Whether the private network of the project is only on for this move, and goes off if it is undone. */
+    turnedNetworkOn: integer("turned_network_on", { mode: "boolean" }).notNull().default(false),
+    /**
+     * `prepare` while everything still runs, `copy` once it is stopped, `join` once it runs on the other
+     * server and what stayed is put back to work with it. Then they count as the other server's, and it is
+     * at `clear`, for what they leave behind. A move that goes back is at `discard` once they run again
+     * where they were, for what was made of them on the other server, and at `restart` for whatever else
+     * was stopped.
+     */
+    step: text("step", {
+      enum: ["prepare", "copy", "join", "discard", "restart", "clear", "done", "undone"],
+    }).notNull(),
     actionId: text("action_id"),
     createdAt: millis("created_at").notNull(),
     updatedAt: millis("updated_at").notNull(),
     finishedAt: millis("finished_at"),
   },
   (table) => [index("project_moves_open_idx").on(table.finishedAt)],
+);
+
+/**
+ * The addresses servers and services have on the private network. A number is given once and never again,
+ * not even when its owner is gone: a server that comes back after weeks still holds what it was last told,
+ * and must never find another service behind an address it knew.
+ */
+export const privateAddresses = sqliteTable(
+  "private_addresses",
+  {
+    number: integer("number").primaryKey({ autoIncrement: true }),
+    /** `main` for the panel's own server, or the id of a node or of a service. */
+    owner: text("owner").notNull(),
+    /** Of a service first heard of from a node: which one. */
+    node: text("node"),
+  },
+  (table) => [uniqueIndex("private_addresses_owner_unique").on(table.owner)],
 );
 
 /**

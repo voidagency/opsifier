@@ -16,7 +16,19 @@ const storedSecret = z.object({
  */
 export const storedReferences = z.object({
   secrets: z.record(z.string(), storedSecret).default({}),
-  databases: z.record(z.string(), z.object({ service: z.string() })).default({}),
+  databases: z
+    .record(
+      z.string(),
+      z.object({
+        service: z.string(),
+        /**
+         * What `$(db.x.…)` stood for when this service and the database were put on two servers. Only looked
+         * at while the database is not on this one.
+         */
+        sealedValues: z.string().optional(),
+      }),
+    )
+    .default({}),
 });
 export type StoredReferences = z.infer<typeof storedReferences>;
 

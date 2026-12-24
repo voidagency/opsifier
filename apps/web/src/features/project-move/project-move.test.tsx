@@ -15,10 +15,13 @@ const nodes = [managedNode(), managedNode({ id: "n2", name: "paris", closed: tru
 const plan = (overrides: Partial<ProjectMovePlan> = {}): ProjectMovePlan => ({
   from: "main",
   to: "edge",
+  service: null,
   services: [
     { name: "db", type: "mysql", running: true, volumeBytes: 0 },
     { name: "back", type: "app", running: true, volumeBytes: 2 * GB },
   ],
+  restarts: [],
+  privateNetwork: { enabled: false, needed: false, turnsOn: false },
   volumeBytes: 2 * GB,
   freeBytes: 90 * GB,
   blockers: [],
@@ -91,7 +94,7 @@ describe("moving a project to another server", () => {
         body: { from: "main", to: "edge", confirm: "shop" },
       }),
     );
-    const log = within(await screen.findByRole("dialog", { name: "Project move" }));
+    const log = within(await screen.findByRole("dialog", { name: "Move to another server" }));
     expect(log.getByText("Copying the data")).toBeTruthy();
     expect(await log.findByText(/Copying db/)).toBeTruthy();
 
@@ -190,7 +193,7 @@ describe("moving a project to another server", () => {
     const app = renderApp("/projects/shop");
     expect(await screen.findByText("shop is on its way to edge")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Follow the move" }));
-    expect(await screen.findByRole("dialog", { name: "Project move" })).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "Move to another server" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
 
     await app.router.navigate({ to: "/servers" });

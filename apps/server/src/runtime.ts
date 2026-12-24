@@ -119,6 +119,7 @@ function assembleRuntime(
           ),
         ),
       ),
+      config.driver === "fake" ? 0 : undefined,
     ),
     realtime,
     actions: new ActionEngine({

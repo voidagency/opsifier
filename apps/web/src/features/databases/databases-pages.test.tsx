@@ -159,7 +159,15 @@ describe("the service chooser (DAT-01)", () => {
     [
       "MySQL",
       "Add a MySQL database",
-      ["Service name", "Database name", "User", "Password", "Root password", "Image"],
+      [
+        "Service name",
+        "Database name",
+        "User",
+        "Password",
+        "Root password",
+        "Image",
+        "Use less memory and disk",
+      ],
     ],
   ])("asks %s only for its own fields (DAT-14)", async (engine, title, fields) => {
     installFakeServer({ "GET /projects": { projects: [] } });
@@ -200,6 +208,26 @@ describe("the service chooser (DAT-01)", () => {
 
     await expectLocation(app, "/projects/shop/postgres/db");
     expect(server.calls.some((call) => call.path === "/projects/shop/databases")).toBe(true);
+  });
+
+  it("sends the choice to use less with a new MySQL", async () => {
+    const server = installFakeServer(
+      base({ "POST /projects/shop/databases": withStatus(201, detail({ type: "mysql" })) }),
+    );
+    renderApp("/projects/shop/create");
+
+    fireEvent.click(await screen.findByText("MySQL"));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(/Service name/), { target: { value: "db" } });
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Use less memory and disk" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add database" }));
+
+    await waitFor(() =>
+      expect(server.calls.find((call) => call.method === "POST")?.body).toMatchObject({
+        engine: "mysql",
+        lean: true,
+      }),
+    );
   });
 
   it("keeps the dialog open with a banner and a field message on a server rejection", async () => {
@@ -680,6 +708,7 @@ describe("the Advanced tab (DAT-09)", () => {
         command: "",
         envNames: [],
         configFile: "",
+        lean: false,
         ...overrides,
       },
       [`PUT ${SERVICE}/database-advanced`]: {
@@ -687,6 +716,7 @@ describe("the Advanced tab (DAT-09)", () => {
         command: "",
         envNames: [],
         configFile: "",
+        lean: false,
       },
     });
 
@@ -744,6 +774,32 @@ describe("the Advanced tab (DAT-09)", () => {
     installFakeServer(advanced("mysql"));
     renderApp("/projects/shop/mysql/db/advanced");
     expect(await screen.findByLabelText("Config file")).toBeTruthy();
+  });
+
+  it("offers MySQL alone to use less memory and disk, and sends the choice", async () => {
+    const mariadb = installFakeServer(advanced("mariadb"));
+    const app = renderApp("/projects/shop/mariadb/db/advanced");
+    await screen.findByLabelText("Config file");
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(mariadb.calls.find((call) => call.method === "PUT")?.body).not.toHaveProperty("lean"),
+    );
+    app.unmount();
+    resetApp();
+
+    const mysql = installFakeServer(advanced("mysql", { lean: true }));
+    renderApp("/projects/shop/mysql/db/advanced");
+    const choice = (await screen.findByRole("checkbox", {
+      name: "Use less memory and disk",
+    })) as HTMLInputElement;
+    await waitFor(() => expect(choice.checked).toBe(true));
+    expect(screen.getByText(/deletes the ones already written/)).toBeTruthy();
+    fireEvent.click(choice);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(mysql.calls.find((call) => call.method === "PUT")?.body).toMatchObject({ lean: false }),
+    );
   });
 
   it("asks before moving to another major version, and sends the name typed (REQ-202)", async () => {

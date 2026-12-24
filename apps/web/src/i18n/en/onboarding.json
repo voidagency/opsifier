@@ -117,7 +117,7 @@
       },
       "tabs": {
         "title": "Everything else",
-        "body": "Source, environment, domains, storage, backups and more: one tab for each part."
+        "body": "Source, environment, domains, storage and more, grouped by what they are for. Open a group to see its pages."
       },
       "siblings": {
         "title": "The rest of the project",

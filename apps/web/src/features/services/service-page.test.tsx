@@ -178,44 +178,70 @@ describe("what the header says about what is running", () => {
 });
 
 describe("the service page", () => {
-  it("reaches all fourteen tabs by URL, each with its own segment", async () => {
-    expect(serviceTabs.map((tab) => tab.key)).toEqual([
-      "overview",
-      "source",
-      "deployments",
-      "environment",
-      "domains",
-      "redirects",
-      "scripts",
-      "security",
-      "vulnerabilities",
-      "tests",
-      "resources",
-      "maintenance",
-      "storage",
-      "advanced",
-    ]);
+  const pages = {
+    "GET /projects/shop/services/web/deployments": { items: [], nextCursor: null },
+    "GET /projects/shop/services/web/environment": { names: [], interpolation: false },
+    "GET /projects/shop/services/web/domains": { domains: [] },
+  };
+  const firstLine = () => within(screen.getByRole("navigation", { name: "Service sections" }));
+  const currentOf = (link: HTMLElement) => link.getAttribute("aria-current");
 
-    installFakeServer(
-      base(detail(), {
-        "GET /projects/shop/services/web/deployments": { items: [], nextCursor: null },
-        "GET /projects/shop/services/web/environment": { names: [], interpolation: false },
-        "GET /projects/shop/services/web/domains": { domains: [] },
-      }),
-    );
+  it("reaches its fourteen sections from six entries, each at an address of its own", async () => {
+    installFakeServer(base(detail(), pages));
     const app = renderApp("/projects/shop/app/web");
 
     await screen.findByRole("navigation", { name: "Service sections" });
-    for (const tab of serviceTabs) {
-      const nav = within(screen.getByRole("navigation", { name: "Service sections" }));
-      fireEvent.click(nav.getByRole("link", { name: tabLabels[tab.key] as string }));
-      await expectLocation(
-        app,
-        tab.key === "overview" ? "/projects/shop/app/web" : `/projects/shop/app/web/${tab.key}`,
-      );
-      // The toolbar stays on every tab.
-      expect(await deployButton()).toBeTruthy();
+    expect(
+      firstLine()
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual(["Overview", "Delivery", "Configuration", "Access", "Checks", "Scripts"]);
+
+    const seen = ["overview"];
+    for (const [group, sections] of [
+      ["Delivery", ["source", "deployments"]],
+      ["Configuration", ["environment", "resources", "storage", "advanced"]],
+      ["Access", ["domains", "redirects", "security", "maintenance"]],
+      ["Checks", ["tests", "vulnerabilities"]],
+    ] as const) {
+      fireEvent.click(firstLine().getByRole("link", { name: group }));
+      // A group opens on the first of its pages, and shows them all.
+      await expectLocation(app, `/projects/shop/app/web/${sections[0]}`);
+      const line = await screen.findByRole("navigation", { name: `Pages of ${group}` });
+      expect(within(line).getAllByRole("link")).toHaveLength(sections.length);
+      for (const section of sections) {
+        const page = () => within(line).getByRole("link", { name: tabLabels[section] as string });
+        fireEvent.click(page());
+        await expectLocation(app, `/projects/shop/app/web/${section}`);
+        await waitFor(() => expect(currentOf(page())).toBe("page"));
+        expect(currentOf(firstLine().getByRole("link", { name: group }))).not.toBeNull();
+        expect(currentOf(firstLine().getByRole("link", { name: "Overview" }))).toBeNull();
+        // The toolbar stays on every section.
+        expect(await deployButton()).toBeTruthy();
+        seen.push(section);
+      }
     }
+    fireEvent.click(firstLine().getByRole("link", { name: "Scripts" }));
+    await expectLocation(app, "/projects/shop/app/web/scripts");
+    seen.push("scripts");
+    // Alone, a section has no second line.
+    await waitFor(() => expect(screen.queryByRole("navigation", { name: /^Pages of/ })).toBeNull());
+
+    expect(seen.sort()).toEqual(serviceTabs.map(({ key }) => key as string).sort());
+  });
+
+  it("finds a section in the command palette by another of its names", async () => {
+    installFakeServer(base(detail(), pages));
+    const app = renderApp("/projects/shop/app/web");
+    await screen.findByRole("navigation", { name: "Service sections" });
+
+    fireEvent.keyDown(document, { key: "k", ctrlKey: true });
+    const palette = within(await screen.findByRole("dialog", { name: "Command palette" }));
+    expect(palette.getByText("This service")).toBeTruthy();
+    fireEvent.change(palette.getByRole("combobox"), { target: { value: "variables" } });
+    fireEvent.click(await palette.findByRole("option", { name: "Environment" }));
+
+    await expectLocation(app, "/projects/shop/app/web/environment");
   });
 
   it("shows the toolbar and the live readings", async () => {

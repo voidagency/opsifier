@@ -17,8 +17,8 @@ import { VulnerabilitiesTab } from "./tabs/vulnerabilities/VulnerabilitiesTab";
 export const SERVICE_BASE = "/projects/$project/app/$service" as const;
 
 /**
- * The tabs of a service page, in display order. `key` is the tab's URL segment, its label key in the
- * `services` namespace and the name of its folder under `tabs/`. A tab owns everything in that folder,
+ * The tabs of a service page. `section.ts` says where each shows. `key` is the tab's URL segment, its label
+ * key in the `services` namespace and the name of its folder under `tabs/`. A tab owns everything in that folder,
  * so filling one in never touches another.
  */
 export const serviceTabs = [

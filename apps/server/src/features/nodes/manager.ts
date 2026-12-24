@@ -25,6 +25,7 @@ export class NodeManager {
   private readonly remotes = new Map<string, RemoteNode>();
   private readonly connectedListeners = new Set<() => void>();
   private readonly routesListeners = new Set<() => void>();
+  private readonly changeListeners = new Set<() => void>();
   private telling: NodeJS.Timeout | undefined;
 
   constructor(private readonly deps: AppDeps) {}
@@ -104,20 +105,26 @@ export class NodeManager {
     return () => this.routesListeners.delete(listener);
   }
 
+  /** Calls `listener` shortly after something was decided on this panel, as the nodes hear of it. */
+  onChanged(listener: () => void): () => void {
+    this.changeListeners.add(listener);
+    return () => this.changeListeners.delete(listener);
+  }
+
   /**
    * Something was decided on this panel. The nodes hear of it shortly, and nobody waits for that: before
    * anything is asked of one, it is brought up to date anyway.
    */
   changed(): void {
-    if (this.remotes.size === 0) {
-      return;
-    }
     this.telling ??= setTimeout(() => {
       this.telling = undefined;
       for (const remote of this.connected()) {
         remote.sync().catch((error: unknown) => {
           this.deps.logger.warn({ err: error, node: remote.id }, "Could not tell a node what changed");
         });
+      }
+      for (const listener of this.changeListeners) {
+        listener();
       }
     }, TELL_AFTER_MS);
   }

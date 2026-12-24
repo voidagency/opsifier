@@ -23,6 +23,7 @@ export { feature as nodes } from "./nodes/routes";
 export { feature as notifications } from "./notifications/routes";
 export { feature as opsifierAddress } from "./opsifier-address/routes";
 export { feature as panelUpdate } from "./panel-update/routes";
+export { feature as privateNetwork } from "./private-network/routes";
 export { feature as projectDuplicate } from "./project-duplicate/routes";
 export { feature as projectExpiry } from "./project-expiry/routes";
 export { feature as projectMove } from "./project-move/routes";

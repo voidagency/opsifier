@@ -26,6 +26,10 @@ import {
 } from "../../core/link/protocol";
 import { readHealth } from "../alerts/health";
 import { panelUpdates } from "../panel-update/service";
+import { endpointOf } from "../private-network/endpoint";
+import { networkIdentity } from "../private-network/identity";
+import { privateNetworkOf } from "../private-network/network";
+import { holdNetwork } from "../private-network/repo";
 import { removeHoldings } from "../project-expiry/service";
 import { adoptAddress } from "../server/host";
 import { routesByService } from "../service-tabs/domains/repo";
@@ -81,6 +85,7 @@ export async function listLinkServices(deps: AppDeps): Promise<LinkService[]> {
             webhookId: record.spec.build.webhook?.id ?? null,
             reachesServer: reachesServer(record),
             routes: routes.get(`${record.projectName}/${record.name}`) ?? [],
+            endpoint: endpointOf(deps.db, record),
           },
         ],
   );
@@ -190,6 +195,7 @@ export function registerEngine(app: ApiApp, deps: AppDeps, link: { socket: strin
       state: heldState(deps.db),
       seq: newestSeq(deps),
       relayCertificate: relayIdentity(deps).certificate,
+      networkKey: networkIdentity(deps).publicKey,
     };
     return c.json(info);
   });
@@ -219,7 +225,14 @@ export function registerEngine(app: ApiApp, deps: AppDeps, link: { socket: strin
     // The way in that is open stays open until the panel closes it. There is no next one.
     writeFileSync(keysFile(link.socket), "");
     left = true;
-    await inTurn(() => deps.db.transaction((tx) => handBackCredentials(deps, tx)));
+    await inTurn(() =>
+      deps.db.transaction((tx) => {
+        handBackCredentials(deps, tx);
+        // The others no longer know this server: nothing here has anybody to answer.
+        holdNetwork(tx, null, new Date(deps.now()));
+      }),
+    );
+    privateNetworkOf(deps).refresh();
     deps.logger.info("The panel let go of this server: its key and its credentials were taken out");
     return c.body(null, 204);
   });
@@ -239,6 +252,11 @@ export function registerEngine(app: ApiApp, deps: AppDeps, link: { socket: strin
   app.get(`${LINK_PREFIX}/services`, async (c) => {
     assertPanel(c);
     return c.json({ services: await listLinkServices(deps) });
+  });
+
+  app.get(`${LINK_PREFIX}/network`, async (c) => {
+    assertPanel(c);
+    return c.json(await privateNetworkOf(deps).read());
   });
 
   app.get(`${LINK_PREFIX}/health`, async (c) => {

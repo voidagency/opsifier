@@ -15,6 +15,7 @@ A node doesn't need the panel to keep going. When the panel is down or the link 
 - What [any server Opsifier installs on](INSTALL.md#what-the-server-needs) needs, except port 3000, which a node leaves alone.
 - An SSH server the panel can connect to, on any port. The panel opens the connection, so a node behind NAT needs its SSH port forwarded.
 - A way to the panel's own address while the command runs.
+- For services to [reach each other across servers](#6-let-services-reach-each-other-across-servers): Linux 5.6 or later on each, and one UDP port open between two of them.
 
 In the server's firewall, let visitors in on ports 80 and 443, and the panel in on the SSH port. Docker Swarm also listens on ports 2377, 7946 and 4789, as it does on the panel's own server. Nothing outside needs them: keep them closed to the internet.
 
@@ -60,7 +61,7 @@ The rest is the same as for any other service: its page, address in the panel, l
 
 ### Its address
 
-Point the service's domain at the node, whose IP address the **Domains** page gives, or at the panel's own server. The panel looks up each domain, and passes on the visitors of those that lead to it, over an encrypted connection to the node's port 443. So a name for everything the panel serves, such as `*.apps.example.com`, also works for services on its nodes, and a project keeps its addresses when you [move it](#6-move-a-project-to-another-server).
+Point the service's domain at the node, whose IP address the **Domains** page gives, or at the panel's own server. The panel looks up each domain, and passes on the visitors of those that lead to it, over an encrypted connection to the node's port 443. So a name for everything the panel serves, such as `*.apps.example.com`, also works for services on its nodes, and a project keeps its addresses when you [move it](#7-move-to-another-server).
 
 - The name that leads to the node itself is the shorter way, and doesn't depend on the panel's server.
 - A site passed on asks for the password of the panel's server, or of its node when the panel's server is in production, and never for both. It still sees each visitor's own IP address.
@@ -71,11 +72,11 @@ Two servers can have different processors, x86_64 on one and arm64 on the other.
 
 ### A CMS and its front end on two servers
 
-1. Create the project, then the CMS with its database on **Main server**. An app and its database go on the same server.
+1. Create the project, then the CMS with its database on **Main server**. An app and its database are best on the same server.
 2. Create the front end on the node.
 3. Give each a domain, and point each name at its own server or at the panel's.
-4. In the front end's variables, set the CMS's public address, such as `API_URL=https://cms.example.com`. Services on two servers only reach each other through their public domains: an internal address such as `http://shop_cms:80/` works between services of the same server.
-5. If the CMS's server isn't in production yet, it asks the front end for its password, as it does everyone. Under **Settings, Purpose, Exemptions**, on that server, let the front end's server through to the CMS by its IP address.
+4. In the front end's variables, set the address of the CMS. That can be its private one, such as `API_URL=http://shop_cms:80`, once [the project's servers are connected](#6-let-services-reach-each-other-across-servers), or its public one, such as `https://cms.example.com`. What runs in the visitors' browsers needs the public one.
+5. If the CMS's server isn't in production yet, its public address asks the front end for a password, as it does everyone. Under **Settings, Purpose, Exemptions**, on that server, let the front end's server through to the CMS by its IP address. The private address never asks.
 
 ## 5. See one server, or all of them
 
@@ -93,31 +94,77 @@ Pages about a server, such as **Monitor**, **Certificates** and **Purpose**, sho
 
 When you create something on a server that already uses 80% of its memory, the form says so and names one that has more room. To go further, choose **Close to new services** in the server's menu: what runs there goes on and can be deployed, and nothing new can be put on it until you open it again.
 
-## 6. Move a project to another server
+## 6. Let services reach each other across servers
 
-On the page of the servers, **Move** is beside each project. It is also in the project's settings, under **Change servers**. It takes an administrator. Everything the project has on that server goes along: its services with the version that runs, their variables and secrets, their files, their databases, their domains, their schedules and their settings.
+On one server, the services of a project call each other by name: an app reaches the database `db` of the project `shop` at `shop_db:5432`. With the project's **private network** on, that same address works from every server the project is on. What they say to each other goes through an encrypted WireGuard tunnel between those servers, and none of it has to be opened to the internet.
 
-1. Choose the server it goes to. The panel looks at both servers, and says what will be different there and what stands in the way, if anything.
-2. Type the project's name and press **Move**. Its log says where it is at, and closing it doesn't stop the move.
-3. The images are fetched first, while the project still runs. Then its sites go away, its files and databases are copied, and it starts on the other server.
-4. Once its sites answer there as they did before, the project belongs to that server. Its volumes stay on the one it left: delete them from **Monitor** when you are sure.
+1. In the project's settings, under **Private network**, turn on **Connect its services from one server to another**. It takes an administrator.
+2. The same place lists the private address of each service, the server it runs on and those it is reached from. A service's own page gives it too, under **Private address**, ready to copy.
+3. When two servers don't meet, the panel says which UDP port to open: 51820 of one of the two, to the other. One is enough, so a server behind NAT only needs the other one to be open.
 
-Until that last step, anything that goes wrong puts everything back as it was, whether an image that won't start there, a cut link or a restart of the panel. You can also cancel. If a server is away at that moment, the panel finishes when it is back. Nothing can be changed in the project meanwhile, and its schedules wait.
+So for an app on **Main server** to use the database `db` that runs on `edge`, put the address of that database in the app's variables, as for a database next to it:
 
-Its sites are away for as long as the copy takes: count the size of its files over the speed between the two servers, and a few minutes to export and load a large database.
+```text
+DATABASE_URL=postgresql://app:<password>@shop_db:5432/app
+```
 
-Domains that lead to the panel's own server go on working by themselves. One that leads straight to the node the project leaves has to be pointed at the other server, and the panel names it.
+The address stays the same if the database [moves](#7-move-to-another-server). Under **Settings, Nodes**, **Private network** says how each server stands, which ones meet, and lets you choose another UDP port for each. From the command line, `opsifier network shop` lists the addresses of a project, and `opsifier network` the servers.
 
-What it doesn't move:
+What to know before you count on it:
+
+- **An app far from its database is slower.** Each request takes the time to go to the other server and back, and one page can make hundreds: at 10 milliseconds away, that is seconds. Keep an app and its database together when its pages need it, and separate what calls less often, such as a front end and its CMS.
+- **Only services of the same project reach each other**, as on one server. A server only meets those it shares such a project with.
+- **A Compose stack can call the project's other services**, on any server. Only services of its own server can call it.
+- **Two servers that both sit behind NAT don't meet**, even when a third one meets both: open the port of one of them.
+- **A service sees calls from another server as coming from its own**: the address it logs isn't the caller's.
+- Calls go on while the panel is down or being updated. When a new version changes how the network itself works, its notes say so: calls are then cut for a few seconds, and an app that keeps connections open may need a restart.
+- It takes the addresses `10.212.0.0/20` and `10.213.0.0/16`. A server that already uses them for something else can't take part.
+
+## 7. Move to another server
+
+A service can go to another server alone, or with everything the project has on the one it is on. Opsifier takes along the version that runs, its variables and secrets, its files, its databases, its domains, its schedules and its settings. It takes an administrator.
+
+- **One service**: open its page and choose **Move to another server** in its menu.
+- **The whole project**: on the page of the servers, **Move** is beside each project. It is also in the project's settings, under **Change servers**.
+
+1. Choose the server it goes to. The panel looks at the servers, and says what will be different and what stands in the way, if anything.
+2. Type the name it asks for and press **Move to** that server. Its log says where it is at, and closing it doesn't stop the move.
+3. The images are fetched first, while everything still runs. Then what moves stops, its files and databases are copied, and it starts on the other server.
+4. Once its sites answer there as they did before, it belongs to that server. Its volumes stay on the one it left: delete them from **Monitor** when you are sure.
+
+Until that last step, anything that goes wrong puts everything back as it was, whether an image that won't start there, a cut link or a restart of the panel. The sites are then checked again, and one that doesn't answer as before is named. You can also cancel. If a server is away at that moment, the panel finishes when it is back. Nothing can be changed in the project meanwhile, and its schedules wait.
+
+The copies are then deleted from the other server, except what may have been written to there before the move went back. The panel says what it kept: delete it from **Monitor** once nobody needs it.
+
+What moves is away for as long as the copy takes: count the size of its files over the speed between the two servers, and a few minutes to export and load a large database.
+
+Domains that lead to the panel's own server go on working by themselves. One that leads straight to the node it leaves has to be pointed at the other server, and the panel names it.
+
+### When one service goes alone
+
+It goes on calling the rest of the project by the same addresses, and the rest goes on calling it. The move turns on [the project's private network](#6-let-services-reach-each-other-across-servers) for that. It makes sure that the servers meet before it stops anything, and names the port to open if they don't.
+
+With a third server in the project, only those that the panel knows to call each other hold the move back. The end of the log gives the address of the service, and names a server that can't reach it yet with the port to open.
+
+The apps that call it stop while its data is copied, so that none of them writes to the old one, and their visitors see a page that says so. They start again once it answers where it went, and the plan names them first. The panel finds them by the addresses in their variables, their commands and the files it holds for them.
+
+- It doesn't see an address written inside an image or a volume. An app that has one goes on running, and can need a restart afterwards.
+- An app that takes the password of its database from the panel keeps today's once the two are apart. If you change that password later, write the new one in the app's variables.
+- For a service that has nothing to do with the others, untick **Keep the services connected across servers** and nothing is opened between them.
+
+### What it doesn't move
 
 - Compose stacks, boxes and apps of the Studio, and a service that was given a folder of its server or rights over it. The panel says which.
 - What a Redis database holds: it can't be exported, so Redis starts empty.
+- The web tools of a database, such as phpMyAdmin: open them again on its page.
 - Backups already made: they stay where they are. A schedule goes on if the other server was given its destination.
 
-From the command line, `opsifier api GET /projects/shop/move -q to=edge` says what would happen, and this moves the project:
+### From the command line
 
 ```sh
-opsifier api POST /projects/shop/move -d '{"to": "edge", "confirm": "shop"}' --yes
+opsifier move shop/db --to edge --check         # what would happen
+opsifier move shop/db --to edge --yes --wait    # one service
+opsifier move shop --to edge --yes --wait       # everything the project has on its server
 ```
 
 ## Backups
@@ -143,6 +190,8 @@ Set up the backup of each server, to a destination outside it [that you gave it]
 
 The node is back under its name, with its services, their files and their databases, in the projects that the panel had kept. Then point its domains at the new server. The link the restore prints is only for making that server a panel of its own: don't open it here.
 
+**If something was moving off that server when it was lost**, the move waits for it. Once you know that it won't come back, [remove the node](#remove-a-node): what had arrived on the other server stays there and is that server's from then on. The log of the move says whether all of it had arrived. If not, look at the data before you start anything.
+
 ## Updates
 
 Nodes take the panel's version by themselves, one after the other, once the panel has run it for a moment without a problem. A node that doesn't start on the new version goes back to the one it had, says why under **Settings, Nodes**, and waits for you to try again.
@@ -153,7 +202,7 @@ Until a node has the panel's version, its services can be started, stopped, rest
 
 ## Remove a node
 
-Under **Settings, Nodes**, **Remove** takes a server out of the panel. Its sites, databases and schedules go on, and so do the backups on its own disk. The server drops the panel's key and the access you had given it: backups that went to the panel's destinations stop.
+Under **Settings, Nodes**, **Remove** takes a server out of the panel, unless it has a part in a move that is under way. Its sites, databases and schedules go on, and so do the backups on its own disk. The server drops the panel's key and the access you had given it: backups that went to the panel's destinations stop.
 
 If the server can't be told, the panel says so, and what it was given stays there until you run the command below on it. If you no longer control that server, change those passwords and that token instead.
 
@@ -169,9 +218,8 @@ You can also add it again, to the same panel or to another one. A panel takes in
 
 ## What it doesn't do yet
 
-- There is no private network between servers.
 - A panel manages 32 nodes at most, and lists 1,000 services on each at most.
-- Everything a project has on a server moves together: one service of it can't move alone. No server takes over when another one stops.
+- A service runs on one server: its replicas can't be spread over several, and no server takes over when another one stops.
 - Nothing warns you when two nodes use the same domain: DNS decides which one answers.
 - Some functions only know the services on the panel's own server, and say so where they appear: copying a project, the nightly security watch, tracked branches, a project's exported schema, its publication, maintenance, checks and events. The Studio works on the panel's own server.
 - What happens on a node is [notified](PRODUCTION.md#be-told-when-something-goes-wrong) like the rest: its deployments, backups and cleanups, a service of it that is down, its disk filling up, a certificate close to its end, and the node itself when it can't be reached. A script that missed its time there, or a vulnerability found by a scan there, is not: look at the service's page.
@@ -180,6 +228,7 @@ You can also add it again, to the same panel or to another one. A panel takes in
 
 - **Whoever controls the panel controls its nodes.** They hold whatever its administrators put on them, and do what it asks.
 - **Whoever controls a node holds what you gave it**, and nothing else of the panel's: the variables and the members' addresses of the projects brought there, the GitHub account and the backup destinations you ticked. What a node says is believed about its own services only. If one falls into other hands, remove it, then change what it held.
+- **On the private network, a server only reaches what it shares.** Each has a key of its own, which never leaves it. One meets only the servers it shares a connected project with, and what comes in is only let through to the services of the projects the two share. Whoever controls a node can therefore call those services too, databases included, and still needs their passwords.
 - **The panel's key opens one thing.** It signs in to an account of its own, `opsifier-link`, with no password, no shell and no right on Docker, and can only open Opsifier's private socket. The key is sealed in the panel's database.
 - **The server's SSH settings gain one file**, `/etc/ssh/sshd_config.d/00-opsifier-link.conf`. It is only about that account: it holds it to that socket whatever the key says, and lets it in on a server whose settings allow other accounts only. The command says when it writes it, checks the settings before and after, and takes the file out if the SSH server refuses it. `--leave` removes the file, the key and the account.
 - **People sign in on the panel only.** A node knows who may do what, without their passwords, sessions or API keys, and checks it again before it acts.

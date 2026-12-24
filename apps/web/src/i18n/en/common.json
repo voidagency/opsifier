@@ -305,7 +305,7 @@
     "node_busy": "{{node}} is busy with something else. Update it once that is done.",
     "node_update_refused": "{{node}} could not start the update: {{reason}}",
     "node_out_of_step": "{{node}} is still taking in the latest changes. Try again in a moment.",
-    "node_moving": "A project is on its way to {{node}} or from it. Try again once it has moved.",
+    "node_moving": "{{node}} has a part in moving a project. Try again once it has moved.",
     "project_moving": "{{project}} is changing servers: nothing in it can be changed until it has moved.",
     "move_busy": "Something is under way in {{project}}. Try again once it has ended.",
     "nothing_to_move": "{{project}} has nothing to move to this server.",

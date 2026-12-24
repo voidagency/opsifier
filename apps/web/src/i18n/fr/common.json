@@ -305,7 +305,7 @@
     "node_busy": "{{node}} fait déjà autre chose. Mettez-le à jour une fois que c'est fini.",
     "node_update_refused": "{{node}} n'a pas pu commencer la mise à jour : {{reason}}",
     "node_out_of_step": "{{node}} prend encore en compte les derniers changements. Réessayez dans un instant.",
-    "node_moving": "Un projet arrive sur {{node}} ou en part. Réessayez une fois son déplacement terminé.",
+    "node_moving": "{{node}} participe au déplacement d'un projet. Réessayez une fois ce déplacement terminé.",
     "project_moving": "{{project}} change de serveur : rien ne peut y être modifié avant la fin du déplacement.",
     "move_busy": "Quelque chose est en cours dans {{project}}. Réessayez une fois que c'est terminé.",
     "nothing_to_move": "{{project}} n'a rien à déplacer vers ce serveur.",

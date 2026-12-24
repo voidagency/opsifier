@@ -1,22 +1,31 @@
 import { createReadStream } from "node:fs";
-import { mkdir, readdir, rename, rm, rmdir, stat } from "node:fs/promises";
+import { lstat, mkdir, opendir, readdir, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Readable } from "node:stream";
 import { createGzip } from "node:zlib";
 import type { AppDeps } from "../../core/context";
 import { archiveBlocks, readableBlocks } from "../backups/archive";
+import { untilDatabaseAnswers } from "../backups/restore";
 import { exportInstanceToFile, volumeDirectory } from "../backups/run";
 import { uploadedArchive } from "../service-tabs/source/build/pipeline";
 import { requireService, type ServiceTarget } from "../services/service";
 import { asAction, type MoveContext } from "./context";
+import { shutOff } from "./seclude";
 import type { About, MovingFile } from "./wire";
 
 /** Where a move keeps the exports of databases while they are on their way, on both servers. */
 const workFolder = (deps: Pick<AppDeps, "config">, move: string): string =>
   join(deps.config.dataDir, "moves", move);
 
+const EXPORT = ".export";
 const exportFile = (deps: Pick<AppDeps, "config">, move: string, service: string): string =>
-  join(workFolder(deps, move), `${service}.export`);
+  join(workFolder(deps, move), `${service}${EXPORT}`);
+
+/** Whatever is on its way into a file, until it is whole. */
+export const partOf = (path: string): string => `${path}.part`;
+
+const startedFile = (deps: Pick<AppDeps, "config">, move: string): string =>
+  join(workFolder(deps, move), "started");
 
 export const exists = (path: string): Promise<boolean> =>
   stat(path).then(
@@ -48,21 +57,22 @@ export function pathOf(deps: AppDeps, file: MovingFile): string {
   return volumeDirectory(deps, target, file.name);
 }
 
-/** Writes a running database's data to a file, where {@link openFile} finds it. */
+/**
+ * Writes a running database's data to a file, where {@link openFile} finds it. Nothing can reach it from
+ * then on: what somebody wrote after its export would be lost, and they would have been told it was kept.
+ */
 export async function exportDatabase(
   deps: AppDeps,
   { move, project, service }: About & { service: string },
   ctx: MoveContext,
 ): Promise<{ bytes: number }> {
+  const target = targetOf({ project, service });
+  await shutOff(deps, target, ctx);
+  await untilDatabaseAnswers(deps, target);
   const folder = join(workFolder(deps, move), `.${service}`);
   await rm(folder, { recursive: true, force: true });
   await mkdir(folder, { recursive: true, mode: 0o700 });
-  const exported = await exportInstanceToFile(
-    deps,
-    targetOf({ project, service }),
-    folder,
-    asAction(ctx, move),
-  );
+  const exported = await exportInstanceToFile(deps, target, folder, asAction(ctx, move));
   if (exported === null) {
     throw new Error(`${service}: this engine has no export.`);
   }
@@ -90,6 +100,59 @@ export function openFile(deps: AppDeps, file: MovingFile, signal: AbortSignal): 
   });
   packed.once("close", () => bytes.destroy());
   return bytes.pipe(packed);
+}
+
+/**
+ * Notes, once, that everything has arrived here and is about to run. From then on it can hold something that
+ * what it was copied from does not.
+ */
+export async function noteStart(deps: Pick<AppDeps, "config">, move: string): Promise<void> {
+  const file = startedFile(deps, move);
+  if (!(await exists(file))) {
+    await mkdir(dirname(file), { recursive: true, mode: 0o700 });
+    await writeFile(file, "", { mode: 0o600 });
+  }
+}
+
+/** When that was, by the clock that dates the files here. Null when it never came to it. */
+export const startedAt = (deps: Pick<AppDeps, "config">, move: string): Promise<number | null> =>
+  stat(startedFile(deps, move)).then(
+    ({ mtimeMs }) => mtimeMs,
+    () => null,
+  );
+
+/** Whether anything in a volume was written, renamed, added or removed after a moment. */
+export async function changedSince(volume: string, moment: number, signal: AbortSignal): Promise<boolean> {
+  // Every deployment sets the rights of this folder again, so it only counts for what it holds.
+  if ((await lstat(volume)).mtimeMs > moment) {
+    return true;
+  }
+  const pending = [volume];
+  for (let folder = pending.pop(); folder !== undefined; folder = pending.pop()) {
+    signal.throwIfAborted();
+    for await (const entry of await opendir(folder)) {
+      const path = join(folder, entry.name);
+      // Nobody can set this date: it moves with whatever is done to an entry, its other dates included.
+      if ((await lstat(path)).ctimeMs > moment) {
+        return true;
+      }
+      if (entry.isDirectory()) {
+        pending.push(path);
+      }
+    }
+  }
+  return false;
+}
+
+/** The exports that arrived whole and were not loaded to their end, by the name of their service. */
+export async function exportsLeft(
+  deps: Pick<AppDeps, "config">,
+  move: string,
+): Promise<Array<{ service: string; path: string }>> {
+  const names = await readdir(workFolder(deps, move)).catch(() => []);
+  return names
+    .filter((name) => name.endsWith(EXPORT) && !name.startsWith("."))
+    .map((name) => ({ service: name.slice(0, -EXPORT.length), path: join(workFolder(deps, move), name) }));
 }
 
 /** Removes what a move kept for itself on this server. Not there any more is as good. */

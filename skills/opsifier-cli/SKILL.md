@@ -18,7 +18,7 @@ opsifier duplicate --help          # every form and option of one command, for t
 
 - **Output.** Not at a terminal, you get JSON: the API's own answer, long for a box. Add `--text` to read, keep JSON to compute.
 - **Exit codes.** 0 done, 1 failed, 2 wrong use or a confirmation missing, 3 no key, or a person is needed, 4 forbidden, 5 not found or out of reach, 6 conflict with the present state, 7 panel unreachable. The error is on standard error, as `{"error": {"code", "message", "hint"}}`. Read the hint: it names the next command.
-- **Slow work** is an action of the panel. Add `--wait` to `deploy`, `restart`, `duplicate`, `import` and the like: without it, the command returns while the work goes on. `run`, `scan run`, `tests`, `deps` and `git` wait by themselves. Read one again with `opsifier action <id> --text`, which has its output, and what is going on with `opsifier actions --text`.
+- **Slow work** is an action of the panel. Add `--wait` to `deploy`, `restart`, `duplicate`, `move`, `import` and the like: without it, the command returns while the work goes on. `run`, `scan run`, `tests`, `deps` and `git` wait by themselves. Read one again with `opsifier action <id> --text`, which has its output, and what is going on with `opsifier actions --text`.
 - **A command is missing?** `opsifier api list <word>` searches the whole API, `opsifier api describe <METHOD> <path>` gives the exact body, then `opsifier api <METHOD> <path> -d '<json>'`. Don't guess a path or a field.
 
 ## Key or person
@@ -36,6 +36,8 @@ A secret is never yours to type: for `opsifier login` with a key, and for `opsif
 | See a service, its state, its address | `opsifier status shop/web --text`, `opsifier open shop/web` |
 | See the other servers, and what runs on one | `opsifier nodes --text`, `opsifier status --node edge --text` |
 | Put a new service on another server | `opsifier create shop/front --image nginx:1.27 --node edge --deploy --wait --text` |
+| Move a service, or a project, to another server | `opsifier move shop/db --to edge --check --text`, then the same with `--yes --wait` |
+| Where each service is reached inside its project | `opsifier network shop --text` |
 | Read logs | `opsifier logs shop/web --since 1h --level error --text` |
 | Deploy, and know how it ended | `opsifier deploy shop/web --wait --text` |
 | Send the code of this folder, and deploy it | `opsifier push shop/web --wait --text` |
@@ -103,6 +105,8 @@ opsifier git push trial/site --yes                                  # a person s
 - `box set php=8.5` can drop an extension that version has built in, and says so.
 - On Bitbucket Cloud an access key only reads. To push, link the box to the `https://` address, with a token the person types. SSH addresses there start with `git@ssh.bitbucket.org:`.
 - Exit code 1 from `tests` means that a page or a test failed: what failed is on standard output. `opsifier tests shop/web --text` says it again, and `opsifier tests pictures` saves the pictures, which you can look at.
+- Services of a project on two servers reach each other only once its private network is on: `opsifier network shop` says so, and gives each one's address, the same from everywhere. An app far from its database is slower, page after page.
+- `opsifier move` stops what moves, and the apps that call it, for as long as the data is copied. Give the person what `--check` says, and move only what they asked for.
 - A service does one thing at a time: a deployment waits for its tests to end. `opsifier cancel <id>` stops tests that take too long.
 - A box is an Alpine Linux, where Playwright has no browser: don't install one there. `opsifier tests run` runs the box's tests next to it, with the browser their version of Playwright needs.
 - Tests find the service at `BASE_URL`. An address written in a test is opened as it is, so it would test another site: have the tests or their configuration read `process.env.BASE_URL`.

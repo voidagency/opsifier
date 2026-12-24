@@ -49,7 +49,7 @@
       "destroy": "Project destroyed",
       "env-reveal": "Shared variables shown",
       "duplicate": "Project duplication",
-      "move": "Project move",
+      "move": "Move to another server",
       "expiry": "Expiry date changed"
     },
     "template": {
@@ -111,6 +111,11 @@
       "bring-in": "Project brought in from a node",
       "credentials": "Access given to a node changed",
       "remove": "Node removed"
+    },
+    "private-network": {
+      "on": "Private network turned on",
+      "off": "Private network turned off",
+      "port": "Private network port changed"
     },
     "volume": {
       "delete": "Kept volume deleted"
@@ -191,9 +196,10 @@
     "packages-check": "Checking the packages",
     "move-check": "Checking both servers",
     "move-prepare": "Preparing the other server",
-    "move-stop": "Stopping the project",
+    "move-stop": "Stopping what moves",
     "move-copy": "Copying the data",
     "move-start": "Starting on the other server",
+    "move-join": "Starting again what uses it",
     "move-clear": "Clearing the server it left",
     "move-undo": "Putting everything back"
   },

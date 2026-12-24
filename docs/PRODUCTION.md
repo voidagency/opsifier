@@ -11,7 +11,7 @@ What to set up before a server carries sites that matter, what Opsifier does by 
 5. **Back up each database more often** if a day of work is too much to lose, from its **Backups** tab.
 6. **Set up a notification channel** and send a test: see below.
 7. **Watch your sites from outside** with an uptime service. Opsifier tells you that a container stopped, not that a site answers well, and a server that is down tells nobody.
-8. **Give your services a memory limit**, under **Resources**. Without one, a single app can take all the memory and bring others down with it.
+8. **Give your services a memory limit**, under **Configuration, Resources**. Without one, a single app can take all the memory and bring others down with it.
 9. **Turn on the daily Docker cleanup**, under **Settings, General**. Each deployment and each update of the panel leaves an image behind, which can fill a disk within weeks on a server that deploys often. The cleanup keeps the image of every service, the versions kept for going back, and the panel's own earlier version. It removes the other images of the same repositories, those you pulled by hand included.
 10. **Have Docker's `live-restore` option left off** by whoever looks after the system. Security checklists often ask for it, but with Swarm Docker then doesn't start any more, and every site is down until the option is off again.
 

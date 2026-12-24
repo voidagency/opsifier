@@ -207,6 +207,8 @@
     "toBring": "This server runs services of projects that nobody brought to this panel: {{projects}}. Bring them in to manage them from here.",
     "bringIn": "Bring in",
     "name_taken": "Another server already has a service of the same name: {{services}}. Rename that one and this one appears.",
+    "same_service": "This panel already knows these under the same identifier, as after a server was cloned: {{services}}. It only shows the ones it knew.",
+    "project_full": "Their project already has as many services as it can, on all servers together: {{services}}. Delete some and these appear.",
     "more_one": "{{count}} more",
     "more_other": "{{count}} more"
   },

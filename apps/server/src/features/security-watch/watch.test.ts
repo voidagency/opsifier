@@ -980,6 +980,35 @@ describe("the schedule", () => {
     expect(sent[0]?.body).toContain("95%");
   });
 
+  it.each([
+    { what: "what held it back", memoryPercent: 95, reason: "95%" },
+    { what: "that the panel was away", memoryPercent: 45, reason: "not running for the whole window" },
+  ])(
+    "says $what, when the panel came back in the middle of the window",
+    async ({ memoryPercent, reason }) => {
+      await deployedProject("shop", [A]);
+      await advanceTo(0, 30);
+      // The watch has been there since before the window.
+      await startScheduler().tick();
+      await advanceTo(4, 59);
+      const scheduler = startScheduler();
+      noteCapacityReading(context.deps, {
+        at: context.deps.now(),
+        memoryPercent,
+        cpuPercent: 10,
+        diskPercent: 40,
+      });
+      if (memoryPercent > 80) {
+        await scheduler.tick();
+      }
+
+      await advanceTo(5, 1);
+      await scheduler.tick();
+      expect(latestSurveys(context.deps.db).get("shop")).toMatchObject({ status: "missed" });
+      expect(latestSurveys(context.deps.db).get("shop")?.reason).toContain(reason);
+    },
+  );
+
   /** A night when every project gets the same new flaw. */
   async function night(projects: readonly string[]): Promise<WatchScheduler> {
     for (const name of projects) {

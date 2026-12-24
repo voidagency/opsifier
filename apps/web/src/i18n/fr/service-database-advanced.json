@@ -11,6 +11,8 @@
   "env": "Environnement",
   "envHint": "Un NOM=valeur par ligne, ajouté aux variables du moteur.",
   "invalidEnv": "Chaque ligne doit être de la forme NOM=valeur.",
+  "lean": "Consommer moins de mémoire et de disque",
+  "leanHint": "MySQL ne se mesure plus lui-même (performance_schema), soit environ 230 Mo de mémoire en moins, et n'écrit plus de journaux binaires, qui s'accumulent pendant trente jours. Ils ne servent qu'à une réplique, ou à revenir à une minute précise entre deux sauvegardes. Le déploiement qui applique ce choix supprime ceux déjà écrits.",
   "configFile": "Fichier de configuration",
   "configFileHint": "Conservé à côté de la configuration du serveur. Pris en compte au prochain déploiement.",
   "deployNote": "L'enregistrement ne fait que conserver ces réglages. C'est un redéploiement qui les applique, et il redémarre la base.",

@@ -65,7 +65,7 @@ On Postgres, a backup of one database leaves out who owns each table and what ot
 
 ## Back up volumes too
 
-An app's named volumes are backed up the same way, from its **Storage** tab, under **Volume backups**. Files are read while the app runs, so a copy taken at a busy moment may not be consistent: stop the app first when it has to be exact. A volume restore stops the service only for the moment of the swap, and keeps the old contents in a folder next to the volume until you delete them.
+An app's named volumes are backed up the same way, from its **Storage** tab, in its **Configuration**, under **Volume backups**. Files are read while the app runs, so a copy taken at a busy moment may not be consistent: stop the app first when it has to be exact. A volume restore stops the service only for the moment of the swap, and keeps the old contents in a folder next to the volume until you delete them.
 
 ## Import a SQL file made elsewhere
 

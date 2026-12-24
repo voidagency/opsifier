@@ -110,10 +110,12 @@ RUN set -eu; \
 FROM ${NODE_IMAGE}
 ARG OPSIFIER_VERSION=0.1.0
 ARG OPSIFIER_IMAGE=
-# Each Debian package keeps its copyright file: it is the license that comes with the package.
+# Each Debian package keeps its copyright file: it is the license that comes with the package. The last three
+# are for the containers of the private network between servers, which run from this image.
 RUN set -eu; \
   apt-get update; \
-  apt-get install -y --no-install-recommends ca-certificates git openssh-client libarchive-tools; \
+  apt-get install -y --no-install-recommends ca-certificates git openssh-client libarchive-tools \
+    iproute2 nftables wireguard-tools; \
   rm -rf /var/lib/apt/lists/* /usr/share/man/*; \
   find /usr/share/doc -mindepth 1 -type f ! -name copyright -delete; \
   find /usr/share/doc -mindepth 1 -type d -empty -delete; \

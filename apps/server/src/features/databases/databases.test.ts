@@ -239,6 +239,20 @@ describe("DAT-02: creating a database", () => {
     expect(await context.docker.listServices()).toEqual([]);
   });
 
+  it("starts a MySQL that uses less memory and disk when asked to, and only MySQL", async () => {
+    await suite.deployed({ engine: "mysql", lean: true });
+    const path = join(context.dataDir, "projects", "shop", "db", "files", "opsifier.cnf");
+    expect(readFileSync(path, "utf8")).toContain("skip-log-bin");
+
+    const refused = await suite.api(`/projects/${PROJECT}/databases`, "POST", {
+      name: "other",
+      engine: "mariadb",
+      lean: true,
+    });
+    expect(refused.status).toBe(400);
+    expect(Object.keys(apiErrorOf(refused).fields ?? {})).toEqual(["lean"]);
+  });
+
   it("rejects a badly formed image", async () => {
     const result = await suite.api(`/projects/${PROJECT}/databases`, "POST", {
       name: "x",
@@ -399,6 +413,20 @@ describe("whether the engine really lets the panel in (REQ-198)", () => {
     const deployed = await suite.create({ engine: "postgres" });
     const finished = await suite.waitFor((deployed.activeAction as { id: string }).id);
     expect(finished.log).toMatch(/The database accepts the panel's credentials/);
+  });
+
+  it("says the same each time it starts again", async () => {
+    await suite.deployed({ engine: "mysql" });
+    const restarted = await suite.run(`${suite.service()}/restart`);
+    expect(restarted.log).toMatch(/Restarted\n.*The database accepts the panel's credentials/);
+    await suite.run(`${suite.service()}/stop`);
+    const started = await suite.run(`${suite.service()}/start`);
+    expect(started.log).toMatch(/Started\n.*The database accepts the panel's credentials/);
+
+    scriptExec(context, () => ({ exitCode: 1, output: "Access denied for user 'mysql'\n" }));
+    const refused = await suite.run(`${suite.service()}/restart`);
+    expect(refused.status).toBe("succeeded");
+    expect(refused.log).toMatch(/Restarted, but the panel could not sign in: Access denied for user/);
   });
 
   it("still deploys when the engine turns the panel away, and says so", async () => {

@@ -1,6 +1,6 @@
 import { deployActionType, type ServiceDetail } from "@opsifier/contract";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link, Outlet, useNavigate } from "@tanstack/react-router";
+import { Outlet, useNavigate } from "@tanstack/react-router";
 import { ExternalLink, MoreHorizontal, Play, Rocket, RotateCw, Square } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -21,6 +21,7 @@ import {
   toast,
   useDocumentTitle,
 } from "../../ui";
+import { useServiceMove } from "../project-move/MoveService";
 import { projectsKey } from "../projects/api";
 import { useOpenSite } from "../server-purpose/open-site";
 import { ConsoleButton, LogsButton } from "../service-runtime/RuntimeButtons";
@@ -29,33 +30,8 @@ import { serviceKey, servicesApi, useServiceParams } from "./api";
 import { useServiceDetail } from "./detail";
 import { NotesDialog } from "./NotesDialog";
 import { RenameDialog } from "./RenameDialog";
-import { ServiceHeader, TabPictogram, tabLinkClass } from "./ServiceHeader";
+import { ServiceHeader } from "./ServiceHeader";
 import { awayReason } from "./serviceState";
-import { serviceTabs } from "./tabs";
-
-function TabNav({ project, service }: { project: string; service: string }) {
-  const { t } = useTranslation("services");
-  return (
-    <nav
-      aria-label={t("tabs.label")}
-      data-tour="service-tabs"
-      className="-mb-px flex gap-x-5 overflow-x-auto [scrollbar-width:none] md:flex-wrap md:overflow-visible"
-    >
-      {serviceTabs.map((tab) => (
-        <Link
-          key={tab.key}
-          to={tab.to}
-          params={{ project, service }}
-          activeOptions={{ exact: tab.key === "overview", includeHash: false, includeSearch: false }}
-          className={tabLinkClass}
-        >
-          <TabPictogram tab={tab.key} />
-          {t(`tabs.${tab.key}`)}
-        </Link>
-      ))}
-    </nav>
-  );
-}
 
 export function ServiceToolbar({ detail }: { detail: ServiceDetail }) {
   const { t } = useTranslation(["services", "activity", "nodes", "common"]);
@@ -110,6 +86,7 @@ export function ServiceToolbar({ detail }: { detail: ServiceDetail }) {
 
   const busyReason = awayReason(detail, t) ?? (busy ? t("toolbar.busy") : undefined);
   const startStopReason = deployed ? busyReason : t("toolbar.notDeployed");
+  const move = useServiceMove(detail, busyReason);
 
   return (
     <>
@@ -183,12 +160,14 @@ export function ServiceToolbar({ detail }: { detail: ServiceDetail }) {
           <DropdownMenuItem disabledReason={busyReason} onSelect={() => deploy({ force: true })}>
             {t("toolbar.rebuild")}
           </DropdownMenuItem>
+          {move.entry}
           <DropdownMenuSeparator />
           <DropdownMenuItem destructive onSelect={() => setDestroyOpen(true)}>
             {t("toolbar.destroy")}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      {move.dialogs}
       <NotesDialog
         project={project}
         service={service}
@@ -242,7 +221,6 @@ export function ServiceLayout() {
         service={service}
         detail={detail}
         toolbar={<ServiceToolbar detail={detail} />}
-        tabs={<TabNav project={project} service={service} />}
         onRename={() => setRenaming(true)}
       />
       <Outlet />

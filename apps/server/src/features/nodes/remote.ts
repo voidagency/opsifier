@@ -17,6 +17,7 @@ import {
   type ReachedAt,
 } from "../../core/link/protocol";
 import { findAction } from "../actions/repo";
+import { isKeyTaken } from "../private-network/plan";
 import { readRelayCertificate } from "../site-relay/certificate";
 import { type LinkClient, LinkError, type LinkRequest } from "./client";
 import { dropReservations, recordServices, subjectOf } from "./directory";
@@ -176,8 +177,9 @@ export class RemoteNode {
 
   private async connected(info: LinkInfo, at: Endpoint): Promise<void> {
     const now = new Date(this.deps.now());
-    const { name, address, joinUsedAt, relayCertificate: before } = this.row;
+    const { name, address, joinUsedAt, relayCertificate: before, networkKey: keyBefore } = this.row;
     const relayCertificate = readRelayCertificate(info.relayCertificate);
+    const networkKey = this.ownKey(info.networkKey);
     this.held = info.state;
     this.checkedAt = -1;
     updateNodeRow(this.deps.db, this.id, {
@@ -187,11 +189,16 @@ export class RemoteNode {
       version: info.version,
       system: info.system,
       relayCertificate,
+      networkKey,
       lastSeenAt: now,
       updatedAt: now,
     });
     if (relayCertificate !== before || address !== at.address) {
       this.listener.routesChanged();
+    }
+    if (networkKey !== keyBefore || address !== at.address) {
+      // The others look for it by that key, at that address.
+      this.listener.servicesChanged();
     }
     if (address === null) {
       if (this.seq === 0) {
@@ -212,6 +219,15 @@ export class RemoteNode {
     await this.refresh().catch((error: unknown) => {
       this.deps.logger.warn({ err: error, node: this.id }, "Could not read the services of a node");
     });
+  }
+
+  /** The key the others will know it by on the private network. None when it shows somebody else's. */
+  private ownKey(shown: string | null): string | null {
+    if (shown === null || !isKeyTaken(this.deps, this.id, shown)) {
+      return shown;
+    }
+    this.deps.logger.warn({ node: this.id }, "A node shows another server's key: it stays off the network");
+    return null;
   }
 
   /**

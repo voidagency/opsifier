@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, rename, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import { type Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -16,12 +17,12 @@ import type { AppDeps } from "../../core/context";
 import { templateInstalls } from "../../core/db/schema";
 import { ArchiveRefused, VolumeExtractor } from "../backups/archive";
 import { insertConfig, listConfigs, updateConfig } from "../backups/repo";
-import { importExportIntoVolume } from "../backups/restore";
+import { importExportIntoVolume, removeImportServer } from "../backups/restore";
 import { freeBytes, humanSize, PLAIN_SPACE_RATIO, SPACE_MARGIN_BYTES, volumeDirectory } from "../backups/run";
 import { nextRunFrom } from "../backups/service";
 import { isDatabaseRecord, pickVolumeName } from "../databases/service";
 import { isGithubConfigured } from "../github/service";
-import { deleteRetainedVolume } from "../retained-volumes/repo";
+import { deleteRetainedVolume, saveRetainedVolume } from "../retained-volumes/repo";
 import { removeDockerVolume, removeEmptyParents } from "../retained-volumes/service";
 import { insertException } from "../security-watch/repo";
 import { isReservedForPanel } from "../server/panel-host";
@@ -43,17 +44,40 @@ import { volumeName } from "../services/compile/mounts";
 import type { DeployRequest, ExactImage } from "../services/deploy-request";
 import { assertDeploySpace, buildDiskNeed, imageDiskNeed } from "../services/disk-check";
 import { firstPortInUse } from "../services/host-ports";
-import { pullExactly, removeServiceEverywhere, runDeploy } from "../services/lifecycle";
+import {
+  logDatabaseAvailability,
+  pullExactly,
+  removeServiceEverywhere,
+  runDeploy,
+} from "../services/lifecycle";
 import { isOwnedSwarmService } from "../services/ownership";
 import { reachesServer } from "../services/reach";
-import { findService, receiveService, type ServiceRecord } from "../services/repo";
+import {
+  findService,
+  listServiceRecords,
+  receiveService,
+  type ServiceRecord,
+  saveServiceSpec,
+} from "../services/repo";
 import { requireProject, requireService, type ServiceTarget } from "../services/service";
 import { type AppServiceSpec, appServiceSpec } from "../services/spec";
 import { findProviderRow } from "../storage-providers/repo";
+import { forgetDatabases } from "../templates/references";
 import { allTogether, asAction, type MoveContext } from "./context";
-import { clearWorkFolder, isEmptyFolder, pathOf, targetOf } from "./files";
+import {
+  changedSince,
+  clearWorkFolder,
+  exists,
+  exportsLeft,
+  isEmptyFolder,
+  noteStart,
+  partOf,
+  pathOf,
+  startedAt,
+  targetOf,
+} from "./files";
 import { sealSecrets } from "./secrets";
-import { removeRoutes } from "./source";
+import { removeRoutes, volumesOf } from "./source";
 import type {
   About,
   AboutArrivals,
@@ -67,8 +91,6 @@ import type {
   SurveyedService,
   Written,
 } from "./wire";
-
-/** Room kept free on the disk after a copy, so the server and what it runs can go on writing. */
 
 /** Lines of a service that did not start, for the log of its move. */
 const LAST_WORDS = 20;
@@ -237,7 +259,7 @@ export async function receiveProject(
   assertDomainsFit(deps, project, services);
   const arriving: Array<{ packed: PackedService; spec: AppServiceSpec }> = [];
   for (const packed of services) {
-    const { id, name, volumes } = packed;
+    const { id, name } = packed;
     const target = targetOf({ project, service: name });
     const known = findService(db, project, name);
     if (known !== undefined) {
@@ -246,12 +268,13 @@ export async function receiveProject(
       }
       throw new Error(`This server already has a service named ${name} in ${project}.`);
     }
-    for (const volume of volumes) {
-      if (!(await isVolumeFree(deps, target, volume.name))) {
-        throw new Error(`This server already keeps a volume ${volume.name} of ${name}.`);
+    const spec = readSpec(deps, packed);
+    // One that nothing is copied into counts as well: the service would take what is there for its own.
+    for (const volume of volumesOf({ spec })) {
+      if (!(await isVolumeFree(deps, target, volume))) {
+        throw new Error(`This server already keeps a volume ${volume} of ${name}.`);
       }
     }
-    const spec = readSpec(deps, packed);
     arriving.push({
       packed,
       spec:
@@ -381,14 +404,20 @@ export async function writeFile(
     );
     entries = extractor.entries;
   } else {
+    const part = partOf(path);
     await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-    await rm(path, { force: true });
-    await pipeline(packed, createGunzip(), meter, createWriteStream(path, { mode: 0o600 }), {
+    await rm(part, { force: true });
+    await pipeline(packed, createGunzip(), meter, createWriteStream(part, { mode: 0o600 }), {
       signal: ctx.signal,
     });
+    await rename(part, path);
   }
   return { entries, bytes: meter.bytes };
 }
+
+/** What the temporary server of one database of a move is called after, to be found again after a crash. */
+const importOf = (move: string, serviceId: string | null): string =>
+  createHash("sha256").update(`${move}/${serviceId}`).digest("hex").slice(0, 24);
 
 /** Loads a database's export into its new volume, with the very version it is going to run. */
 export async function loadDatabase(
@@ -404,7 +433,13 @@ export async function loadDatabase(
   const file = pathOf(deps, { move, project, service, kind: "export", name: "" });
   await importExportIntoVolume(
     deps,
-    { target, file, volume: record.spec.database.volume, exactly: exactlyOf(record, version) },
+    {
+      target,
+      file,
+      volume: record.spec.database.volume,
+      exactly: exactlyOf(record, version),
+      id: importOf(move, record.id),
+    },
     asAction(ctx, move),
   );
   await rm(file, { force: true });
@@ -417,6 +452,7 @@ export async function startServices(
   { move, project, services }: AboutArrivals,
   ctx: MoveContext,
 ): Promise<Record<string, never>> {
+  await noteStart(deps, move);
   await allTogether(services, ctx, async ({ name, version, running, domains }, own) => {
     const target = targetOf({ project, service: name });
     const record = requireService(deps, target);
@@ -435,9 +471,13 @@ export async function startServices(
       return;
     }
     own.log(`${name}: starting`);
-    const deploy = isDatabaseRecord(record) ? deployDatabaseWithPort : runDeploy;
+    const isDatabase = isDatabaseRecord(record);
+    const deploy = isDatabase ? deployDatabaseWithPort : runDeploy;
     try {
       await deploy(deps, target, asAction(own, move), requestOf(record, version));
+      if (isDatabase) {
+        await logDatabaseAvailability(deps, target, own, "Deployed");
+      }
     } catch (error) {
       own.signal.throwIfAborted();
       await tellLastWords(deps, target, own);
@@ -470,6 +510,16 @@ export async function settleServices(
 ): Promise<Record<string, never>> {
   const now = deps.now();
   deps.db.transaction((tx) => {
+    const records = listServiceRecords(tx, project);
+    const databases = new Set(records.filter(isDatabaseRecord).map(({ name }) => name));
+    for (const { name, spec } of records) {
+      const noted = Object.values(spec.references.databases).filter((one) => one.sealedValues !== undefined);
+      // On one server again: what one is to the other is looked up from now on, and may change.
+      if (noted.some(({ service }) => databases.has(service))) {
+        const settings = forgetDatabases(spec, (service) => databases.has(service));
+        saveServiceSpec(tx, project, name, settings, new Date(now));
+      }
+    }
     for (const { id, name } of services) {
       const record = findService(tx, project, name);
       if (record?.id !== id) {
@@ -488,43 +538,118 @@ export async function settleServices(
       }
     }
   });
-  await clearWorkFolder(deps, move);
+  // Only what stays for want of the server it came from still has one here, and nothing else has it.
+  if ((await exportsLeft(deps, move)).length === 0) {
+    await clearWorkFolder(deps, move);
+  }
   return {};
 }
 
 /**
+ * What has arrived becomes this server's own, whole or not: nobody can go back to where it came from. Answers
+ * whether all of its data is here.
+ */
+export async function keepArrivals(
+  deps: AppDeps,
+  { move, services }: AboutServices,
+  ctx: MoveContext,
+): Promise<{ whole: boolean }> {
+  for (const { id } of services) {
+    await removeImportServer(deps, importOf(move, id), asAction(ctx, move));
+  }
+  for (const { service, path } of await exportsLeft(deps, move)) {
+    ctx.log(`${service}: its export was not loaded to its end. It is kept on this server: ${path}`);
+  }
+  return { whole: (await startedAt(deps, move)) !== null };
+}
+
+/**
  * Removes what a move that goes back had made here, data included: it was a copy, and what it was copied
- * from runs. Only services with the identifiers of that move are looked at, whatever has their names.
+ * from runs. What may have been written to a copy once it ran is nowhere else, so that one is kept like the
+ * volume of a destroyed service, and so is all of it when nothing else has it any more. Only services with
+ * the identifiers of that move are looked at, whatever has their names. Answers whose data it kept.
  */
 export async function discardArrivals(
   deps: AppDeps,
-  { move, project, services }: AboutServices,
+  { move, project, services, last }: AboutServices & { last: boolean },
   ctx: MoveContext,
-): Promise<Record<string, never>> {
+): Promise<{ kept: string[] }> {
+  const started = await startedAt(deps, move);
+  const kept = new Set<string>();
   for (const { id, name } of services) {
+    // One that a crash left behind holds the volume, and its row may be gone since an earlier attempt.
+    await removeImportServer(deps, importOf(move, id), asAction(ctx, move));
     const record = findService(deps.db, project, name);
     if (record === undefined || record.id !== id) {
       continue;
     }
     const target = targetOf({ project, service: name });
     ctx.log(`${name}: removing its copy`);
+    const retainedAt = new Date(deps.now());
+    for (const volume of volumesOf(record)) {
+      // Should this stop halfway, they are left where somebody finds them.
+      saveRetainedVolume(deps.db, {
+        name: volumeName(project, name, volume),
+        kind: "app",
+        ...target,
+        retainedAt,
+      });
+    }
     await removeServiceEverywhere(deps, target, () => {}, {
       leaving: { removeRoutes: () => removeRoutes(deps, project, name) },
     });
-    const volumes = record.spec.mounts.flatMap((mount) => (mount.type === "volume" ? [mount.name] : []));
-    for (const volume of volumes) {
-      const docker = volumeName(project, name, volume);
-      await removeDockerVolume(deps, docker, ctx.signal);
-      const directory = volumeDirectory(deps, target, volume);
-      await rm(directory, { recursive: true, force: true });
-      await removeEmptyParents(deps, directory);
-      deleteRetainedVolume(deps.db, docker);
+    for (const volume of volumesOf(record)) {
+      if (await dropVolume(deps, target, volume, { started, last }, ctx)) {
+        kept.add(name);
+      }
     }
-    if (record.spec.database !== null) {
-      await removeDockerVolume(deps, record.spec.database.volume, ctx.signal);
-      deleteRetainedVolume(deps.db, record.spec.database.volume);
+    const { database } = record.spec;
+    if (database !== null && (await deps.docker.inspectVolume(database.volume)) !== null) {
+      if (last || started !== null) {
+        ctx.log(`${name}: keeping its volume ${database.volume}`);
+        kept.add(name);
+      } else {
+        await removeDockerVolume(deps, database.volume, ctx.signal);
+        deleteRetainedVolume(deps.db, database.volume);
+      }
     }
   }
   await clearWorkFolder(deps, move);
-  return {};
+  return { kept: [...kept] };
+}
+
+/**
+ * Deletes the copy of a volume, or sets it aside when it holds something of its own, under a name that leaves
+ * the one it had to the next attempt. Answers whether it was kept.
+ */
+async function dropVolume(
+  deps: AppDeps,
+  target: ServiceTarget,
+  volume: string,
+  { started, last }: { started: number | null; last: boolean },
+  ctx: MoveContext,
+): Promise<boolean> {
+  const docker = volumeName(target.projectName, target.serviceName, volume);
+  const directory = volumeDirectory(deps, target, volume);
+  const keeps =
+    (await exists(directory)) &&
+    (last
+      ? !(await isEmptyFolder(directory))
+      : started !== null && (await changedSince(directory, started, ctx.signal)));
+  // Only what Docker knows it by: the files are in a folder of the data directory.
+  await removeDockerVolume(deps, docker, ctx.signal);
+  if (keeps) {
+    const retainedAt = new Date(deps.now());
+    const moment = retainedAt.toISOString().slice(0, 19).replaceAll(/[-:]/g, "").replace("T", "-");
+    const aside = `${volume}-copy-${moment}`;
+    const name = volumeName(target.projectName, target.serviceName, aside);
+    saveRetainedVolume(deps.db, { name, kind: "app", ...target, retainedAt });
+    await rename(directory, volumeDirectory(deps, target, aside));
+    ctx.log(`${target.serviceName}: keeping what its volume ${volume} held as ${aside}`);
+  } else {
+    await rm(directory, { recursive: true, force: true });
+    await removeEmptyParents(deps, directory);
+  }
+  deleteRetainedVolume(deps.db, docker);
+  return keeps;
 }

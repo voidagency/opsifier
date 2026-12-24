@@ -49,7 +49,7 @@
       "destroy": "Projet supprimé",
       "env-reveal": "Variables partagées affichées",
       "duplicate": "Duplication d'un projet",
-      "move": "Déplacement d'un projet",
+      "move": "Déplacement vers un autre serveur",
       "expiry": "Date d'expiration modifiée"
     },
     "template": {
@@ -111,6 +111,11 @@
       "bring-in": "Projet repris d'un nœud",
       "credentials": "Accès confiés à un nœud modifiés",
       "remove": "Nœud retiré"
+    },
+    "private-network": {
+      "on": "Réseau privé activé",
+      "off": "Réseau privé coupé",
+      "port": "Port du réseau privé modifié"
     },
     "volume": {
       "delete": "Volume conservé supprimé"
@@ -191,9 +196,10 @@
     "packages-check": "Vérification des paquets",
     "move-check": "Vérification des deux serveurs",
     "move-prepare": "Préparation de l'autre serveur",
-    "move-stop": "Arrêt du projet",
+    "move-stop": "Arrêt de ce qui part",
     "move-copy": "Copie des données",
     "move-start": "Démarrage sur l'autre serveur",
+    "move-join": "Redémarrage de ce qui l'utilise",
     "move-clear": "Rangement du serveur quitté",
     "move-undo": "Retour comme avant"
   },

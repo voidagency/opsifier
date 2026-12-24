@@ -26,6 +26,7 @@ import { Events } from "../events/Events";
 import { Maintenance } from "../maintenance/Maintenance";
 import { LeftOutOfProject } from "../nodes/LeftOut";
 import { useServers } from "../nodes/servers";
+import { ProjectNetwork } from "../private-network/ProjectNetwork";
 import { DuplicateSection } from "../project-duplicate/DuplicateSection";
 import { ExpirySettings } from "../project-expiry/ExpirySettings";
 import { MoveSection } from "../project-move/MoveSection";
@@ -43,6 +44,7 @@ function Section({
   title,
   description,
   mainOnlyOf,
+  id,
   children,
 }: {
   pictogram: PictogramName;
@@ -50,10 +52,15 @@ function Section({
   description?: ReactNode;
   /** The project, for a section that only knows its services on the panel's own server. */
   mainOnlyOf?: string;
+  /** For a link that leads straight to it. */
+  id?: string;
   children: ReactNode;
 }) {
   return (
-    <section className="grid gap-x-10 gap-y-4 border-b px-4 py-6 last:border-b-0 md:px-6 lg:grid-cols-[minmax(0,260px)_minmax(0,640px)] lg:px-8">
+    <section
+      id={id}
+      className="grid scroll-mt-4 gap-x-10 gap-y-4 border-b px-4 py-6 last:border-b-0 md:px-6 lg:grid-cols-[minmax(0,260px)_minmax(0,640px)] lg:px-8"
+    >
       <SectionIntro pictogram={pictogram} title={title} description={description} />
       <div className="grid min-w-0 content-start gap-4">
         {mainOnlyOf !== undefined && <LeftOutOfProject project={mainOnlyOf} />}
@@ -208,7 +215,7 @@ function DangerSection({ project }: { project: string }) {
 }
 
 export function ProjectSettingsPage() {
-  const { t } = useTranslation(["projects", "project-duplicate", "project-move"]);
+  const { t } = useTranslation(["projects", "project-duplicate", "project-move", "private-network"]);
   const { project } = route.useParams();
   const severalServers = useServers().length > 1;
   // Who reaches a project is account administration, which only administrators can see or change.
@@ -312,6 +319,16 @@ export function ProjectSettingsPage() {
           description={t("project-move:section.description")}
         >
           <MoveSection project={project} />
+        </Section>
+      )}
+      {administrator && severalServers && (
+        <Section
+          id="private-network"
+          pictogram="network"
+          title={t("private-network:title")}
+          description={t("private-network:project.description")}
+        >
+          <ProjectNetwork project={project} />
         </Section>
       )}
       <DangerSection project={project} />

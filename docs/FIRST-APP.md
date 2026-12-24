@@ -42,6 +42,8 @@ Press **Deploy** on the service's page. A deployment pulls the image, starts the
 
 Its output streams into the live log drawer at the bottom of the screen, and stays on the **Deployments** tab afterwards. The service's own output is under **Live logs** on its **Overview** tab, with a search mode for older lines.
 
+The rest of a service's page is grouped by what it is for, and a group shows its tabs when you open it: **Delivery** has **Source** and **Deployments**, **Configuration** has **Environment**, **Resources**, **Storage** and **Advanced**, **Access** has **Domains**, **Redirects**, **Security** and **Maintenance**, **Checks** has **Tests** and **Vulnerabilities**. The command palette (`Ctrl K`, or `⌘ K` on a Mac) opens any of them by its name.
+
 ## 5. Open it
 
 Press **Open this site**. The certificate can take a moment after the first deployment.
@@ -50,7 +52,7 @@ Until the server is in production, every site on it asks for the server's passwo
 
 ## 6. Use your own domain
 
-Point a DNS `A` record for your domain at the server's IP address. Then, on the app's **Domains** tab, choose **Add domain** and enter the hostname, such as `shop.example.com`, and the port the app listens on inside its container. Keep **HTTPS** on to redirect HTTP and get a certificate for it.
+Point a DNS `A` record for your domain at the server's IP address. Then, on the app's **Domains** tab, under **Access**, choose **Add domain** and enter the hostname, such as `shop.example.com`, and the port the app listens on inside its container. Keep **HTTPS** on to redirect HTTP and get a certificate for it.
 
 A domain can also route a path only, such as `/api`. Redirects, basic authentication and maintenance mode have tabs of their own: **Redirects**, **Security** and **Maintenance**. A password under **Security** can spare some requests, such as the forms a front end sends: see [Let some requests skip a service's password](DOMAINS.md#let-some-requests-skip-a-services-password).
 
@@ -58,13 +60,13 @@ Each domain also shows, after →, the address the project's other apps reach th
 
 ## 7. Change it, and go back
 
-Change a setting, such as the image tag or a variable on the **Environment** tab, then deploy again. The **Deployments** tab lists what is waiting for the next deployment before you press the button.
+Change a setting, such as the image tag or a variable on the **Environment** tab, under **Configuration**, then deploy again. The **Deployments** tab lists what is waiting for the next deployment before you press the button.
 
 Each successful deployment is kept as a version, with its exact image and settings: five per service by default. On the **Deployments** tab, **Versions** lists them, and **Go back** puts one back in service. Going back never pulls, builds or fetches anything, and volumes stay as they are: data written since is kept, and database migrations are not undone.
 
 ## Deploy from a repository
 
-Choose **Git** on the **Source** tab and enter the repository's address (`https://`, `ssh://` or `user@host:path`), a branch, a tag or a commit, and the folder to build from. **GitHub** does the same with a repository written as `owner/repository`, and private repositories need a token, added under **Settings, GitHub**. A private repository over SSH uses a deploy key, and its host has to be in **Settings, Known hosts**.
+Choose **Git** on the **Source** tab, under **Delivery**, and enter the repository's address (`https://`, `ssh://` or `user@host:path`), a branch, a tag or a commit, and the folder to build from. **GitHub** does the same with a repository written as `owner/repository`, and private repositories need a token, added under **Settings, GitHub**. A private repository over SSH uses a deploy key, and its host has to be in **Settings, Known hosts**.
 
 The code is built on the server, and nothing is pushed anywhere. With no build settings, a `Dockerfile` in the build folder is used if there is one, and Nixpacks otherwise. The **Build** section can choose a Dockerfile, Nixpacks, Railpack or Cloud Native Buildpacks, at a fixed version. [Builders](BUILDERS.md) lists what each one supports.
 

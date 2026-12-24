@@ -213,6 +213,42 @@ describe("the atomic writer", () => {
     expect(readdirSync(dynamicDir).sort()).toEqual([BASE_FILE, "shop__web.yaml"].sort());
   });
 
+  describe("when nothing in it changes", () => {
+    const inode = (name: string) => statSync(join(dynamicDir, name)).ino;
+    const routes = { http: { routers: { r: { rule: "x", service: "s" } } } };
+
+    it("leaves the file of a service where it is, which the proxy could miss while it is replaced", async () => {
+      await files.writeService("shop", "web", routes);
+      const before = inode("shop__web.yaml");
+
+      await files.writeService("shop", "web", structuredClone(routes));
+
+      expect(inode("shop__web.yaml")).toBe(before);
+      await files.writeService("shop", "web", { http: { routers: { r: { rule: "y", service: "s" } } } });
+      expect(read("shop__web.yaml").http.routers.r.rule).toBe("y");
+    });
+
+    it("leaves the panel's own files too", async () => {
+      await files.writeBase();
+      await files.writeOwnFile("_relays.yaml", routes);
+      const before = [inode(BASE_FILE), inode("_relays.yaml")];
+
+      await files.writeBase();
+      await files.writeOwnFile("_relays.yaml", structuredClone(routes));
+
+      expect([inode(BASE_FILE), inode("_relays.yaml")]).toEqual(before);
+    });
+
+    it("writes what the owner typed again, since it can name files of theirs that did change", async () => {
+      await files.writeOwnFile("_custom.yaml", "tls: {}\n");
+      const before = inode("_custom.yaml");
+
+      await files.writeOwnFile("_custom.yaml", "tls: {}\n");
+
+      expect(inode("_custom.yaml")).not.toBe(before);
+    });
+  });
+
   it("does not make the file world-writable", async () => {
     await files.writeService("shop", "web", { a: 1 });
     expect(statSync(join(dynamicDir, "shop__web.yaml")).mode & 0o022).toBe(0);

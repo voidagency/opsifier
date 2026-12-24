@@ -1,4 +1,10 @@
-import type { ActionDetail, ActionPage, ProjectSummary } from "@opsifier/contract";
+import { randomUUID } from "node:crypto";
+import {
+  type ActionDetail,
+  type ActionPage,
+  MAX_SERVICES_PER_PROJECT,
+  type ProjectSummary,
+} from "@opsifier/contract";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { actions, projects } from "../../core/db/schema";
@@ -19,6 +25,7 @@ import {
 import { saveExpiry } from "../project-expiry/repo";
 import { sweepExpiries } from "../project-expiry/service";
 import { findProject } from "../projects/repo";
+import { findService } from "../services/repo";
 import { listLinkServices } from "./engine";
 
 let context: TestContext;
@@ -111,7 +118,7 @@ afterEach(async () => {
 
 describe("a node that says it has a service in a project nobody brought there", () => {
   it("is told nothing of that project", async () => {
-    await claim((own) => [own, named(own, "bank", "web", "another")]);
+    await claim((own) => [own, named(own, "bank", "web", randomUUID())]);
     await until(
       async () => {
         await send("GET", SHOP);
@@ -161,6 +168,49 @@ describe("a node that says it has a service in a project nobody brought there", 
     );
     expect(await straysOf()).toEqual([{ projectName: "shop", name: "web", reason: "not_brought" }]);
     expect(await namesOf(SHOP)).toEqual([]);
+  });
+});
+
+describe("a node that says it has what is not its own", () => {
+  const leftOut = async (count = 1) =>
+    until(
+      async () => {
+        await send("GET", SHOP);
+        return straysOf();
+      },
+      (found) => found?.length === count,
+      6000,
+    );
+
+  it("gets no service of another server by its id, and none twice", async () => {
+    const vault = findService(context.deps.db, "bank", "vault");
+    await claim((own) => [
+      own,
+      named(own, "shop", "db", vault?.id ?? ""),
+      named(own, "shop", "twin"),
+      named(own, "shop", "api", randomUUID()),
+    ]);
+    expect(await leftOut(2)).toEqual([
+      { projectName: "shop", name: "db", reason: "same_service" },
+      { projectName: "shop", name: "twin", reason: "same_service" },
+    ]);
+    expect([await namesOf(SHOP), await namesOf(BANK)]).toEqual([["api@front", "web@front"], ["vault@main"]]);
+  });
+
+  it("can't put more in a project than one can hold", async () => {
+    await send("POST", `${SHOP}/services`, { name: "here" });
+    await claim((own) => [
+      own,
+      ...Array.from({ length: MAX_SERVICES_PER_PROJECT }, (_, at) =>
+        named(own, "shop", `more-${String(at).padStart(3, "0")}`, randomUUID()),
+      ),
+    ]);
+    const strays = await leftOut(2);
+    expect(strays?.map(({ name, reason }) => [name, reason])).toEqual([
+      ["more-098", "project_full"],
+      ["more-099", "project_full"],
+    ]);
+    expect(await namesOf(SHOP)).toHaveLength(MAX_SERVICES_PER_PROJECT);
   });
 });
 

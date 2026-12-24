@@ -53,6 +53,8 @@
     "passwordHint": "Leave empty and a strong one is generated for you.",
     "image": "Image",
     "imageHint": "A fixed version only: latest or a bare major number would move on its own. Leave empty for {{image}}.",
+    "lean": "Use less memory and disk",
+    "leanHint": "Starts MySQL without its own measurements and without binary logs, which only a replica or a repair to the exact minute needs. You can change this later.",
     "submit": "Add database",
     "required": "Give the service a name.",
     "invalidName": "Use lowercase letters, digits, dashes and underscores, ending with a letter or digit.",

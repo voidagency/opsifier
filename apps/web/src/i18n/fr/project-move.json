@@ -1,10 +1,13 @@
 {
   "button": "Déplacer",
   "buttonOf": "Déplacer {{project}} depuis {{from}}",
+  "serviceButton": "Déplacer sur un autre serveur",
   "moving": "Part vers {{to}}",
+  "serviceMoving": "{{service}} part vers {{to}}",
   "dialog": {
     "title": "Déplacer {{project}}",
     "description": "Tout ce que ce projet a sur {{from}} part sur un autre serveur : services, réglages, domaines et données.",
+    "serviceDescription": "{{service}} part de {{from}} sur un autre serveur, avec ses réglages, ses domaines et ses données. Le reste de {{project}} reste où il est.",
     "to": "Vers",
     "toHint": "Le serveur où il va tourner.",
     "checking": "Vérification des deux serveurs…",
@@ -14,6 +17,11 @@
     "blocked": "Réglez d'abord ce qui empêche ce déplacement.",
     "unread": "La vérification n'est pas terminée."
   },
+  "network": {
+    "label": "Garder les services de {{project}} reliés d'un serveur à l'autre",
+    "needed": "Ce qui part et ce qui reste s'appellent. Le réseau privé du projet s'en charge, chiffré.",
+    "unseen": "Aucun appel n'a été trouvé entre ce qui part et ce qui reste. Un appel que ce panneau ne peut pas lire, dans une image par exemple, ne marcherait plus sans lui."
+  },
   "plan": {
     "services": "Ce qui part",
     "files": "{{size}} de fichiers et de données à copier.",
@@ -21,18 +29,25 @@
     "blockers": "À régler d'abord",
     "warnings": "Ce qui va changer",
     "away": "Les sites du projet sont coupés pendant la copie, puis reviennent aux mêmes adresses depuis {{to}}.",
+    "serviceAway": "{{service}} est coupé pendant la copie de ses données, puis répond aux mêmes adresses depuis {{to}}.",
+    "restarts_one": "{{services}} l'appelle : ce service s'arrête pendant ce temps, ses visiteurs voient une page qui le dit, et il redémarre à la fin.",
+    "restarts_other": "{{services}} l'appellent : ces services s'arrêtent pendant ce temps, leurs visiteurs voient une page qui le dit, et ils redémarrent à la fin.",
+    "restart": "{{service}} (sur {{server}})",
+    "sameAddress": "Les autres services de {{project}} continuent d'appeler {{service}} à la même adresse.",
     "back": "Si une étape échoue, tout repart sur {{from}} comme avant.",
     "kept": "Les volumes d'origine restent sur {{from}}. Vous pourrez les supprimer dans Supervision, une fois sûr de ne plus en avoir besoin."
   },
   "notice": {
     "title": "{{project}} part vers {{to}}",
     "description": "Rien ne peut y être changé avant la fin. Si une étape échoue, tout repart sur {{from}} comme avant.",
+    "serviceDescription": "Rien ne peut être changé dans {{project}} avant la fin. Si une étape échoue, il repart sur {{from}} comme avant.",
     "follow": "Suivre le déplacement"
   },
   "section": {
     "title": "Changer de serveur",
     "description": "Déplacez ce projet sur un autre serveur avec ses données, ses domaines et ses réglages.",
     "nothing": "Ce projet n'a encore rien à déplacer.",
+    "service": "Pour déplacer un seul service, ouvrez sa page et choisissez « Déplacer sur un autre serveur » dans son menu.",
     "on_one": "{{count}} service sur {{server}}",
     "on_other": "{{count}} services sur {{server}}"
   },
@@ -52,7 +67,8 @@
     "disk": "L'autre serveur n'a pas assez de place : il faut {{needed}}, et il lui reste {{free}}.",
     "disk_here": "Le serveur que le projet quitte n'a pas assez de place pour exporter ses bases de données : il faut {{needed}}, et il lui reste {{free}}.",
     "github": "{{service}} vient de GitHub, et l'autre serveur n'y a pas accès. Donnez-lui cet accès dans Réglages, Nœuds.",
-    "relay": "Ce serveur ne peut pas passer les visiteurs à {{node}} : son port 443 ne répond pas en son nom. Vérifiez son pare-feu."
+    "relay": "Ce serveur ne peut pas passer les visiteurs à {{node}} : son port 443 ne répond pas en son nom. Vérifiez son pare-feu.",
+    "private_network": "Ce qui part et ce qui reste s'appellent. Gardez-les reliés d'un serveur à l'autre, ou déplacez-les ensemble."
   },
   "warning": {
     "starts_empty": "{{service}} démarre vide : les données de ce type de base ne s'exportent pas.",
@@ -65,6 +81,12 @@
     "proxy_settings": "{{host}} utilise des réglages du proxy de ce serveur. L'autre doit les connaître aussi.",
     "imported_certificate": "Le certificat importé pour {{host}} reste sur le serveur quitté. Importez-le aussi sur l'autre avant que ce nom y mène.",
     "name_leads_away": "{{address}} mène directement à {{server}}. Faites pointer ce nom vers le nouveau serveur.",
-    "purpose": "Les deux serveurs n'ont pas le même rôle : ce ne sont pas les mêmes personnes qui voient les sites."
+    "purpose": "Les deux serveurs n'ont pas le même rôle : ce ne sont pas les mêmes personnes qui voient les sites.",
+    "private_network": "Le réseau privé de ce projet s'allume. Le port UDP {{toPort}} de {{to}}, ou {{fromPort}} de {{from}}, doit être ouvert à l'autre serveur. Le déplacement le vérifie avant d'arrêter quoi que ce soit.",
+    "apart": "{{service}} et {{other}} seront sur deux serveurs : chaque requête entre eux prend plus de temps, et une page peut en faire des centaines.",
+    "apartBy": "{{service}} et {{other}} seront sur deux serveurs : chaque requête entre eux prend environ {{milliseconds}} ms de plus, et une page peut en faire des centaines.",
+    "reference": "Le panneau donne à {{service}} le mot de passe de {{database}}. Une fois sur deux serveurs, il garde celui d'aujourd'hui : si vous le changez, écrivez le nouveau dans son environnement.",
+    "not_restarted": "{{service}} utilise ce qui part et n'est pas redémarré. Redémarrez-le s'il ne le retrouve pas tout seul.",
+    "not_asked": "{{server}} ne peut pas dire si quelque chose là-bas utilise ce qui part."
   }
 }

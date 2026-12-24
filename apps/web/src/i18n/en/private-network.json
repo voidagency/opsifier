@@ -1,0 +1,69 @@
+{
+  "title": "Private network",
+  "project": {
+    "description": "When this project is on several servers, its services call each other as if they were on one, through an encrypted tunnel between those servers.",
+    "switch": "Connect its services from one server to another",
+    "hint": "Each service keeps one address, which leads to it from every server of the project.",
+    "together": "Everything in this project is on {{server}}, so its services already reach each other.",
+    "off": {
+      "title": "Disconnect the servers of {{project}}?",
+      "description": "Its services stop reaching each other from one server to another. An app whose database is on another server stops working.",
+      "confirm": "Disconnect"
+    }
+  },
+  "service": {
+    "heading": "Private address",
+    "project": "From this project",
+    "from": "From {{servers}}",
+    "copy": "Copy the private address",
+    "off": "Private network off",
+    "reached": "Reached at the same address",
+    "settling": "Connecting",
+    "settlingSome": "Connecting {{servers}}",
+    "missing": "Not reached",
+    "missingSome": "Not reached from {{servers}}"
+  },
+  "addresses": {
+    "service": "Service",
+    "address": "Private address",
+    "server": "Runs on",
+    "from": "Reached from",
+    "copy": "Copy the private address of {{service}}"
+  },
+  "state": {
+    "off": "Not in use",
+    "starting": "Starting",
+    "up": "On",
+    "failed": "Not working",
+    "unknown": "Not known"
+  },
+  "problem": {
+    "no_wireguard": "The kernel of {{server}} has no WireGuard. It takes Linux 5.6 or later.",
+    "port_taken": "Something else on {{server}} uses UDP port {{port}}. Choose another port for it in Settings, Nodes.",
+    "range_taken": "{{server}} already uses one of the address ranges the private network takes.",
+    "no_image": "The panel can't tell which image Opsifier runs from on {{server}}, so it can't start the private network there.",
+    "failed": "The private network doesn't start on {{server}}."
+  },
+  "link": {
+    "meet": "{{one}} and {{other}} are connected",
+    "starting": "{{one}} and {{other}} are connecting",
+    "apart": "{{one}} and {{other}} are not connected",
+    "unknown": "Whether {{one}} and {{other}} are connected can't be told right now",
+    "seen": "last contact {{when}}",
+    "door": "Open UDP port {{onePort}} of {{one}}, or {{otherPort}} of {{other}}, to the other server. One of the two is enough."
+  },
+  "servers": {
+    "description": "Servers that share a project with its private network on meet through an encrypted WireGuard tunnel. Between two servers, the UDP port of one of them has to be open to the other.",
+    "server": "Server",
+    "state": "State",
+    "address": "Address",
+    "port": "UDP port",
+    "change": "Change the port of {{server}}",
+    "portTitle": "UDP port of {{server}}",
+    "portDescription": "Services on this server and on the others don't reach each other until the new port is open.",
+    "portHint": "51820 unless something else uses it. TCP rules don't open it: it is a UDP port.",
+    "portInvalid": "Enter a port between 1 and 65535.",
+    "save": "Save",
+    "saved": "{{server}} is now met on UDP port {{port}}."
+  }
+}

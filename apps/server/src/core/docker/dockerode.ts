@@ -33,6 +33,7 @@ import {
   InvalidDockerInputError,
   type LogLine,
   type LogOptions,
+  type NetworkEndpoint,
   type NetworkInfo,
   type NodeAvailability,
   type NodeInfo,
@@ -239,6 +240,14 @@ interface RawContainerDetail {
   };
   NetworkSettings?: { Networks?: Record<string, { NetworkID?: string; IPAddress?: string }> | null };
 }
+
+/** The host ports a container publishes over one protocol. */
+const publishedPorts = (raw: RawContainerDetail, protocol: "tcp" | "udp"): number[] =>
+  Object.keys(raw.HostConfig?.PortBindings ?? {})
+    .map((key) => key.split("/"))
+    .filter(([, over = "tcp"]) => over === protocol)
+    .map(([port]) => Number(port))
+    .filter((port) => Number.isInteger(port));
 
 interface DockerApiError {
   statusCode?: number;
@@ -591,8 +600,16 @@ export class DockerodeDriver implements DockerDriver {
         Name: options.name,
         Driver: options.driver ?? "overlay",
         Attachable: options.attachable ?? false,
+        Internal: options.internal ?? false,
         Labels: options.labels ?? {},
         CheckDuplicate: true,
+        ...(options.addresses === undefined
+          ? {}
+          : {
+              IPAM: {
+                Config: [{ Subnet: options.addresses.subnet, IPRange: options.addresses.range }],
+              },
+            }),
       });
       return toNetworkInfo((await network.inspect()) as unknown as RawNetwork);
     });
@@ -1194,21 +1211,43 @@ export class DockerodeDriver implements DockerDriver {
       assertNetworkName(network);
     }
     const id = await this.call("create container", async () => {
-      const published = (port: number) => `${port}/tcp`;
+      const published = [
+        ...spec.ports.map((port) => ({ port, key: `${port}/tcp` })),
+        ...(spec.udpPorts ?? []).map((port) => ({ port, key: `${port}/udp` })),
+      ];
       const container = await this.docker.createContainer({
         name: spec.name,
         Image: spec.image,
         Env: [...spec.env],
         Labels: { ...spec.labels },
-        ExposedPorts: Object.fromEntries(spec.ports.map((port) => [published(port), {}])),
+        ExposedPorts: Object.fromEntries(published.map(({ key }) => [key, {}])),
         StopTimeout: spec.stopTimeoutSeconds,
+        ...(spec.command === undefined
+          ? {}
+          : { Entrypoint: [...spec.command], Cmd: [], Healthcheck: { Test: ["NONE"] } }),
         HostConfig: {
-          Mounts: spec.binds.map(({ source, target }) => ({ Type: "bind", Source: source, Target: target })),
+          Mounts: spec.binds.map(({ source, target, readOnly }) => ({
+            Type: "bind",
+            Source: source,
+            Target: target,
+            ...(readOnly === true ? { ReadOnly: true } : {}),
+          })),
           PortBindings: Object.fromEntries(
-            spec.ports.map((port) => [published(port), [{ HostPort: String(port) }]]),
+            published.map(({ port, key }) => [key, [{ HostPort: String(port) }]]),
           ),
           RestartPolicy: { Name: "unless-stopped", MaximumRetryCount: 0 },
           LogConfig: PLAIN_CONTAINER_LOGS,
+          ...(spec.nameServers === undefined ? {} : { Dns: [...spec.nameServers] }),
+          ...(spec.confined === undefined
+            ? {}
+            : {
+                CapDrop: ["ALL"],
+                CapAdd: [...spec.confined.capabilities],
+                Sysctls: { ...spec.confined.sysctls },
+                SecurityOpt: ["no-new-privileges"],
+                ReadonlyRootfs: true,
+                Tmpfs: { "/run": "rw,nosuid,nodev,noexec,size=1m" },
+              }),
         },
       });
       return container.id;
@@ -1218,7 +1257,7 @@ export class DockerodeDriver implements DockerDriver {
         await this.connectNetwork(network, id);
       }
     } catch (error) {
-      // Half a proxy is worse than none: the next attempt starts from nothing.
+      // Half a container is worse than none: the next attempt starts from nothing.
       await this.removeContainer(id).catch(() => undefined);
       throw error;
     }
@@ -1248,9 +1287,8 @@ export class DockerodeDriver implements DockerDriver {
         binds: (raw.HostConfig?.Mounts ?? [])
           .filter((mount) => mount.Type === "bind")
           .map((mount) => ({ source: mount.Source, target: mount.Target })),
-        ports: Object.keys(raw.HostConfig?.PortBindings ?? {})
-          .map((key) => Number(key.split("/", 1)[0]))
-          .filter((port) => Number.isInteger(port)),
+        ports: publishedPorts(raw, "tcp"),
+        udpPorts: publishedPorts(raw, "udp"),
         networks: Object.entries(raw.NetworkSettings?.Networks ?? {}).map(([name, network]) => ({
           name,
           id: network.NetworkID ?? "",
@@ -1294,11 +1332,22 @@ export class DockerodeDriver implements DockerDriver {
     await this.call("rename container", () => this.docker.getContainer(nameOrId).rename({ name }));
   }
 
-  async connectNetwork(network: string, container: string): Promise<void> {
+  async connectNetwork(network: string, container: string, endpoint: NetworkEndpoint = {}): Promise<void> {
     assertNetworkName(network);
     assertContainerRef(container);
+    const { aliases, address } = endpoint;
     try {
-      await this.docker.getNetwork(network).connect({ Container: container });
+      await this.docker.getNetwork(network).connect({
+        Container: container,
+        ...(aliases === undefined && address === undefined
+          ? {}
+          : {
+              EndpointConfig: {
+                Aliases: [...(aliases ?? [])],
+                ...(address === undefined ? {} : { IPAMConfig: { IPv4Address: address } }),
+              },
+            }),
+      });
     } catch (error) {
       // Docker answers 403 « endpoint with name … already exists in network … » for one already on it.
       if (!/already exists in network/i.test(messageOf(error))) {

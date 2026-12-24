@@ -24,4 +24,9 @@ export class SharedRun {
       });
     return this.next;
   }
+
+  /** Resolves once nothing asked for up to now is left to do, however it went. */
+  async idle(): Promise<void> {
+    await (this.next ?? this.running)?.catch(() => {});
+  }
 }

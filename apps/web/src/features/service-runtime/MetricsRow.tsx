@@ -77,10 +77,18 @@ function useRoomy(): boolean {
   return roomy;
 }
 
-function Heading({ pictogram, children }: { pictogram: PictogramName; children: ReactNode }) {
+function Heading({
+  pictogram,
+  pictogramClassName,
+  children,
+}: {
+  pictogram: PictogramName;
+  pictogramClassName?: string;
+  children: ReactNode;
+}) {
   return (
     <span className="eyebrow flex items-center gap-1.5">
-      <Pictogram name={pictogram} size={16} />
+      <Pictogram name={pictogram} size={16} className={pictogramClassName} />
       {children}
     </span>
   );
@@ -100,7 +108,7 @@ interface InstrumentProps {
 function Instrument({ pictogram, label, reading, figures, trend, roomy }: InstrumentProps) {
   const { t } = useTranslation("services");
   return (
-    <div className="flex min-w-0 items-center gap-3 py-2.5 pr-4">
+    <div className="flex min-w-0 items-center gap-2 py-2.5 @3xl:gap-3 @3xl:pr-4">
       <Gauge
         value={reading.value}
         max={reading.max}
@@ -110,7 +118,10 @@ function Instrument({ pictogram, label, reading, figures, trend, roomy }: Instru
         valueText={reading.valueText}
       />
       <div className="grid min-w-0 justify-items-start gap-1">
-        <Heading pictogram={pictogram}>{label}</Heading>
+        {/* Two gauges and their names only fit side by side on a phone without it. */}
+        <Heading pictogram={pictogram} pictogramClassName="@max-[23.5rem]:hidden">
+          {label}
+        </Heading>
         <span className="font-mono text-xs text-muted tabular-nums">{figures}</span>
         {roomy && (
           <Sparkline
@@ -150,7 +161,7 @@ function Flow({ label, rate, trend, total, roomy }: FlowProps) {
             valueText={speed}
             width={88}
             height={20}
-            className="max-xl:hidden"
+            className="@max-[75rem]:hidden"
           />
         )}
         <span className="ml-auto font-mono text-xs whitespace-nowrap text-muted tabular-nums">{total}</span>
@@ -217,7 +228,7 @@ export function MetricsRow({ project, service }: { project: string; service: str
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset would need a legend inside this strip of instruments
     <div role="group" aria-label={t("metrics.label")} className="@container mb-3 border-t">
-      <div className="grid grid-cols-2 gap-x-4 @3xl:grid-cols-[auto_auto_minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-2 gap-x-2 @3xl:grid-cols-[auto_auto_minmax(0,1fr)_minmax(0,1fr)] @3xl:gap-x-4">
         <Instrument
           pictogram="cpu"
           label={t("metrics.cpu")}

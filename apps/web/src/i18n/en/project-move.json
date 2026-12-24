@@ -1,10 +1,13 @@
 {
   "button": "Move",
   "buttonOf": "Move {{project}} from {{from}}",
+  "serviceButton": "Move to another server",
   "moving": "On its way to {{to}}",
+  "serviceMoving": "{{service}} on its way to {{to}}",
   "dialog": {
     "title": "Move {{project}}",
     "description": "Everything this project has on {{from}} goes to another server: services, settings, domains and data.",
+    "serviceDescription": "{{service}} goes from {{from}} to another server with its settings, domains and data. The rest of {{project}} stays where it is.",
     "to": "To",
     "toHint": "The server it will run on.",
     "checking": "Checking both servers…",
@@ -14,6 +17,11 @@
     "blocked": "Put right what stands in the way first.",
     "unread": "The check isn't over yet."
   },
+  "network": {
+    "label": "Keep the services of {{project}} connected across servers",
+    "needed": "What moves and what stays call each other. The private network of the project carries it, encrypted.",
+    "unseen": "No call between what moves and what stays was found. One this panel can't read, inside an image for example, would stop working without it."
+  },
   "plan": {
     "services": "What goes",
     "files": "{{size}} of files and data to copy.",
@@ -21,18 +29,25 @@
     "blockers": "To put right first",
     "warnings": "What will change",
     "away": "The project's sites are away while its data is copied, then answer at the same addresses from {{to}}.",
+    "serviceAway": "{{service}} is away while its data is copied, then answers at the same addresses from {{to}}.",
+    "restarts_one": "{{services}} calls it: it stops meanwhile, its visitors see a page that says so, and it starts again at the end.",
+    "restarts_other": "{{services}} call it: they stop meanwhile, their visitors see a page that says so, and they start again at the end.",
+    "restart": "{{service}} (on {{server}})",
+    "sameAddress": "The other services of {{project}} go on calling {{service}} by the same address.",
     "back": "If a step fails, everything runs on {{from}} again as before.",
     "kept": "The original volumes stay on {{from}}. Delete them from Monitor once you are sure you no longer need them."
   },
   "notice": {
     "title": "{{project}} is on its way to {{to}}",
     "description": "Nothing in it can be changed until it is there. If a step fails, everything runs on {{from}} again as before.",
+    "serviceDescription": "Nothing in {{project}} can be changed until it is there. If a step fails, it runs on {{from}} again as before.",
     "follow": "Follow the move"
   },
   "section": {
     "title": "Change servers",
     "description": "Move this project to another server with its data, its domains and its settings.",
     "nothing": "This project has nothing to move yet.",
+    "service": "To move one service alone, open its page and choose Move to another server in its menu.",
     "on_one": "{{count}} service on {{server}}",
     "on_other": "{{count}} services on {{server}}"
   },
@@ -52,7 +67,8 @@
     "disk": "The other server is short of room: this takes {{needed}}, and it has {{free}} left.",
     "disk_here": "The server it leaves is short of room to export its databases: this takes {{needed}}, and it has {{free}} left.",
     "github": "{{service}} comes from GitHub, and the other server has no access to it. Give it that access in Settings, Nodes.",
-    "relay": "This server can't pass visitors on to {{node}}: its port 443 doesn't answer in its name. Check its firewall."
+    "relay": "This server can't pass visitors on to {{node}}: its port 443 doesn't answer in its name. Check its firewall.",
+    "private_network": "What moves and what stays call each other. Keep them connected across servers, or move them together."
   },
   "warning": {
     "starts_empty": "{{service}} starts empty: what this kind of database holds can't be exported.",
@@ -65,6 +81,12 @@
     "proxy_settings": "{{host}} uses settings of this server's proxy. The other one has to know them too.",
     "imported_certificate": "The certificate imported for {{host}} stays on the server it leaves. Import it on the other one too, before this name leads there.",
     "name_leads_away": "{{address}} leads straight to {{server}}. Point this name to the new server.",
-    "purpose": "The two servers have different purposes: not the same people can see the sites."
+    "purpose": "The two servers have different purposes: not the same people can see the sites.",
+    "private_network": "The private network of this project is turned on. UDP port {{toPort}} of {{to}}, or {{fromPort}} of {{from}}, has to be open to the other server. The move checks it before it stops anything.",
+    "apart": "{{service}} and {{other}} will be on two servers: each request between them takes longer, and one page can make hundreds.",
+    "apartBy": "{{service}} and {{other}} will be on two servers: each request between them takes about {{milliseconds}} ms more, and one page can make hundreds.",
+    "reference": "{{service}} is given the password of {{database}} by the panel. Once they are on two servers, it keeps today's: if you change that password, write the new one in its environment.",
+    "not_restarted": "{{service}} uses what moves and isn't started again. Restart it if it doesn't find it by itself.",
+    "not_asked": "{{server}} can't be asked whether something there uses what moves."
   }
 }

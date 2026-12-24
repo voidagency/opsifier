@@ -11,6 +11,8 @@
   "env": "Environment",
   "envHint": "One NAME=value per line, added to the engine's own variables.",
   "invalidEnv": "Each line must look like NAME=value.",
+  "lean": "Use less memory and disk",
+  "leanHint": "MySQL stops measuring itself (performance_schema), which frees about 230 MB of memory, and stops writing binary logs, which pile up for thirty days. Only a replica, or a repair to the exact minute between two backups, needs them. The deployment that applies this deletes the ones already written.",
   "configFile": "Config file",
   "configFileHint": "Kept beside the server's own configuration. Takes effect at the next deployment.",
   "deployNote": "Saving only stores these settings. Redeploying is what applies them, and it restarts the database.",

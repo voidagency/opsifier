@@ -28,6 +28,7 @@ function database(engine: DatabaseEngine, overrides: Partial<StoredDatabase> = {
     volume: "probe-data_db_data",
     exposedPort: 0,
     configFile: "",
+    lean: false,
     companions: {},
     rotation: null,
     ...overrides,
@@ -143,6 +144,25 @@ describe("DAT-02: the Swarm service of a database", () => {
         StartPeriod: 300_000_000_000,
       }),
     );
+  });
+
+  it("has MySQL know the account it was made with before anything else calls it", () => {
+    const healthOf = (engine: DatabaseEngine) =>
+      swarm(compile(engine)).TaskTemplate.ContainerSpec.Healthcheck as { Test: string[] };
+    const [how, script = ""] = healthOf("mysql").Test;
+    expect(how).toBe("CMD-SHELL");
+    // The password is read inside the container, and is never part of what anyone can list.
+    expect(script).toMatch(/^MYSQL_PWD="\$MYSQL_PASSWORD" mysqladmin ping .*--user="\$MYSQL_USER"/);
+    // Whatever that answers, it is healthy as soon as it answers at all.
+    expect(script).toMatch(/ >\/dev\/null 2>&1; mysqladmin ping --host=127\.0\.0\.1 --silent$/);
+    // MariaDB lets the same clients in without that.
+    expect(healthOf("mariadb").Test).toEqual([
+      "CMD",
+      "mariadb-admin",
+      "ping",
+      "--host=127.0.0.1",
+      "--silent",
+    ]);
   });
 
   it("carries the labels the rest of the panel reads", () => {
@@ -449,6 +469,26 @@ describe("DAT-09: advanced settings", () => {
         ReadOnly: true,
       });
     }
+  });
+
+  it("has a lean MySQL start without its measurements and binary logs, and the operator's lines decide", () => {
+    const lines = "[mysqld]\nperformance_schema=OFF\nskip-log-bin\n";
+    const contentOf = (overrides: Partial<StoredDatabase>, engine: DatabaseEngine = "mysql") =>
+      compile(engine, { database: database(engine, overrides) } as Partial<AppServiceSpec>).files.map(
+        ({ content }) => content,
+      );
+
+    expect(contentOf({ lean: true })).toEqual([expect.stringMatching(/^# .*\n/)]);
+    expect(contentOf({ lean: true })[0]?.replace(/^#.*\n/, "")).toBe(lines);
+
+    // MySQL keeps the last value it reads.
+    const own = "[mysqld]\nlog_bin=binlog\n";
+    expect(contentOf({ lean: true, configFile: own })[0]?.replace(/^#.*\n/, "")).toBe(`${lines}\n${own}`);
+
+    expect(contentOf({ lean: false })).toEqual([]);
+    expect(contentOf({ lean: true }, "mariadb")).toEqual([]);
+    expect(contentOf({ lean: true, configFile: own }, "mariadb")).toEqual([own]);
+    expect(contentOf({ lean: true }, "postgres")).toEqual([]);
   });
 
   it("mounts no config file for other engines, even if one was stored", () => {

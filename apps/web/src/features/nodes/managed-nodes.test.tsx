@@ -42,6 +42,7 @@ const open = (nodes: ManagedNode[], routes: FakeRoute = {}) => {
     "GET /nodes": { nodes },
     "GET /server/nodes": { nodes: [] },
     "GET /projects": { projects: [], viewer: { admin: true, canCreate: true } },
+    "GET /private-network": { servers: [], links: [] },
     ...routes,
   });
   return { server, app: renderApp("/settings/server/nodes") };

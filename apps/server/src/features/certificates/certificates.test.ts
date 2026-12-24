@@ -321,7 +321,8 @@ describe("a certificate of one's own", () => {
 
     it("leaves the proxy running, and its store alone, when none has its names", async () => {
       seedStore(["*.shop.example"], ["bank.example"]);
-      const past = new Date(context.deps.now() - DAY);
+      // In whole seconds, which a file's date gives back exactly.
+      const past = new Date(Math.floor((context.deps.now() - DAY) / 1000) * 1000);
       utimesSync(storeFile(), past, past);
       const own = issue(["www.shop.example"]);
       expect(await checked(own)).toMatchObject({ takesOver: [], restartsProxy: false });

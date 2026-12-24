@@ -9,6 +9,7 @@ import {
 import type { AppDeps } from "../../core/context";
 import { type DockerDriver, DockerDriverError, type NetworkInfo, type ServiceInfo } from "../../core/docker";
 import { conflict } from "../../core/errors";
+import { leaveProjectNetwork } from "../private-network/containers";
 import { projectNetworkName, projectProxyNetworkName, SHARED_NETWORK } from "../services/compile";
 import { listProjects } from "./repo";
 
@@ -268,7 +269,7 @@ async function removeNetworkWhenFree(
   }
 }
 
-/** Detaches the proxy from both of the project's networks, in one change, and removes them. */
+/** Takes what the panel put on the project's networks off them, the proxy first, and removes them. */
 export async function removeProjectNetwork(
   deps: Pick<AppDeps, "docker" | "rollout">,
   project: string,
@@ -285,6 +286,7 @@ export async function removeProjectNetwork(
     return;
   }
   await detachProxyFromNetworks(deps.docker, networks, log);
+  await leaveProjectNetwork(deps.docker, project);
   for (const { name } of networks) {
     await removeNetworkWhenFree(deps, name, signal);
   }

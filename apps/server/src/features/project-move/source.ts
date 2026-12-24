@@ -1,9 +1,10 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { type MoveBlocker, type MoveWarning, moveActionType } from "@opsifier/contract";
 import { and, eq, inArray, isNull, ne } from "drizzle-orm";
 import type { AppDeps } from "../../core/context";
 import type { DbHandle } from "../../core/db";
 import { actions, siteTestSettings, templateInstalls } from "../../core/db/schema";
-import { conflict } from "../../core/errors";
+import { AppError, conflict } from "../../core/errors";
 import { serviceFileName } from "../../core/proxy";
 import { findRefusedEntry } from "../backups/archive";
 import { backupOpsFor } from "../backups/engines";
@@ -26,16 +27,20 @@ import { listDomainRows } from "../service-tabs/domains/service";
 import { uploadedArchive } from "../service-tabs/source/build/pipeline";
 import { hasPendingChanges } from "../services/applied";
 import { removeServiceEverywhere, runStart, runStop } from "../services/lifecycle";
+import { inspectOwnedService } from "../services/ownership";
 import { anyTaskReachesServer, reachesServer } from "../services/reach";
-import { findService, listServiceRecords, type ServiceRecord } from "../services/repo";
+import { findService, listServiceRecords, type ServiceRecord, saveServiceSpec } from "../services/repo";
+import type { ServiceTarget } from "../services/service";
 import { indexActiveActions, readLiveState, summarize } from "../services/status";
 import { isRelayConfig } from "../site-relay/panel";
 import { findProviderRow } from "../storage-providers/repo";
 import { listLinkedApps } from "../studio/repo";
+import { rememberDatabases } from "../templates/references";
 import { allTogether, asAction, type MoveContext } from "./context";
 import { clearWorkFolder, exists, targetOf } from "./files";
+import { isShutOff, letBackIn } from "./seclude";
 import { openSecrets } from "./secrets";
-import type { About, AboutServices, PackedProject, Survey, SurveyedService } from "./wire";
+import type { About, AboutServices, PackedProject, StartedAgain, Survey, SurveyedService } from "./wire";
 
 /** Databases first: whatever starts after them may need them. */
 export const byDependency = (a: ServiceRecord, b: ServiceRecord): number =>
@@ -60,7 +65,8 @@ export function underWay(db: DbHandle, project: string): string | null {
   );
 }
 
-const volumesOf = ({ spec }: ServiceRecord): string[] =>
+/** The volumes a service has in its settings, whether or not anything is in them yet. */
+export const volumesOf = ({ spec }: Pick<ServiceRecord, "spec">): string[] =>
   spec.mounts.flatMap((mount) => (mount.type === "volume" ? [mount.name] : []));
 
 const portsOf = ({ spec }: ServiceRecord): SurveyedService["ports"] => [
@@ -70,10 +76,13 @@ const portsOf = ({ spec }: ServiceRecord): SurveyedService["ports"] => [
     : [{ protocol: "tcp" as const, port: spec.database.exposedPort }]),
 ];
 
-/** What a project has on this server, and what of it stands in the way of a move. Changes nothing. */
+/**
+ * What a project has on this server, or one service of it, and what stands in the way of a move. Changes
+ * nothing.
+ */
 export async function surveyProject(
   deps: AppDeps,
-  { project }: { project: string },
+  { project, service }: { project: string; service?: string | undefined },
   ctx: MoveContext,
 ): Promise<Survey> {
   const { db } = deps;
@@ -99,7 +108,10 @@ export async function surveyProject(
   const brought = (await listCertificates(deps)).filter(({ imported }) => imported);
   const services: SurveyedService[] = [];
   let exports = 0;
-  for (const record of listServiceRecords(db, project).sort(byDependency)) {
+  const asked = listServiceRecords(db, project).filter(
+    ({ name }) => service === undefined || name === service,
+  );
+  for (const record of asked.sort(byDependency)) {
     ctx.signal.throwIfAborted();
     const { name, spec } = record;
     const target = targetOf({ project, service: name });
@@ -154,6 +166,8 @@ export async function surveyProject(
     for (const volume of volumesOf(record)) {
       const directory = volumeDirectory(deps, target, volume);
       if (!(await exists(directory))) {
+        // There is nothing to copy, and the other server has to have nothing under its name either.
+        volumes.push({ name: volume, bytes: 0 });
         continue;
       }
       const [bytes, refused] = await Promise.all([
@@ -261,6 +275,8 @@ export async function packProject(
 ): Promise<PackedProject> {
   const { db } = deps;
   const packed: PackedProject["services"] = [];
+  const stays = (service: string) => !services.some(({ name }) => name === service);
+  const installs = new Set<string>();
   for (const { id, name, running } of services) {
     const target = targetOf({ project, service: name });
     const record = requireMoving(deps, project, { id, name });
@@ -271,6 +287,14 @@ export async function packProject(
         volumes.push({ name: volume, bytes: 0 });
       }
     }
+    if (spec.template !== null) {
+      installs.add(spec.template.installId);
+    }
+    const settings = {
+      ...spec,
+      // Each has an address and a password of its own here, and is one click away over there.
+      database: spec.database === null ? null : { ...spec.database, companions: {} },
+    };
     packed.push({
       id,
       name,
@@ -282,11 +306,7 @@ export async function packProject(
         digest: deployed?.digest ?? null,
         commit: deployed?.commit ?? null,
       },
-      spec: openSecrets(deps, {
-        ...spec,
-        // Each has an address and a password of its own here, and is one click away over there.
-        database: spec.database === null ? null : { ...spec.database, companions: {} },
-      }),
+      spec: openSecrets(deps, rememberDatabases(deps, project, settings, stays)),
       domains: listDomainRows(db, target),
       backups: listConfigs(db, project, name),
       exceptions: listExceptions(db, target),
@@ -304,7 +324,12 @@ export async function packProject(
   }
   return {
     services: packed,
-    installs: db.select().from(templateInstalls).where(eq(templateInstalls.projectName, project)).all(),
+    installs: db
+      .select()
+      .from(templateInstalls)
+      .where(eq(templateInstalls.projectName, project))
+      .all()
+      .filter(({ id }) => installs.has(id)),
   };
 }
 
@@ -321,54 +346,143 @@ function requireMoving(
   return record;
 }
 
-/** Whether Docker runs anything for a service, whatever its settings say it should. */
-async function hasTasks(deps: AppDeps, record: ServiceRecord): Promise<boolean> {
-  const { status } = summarize(deps, record, await readLiveState(deps), indexActiveActions(deps));
-  return status !== "stopped" && status !== "undeployed";
-}
+/** Whether Docker is to run anything for a service, whatever its settings say it should. */
+const hasTasks = async (deps: AppDeps, target: ServiceTarget): Promise<boolean> =>
+  ((await inspectOwnedService(deps, target))?.spec.Mode?.Replicated?.Replicas ?? 0) > 0;
 
 export async function stopServices(
   deps: AppDeps,
   { move, project, services }: AboutServices,
   ctx: MoveContext,
 ): Promise<Record<string, never>> {
-  const records = services.map((entry) => ({ entry, record: requireMoving(deps, project, entry) }));
-  await allTogether(records, ctx, async ({ entry, record }, own) => {
-    if (entry.running && (await hasTasks(deps, record))) {
-      own.log(`${entry.name}: stopping`);
-      await runStop(deps, targetOf({ project, service: entry.name }), asAction(own, move));
+  for (const entry of services) {
+    requireMoving(deps, project, entry);
+  }
+  await allTogether(services, ctx, async ({ name, running }, own) => {
+    const target = targetOf({ project, service: name });
+    if (running && (await hasTasks(deps, target))) {
+      own.log(`${name}: stopping`);
+      await runStop(deps, target, asAction(own, move));
     }
   });
   return {};
 }
 
+/** How often Docker is asked for something in a row. */
+const ATTEMPTS = 3;
+
 /**
- * Puts these services back to work where they were, databases first. One that can't start is named at the
- * end: the others are not kept waiting for it.
+ * Has Docker do something to a service, and asks again for what it refused: two changes at once get in each
+ * other's way, and it can be short of something for a moment. One it did, and after which the service doesn't
+ * come up, is no better for being asked again. What was not possible goes to where it belongs.
  */
-export async function resumeServices(
+async function insist(
+  deps: AppDeps,
+  { name, steady }: { name: string; steady: boolean },
+  ctx: MoveContext,
+  { isDone, work }: { isDone: () => Promise<boolean>; work: () => Promise<void> },
+): Promise<StartedAgain> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      if (!(await isDone())) {
+        await work();
+      }
+      return { failed: [], waiting: [] };
+    } catch (error) {
+      ctx.signal.throwIfAborted();
+      const reason = error instanceof Error ? error.message : String(error);
+      // A rule of this server's says the same however often it is asked.
+      if (error instanceof AppError || (await isDone().catch(() => false))) {
+        if (!steady) {
+          ctx.log(`${name} did not run as it should before either: ${reason}`);
+        }
+        return { failed: steady ? [`${name}: ${reason}`] : [], waiting: [] };
+      }
+      if (attempt === ATTEMPTS) {
+        return { failed: [], waiting: [{ service: name, reason }] };
+      }
+      await sleep(deps.rollout.pollMs, undefined, { signal: ctx.signal });
+    }
+  }
+}
+
+const together = (parts: readonly StartedAgain[]): StartedAgain => ({
+  failed: parts.flatMap(({ failed }) => failed),
+  waiting: parts.flatMap(({ waiting }) => waiting),
+});
+
+/**
+ * Starts what ran before and doesn't any more: databases first, and last what did not run as it should, which
+ * the others would only wait for.
+ */
+async function startAgain(
   deps: AppDeps,
   { move, project, services }: AboutServices,
   ctx: MoveContext,
-): Promise<Record<string, never>> {
-  const failed: string[] = [];
-  const running = services.filter((entry) => entry.running);
-  for (const record of listServiceRecords(deps.db, project).sort(byDependency)) {
-    if (!running.some(({ id }) => id === record.id) || (await hasTasks(deps, record))) {
-      continue;
-    }
-    ctx.log(`${record.name}: starting again`);
-    try {
-      await runStart(deps, targetOf({ project, service: record.name }), asAction(ctx, move));
-    } catch (error) {
-      failed.push(`${record.name}: ${error instanceof Error ? error.message : String(error)}`);
+): Promise<StartedAgain> {
+  const known = new Map(services.filter(({ running }) => running).map((entry) => [entry.id, entry]));
+  const waiting = listServiceRecords(deps.db, project)
+    .sort(byDependency)
+    .flatMap(({ id }) => known.get(id ?? "") ?? [])
+    .sort((a, b) => Number(b.steady) - Number(a.steady));
+  const parts: StartedAgain[] = [];
+  for (const entry of waiting) {
+    const target = targetOf({ project, service: entry.name });
+    const start = {
+      isDone: () => hasTasks(deps, target),
+      work: async () => {
+        ctx.log(`${entry.name}: starting again`);
+        await runStart(deps, target, asAction(ctx, move));
+      },
+    };
+    parts.push(await insist(deps, entry, ctx, start));
+  }
+  return together(parts);
+}
+
+/** Puts these services back to work where they were, within reach of what they work with. */
+export async function resumeServices(
+  deps: AppDeps,
+  about: AboutServices,
+  ctx: MoveContext,
+): Promise<StartedAgain> {
+  // The exports go first: room may be the very thing that Docker is short of.
+  await clearWorkFolder(deps, about.move).catch(() => {});
+  const parts: StartedAgain[] = [];
+  for (const entry of about.services) {
+    if (findService(deps.db, about.project, entry.name)?.id === entry.id) {
+      const target = targetOf({ project: about.project, service: entry.name });
+      const back = {
+        isDone: async () => !(await isShutOff(deps, target)),
+        work: () => letBackIn(deps, target, ctx),
+      };
+      parts.push(await insist(deps, entry, ctx, back));
     }
   }
-  await clearWorkFolder(deps, move);
-  if (failed.length > 0) {
-    throw new Error(`Not everything could be started again. ${failed.join(" ")}`);
+  parts.push(await startAgain(deps, about, ctx));
+  await clearWorkFolder(deps, about.move);
+  return together(parts);
+}
+
+/** Starts apps again that were only stopped for what they call: it is within their reach by now. */
+export const wakeServices = (deps: AppDeps, about: AboutServices, ctx: MoveContext): Promise<StartedAgain> =>
+  startAgain(deps, about, ctx);
+
+/**
+ * Notes, for the services that stay, what the databases that leave are to them: an address and a password
+ * they take from the panel, which only ever looks for a database on their own server.
+ */
+function noteDatabases(deps: AppDeps, project: string, leaving: ReadonlySet<string>): void {
+  const isLeaving = (service: string) => leaving.has(service);
+  for (const { name, spec } of listServiceRecords(deps.db, project)) {
+    if (
+      !isLeaving(name) &&
+      Object.values(spec.references.databases).some(({ service }) => isLeaving(service))
+    ) {
+      const noted = rememberDatabases(deps, project, spec, isLeaving);
+      saveServiceSpec(deps.db, project, name, noted, new Date(deps.now()));
+    }
   }
-  return {};
 }
 
 /**
@@ -380,10 +494,9 @@ export async function releaseServices(
   { move, project, services }: AboutServices,
   ctx: MoveContext,
 ): Promise<Record<string, never>> {
-  for (const { id, name } of services) {
-    if (findService(deps.db, project, name)?.id !== id) {
-      continue;
-    }
+  const left = services.filter(({ id, name }) => findService(deps.db, project, name)?.id === id);
+  noteDatabases(deps, project, new Set(left.map(({ name }) => name)));
+  for (const { name } of left) {
     ctx.log(`${name}: removing what is left of it here`);
     await removeServiceEverywhere(deps, targetOf({ project, service: name }), (line) => ctx.log(line), {
       leaving: { removeRoutes: () => removeRoutes(deps, project, name) },

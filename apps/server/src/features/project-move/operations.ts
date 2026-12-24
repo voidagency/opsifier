@@ -2,6 +2,8 @@ import { z } from "zod";
 import type { AppDeps } from "../../core/context";
 import { AppError } from "../../core/errors";
 import type { Redactor } from "../../core/tools";
+import { privateNetworkOf } from "../private-network/network";
+import { meetOthers, reachOthers } from "../private-network/reach";
 import { serviceRedactor } from "../services/masking";
 import { listServiceRecords } from "../services/repo";
 import type { MoveContext } from "./context";
@@ -14,26 +16,34 @@ import {
   resumeServices,
   stopServices,
   surveyProject,
+  wakeServices,
 } from "./source";
 import {
   discardArrivals,
   inspectArrivals,
+  keepArrivals,
   loadDatabase,
   prepareImage,
   receiveProject,
   settleServices,
   startServices,
 } from "./target";
+import { findUses } from "./uses";
 import {
   about,
   aboutArrivals,
+  aboutDistant,
+  aboutServers,
   aboutServices,
   aboutVersion,
+  askedUses,
   packedProject,
   probed,
   reception,
+  startedAgain,
   survey,
   surveyedService,
+  uses,
 } from "./wire";
 
 interface Operation<I extends z.ZodType, O extends z.ZodType> {
@@ -54,10 +64,15 @@ const operation = <I extends z.ZodType, O extends z.ZodType>(definition: Operati
 const nothing = z.object({});
 const ofProject = about.pick({ project: true });
 
-/** What a server can be asked to do of a move, whichever side of it it is on. */
+/** What a server can be asked to do of a move, whichever part it has in it. */
 export const operations = {
   // The server a project leaves.
-  survey: operation({ input: ofProject, output: survey, reads: true, run: surveyProject }),
+  survey: operation({
+    input: ofProject.extend({ service: z.string().optional() }),
+    output: survey,
+    reads: true,
+    run: surveyProject,
+  }),
   pack: operation({ input: aboutServices, output: packedProject, run: packProject }),
   stop: operation({ input: aboutServices, output: nothing, run: stopServices }),
   export: operation({
@@ -65,7 +80,7 @@ export const operations = {
     output: z.object({ bytes: z.number() }),
     run: exportDatabase,
   }),
-  resume: operation({ input: aboutServices, output: nothing, finishes: true, run: resumeServices }),
+  resume: operation({ input: aboutServices, output: startedAgain, finishes: true, run: resumeServices }),
   release: operation({ input: aboutServices, output: nothing, finishes: true, run: releaseServices }),
 
   // The server it goes to.
@@ -85,9 +100,45 @@ export const operations = {
   load: operation({ input: aboutVersion, output: nothing, run: loadDatabase }),
   start: operation({ input: aboutArrivals, output: nothing, run: startServices }),
   settle: operation({ input: aboutServices, output: nothing, finishes: true, run: settleServices }),
-  discard: operation({ input: aboutServices, output: nothing, finishes: true, run: discardArrivals }),
+  discard: operation({
+    /** `last` when the first server is not this panel's any more, and nothing else has what was copied. */
+    input: aboutServices.extend({ last: z.boolean() }),
+    output: z.object({ kept: z.array(z.string()) }),
+    finishes: true,
+    run: discardArrivals,
+  }),
+  keep: operation({
+    input: aboutServices,
+    output: z.object({ whole: z.boolean() }),
+    finishes: true,
+    run: keepArrivals,
+  }),
 
-  // Both.
+  // Any server that has something of the project.
+  uses: operation({ input: askedUses, output: uses, reads: true, run: findUses }),
+  wake: operation({ input: aboutServices, output: startedAgain, finishes: true, run: wakeServices }),
+  network: operation({
+    input: about,
+    output: nothing,
+    run: async (deps) => {
+      await privateNetworkOf(deps).ensure();
+      return {};
+    },
+  }),
+  meet: operation({
+    input: aboutServers,
+    output: z.object({ missing: z.array(z.string()) }),
+    run: async (deps, { addresses }, { signal }) => ({
+      missing: await meetOthers(deps, addresses, signal),
+    }),
+  }),
+  reach: operation({
+    input: aboutDistant,
+    output: z.object({ missing: z.array(z.string()) }),
+    run: async (deps, { services }, { signal }) => ({
+      missing: (await reachOthers(deps, services, signal)).map(({ name }) => name),
+    }),
+  }),
   quiet: operation({ input: about, output: nothing, run: assertQuiet }),
   probe: operation({
     input: aboutServices,

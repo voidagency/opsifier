@@ -1,6 +1,6 @@
 import { deployActionType, type ServiceDetail } from "@opsifier/contract";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link, Outlet, useNavigate, useParams } from "@tanstack/react-router";
+import { Outlet, useNavigate, useParams } from "@tanstack/react-router";
 import { ExternalLink, MoreHorizontal, Play, Rocket, RotateCw, Square } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -34,39 +34,14 @@ import { useActionFollower } from "../services/ActionFollower";
 import { serviceKey, servicesApi, useServiceParams } from "../services/api";
 import { useServiceDetail } from "../services/detail";
 import { NotesDialog } from "../services/NotesDialog";
-import { TabPictogram, tabLinkClass } from "../services/ServiceHeader";
+import { SectionPages, SectionTabs } from "../services/SectionNav";
 import { RuntimeNotice, ServiceFlags } from "../services/ServiceNotice";
 import { ReplicaPips } from "../services/ServiceRow";
 import { awayReason, serviceState, serviceStateLabel } from "../services/serviceState";
-import { composeTabs } from "./tabs";
 
 /** The project and stack the current route is about. */
 export function useComposeParams(): { project: string; service: string } {
   return useParams({ strict: false }) as { project: string; service: string };
-}
-
-function ComposeTabNav() {
-  const { t } = useTranslation("compose");
-  const { project, service } = useComposeParams();
-  return (
-    <nav
-      aria-label={t("tabs.label")}
-      className="-mb-px flex gap-x-5 overflow-x-auto [scrollbar-width:none] md:flex-wrap md:overflow-visible"
-    >
-      {composeTabs.map((tab) => (
-        <Link
-          key={tab.key}
-          to={tab.to}
-          params={{ project, service }}
-          activeOptions={{ exact: tab.key === "overview", includeHash: false, includeSearch: false }}
-          className={tabLinkClass}
-        >
-          <TabPictogram tab={tab.key} />
-          {t(`tabs.${tab.key}`)}
-        </Link>
-      ))}
-    </nav>
-  );
 }
 
 function ComposeToolbar({ detail }: { detail: ServiceDetail }) {
@@ -285,8 +260,9 @@ export function ComposeLayout() {
       >
         <RuntimeNotice detail={detail} />
         <MetricsRow key={`${project}/${service}`} project={project} service={service} />
-        <ComposeTabNav />
+        <SectionTabs project={project} service={service} type={detail.type} />
       </PageHeader>
+      <SectionPages project={project} service={service} type={detail.type} />
       <Outlet />
     </>
   );

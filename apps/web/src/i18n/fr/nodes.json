@@ -207,6 +207,8 @@
     "toBring": "Ce serveur fait tourner des services de projets que personne n'a repris dans ce panneau : {{projects}}. Reprenez-les pour les gérer d'ici.",
     "bringIn": "Reprendre",
     "name_taken": "Un autre serveur a déjà un service du même nom : {{services}}. Renommez celui-là et celui-ci apparaît.",
+    "same_service": "Ce panneau connaît déjà un service sous le même identifiant, comme après le clonage d'un serveur : {{services}}. Il n'affiche que celui qu'il connaissait.",
+    "project_full": "Leur projet a déjà autant de services que possible, tous serveurs confondus : {{services}}. Supprimez-en, et ceux-ci apparaissent.",
     "more_one": "{{count}} autre",
     "more_other": "{{count}} autres"
   },

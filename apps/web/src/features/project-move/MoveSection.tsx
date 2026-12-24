@@ -22,14 +22,17 @@ export function MoveSection({ project }: { project: string }) {
       {held.length === 0 ? (
         <p className="text-sm text-muted">{t("section.nothing")}</p>
       ) : (
-        <ul className="grid gap-2">
-          {held.map(({ key, count }) => (
-            <li key={key} className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-              <span>{t("section.on", { server: nameOf(key), count })}</span>
-              <MoveProject project={project} from={key} moving={data?.moving ?? null} log={log} />
-            </li>
-          ))}
-        </ul>
+        <div className="grid gap-3">
+          <ul className="grid gap-2">
+            {held.map(({ key, count }) => (
+              <li key={key} className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+                <span>{t("section.on", { server: nameOf(key), count })}</span>
+                <MoveProject project={project} from={key} moving={data?.moving ?? null} log={log} />
+              </li>
+            ))}
+          </ul>
+          <p className="max-w-[70ch] text-sm text-muted">{t("section.service")}</p>
+        </div>
       )}
       {log.dialog}
     </>

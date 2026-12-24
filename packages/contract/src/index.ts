@@ -26,6 +26,7 @@ export * from "./notifications";
 export * from "./opsifier-address";
 export * from "./panel-nodes";
 export * from "./panel-update";
+export * from "./private-network";
 export * from "./project-duplicate";
 export * from "./project-expiry";
 export * from "./project-move";

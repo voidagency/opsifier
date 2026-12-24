@@ -3,12 +3,24 @@ import type { ActionContext } from "../../core/actions";
 import type { AppDeps } from "../../core/context";
 import { nodesOf } from "../nodes/manager";
 import { findNode } from "../nodes/repo";
-import { findMove, isUnderWay, listOpenMoves, type MoveRow, type ServerId, updateMove } from "./repo";
+import {
+  findMove,
+  isOnItsWay,
+  isUnderWay,
+  listOpenMoves,
+  type MoveRow,
+  type ServerId,
+  staysThere,
+  subjectOf,
+  updateMove,
+} from "./repo";
 import { finishMove, goBack } from "./run";
 
 /** How long after one that did not get to its end the next attempt is made, and at most. */
-const RETRY_MS = 5 * 60_000;
+const RETRY_MS = 60_000;
 const LONGEST_RETRY_MS = 6 * 60 * 60_000;
+/** The same while something is stopped for it, and nobody can change the project meanwhile. */
+const LONGEST_STOPPED_MS = 5 * 60_000;
 
 /** Whether a server can be asked to do its part. One that was removed has none any more. */
 function isReady(deps: AppDeps, server: ServerId): boolean {
@@ -19,12 +31,26 @@ function isReady(deps: AppDeps, server: ServerId): boolean {
   );
 }
 
-const canGoOn = (deps: AppDeps, { step, fromNode, toNode }: MoveRow): boolean =>
-  step === "copy"
-    ? isReady(deps, fromNode)
-    : step === "discard"
-      ? isReady(deps, toNode)
-      : isReady(deps, fromNode) && isReady(deps, toNode);
+/** Whether something of what is left to do can be done now. */
+function canGoOn(deps: AppDeps, move: MoveRow): boolean {
+  const { step, fromNode, toNode, users } = move;
+  switch (step) {
+    case "discard":
+      // Those that call what moved don't wait for the copies to go, except where the copies are.
+      return isReady(deps, toNode) || users.some(({ server }) => server !== toNode && isReady(deps, server));
+    case "restart":
+      return users.length === 0 || users.some(({ server }) => isReady(deps, server));
+    case "clear":
+      return (
+        isReady(deps, fromNode) &&
+        isReady(deps, toNode) &&
+        (users.length === 0 || users.some(({ server }) => isReady(deps, server)))
+      );
+    default:
+      // What has arrived on the other one stays there when the first is not this panel's any more.
+      return isReady(deps, staysThere(deps.db, move) ? toNode : fromNode);
+  }
+}
 
 async function goOn(deps: AppDeps, id: string, ctx: ActionContext): Promise<void> {
   const move = findMove(deps.db, id);
@@ -35,7 +61,7 @@ async function goOn(deps: AppDeps, id: string, ctx: ActionContext): Promise<void
   } else {
     ctx.log(await goBack(deps, move, ctx));
     if (findMove(deps.db, id)?.finishedAt == null) {
-      throw new Error("Not everything could be put back yet. It is tried again later.");
+      throw new Error("Not everything could be done yet. It is tried again later.");
     }
   }
 }
@@ -91,10 +117,13 @@ export class MoveRecovery {
     }
   }
 
-  private takeUp({ id, projectName, step }: MoveRow): void {
+  private takeUp(move: MoveRow): void {
+    const { id, projectName, service, step } = move;
+    const what = subjectOf(projectName, service);
+    const goesOn = step === "clear" || staysThere(this.deps.db, move);
     const { id: actionId } = this.deps.actions.enqueue({
       type: moveActionType,
-      title: step === "clear" ? `Finish moving ${projectName}` : `Undo the move of ${projectName}`,
+      title: goesOn ? `Finish moving ${what}` : `Undo the move of ${what}`,
       projectName,
       run: (ctx) => goOn(this.deps, id, ctx),
     });
@@ -103,12 +132,14 @@ export class MoveRecovery {
 
   /** Something may be left of the one that just ended. */
   private later(): void {
-    if (listOpenMoves(this.deps.db).length === 0) {
+    const open = listOpenMoves(this.deps.db);
+    if (open.length === 0) {
       this.attempts = 0;
       return;
     }
+    const longest = open.some(isOnItsWay) ? LONGEST_STOPPED_MS : LONGEST_RETRY_MS;
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.look(), Math.min(RETRY_MS * 2 ** this.attempts, LONGEST_RETRY_MS));
+    this.timer = setTimeout(() => this.look(), Math.min(RETRY_MS * 2 ** this.attempts, longest));
     this.timer.unref();
     this.attempts += 1;
   }

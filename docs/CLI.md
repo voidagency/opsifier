@@ -86,7 +86,7 @@ opsifier login --web https://panel.example.com
 
 The command prints a link and a code such as `BCDF-GHJK`, then waits. Open the link in a browser where you are signed in to the panel, check that it shows the same code, and approve with your two-factor code, or your password if your account has none. The page also says when the request came from another address than your browser's: refuse it if you did not run the command yourself. A request waits ten minutes.
 
-The command line then keeps a session of your own account, valid for a day, next to any key kept for that panel. Commands use the key when there is one, and the session otherwise. What takes a person always uses the session: `opsifier users`, `opsifier capacity`, `opsifier box editor`, what links a box to its repository or opens it, `opsifier git push`, and any call of `opsifier api` with `--person`. Without a session, these stop before anything is sent, with exit code 3. `opsifier logout` ends the session on the panel too, and forgets the panel.
+The command line then keeps a session of your own account, valid for a day, next to any key kept for that panel. Commands use the key when there is one, and the session otherwise. What takes a person always uses the session: `opsifier users`, `opsifier capacity`, `opsifier network port`, `opsifier box editor`, what links a box to its repository or opens it, `opsifier git push`, and any call of `opsifier api` with `--person`. Without a session, these stop before anything is sent, with exit code 3. `opsifier logout` ends the session on the panel too, and forgets the panel.
 
 ## Work from a project's folder
 
@@ -126,6 +126,8 @@ opsifier open
 | One project's services                 | `opsifier services shop`                                                |
 | One service in detail                  | `opsifier status shop/web`                                              |
 | The panel's other servers              | `opsifier nodes`                                                        |
+| Move a service to another server       | `opsifier move shop/db --to edge --yes --wait`                          |
+| Where services find each other         | `opsifier network shop`                                                 |
 | Recent logs                            | `opsifier logs shop/web`                                                |
 | Logs of the last hour, only errors     | `opsifier logs shop/web --since 1h --level error`                       |
 | Search logs                            | `opsifier logs shop/web --grep timeout -n 50`                           |
@@ -168,7 +170,7 @@ A deployment, a restart and anything else slow is an Action on the panel: the co
 
 ### Follow an action to its end
 
-`--wait` keeps a command that starts something running until that has ended: `deploy`, `restart`, `start`, `stop`, `rollback`, `push`, `create --deploy`, `config ... --deploy`, `backups run`, `duplicate`, `import`, `box process restart`, and what changes a box with `--deploy`. At a terminal it prints the action's output as it comes, then how long it took; for a script it prints the finished action as JSON.
+`--wait` keeps a command that starts something running until that has ended: `deploy`, `restart`, `start`, `stop`, `rollback`, `push`, `create --deploy`, `config ... --deploy`, `backups run`, `duplicate`, `move`, `import`, `box process restart`, and what changes a box with `--deploy`. At a terminal it prints the action's output as it comes, then how long it took; for a script it prints the finished action as JSON.
 
 Work that is only worth something once it has ended is followed without asking: `run`, `scan run`, `tests pages`, `tests run`, `deps check`, `deps update`, and what `opsifier git` does in a box. `--detach` starts it and returns at once.
 
@@ -224,15 +226,40 @@ opsifier services shop --node main                  # only what is on the panel'
 opsifier actions --node edge -n 20
 ```
 
-`--node` says where `create` puts a service, and narrows `projects`, `services`, `status` and `actions` to one server. `main` is the panel's own, where `create` puts things when nothing else is said. Keep an app and its database on the same server: services on different ones only reach each other through their public domains. As soon as something listed is on a node, a column says where each line is. In JSON it is the `node` of each service and action, `null` for the panel's own server.
+`--node` says where `create` puts a service, and narrows `projects`, `services`, `status` and `actions` to one server. `main` is the panel's own, where `create` puts things when nothing else is said. As soon as something listed is on a node, a column says where each line is. In JSON it is the `node` of each service and action, `null` for the panel's own server.
 
 When a node can't be reached, what runs on it goes on running. Its services stay in the lists as `out of reach`, which in JSON is a `staleSince` with the time, and a command about one of them stops with `node_unreachable`. `opsifier nodes` says since when, and tells an administrator why.
 
 Copying a project and the security watch only cover the services of the panel's own server for now. `opsifier duplicate` and `opsifier security` name the ones they leave out.
 
-`opsifier api GET /projects/shop/move -q to=edge` says what moving a project to another server would do, and what stands in the way. `opsifier api POST /projects/shop/move -d '{"to": "edge", "confirm": "shop"}' --yes` moves it, and answers with an Action to follow with `opsifier action <id>`. See [Move a project to another server](NODES.md#6-move-a-project-to-another-server).
-
 Adding a node gives a command to run on the other server. That takes an administrator signed in, and so does updating or removing one: do it in the panel, under **Settings, Nodes**, or from a terminal [as yourself](#sign-in-as-a-person), with `opsifier api POST /nodes --person -d '{"name": "edge"}'`.
+
+### Move to another server
+
+```sh
+opsifier move shop/db --to edge --check         # what it would do, and what stands in the way
+opsifier move shop/db --to edge --yes --wait    # one service, with its data
+opsifier move shop --to edge --yes --wait       # everything the project has on its server
+opsifier move shop --from edge --to main --yes  # back to the panel's own server
+```
+
+`opsifier move` takes a project, or one of its services, to another server with its data. Without `--yes` it says what goes, how much there is to copy, what stops meanwhile and what will be different, then changes nothing. When something stands in the way, it says what to put right and exits with 6. `--from` names the server it leaves, for a project that is on several. It takes the key of an administrator that isn't narrowed to some projects.
+
+A service that goes alone and those that stay go on calling each other, over [the project's private network](#the-private-network), which the move turns on. `--no-private-network` leaves it off, and is refused when they do call each other. See [Move to another server](NODES.md#7-move-to-another-server).
+
+### The private network
+
+Services of a project call each other by name, such as `shop_db:5432`. With the project's private network on, the same address works from every server the project is on.
+
+```sh
+opsifier network shop               # each service's address, and the servers it is reached from
+opsifier network on shop            # connect them across servers
+opsifier network off shop --yes     # each server's services on their own again
+opsifier network                    # every server, its UDP port, and which ones meet
+opsifier network port edge 51821    # as yourself: a key can't
+```
+
+Turning it on or off takes an administrator. When two servers don't meet, `opsifier network` says which UDP port to open, on one of the two. See [Let services reach each other across servers](NODES.md#6-let-services-reach-each-other-across-servers).
 
 ## Projects that don't stay
 

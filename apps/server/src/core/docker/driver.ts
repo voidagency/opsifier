@@ -107,9 +107,9 @@ export interface DockerDriver {
   /** Removing a container that does not exist is not an error. */
   removeContainer(id: string): Promise<void>;
   /**
-   * Creates, without starting it, a container the panel runs itself outside Swarm: the proxy. Docker
-   * restarts it by its restart policy, and it keeps the networks it joined across restarts, panel or no
-   * panel. Returns its id.
+   * Creates, without starting it, a container the panel runs itself outside Swarm: the proxy, or a part of
+   * the private network. Docker restarts it by its restart policy, and it keeps the networks it joined across
+   * restarts, panel or no panel. Returns its id.
    */
   createPlainContainer(spec: PlainContainerSpec): Promise<string>;
   /** Null when no container has that name or id. */
@@ -123,7 +123,7 @@ export interface DockerDriver {
    * error. Swarm keeps the attachment as a task of its own, and refuses to remove the network until the
    * container leaves it.
    */
-  connectNetwork(network: string, container: string): Promise<void>;
+  connectNetwork(network: string, container: string, endpoint?: NetworkEndpoint): Promise<void>;
   /** Takes a container off a network while it runs. Not on it is not an error. */
   disconnectNetwork(network: string, container: string): Promise<void>;
   /**
@@ -205,6 +205,10 @@ export interface CreateNetworkOptions {
   driver?: string;
   attachable?: boolean;
   labels?: Record<string, string>;
+  /** Leads nowhere else: what is only on it reaches nothing outside. */
+  internal?: boolean;
+  /** Its addresses, as CIDRs, when they can't be left to Docker. It gives out those of `range` by itself. */
+  addresses?: { subnet: string; range: string };
 }
 
 /** Docker's own wire format, because this is what `compileService` will produce. */
@@ -532,9 +536,11 @@ export interface PlainContainerSpec {
   env: string[];
   labels: Record<string, string>;
   /** Host folders bound into it. */
-  binds: Array<{ source: string; target: string }>;
+  binds: Array<{ source: string; target: string; readOnly?: boolean }>;
   /** Host ports it publishes, each to the same port inside it, over TCP. */
   ports: number[];
+  /** The same over UDP. */
+  udpPorts?: number[];
   /**
    * The networks it joins before it first starts. It is created on Docker's default bridge, which
    * carries its published ports: a Swarm network as its main one would keep it from starting whenever
@@ -543,6 +549,27 @@ export interface PlainContainerSpec {
   networks: string[];
   /** How long it gets to stop before Docker kills it. */
   stopTimeoutSeconds: number;
+  /** Runs this instead of the image's own program, whose health check then means nothing. */
+  command?: string[];
+  /**
+   * Shuts it in: these Linux capabilities and no other, and nothing it can write to but `/run`, which is
+   * in memory. Left out, it runs as Docker runs any container.
+   */
+  confined?: {
+    capabilities: string[];
+    /** Kernel settings of its own network. */
+    sysctls: Record<string, string>;
+  };
+  /** Where names go that none of its networks knows. Left out, to the servers of its host. */
+  nameServers?: string[];
+}
+
+/** What a container is on one network. */
+export interface NetworkEndpoint {
+  /** Names it answers to there, besides its own. */
+  aliases?: readonly string[];
+  /** An address of its own choosing, for one the others have to find without asking. */
+  address?: string;
 }
 
 export interface PlainContainerInfo {
@@ -563,7 +590,9 @@ export interface PlainContainerInfo {
   env: string[];
   labels: Record<string, string>;
   binds: Array<{ source: string; target: string }>;
+  /** Over TCP. */
   ports: number[];
+  udpPorts: number[];
   /** The networks it is on, and its address there while it runs. */
   networks: Array<{ id: string; name: string; address: string | null }>;
 }

@@ -199,9 +199,12 @@ function networkTargets(networks: unknown): string | undefined {
   return targets.length === 0 ? undefined : targets.sort().join(", ");
 }
 
-/** Compiled from the mounts or the service's own name, so saying those changed says this too. */
+/**
+ * Compiled from the mounts or the service's own name, so saying those changed says this too. How a database
+ * is checked is nobody's setting: a later version of the panel that does it otherwise changes nothing here.
+ */
 const SAID_ELSEWHERE =
-  /^(?:Name$|Labels\.|TaskTemplate\.Placement\.|TaskTemplate\.ForceUpdate$|TaskTemplate\.Networks$|TaskTemplate\.Resources\.|TaskTemplate\.ContainerSpec\.(?:Image|Env|Mounts|Command|Args)$|Mode\.Replicated\.Replicas$|EndpointSpec\.Ports$)/;
+  /^(?:Name$|Labels\.|TaskTemplate\.Placement\.|TaskTemplate\.ForceUpdate$|TaskTemplate\.Networks$|TaskTemplate\.Resources\.|TaskTemplate\.ContainerSpec\.(?:(?:Image|Env|Mounts|Command|Args)$|Healthcheck\.)|Mode\.Replicated\.Replicas$|EndpointSpec\.Ports$)/;
 
 /** The Swarm settings nothing above speaks for. Anything added to the compiler is caught here. */
 function diffAdvanced(before: unknown, after: unknown): ConfigChange[] {

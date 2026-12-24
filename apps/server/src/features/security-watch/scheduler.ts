@@ -284,11 +284,12 @@ export class WatchScheduler {
       if (last !== undefined && last.startedAt.getTime() >= window.start) {
         continue;
       }
+      // What held it back says more than a restart in the middle of the night, when there were both.
       const reason =
-        this.bootedAt > window.start
+        this.heldBackOn.get(window.day) ??
+        (this.bootedAt > window.start
           ? "The panel was not running for the whole window."
-          : (this.heldBackOn.get(window.day) ??
-            "The window ended before its turn came: the other surveys took all of it.");
+          : "The window ended before its turn came: the other surveys took all of it.");
       insertSurvey(this.deps.db, {
         id: `missed-${window.day}-${project.name}`,
         projectName: project.name,

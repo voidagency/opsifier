@@ -52,10 +52,14 @@ import type {
   MaintenanceSettingsInput,
   ManagedNode,
   ManagedNodeList,
+  MoveProjectRequest,
   PanelProfile,
   PanelUser,
+  PrivateNetworkState,
   ProfileDocument,
   ProjectList,
+  ProjectMovePlan,
+  ProjectNetworkState,
   ProjectSummary,
   ProjectWatch,
   PublicationState,
@@ -134,6 +138,12 @@ export const ROUTES = {
   defineService: { method: "POST", path: "/api/v1/projects/{project}/services/definition" },
   deleteProject: { method: "DELETE", path: "/api/v1/projects/{project}" },
   duplicateProject: { method: "POST", path: "/api/v1/projects/{project}/duplicate" },
+  movePlan: { method: "GET", path: "/api/v1/projects/{project}/move" },
+  moveProject: { method: "POST", path: "/api/v1/projects/{project}/move" },
+  projectNetwork: { method: "GET", path: "/api/v1/projects/{project}/private-network" },
+  turnProjectNetwork: { method: "PUT", path: "/api/v1/projects/{project}/private-network" },
+  privateNetwork: { method: "GET", path: "/api/v1/private-network" },
+  setPrivatePort: { method: "PUT", path: "/api/v1/private-network/servers/{server}" },
   setExpiry: { method: "PUT", path: "/api/v1/projects/{project}/expiry" },
   clearExpiry: { method: "DELETE", path: "/api/v1/projects/{project}/expiry" },
   capacityGate: { method: "GET", path: "/api/v1/server/capacity-gate" },
@@ -331,6 +341,31 @@ export function panelApi(client: PanelClient) {
     /** A new project with this one's services, and its data unless told otherwise. */
     duplicateProject: (project: string, request: DuplicateProjectRequest) =>
       call<ActionEntry>(ROUTES.duplicateProject, { project }, { body: request }),
+    /** What moving a project, or one of its services, to another server would do. Changes nothing. */
+    movePlan: (
+      project: string,
+      { privateNetwork, ...way }: Omit<MoveProjectRequest, "confirm">,
+    ): Promise<ProjectMovePlan> =>
+      call<ProjectMovePlan>(
+        ROUTES.movePlan,
+        { project },
+        {
+          query: {
+            ...way,
+            ...(privateNetwork === undefined ? {} : { privateNetwork: String(privateNetwork) }),
+          },
+        },
+      ),
+    moveProject: (project: string, request: MoveProjectRequest) =>
+      call<ActionEntry>(ROUTES.moveProject, { project }, { body: request }),
+    /** Where each service of a project answers inside it, and from which of its servers. */
+    projectNetwork: (project: string) => call<ProjectNetworkState>(ROUTES.projectNetwork, { project }),
+    turnProjectNetwork: (project: string, enabled: boolean) =>
+      call<ProjectNetworkState>(ROUTES.turnProjectNetwork, { project }, { body: { enabled } }),
+    /** How the servers of the panel meet each other. */
+    privateNetwork: () => call<PrivateNetworkState>(ROUTES.privateNetwork),
+    setPrivatePort: (server: string, port: number) =>
+      call<PrivateNetworkState>(ROUTES.setPrivatePort, { server }, { body: { port } }),
     setExpiry: (project: string, expiry: SetProjectExpiryRequest) =>
       call<ProjectSummary>(ROUTES.setExpiry, { project }, { body: expiry }),
     clearExpiry: (project: string) => call<ProjectSummary>(ROUTES.clearExpiry, { project }),

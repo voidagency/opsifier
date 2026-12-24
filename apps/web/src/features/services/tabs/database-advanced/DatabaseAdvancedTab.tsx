@@ -1,4 +1,9 @@
-import { isFixedDatabaseImage, isMajorVersionChange, saveDatabaseAdvancedRequest } from "@opsifier/contract";
+import {
+  databaseEngineInfo,
+  isFixedDatabaseImage,
+  isMajorVersionChange,
+  saveDatabaseAdvancedRequest,
+} from "@opsifier/contract";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Eye } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -7,6 +12,7 @@ import { isApiError } from "../../../../lib/api";
 import { errorMessage, schemaErrors, useForm } from "../../../../lib/forms";
 import {
   Button,
+  Checkbox,
   ConfirmDialog,
   ErrorState,
   Field,
@@ -20,11 +26,12 @@ import { databaseAdvancedQuery, databasesApi } from "../../../databases/api";
 import { useDatabaseParams } from "../../../databases/DatabaseLayout";
 import { serviceKey, servicesApi } from "../../api";
 
-interface AdvancedValues {
+interface AdvancedValues extends Record<string, unknown> {
   image: string;
   command: string;
   env: string;
   configFile: string;
+  lean: boolean;
 }
 
 /** Image, command and environment, which reach the database at its next deployment. */
@@ -34,15 +41,17 @@ export function DatabaseAdvancedTab() {
   const queryClient = useQueryClient();
   const { data, error, refetch, isPending } = useQuery(databaseAdvancedQuery(project, service));
   const hasConfigFile = engine === "mysql" || engine === "mariadb";
+  const { canBeLean } = databaseEngineInfo[engine];
   // The values of its variables are only fetched when asked for: sending none leaves them as they are.
   const [envOpen, setEnvOpen] = useState(false);
   const [revealFailure, setRevealFailure] = useState<string | null>(null);
   const showEnv = envOpen || data?.envNames.length === 0;
   const [majorChange, setMajorChange] = useState<AdvancedValues | null>(null);
 
-  const save = async ({ env, ...values }: AdvancedValues, confirm?: string) => {
+  const save = async ({ env, lean, ...values }: AdvancedValues, confirm?: string) => {
     await databasesApi.saveAdvanced(project, service, {
       ...values,
+      ...(canBeLean ? { lean } : {}),
       ...(showEnv ? { env } : {}),
       confirm,
     });
@@ -52,7 +61,7 @@ export function DatabaseAdvancedTab() {
 
   const form = useForm({
     t,
-    initialValues: { image: "", command: "", env: "", configFile: "" } satisfies AdvancedValues,
+    initialValues: { image: "", command: "", env: "", configFile: "", lean: false },
     validate: (values) => {
       const errors = schemaErrors(saveDatabaseAdvancedRequest, values, {
         image: values.image === "" ? t("imageRequired") : t("invalidImage"),
@@ -84,10 +93,16 @@ export function DatabaseAdvancedTab() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: only newly saved values reset the form
   useEffect(() => {
     if (data !== undefined) {
-      form.reset({ image: data.image, command: data.command, env: "", configFile: data.configFile });
+      form.reset({
+        image: data.image,
+        command: data.command,
+        env: "",
+        configFile: data.configFile,
+        lean: data.lean,
+      });
       setEnvOpen(false);
     }
-  }, [data?.image, data?.command, data?.envNames.join(), data?.configFile]);
+  }, [data?.image, data?.command, data?.envNames.join(), data?.configFile, data?.lean]);
 
   const revealEnv = async () => {
     setRevealFailure(null);
@@ -142,6 +157,14 @@ export function DatabaseAdvancedTab() {
           </div>
         )}
       </Field>
+      {canBeLean && (
+        <Checkbox
+          label={t("lean")}
+          hint={t("leanHint")}
+          checked={form.values.lean}
+          onChange={(event) => form.set("lean", event.currentTarget.checked)}
+        />
+      )}
       {hasConfigFile && (
         <Field label={t("configFile")} hint={t("configFileHint")} error={form.errors.configFile} optional>
           <Textarea {...form.field("configFile")} mono rows={6} spellCheck={false} />

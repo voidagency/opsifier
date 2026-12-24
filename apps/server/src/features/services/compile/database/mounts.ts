@@ -3,7 +3,7 @@ import { type DatabaseEngine, databaseEngineInfo } from "@opsifier/contract";
 import type { SwarmServiceSpec } from "../../../../core/docker";
 import type { MountFile } from "../mounts";
 import { idLabel } from "../names";
-import { MYSQL_CONFIG_PATH, supportsConfigFile } from "./engines";
+import { configFileContent, MYSQL_CONFIG_PATH } from "./engines";
 
 type ContainerMount = NonNullable<SwarmServiceSpec["TaskTemplate"]["ContainerSpec"]["Mounts"]>[number];
 
@@ -11,6 +11,7 @@ export interface DatabaseMountsInput {
   engine: DatabaseEngine;
   volume: string;
   configFile: string;
+  lean: boolean;
   project: string;
   service: string;
   dataDir: string;
@@ -27,7 +28,7 @@ export interface CompiledDatabaseMounts {
 export const DATA_NODE_CONSTRAINT = "node.role==manager";
 
 export function compileDatabaseMounts(input: DatabaseMountsInput): CompiledDatabaseMounts {
-  const { engine, volume, configFile, project, service, dataDir, id } = input;
+  const { engine, volume, project, service, dataDir, id } = input;
   const mounts: ContainerMount[] = [
     {
       Type: "volume",
@@ -46,9 +47,10 @@ export function compileDatabaseMounts(input: DatabaseMountsInput): CompiledDatab
   ];
   const files: MountFile[] = [];
 
-  if (supportsConfigFile(engine) && configFile.trim() !== "") {
+  const content = configFileContent(input);
+  if (content !== null) {
     const path = join(dataDir, "projects", project, service, "files", "opsifier.cnf");
-    files.push({ path, content: configFile, mode: 0o644 });
+    files.push({ path, content, mode: 0o644 });
     mounts.push({ Type: "bind", Source: path, Target: MYSQL_CONFIG_PATH, ReadOnly: true });
   }
   return { mounts, files };

@@ -630,6 +630,15 @@ export async function untilAnswering(
   }
 }
 
+/** The same for a database that was just started again, whichever engine it runs. */
+export async function untilDatabaseAnswers(deps: AppDeps, target: ServiceTarget): Promise<void> {
+  const record = requireDatabase(deps, target);
+  const ops = backupOpsFor(record.spec.database.engine);
+  if (ops !== null) {
+    await untilAnswering(deps, target, ops, credentialsOf(deps, record));
+  }
+}
+
 /**
  * Puts the data back after an import that failed part of the way, and returns what to report. When even
  * that fails the record stays unresolved, which keeps everything else off the data until a person has
@@ -1161,7 +1170,13 @@ export interface ExportImportRequest {
   volume: string;
   /** The image to load it with, when it has to be the very one the database will run. */
   exactly?: ExactImage;
+  /** What its temporary server is called after, for {@link removeImportServer}. By chance when left out. */
+  id?: string;
 }
+
+/** Removes the temporary server of an import that was cut short, if there is one: it keeps its volume busy. */
+export const removeImportServer = (deps: AppDeps, id: string, ctx: ActionContext): Promise<void> =>
+  removeIsolatedServer(deps, isolatedServerName(id), ctx);
 
 /** What is left to do on the temporary server once an export is in it. */
 async function completeImport(
@@ -1219,9 +1234,11 @@ export async function importExportIntoVolume(
   }
   const credentials = credentialsOf(deps, record);
   const redactor = redactorFor(credentials);
-  const restoreId = nanoid()
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9]/g, "0");
+  const restoreId =
+    request.id ??
+    nanoid()
+      .toLowerCase()
+      .replaceAll(/[^a-z0-9]/g, "0");
   const isolated = isolatedServerName(restoreId);
   const compiled = compileDatabaseRecord(deps, target, record, 0, { stopped: false });
   if (compiled.swarmSpec === null) {

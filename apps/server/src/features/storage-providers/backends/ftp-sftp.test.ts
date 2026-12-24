@@ -313,11 +313,21 @@ describe("the FTP backend, against a real protocol exchange", () => {
   });
 });
 
+/** ssh2 makes about one key in 250 that it can't read back itself. */
+function makeHostKey() {
+  for (;;) {
+    const pair = utils.generateKeyPairSync("ed25519");
+    if (!(utils.parseKey(pair.private) instanceof Error)) {
+      return pair;
+    }
+  }
+}
+
 /** A complete SSH server with an in-memory SFTP subsystem, using the real protocol. */
 class SftpStub {
   readonly files = new Map<string, Buffer>();
   readonly dirs = new Set<string>(["/", "/upload"]);
-  readonly hostKey = utils.generateKeyPairSync("ed25519");
+  readonly hostKey = makeHostKey();
   rejectRead = false;
   server!: SshServer;
   port = 0;

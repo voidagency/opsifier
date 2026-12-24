@@ -418,4 +418,79 @@ describe("upgrading the database", () => {
       after.close();
     }
   });
+
+  it("leaves every project apart from the private network until somebody turns it on", () => {
+    scratch = mkdtempSync(join(tmpdir(), "opsifier-migrations-"));
+    const file = join(scratch, "panel.db");
+    const before = openDatabase(file, migrationsBefore("0050_private_network"));
+    before.db.$client.exec(`
+      INSERT INTO projects (name,created_at,updated_at) VALUES ('shop',10,10);
+      INSERT INTO nodes (id,name,address,candidates,host_keys,created_at,updated_at)
+        VALUES ('n1','front','203.0.113.7','[]','[]',12,12);
+      INSERT INTO node_services (project_name,name,node_id,service_id,updated_at)
+        VALUES ('shop','front','n1','s1',12);
+    `);
+    before.close();
+
+    const after = openDatabase(file);
+    try {
+      const sql = after.db.$client;
+      expect(sql.prepare("SELECT name, private_network AS on_it FROM projects").all()).toEqual([
+        { name: "shop", on_it: 0 },
+      ]);
+      expect(sql.prepare("SELECT address, network_key, network_port FROM nodes").all()).toEqual([
+        { address: "203.0.113.7", network_key: null, network_port: null },
+      ]);
+      expect(sql.prepare("SELECT service_id, endpoint FROM node_services").all()).toEqual([
+        { service_id: "s1", endpoint: null },
+      ]);
+      // An address that was somebody's is never given to anybody else.
+      sql.exec(`
+        INSERT INTO private_addresses (owner) VALUES ('s1'), ('s2');
+        DELETE FROM private_addresses WHERE owner='s2';
+        INSERT INTO private_addresses (owner) VALUES ('s3');
+      `);
+      expect(sql.prepare("SELECT number, owner FROM private_addresses").all()).toEqual([
+        { number: 1, owner: "s1" },
+        { number: 3, owner: "s3" },
+      ]);
+      expect(sql.pragma("foreign_key_check")).toEqual([]);
+    } finally {
+      after.close();
+    }
+  });
+
+  it("keeps the moves of whole projects as they were, whatever step they had reached", () => {
+    scratch = mkdtempSync(join(tmpdir(), "opsifier-migrations-"));
+    const file = join(scratch, "panel.db");
+    const before = openDatabase(file, migrationsBefore("0051_move_one_service"));
+    before.db.$client.exec(`
+      INSERT INTO projects (name,created_at,updated_at) VALUES ('shop',10,10), ('blog',10,10);
+      INSERT INTO project_moves (id,project_name,from_node,to_node,services,step,created_at,updated_at,finished_at)
+        VALUES ('m1','shop',NULL,'n1','[{"id":"s1","name":"web","running":true}]','copy',12,12,NULL),
+               ('m2','blog','n1',NULL,'[]','done',11,13,13);
+    `);
+    before.close();
+
+    const after = openDatabase(file);
+    try {
+      const sql = after.db.$client;
+      const read =
+        "SELECT id, step, services, service, users, turned_network_on AS turned FROM project_moves";
+      expect(sql.prepare(`${read} ORDER BY id`).all()).toEqual([
+        {
+          id: "m1",
+          step: "copy",
+          services: '[{"id":"s1","name":"web","running":true}]',
+          service: null,
+          users: "[]",
+          turned: 0,
+        },
+        { id: "m2", step: "done", services: "[]", service: null, users: "[]", turned: 0 },
+      ]);
+      expect(sql.pragma("foreign_key_check")).toEqual([]);
+    } finally {
+      after.close();
+    }
+  });
 });

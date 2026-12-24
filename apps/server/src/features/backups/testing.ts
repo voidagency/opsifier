@@ -39,7 +39,9 @@ export interface FakeEngine {
   scripts: string[];
   /** Set to hold every dump back until `release()` is called. */
   holdDumps: boolean;
-  /** How many dumps are being held back right now. */
+  /** The same for every import. */
+  holdImports: boolean;
+  /** How many of them are being held back right now. */
   held: () => number;
   release: () => void;
   terminated: number;
@@ -90,6 +92,7 @@ export function fakeEngine(context: TestContext, options: FakeEngineOptions = {}
     commands: [],
     scripts: [],
     holdDumps: false,
+    holdImports: false,
     held: () => waiting.length,
     release: () => {
       const work = waiting.shift();
@@ -126,9 +129,11 @@ export function fakeEngine(context: TestContext, options: FakeEngineOptions = {}
       },
       final(callback) {
         callback();
+        const input = Buffer.concat(stdin);
+        const text = input.toString("utf8");
+        const isImport =
+          !isDump(command) && !isRecount(command) && (isRestore(command) || !text.includes("opsifier-ok"));
         const work = () => {
-          const input = Buffer.concat(stdin);
-          const text = input.toString("utf8");
           if (isDump(command)) {
             engine.dumps.push(execOptions);
             respond(
@@ -149,7 +154,7 @@ export function fakeEngine(context: TestContext, options: FakeEngineOptions = {}
             );
             return;
           }
-          if (isRestore(command) || !text.includes("opsifier-ok")) {
+          if (isImport) {
             engine.beforeImport?.(execOptions, engine.imports.length);
             engine.imports.push({ options: execOptions, stdin: input });
             const importExit = engine.options.importExit ?? 0;
@@ -169,7 +174,7 @@ export function fakeEngine(context: TestContext, options: FakeEngineOptions = {}
           engine.scripts.push(text);
           respond(session, Buffer.from(queryAnswer(engine.options, text, lastImport)), 0);
         };
-        if (engine.holdDumps && isDump(command)) {
+        if ((engine.holdDumps && isDump(command)) || (engine.holdImports && isImport)) {
           waiting.push(work);
         } else {
           work();

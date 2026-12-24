@@ -116,9 +116,10 @@ export const strayService = z.object({
   name: z.string(),
   /**
    * `no_project`: this panel has no project of that name. `not_brought`: it has one, which nobody brought to
-   * this node. `name_taken`: another server has the service.
+   * this node. `name_taken`: another server has a service of that name. `same_service`: another service has the
+   * same id, as on a server that was cloned. `project_full`: the project has as many services as it can.
    */
-  reason: z.enum(["no_project", "not_brought", "name_taken"]),
+  reason: z.enum(["no_project", "not_brought", "name_taken", "same_service", "project_full"]),
 });
 export type StrayService = z.infer<typeof strayService>;
 

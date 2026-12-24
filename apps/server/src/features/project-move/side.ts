@@ -16,11 +16,13 @@ import type { ServerId } from "./repo";
 import { writeFile } from "./target";
 import { type MovingFile, progressEvent, type Written, written } from "./wire";
 
-/** One of the two servers of a move, asked the same way whichever it is. */
+/** A server a move has something to do on, asked the same way whichever it is. */
 export interface Side {
   readonly id: ServerId;
   /** How a log calls it. */
   readonly label: string;
+  /** Has it know everything decided on this panel up to now: what is held back, and whose visitors it gets. */
+  tell(): Promise<void>;
   run<N extends OperationName>(name: N, input: InputOf<N>, ctx: MoveContext): Promise<OutputOf<N>>;
   /** What a file or folder of a service holds, compressed. */
   read(file: MovingFile, ctx: MoveContext): Promise<Readable>;
@@ -36,6 +38,7 @@ function here(deps: AppDeps): Side {
   return {
     id: null,
     label: "this server",
+    tell: async () => {},
     run: (name, input, ctx) => perform(deps, name, input, ctx),
     read: async (file, ctx) => openFile(deps, file, ctx.signal),
     write: (file, bytes, ctx) => inTurn(deps, file.project, () => writeFile(deps, file, bytes, ctx)),
@@ -93,11 +96,11 @@ const queryOf = ({ move, project, service, kind, name }: MovingFile): string =>
 function there(deps: AppDeps, node: NodeRow): Side {
   const remote = () => nodesOf(deps).reach(node);
   /** A link that goes in the middle of something is said in the same words as one that was not there. */
-  const linked = async <T>(work: () => Promise<T>, signal: AbortSignal): Promise<T> => {
+  const linked = async <T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> => {
     try {
       return await work();
     } catch (error) {
-      signal.throwIfAborted();
+      signal?.throwIfAborted();
       const { code } = (error ?? {}) as { code?: unknown };
       const cut =
         error instanceof LinkError || code === "ECONNRESET" || code === "ERR_STREAM_PREMATURE_CLOSE";
@@ -107,6 +110,7 @@ function there(deps: AppDeps, node: NodeRow): Side {
   return {
     id: node.id,
     label: node.name,
+    tell: () => linked(() => remote().sync()),
     run: <N extends OperationName>(name: N, input: InputOf<N>, ctx: MoveContext) =>
       linked(async () => {
         const answer = await remote().send({

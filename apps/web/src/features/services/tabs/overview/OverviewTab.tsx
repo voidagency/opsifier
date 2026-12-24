@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { PrivateAddress } from "../../../private-network/PrivateAddress";
 import { LogsPanel } from "../../../service-runtime/LogsPanel";
 import { serviceQuery, useServiceParams } from "../../api";
 import { NotesSection } from "../../NotesSection";
@@ -16,6 +17,7 @@ export function OverviewTab() {
   return (
     <div className="grid gap-px">
       <ServiceNotice detail={detail} />
+      <PrivateAddress project={project} service={service} />
       <NotesSection detail={detail} />
       <div className="px-4 py-6 md:px-6 lg:px-8">
         <LogsPanel project={project} service={service} />

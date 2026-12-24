@@ -11,6 +11,7 @@ import type { AppDeps } from "../../core/context";
 import type { DockerDriverError } from "../../core/docker";
 import { AppError, badRequest, conflict, notFound } from "../../core/errors";
 import { namesElsewhere, runsElsewhere } from "../nodes/directory";
+import { isClosed } from "../project-move/hold";
 import { movingOn } from "../project-move/repo";
 import { PROXY_SERVICE } from "../projects/network";
 import { findProject, type ProjectRow } from "../projects/repo";
@@ -154,7 +155,11 @@ export async function writeProxyConfig(
   const project = requireProject(deps, target.projectName);
   const compiled = compileService({
     project,
-    service: { name: target.serviceName, spec },
+    // One that a move keeps closed answers its visitors as if it were stopped, whether or not it runs.
+    service: {
+      name: target.serviceName,
+      spec: isClosed(deps, target) ? { ...spec, stopped: true } : spec,
+    },
     domains: toCompileDomains(listDomainRows(deps.db, target)),
     dataDir: deps.config.dataDir,
     forceUpdate: 0,

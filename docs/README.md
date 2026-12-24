@@ -21,3 +21,4 @@ Opsifier is an open-source, self-hosted control panel that deploys apps and data
 - [MCP server](MCP.md): connecting an AI agent to a panel, its tools and its confirmations.
 - [API](API.md): API keys, roles, errors and the OpenAPI document.
 - [Architecture](ARCHITECTURE.md): how the panel is built, decision by decision.
+- [Roadmap](ROADMAP.md): what is likely to come, and what was looked at and left out.

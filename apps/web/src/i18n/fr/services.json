@@ -26,6 +26,16 @@
     "storage": "Stockage",
     "advanced": "Avancé"
   },
+  "groups": {
+    "workspace": "Atelier",
+    "runtime": "Exécution",
+    "delivery": "Livraison",
+    "configuration": "Configuration",
+    "access": "Accès",
+    "checks": "Contrôles",
+    "pages": "Pages de la rubrique {{group}}",
+    "palette": "Ce service"
+  },
   "crumbs": {
     "projects": "Projets",
     "services": "Services de ce projet",

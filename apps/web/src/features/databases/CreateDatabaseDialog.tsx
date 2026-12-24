@@ -4,7 +4,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { schemaErrors, useForm } from "../../lib/forms";
-import { Button, Dialog, Field, FormBanner, Input, PasswordInput, toast } from "../../ui";
+import { Button, Checkbox, Dialog, Field, FormBanner, Input, PasswordInput, toast } from "../../ui";
 import { NodeField, onNode, useNodeForNew } from "../nodes/NodeField";
 import { projectsKey } from "../projects/api";
 import { databasesApi } from "./api";
@@ -16,6 +16,7 @@ const blank = {
   password: "",
   rootPassword: "",
   image: "",
+  lean: false,
 };
 
 /** One dialog for every engine: a field only appears when that engine has it. */
@@ -52,8 +53,13 @@ export function CreateDatabaseDialog({
           image: t("create.invalidImage"),
         },
       ),
-    onSubmit: async (values) => {
-      await databasesApi.create(project, { ...values, engine, ...onNode(node) });
+    onSubmit: async ({ lean, ...values }) => {
+      await databasesApi.create(project, {
+        ...values,
+        ...(info.canBeLean ? { lean } : {}),
+        engine,
+        ...onNode(node),
+      });
       await queryClient.invalidateQueries({ queryKey: projectsKey });
       onOpenChange(false);
       toast.success(t("create.created", { name: values.name }));
@@ -161,6 +167,14 @@ export function CreateDatabaseDialog({
             spellCheck={false}
           />
         </Field>
+        {info.canBeLean && (
+          <Checkbox
+            label={t("create.lean")}
+            hint={t("create.leanHint")}
+            checked={form.values.lean}
+            onChange={(event) => form.set("lean", event.currentTarget.checked)}
+          />
+        )}
       </div>
     </Dialog>
   );

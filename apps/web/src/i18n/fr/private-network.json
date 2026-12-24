@@ -1,0 +1,69 @@
+{
+  "title": "Réseau privé",
+  "project": {
+    "description": "Quand ce projet est sur plusieurs serveurs, ses services s'appellent comme s'ils étaient sur un seul, par un tunnel chiffré entre ces serveurs.",
+    "switch": "Relier ses services d'un serveur à l'autre",
+    "hint": "Chaque service garde une seule adresse, qui mène à lui depuis tous les serveurs du projet.",
+    "together": "Tout ce projet est sur {{server}} : ses services se joignent déjà.",
+    "off": {
+      "title": "Séparer les serveurs de {{project}} ?",
+      "description": "Ses services ne se joignent plus d'un serveur à l'autre. Une app dont la base de données est sur un autre serveur ne marche plus.",
+      "confirm": "Séparer"
+    }
+  },
+  "service": {
+    "heading": "Adresse privée",
+    "project": "Depuis ce projet",
+    "from": "Depuis {{servers}}",
+    "copy": "Copier l'adresse privée",
+    "off": "Réseau privé éteint",
+    "reached": "Joignable à la même adresse",
+    "settling": "Connexion en cours",
+    "settlingSome": "Connexion en cours pour {{servers}}",
+    "missing": "Pas joignable",
+    "missingSome": "Pas joignable depuis {{servers}}"
+  },
+  "addresses": {
+    "service": "Service",
+    "address": "Adresse privée",
+    "server": "Tourne sur",
+    "from": "Joignable depuis",
+    "copy": "Copier l'adresse privée de {{service}}"
+  },
+  "state": {
+    "off": "Pas utilisé",
+    "starting": "Démarrage",
+    "up": "En marche",
+    "failed": "En panne",
+    "unknown": "Inconnu"
+  },
+  "problem": {
+    "no_wireguard": "Le noyau de {{server}} n'a pas WireGuard. Il faut Linux 5.6 ou plus récent.",
+    "port_taken": "Le port UDP {{port}} de {{server}} est déjà pris. Choisissez-en un autre dans Réglages, Nœuds.",
+    "range_taken": "{{server}} utilise déjà une des plages d'adresses que prend le réseau privé.",
+    "no_image": "Le panneau ne sait pas quelle image fait tourner Opsifier sur {{server}}, et ne peut donc pas y démarrer le réseau privé.",
+    "failed": "Le réseau privé ne démarre pas sur {{server}}."
+  },
+  "link": {
+    "meet": "{{one}} et {{other}} sont reliés",
+    "starting": "{{one}} et {{other}} : connexion en cours",
+    "apart": "{{one}} et {{other}} ne sont pas reliés",
+    "unknown": "Impossible de savoir pour l'instant si {{one}} et {{other}} sont reliés",
+    "seen": "dernier contact {{when}}",
+    "door": "Ouvrez le port UDP {{onePort}} de {{one}}, ou {{otherPort}} de {{other}}, à l'autre serveur. Un des deux suffit."
+  },
+  "servers": {
+    "description": "Les serveurs qui partagent un projet dont le réseau privé est allumé se joignent par un tunnel WireGuard chiffré. Entre deux serveurs, le port UDP de l'un des deux doit être ouvert à l'autre.",
+    "server": "Serveur",
+    "state": "État",
+    "address": "Adresse",
+    "port": "Port UDP",
+    "change": "Changer le port de {{server}}",
+    "portTitle": "Port UDP de {{server}}",
+    "portDescription": "Les services de ce serveur et ceux des autres ne se joignent plus tant que le nouveau port n'est pas ouvert.",
+    "portHint": "51820, sauf si autre chose l'utilise. Une règle TCP ne l'ouvre pas : c'est un port UDP.",
+    "portInvalid": "Entrez un port entre 1 et 65535.",
+    "save": "Enregistrer",
+    "saved": "{{server}} se joint maintenant sur le port UDP {{port}}."
+  }
+}

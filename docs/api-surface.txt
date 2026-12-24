@@ -1,6 +1,6 @@
 # The public API, one fact per line. Generated: see apps/server/src/api-surface.test.ts.
 # Operation, then its inputs and each field of its answers (`!` means required).
-# documented-changes: 113
+# documented-changes: 118
 GET /api/v1/actions
   200 items![].actorEmail!: null|string
   200 items![].createdAt!: string
@@ -1032,7 +1032,7 @@ GET /api/v1/nodes
   200 nodes![].details!.problem!.detail!: null|string
   200 nodes![].details!.strays![].name!: string
   200 nodes![].details!.strays![].projectName!: string
-  200 nodes![].details!.strays![].reason!: enum(name_taken|no_project|not_brought)
+  200 nodes![].details!.strays![].reason!: enum(name_taken|no_project|not_brought|project_full|same_service)
   200 nodes![].details!.system!.architecture!: null|string
   200 nodes![].details!.system!.cpus!: null|number
   200 nodes![].details!.system!.dockerVersion!: null|string
@@ -1073,7 +1073,7 @@ POST /api/v1/nodes
   201 node!.details!.problem!.detail!: null|string
   201 node!.details!.strays![].name!: string
   201 node!.details!.strays![].projectName!: string
-  201 node!.details!.strays![].reason!: enum(name_taken|no_project|not_brought)
+  201 node!.details!.strays![].reason!: enum(name_taken|no_project|not_brought|project_full|same_service)
   201 node!.details!.system!.architecture!: null|string
   201 node!.details!.system!.cpus!: null|number
   201 node!.details!.system!.dockerVersion!: null|string
@@ -1140,7 +1140,7 @@ GET /api/v1/nodes/{node}
   200 details!.problem!.detail!: null|string
   200 details!.strays![].name!: string
   200 details!.strays![].projectName!: string
-  200 details!.strays![].reason!: enum(name_taken|no_project|not_brought)
+  200 details!.strays![].reason!: enum(name_taken|no_project|not_brought|project_full|same_service)
   200 details!.system!.architecture!: null|string
   200 details!.system!.cpus!: null|number
   200 details!.system!.dockerVersion!: null|string
@@ -1181,7 +1181,7 @@ PATCH /api/v1/nodes/{node}
   200 details!.problem!.detail!: null|string
   200 details!.strays![].name!: string
   200 details!.strays![].projectName!: string
-  200 details!.strays![].reason!: enum(name_taken|no_project|not_brought)
+  200 details!.strays![].reason!: enum(name_taken|no_project|not_brought|project_full|same_service)
   200 details!.system!.architecture!: null|string
   200 details!.system!.cpus!: null|number
   200 details!.system!.dockerVersion!: null|string
@@ -1230,7 +1230,7 @@ PUT /api/v1/nodes/{node}/credentials
   200 details!.problem!.detail!: null|string
   200 details!.strays![].name!: string
   200 details!.strays![].projectName!: string
-  200 details!.strays![].reason!: enum(name_taken|no_project|not_brought)
+  200 details!.strays![].reason!: enum(name_taken|no_project|not_brought|project_full|same_service)
   200 details!.system!.architecture!: null|string
   200 details!.system!.cpus!: null|number
   200 details!.system!.dockerVersion!: null|string
@@ -1278,7 +1278,7 @@ POST /api/v1/nodes/{node}/join
   200 node!.details!.problem!.detail!: null|string
   200 node!.details!.strays![].name!: string
   200 node!.details!.strays![].projectName!: string
-  200 node!.details!.strays![].reason!: enum(name_taken|no_project|not_brought)
+  200 node!.details!.strays![].reason!: enum(name_taken|no_project|not_brought|project_full|same_service)
   200 node!.details!.system!.architecture!: null|string
   200 node!.details!.system!.cpus!: null|number
   200 node!.details!.system!.dockerVersion!: null|string
@@ -1321,7 +1321,7 @@ POST /api/v1/nodes/{node}/projects
   200 details!.problem!.detail!: null|string
   200 details!.strays![].name!: string
   200 details!.strays![].projectName!: string
-  200 details!.strays![].reason!: enum(name_taken|no_project|not_brought)
+  200 details!.strays![].reason!: enum(name_taken|no_project|not_brought|project_full|same_service)
   200 details!.system!.architecture!: null|string
   200 details!.system!.cpus!: null|number
   200 details!.system!.dockerVersion!: null|string
@@ -1367,7 +1367,7 @@ POST /api/v1/nodes/{node}/reconnect
   200 details!.problem!.detail!: null|string
   200 details!.strays![].name!: string
   200 details!.strays![].projectName!: string
-  200 details!.strays![].reason!: enum(name_taken|no_project|not_brought)
+  200 details!.strays![].reason!: enum(name_taken|no_project|not_brought|project_full|same_service)
   200 details!.system!.architecture!: null|string
   200 details!.system!.cpus!: null|number
   200 details!.system!.dockerVersion!: null|string
@@ -1631,6 +1631,32 @@ POST /api/v1/notifications/test
   body config!.username: string
   body config!.webhookUrl: string
   body id: string
+GET /api/v1/private-network
+  200 links![].connected!: boolean|null
+  200 links![].lastSeenAt!: null|string
+  200 servers![].address!: null|string
+  200 servers![].port!: integer
+  200 servers![].problem!.code!: enum(failed|no_image|no_wireguard|port_taken|range_taken)
+  200 servers![].problem!.detail!: null|string
+  200 servers![].server!: string
+  200 servers![].state!: enum(failed|off|starting|unknown|up)
+  401
+  403
+PUT /api/v1/private-network/servers/{server}
+  200 links![].connected!: boolean|null
+  200 links![].lastSeenAt!: null|string
+  200 servers![].address!: null|string
+  200 servers![].port!: integer
+  200 servers![].problem!.code!: enum(failed|no_image|no_wireguard|port_taken|range_taken)
+  200 servers![].problem!.detail!: null|string
+  200 servers![].server!: string
+  200 servers![].state!: enum(failed|off|starting|unknown|up)
+  400
+  401
+  403
+  404
+  body port!: integer
+  path server!: string
 GET /api/v1/projects
   200 projects![].createdAt!: string
   200 projects![].expiry.blocked!: null|string
@@ -1640,6 +1666,7 @@ GET /api/v1/projects
   200 projects![].expiry.warnedAt!: null|string
   200 projects![].moving.actionId!: null|string
   200 projects![].moving.from!: string
+  200 projects![].moving.service: null|string
   200 projects![].moving.to!: string
   200 projects![].name!: string
   200 projects![].services![].activeAction!.id!: string
@@ -1666,6 +1693,7 @@ POST /api/v1/projects
   201 expiry.warnedAt!: null|string
   201 moving.actionId!: null|string
   201 moving.from!: string
+  201 moving.service: null|string
   201 moving.to!: string
   201 name!: string
   201 services![].activeAction!.id!: string
@@ -1721,6 +1749,7 @@ GET /api/v1/projects/{project}
   200 expiry.warnedAt!: null|string
   200 moving.actionId!: null|string
   200 moving.from!: string
+  200 moving.service: null|string
   200 moving.to!: string
   200 name!: string
   200 services![].activeAction!.id!: string
@@ -1945,6 +1974,7 @@ POST /api/v1/projects/{project}/databases
   body databaseName: null|string
   body engine!: enum(mariadb|mongo|mysql|postgres|redis)
   body image: null|string
+  body lean: boolean
   body name!: string
   body node: string
   body password: null|string
@@ -2493,6 +2523,7 @@ DELETE /api/v1/projects/{project}/expiry
   200 expiry.warnedAt!: null|string
   200 moving.actionId!: null|string
   200 moving.from!: string
+  200 moving.service: null|string
   200 moving.to!: string
   200 name!: string
   200 services![].activeAction!.id!: string
@@ -2524,6 +2555,7 @@ PUT /api/v1/projects/{project}/expiry
   200 expiry.warnedAt!: null|string
   200 moving.actionId!: null|string
   200 moving.from!: string
+  200 moving.service: null|string
   200 moving.to!: string
   200 name!: string
   200 services![].activeAction!.id!: string
@@ -2668,19 +2700,25 @@ PUT /api/v1/projects/{project}/members/{user}
   path project!: string
   path user!: string
 GET /api/v1/projects/{project}/move
-  200 blockers![].code!: enum(address_taken|box|busy|compose|database_stopped|disk|disk_here|github|name_taken|port_taken|reaches_server|relay|studio|unsettled|volume_entry|volume_kept)
+  200 blockers![].code!: enum(address_taken|box|busy|compose|database_stopped|disk|disk_here|github|name_taken|port_taken|private_network|reaches_server|relay|studio|unsettled|volume_entry|volume_kept)
   200 blockers![].message!: string
   200 blockers![].params: object
   200 blockers![].service!: null|string
   200 freeBytes!: integer|null
   200 from!: string
+  200 privateNetwork!.enabled!: boolean
+  200 privateNetwork!.needed!: boolean
+  200 privateNetwork!.turnsOn!: boolean
+  200 restarts![].server!: string
+  200 restarts![].service!: string
+  200 service!: null|string
   200 services![].name!: string
   200 services![].running!: boolean
   200 services![].type!: string
   200 services![].volumeBytes!: integer
   200 to!: string
   200 volumeBytes!: integer
-  200 warnings![].code!: enum(backup_destination|imported_certificate|name_leads_away|pending_changes|port|processor|proxy_settings|purpose|rebuilt|starts_empty|web_tools)
+  200 warnings![].code!: enum(apart|backup_destination|imported_certificate|name_leads_away|not_asked|not_restarted|pending_changes|port|private_network|processor|proxy_settings|purpose|rebuilt|reference|starts_empty|web_tools)
   200 warnings![].message!: string
   200 warnings![].params: object
   200 warnings![].service!: null|string
@@ -2692,6 +2730,8 @@ GET /api/v1/projects/{project}/move
   503
   path project!: string
   query from: string
+  query privateNetwork: enum(false|true)
+  query service: string
   query to!: string
 POST /api/v1/projects/{project}/move
   202 actorEmail!: null|string
@@ -2717,7 +2757,53 @@ POST /api/v1/projects/{project}/move
   409
   body confirm!: string
   body from: string
+  body privateNetwork: boolean
+  body service: string
   body to!: string
+  path project!: string
+GET /api/v1/projects/{project}/private-network
+  200 enabled!: boolean
+  200 endpoints![].host!: string
+  200 endpoints![].otherHosts![]: string
+  200 endpoints![].port!: integer|null
+  200 endpoints![].reachableFrom![]: string
+  200 endpoints![].server!: string
+  200 endpoints![].service!: string
+  200 links![].connected!: boolean|null
+  200 links![].lastSeenAt!: null|string
+  200 servers![].address!: null|string
+  200 servers![].port!: integer
+  200 servers![].problem!.code!: enum(failed|no_image|no_wireguard|port_taken|range_taken)
+  200 servers![].problem!.detail!: null|string
+  200 servers![].server!: string
+  200 servers![].state!: enum(failed|off|starting|unknown|up)
+  400
+  401
+  403
+  404
+  path project!: string
+PUT /api/v1/projects/{project}/private-network
+  200 enabled!: boolean
+  200 endpoints![].host!: string
+  200 endpoints![].otherHosts![]: string
+  200 endpoints![].port!: integer|null
+  200 endpoints![].reachableFrom![]: string
+  200 endpoints![].server!: string
+  200 endpoints![].service!: string
+  200 links![].connected!: boolean|null
+  200 links![].lastSeenAt!: null|string
+  200 servers![].address!: null|string
+  200 servers![].port!: integer
+  200 servers![].problem!.code!: enum(failed|no_image|no_wireguard|port_taken|range_taken)
+  200 servers![].problem!.detail!: null|string
+  200 servers![].server!: string
+  200 servers![].state!: enum(failed|off|starting|unknown|up)
+  400
+  401
+  403
+  404
+  409
+  body enabled!: boolean
   path project!: string
 GET /api/v1/projects/{project}/profile
   200 branches![].branch!: string
@@ -5034,6 +5120,7 @@ GET /api/v1/projects/{project}/services/{service}/database-advanced
   200 configFile: string
   200 envNames![]: string
   200 image!: string
+  200 lean!: boolean
   400
   401
   404
@@ -5044,6 +5131,7 @@ PUT /api/v1/projects/{project}/services/{service}/database-advanced
   200 configFile: string
   200 envNames![]: string
   200 image!: string
+  200 lean!: boolean
   400
   401
   403
@@ -5054,6 +5142,7 @@ PUT /api/v1/projects/{project}/services/{service}/database-advanced
   body confirm: string
   body env: string
   body image!: string
+  body lean: boolean
   path project!: string
   path service!: string
 GET /api/v1/projects/{project}/services/{service}/database-resources

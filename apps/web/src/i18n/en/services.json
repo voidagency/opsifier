@@ -26,6 +26,16 @@
     "storage": "Storage",
     "advanced": "Advanced"
   },
+  "groups": {
+    "workspace": "Workspace",
+    "runtime": "Runtime",
+    "delivery": "Delivery",
+    "configuration": "Configuration",
+    "access": "Access",
+    "checks": "Checks",
+    "pages": "Pages of {{group}}",
+    "palette": "This service"
+  },
   "crumbs": {
     "projects": "Projects",
     "services": "Services in this project",

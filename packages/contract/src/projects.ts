@@ -25,16 +25,18 @@ export const createProjectRequest = z.object({
 });
 export type CreateProjectRequest = z.infer<typeof createProjectRequest>;
 
-/** One project and its services. Environment variables are fetched separately. */
 /** A project on its way from one server to another, by the names of their nodes, or `main`. */
 export const projectMoving = z.object({
   from: z.string(),
   to: z.string(),
+  /** The one service that is on its way. Null when it is everything the project had there. */
+  service: z.string().nullable().default(null),
   /** The Action that moves it, whose log says where it is at. */
   actionId: z.string().nullable(),
 });
 export type ProjectMoving = z.infer<typeof projectMoving>;
 
+/** One project and its services. Environment variables are fetched separately. */
 export const projectSummary = z.object({
   name: z.string(),
   createdAt: z.iso.datetime(),

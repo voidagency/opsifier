@@ -22,8 +22,9 @@ export function useNamed(): (names: readonly string[]) => string {
   };
 }
 
-/** Those a person can bring in, project by project. The others wait for their name to be free. */
-export const isToBring = ({ reason }: StrayService): boolean => reason !== "name_taken";
+/** Those a person can bring in, project by project. The others wait for something else to change. */
+export const isToBring = ({ reason }: StrayService): boolean =>
+  reason === "no_project" || reason === "not_brought";
 
 /** Which projects of a server to manage from here: each gives that server what the project has here. */
 export function BringInDialog({ node, onClose }: { node: ManagedNode; onClose: () => void }) {

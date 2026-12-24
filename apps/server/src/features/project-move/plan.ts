@@ -2,34 +2,43 @@ import {
   isProtectedPurpose,
   MAIN_NODE,
   type MoveBlocker,
+  type MoveProjectFields,
   type MoveWarning,
   type ProjectMovePlan,
-  type ProjectMoveQuery,
 } from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
 import type { MovingService } from "../../core/db/schema";
-import { badRequest, conflict } from "../../core/errors";
-import { listNodeServices } from "../nodes/directory";
+import { badRequest, conflict, notFound } from "../../core/errors";
+import { findNodeService, listNodeServices } from "../nodes/directory";
 import { assertSameVersion, bringUpToDate } from "../nodes/exchange";
 import { nodesOf } from "../nodes/manager";
 import { assertTakesNew } from "../nodes/panel-server";
 import { findNode, type NodeRow } from "../nodes/repo";
 import { requireNode } from "../nodes/service";
-import { listServiceRecords } from "../services/repo";
+import { nodePortOf, readProject } from "../private-network/plan";
+import { isNetworked, mainPort } from "../private-network/repo";
+import { findService, listServiceRecords } from "../services/repo";
 import { requireProject } from "../services/service";
 import { siteRelaysOf } from "../site-relay/panel";
 import { listRelayNodes, listSiteRelays, routeKey, type SiteRelayRow } from "../site-relay/repo";
+import { bystandersOf, type Call, findCalls, roundTripTo, usersOf } from "./connections";
 import type { MoveContext } from "./context";
 import { projectMoving } from "./hold";
 import { findOpenMove, type ServerId } from "./repo";
 import { type Side, sideOf } from "./side";
 import type { SurveyedService } from "./wire";
 
-/** Where a project goes, and from where. */
+/** What goes where. */
 export interface Way {
   from: ServerId;
   to: ServerId;
+  /** The one service that goes. Null for everything the project has there. */
+  service: string | null;
+  /** Whether what goes may count on the private network to reach what stays, and the other way round. */
+  privateNetwork: boolean;
 }
+
+export type AskedMove = Omit<MoveProjectFields, "confirm">;
 
 const nameOf = (node: NodeRow | null): string => node?.name ?? MAIN_NODE;
 
@@ -42,11 +51,41 @@ function holdersOf(deps: Pick<AppDeps, "db">, project: string): ServerId[] {
   return [...(listServiceRecords(deps.db, project).length > 0 ? [null] : []), ...nodes];
 }
 
-/** Reads which servers were meant. A project on one server only leaves no doubt about where it is. */
-export function chooseWay(deps: Pick<AppDeps, "db">, project: string, asked: ProjectMoveQuery): Way {
+/** The server a service is on. */
+function serverOf(deps: Pick<AppDeps, "db">, project: string, name: string): ServerId {
+  if (findService(deps.db, project, name) !== undefined) {
+    return null;
+  }
+  const row = findNodeService(deps.db, project, name);
+  // One that is still being created there is nobody's to move.
+  if (row === undefined || row.serviceId === null) {
+    throw notFound("This service does not exist.");
+  }
+  return row.nodeId;
+}
+
+const invalid = (fields: Record<string, string>) =>
+  badRequest("validation_failed", "Some fields need attention.", fields);
+
+/**
+ * Reads which servers were meant. A service is on one, and a project on one server only leaves no doubt
+ * about where it is either.
+ */
+export function chooseWay(deps: Pick<AppDeps, "db">, project: string, asked: AskedMove): Way {
   requireProject(deps, project);
   const idOf = (name: string): ServerId => (name === MAIN_NODE ? null : requireNode(deps, name).id);
+  const { service = null, privateNetwork } = asked;
   const to = idOf(asked.to);
+  if (service !== null) {
+    const from = serverOf(deps, project, service);
+    if (asked.from !== undefined && idOf(asked.from) !== from) {
+      throw invalid({ from: "The service is not on this server" });
+    }
+    if (from === to) {
+      throw invalid({ to: "The service is on this server already" });
+    }
+    return { from, to, service, privateNetwork };
+  }
   const holders = holdersOf(deps, project);
   const from = asked.from === undefined ? holders.filter((id) => id !== to) : [idOf(asked.from)];
   const [first] = from;
@@ -61,20 +100,19 @@ export function chooseWay(deps: Pick<AppDeps, "db">, project: string, asked: Pro
     );
   }
   if (from.length > 1) {
-    throw badRequest("validation_failed", "Some fields need attention.", {
-      from: "This project is on several servers: say which one it leaves",
-    });
+    throw invalid({ from: "This project is on several servers: say which one it leaves" });
   }
   if (first === to) {
-    throw badRequest("validation_failed", "Some fields need attention.", {
-      to: "The project is on this server already",
-    });
+    throw invalid({ to: "The project is on this server already" });
   }
-  return { from: first, to };
+  return { from: first, to, service, privateNetwork };
 }
 
 /** The two servers, once both can be worked with: linked, in step with this panel and open to new things. */
-export async function reachBoth(deps: AppDeps, { from, to }: Way): Promise<{ from: Side; to: Side }> {
+export async function reachBoth(
+  deps: AppDeps,
+  { from, to }: Pick<Way, "from" | "to">,
+): Promise<{ from: Side; to: Side }> {
   assertTakesNew(deps, rowOf(deps, to));
   for (const node of [rowOf(deps, from), rowOf(deps, to)]) {
     if (node !== null) {
@@ -93,25 +131,45 @@ export async function reachBoth(deps: AppDeps, { from, to }: Way): Promise<{ fro
 const shown = ({ host, path, wildcard }: SurveyedService["addresses"][number]): string =>
   `${wildcard ? "*." : ""}${host}${path === "/" ? "" : path}`;
 
-/** What a move would do and what stands in its way, as both servers see it now. Changes nothing. */
+type Tell = (
+  code: MoveWarning["code"],
+  service: string | null,
+  message: string,
+  params?: Record<string, string>,
+) => void;
+
+export interface PlannedMove {
+  plan: ProjectMovePlan;
+  services: Omit<MovingService, "id">[];
+  /** Between what moves and what stays. */
+  calls: Call[];
+  /** The servers that the one it goes to has to have met on the private network before anything stops. */
+  meets: ServerId[];
+}
+
+/** What a move would do and what stands in its way, as the servers see it now. Changes nothing. */
 export async function planMove(
   deps: AppDeps,
   project: string,
   way: Way,
   ctx: MoveContext,
-): Promise<{ plan: ProjectMovePlan; services: Omit<MovingService, "id">[] }> {
+): Promise<PlannedMove> {
   const { db } = deps;
   if (findOpenMove(db, project) !== undefined) {
     throw projectMoving(project);
   }
   const [source, target] = [rowOf(deps, way.from), rowOf(deps, way.to)];
   const { from, to } = await reachBoth(deps, way);
-  const survey = await from.run("survey", { project }, ctx);
+  const survey = await from.run("survey", { project, service: way.service ?? undefined }, ctx);
+  if (way.service !== null && survey.services.length === 0 && survey.blockers.length === 0) {
+    // Removed there a moment ago.
+    throw notFound("This service does not exist.");
+  }
   const reception = await to.run("inspect", { project, services: survey.services }, ctx);
 
   const blockers: MoveBlocker[] = [...survey.blockers, ...reception.blockers];
   const warnings: MoveWarning[] = [...survey.warnings, ...reception.warnings];
-  const about = (code: MoveWarning["code"], service: string | null, message: string, params = {}) =>
+  const about: Tell = (code, service, message, params = {}) =>
     warnings.push({ code, service, message, params });
 
   const relays = new Map(listSiteRelays(db).map((row) => [routeKey(row), row]));
@@ -171,18 +229,144 @@ export async function planMove(
     running,
     volumeBytes: volumes.reduce((sum, { bytes }) => sum + bytes, dataBytes),
   }));
+  const moving = new Set(services.map(({ name }) => name));
+  const { calls, unasked } = await findCalls(deps, project, { from: way.from, moving }, ctx);
+  for (const server of unasked) {
+    const name = nameOf(rowOf(deps, server));
+    about("not_asked", null, `${name} can't be asked whether something there uses what moves.`, {
+      server: name,
+    });
+  }
+  const { network, meets } = planNetwork(deps, project, way, { moving, calls }, about);
+  if (network.needed && !network.enabled && !way.privateNetwork) {
+    blockers.push({
+      code: "private_network",
+      service: way.service,
+      message:
+        "What moves and what stays call each other, which takes the private network once they are apart.",
+      params: {},
+    });
+  }
+  await tellApart(deps, way, { moving, calls }, about);
   return {
     plan: {
       from: nameOf(source),
       to: nameOf(target),
+      service: way.service,
       services,
+      restarts: usersOf(calls, moving).map(({ name, server }) => ({
+        service: name,
+        server: nameOf(rowOf(deps, server)),
+      })),
+      privateNetwork: network,
       volumeBytes: services.reduce((sum, { volumeBytes }) => sum + volumeBytes, 0),
       freeBytes: reception.freeBytes,
       blockers,
       warnings,
     },
     services: services.map(({ name, running }) => ({ name, running })),
+    calls,
+    meets,
   };
+}
+
+interface Connected {
+  moving: ReadonlySet<string>;
+  calls: readonly Call[];
+}
+
+/** The two servers of a call once everything is where it goes. Null when they are on the same one. */
+function endsAfter({ to }: Way, moving: ReadonlySet<string>, { caller, called }: Call): ServerId[] | null {
+  const ends = [caller, called].map(({ name, server }) => (moving.has(name) ? to : server));
+  return ends[0] === ends[1] ? null : ends;
+}
+
+/** What two servers need to meet: one of them that lets the other in. */
+export function doorsBetween(
+  deps: Pick<AppDeps, "db">,
+  from: ServerId,
+  to: ServerId,
+): { message: string; params: Record<string, string> } {
+  const [one, other] = [from, to].map((server) => {
+    const row = rowOf(deps, server);
+    return { name: nameOf(row), port: String(row === null ? mainPort(deps.db) : nodePortOf(row)) };
+  }) as [{ name: string; port: string }, { name: string; port: string }];
+  return {
+    message: `UDP port ${other.port} of ${other.name}, or ${one.port} of ${one.name}, has to be open to the other server.`,
+    params: { from: one.name, fromPort: one.port, to: other.name, toPort: other.port },
+  };
+}
+
+/**
+ * What a move takes of the private network. A service that leaves others behind turns it on, whether or not
+ * one of them was seen to call another: an address can be written where nobody can read it, in an image.
+ */
+function planNetwork(
+  deps: AppDeps,
+  project: string,
+  way: Way,
+  { moving, calls }: Connected,
+  about: Tell,
+): { network: ProjectMovePlan["privateNetwork"]; meets: ServerId[] } {
+  const enabled = isNetworked(deps.db, project);
+  const apart = calls.flatMap((call) => endsAfter(way, moving, call) ?? []);
+  const leavesOthers = readProject(deps.db, project).services.some(
+    ({ name, server }) => server === way.from && !moving.has(name),
+  );
+  const turnsOn = !enabled && way.privateNetwork && way.service !== null && leavesOthers;
+  if (turnsOn) {
+    const doors = doorsBetween(deps, way.from, way.to);
+    about(
+      "private_network",
+      null,
+      `The private network of ${project} is turned on. ${doors.message}`,
+      doors.params,
+    );
+  }
+  const meets = new Set(enabled || turnsOn ? apart : []);
+  if (turnsOn || (enabled && way.privateNetwork && leavesOthers)) {
+    meets.add(way.from);
+  }
+  meets.delete(way.to);
+  return { network: { enabled, needed: apart.length > 0, turnsOn }, meets: [...meets] };
+}
+
+/** Says what becomes of services that were on one server and are on two from then on. */
+async function tellApart(deps: AppDeps, way: Way, { moving, calls }: Connected, about: Tell): Promise<void> {
+  const parted = calls.filter(
+    (call) => call.caller.server === call.called.server && endsAfter(way, moving, call) !== null,
+  );
+  const node = way.from === null ? way.to : way.to === null ? way.from : null;
+  const milliseconds = parted.length === 0 || node === null ? null : await roundTripTo(deps, node);
+  const pairs = new Set<string>();
+  for (const { caller, called, refers } of parted) {
+    const pair = [caller.name, called.name].sort().join(" ");
+    if (!pairs.has(pair)) {
+      pairs.add(pair);
+      about(
+        "apart",
+        caller.name,
+        `${caller.name} and ${called.name} are on two servers from then on: ${milliseconds === null ? "each call takes the time to get there" : `each call takes about ${milliseconds} ms more`}.`,
+        { other: called.name, ...(milliseconds === null ? {} : { milliseconds: String(milliseconds) }) },
+      );
+    }
+    if (refers) {
+      about(
+        "reference",
+        caller.name,
+        `${caller.name} takes the password of ${called.name} from the panel, and keeps today's from then on. Give it the new one if it is changed.`,
+        { database: called.name },
+      );
+    }
+  }
+  for (const { name, kind } of bystandersOf(calls, moving)) {
+    about(
+      "not_restarted",
+      name,
+      `${name} uses what moves, and is not started again. Restart it if it does not find it by itself.`,
+      { kind: kind ?? "" },
+    );
+  }
 }
 
 /** Whether visitors come through this server today, and so have to be passed on from now on. */

@@ -19,6 +19,16 @@ const failure = vi.hoisted(() => ({
   onRename: null as ((to: string) => void) | null,
 }));
 
+/** What is waited for, and what to look at meanwhile. Nothing really waits here. */
+const clock = vi.hoisted(() => ({ waits: [] as number[], onWait: null as (() => void) | null }));
+
+vi.mock("node:timers/promises", () => ({
+  setTimeout: async (ms: number) => {
+    clock.waits.push(ms);
+    clock.onWait?.();
+  },
+}));
+
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
   return {
@@ -45,9 +55,12 @@ beforeEach(() => {
   writeFileSync(join(dynamicDir, "shop__b.yaml"), original.b);
   files = new ProxyFiles(dynamicDir, { apply: (_file, config) => ({ guarded: config }) });
   failure.onRename = null;
+  clock.waits = [];
+  clock.onWait = null;
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   rmSync(directory, { recursive: true, force: true });
 });
 
@@ -227,6 +240,81 @@ describe("changing every routing file together", () => {
 
     expect(failed).toEqual(["shop__bad.yaml"]);
     expect(parse(readAll().a)).toMatchObject({ file: "shop__a.yaml" });
+  });
+});
+
+describe("the time left to the proxy to list the folder", () => {
+  const seen = () => ({ ready: temporaries().length, ...readAll() });
+
+  it("comes once the new file is there, while the old one is still in place", async () => {
+    const during: unknown[] = [];
+    clock.onWait = () => during.push(seen());
+
+    await files.writeService("shop", "a", { a: "new" });
+
+    expect(during).toEqual([{ ready: 1, ...original }]);
+    expect(parse(readAll().a)).toEqual({ guarded: { a: "new" } });
+    expect(temporaries()).toEqual([]);
+  });
+
+  it("is only taken when a file is replaced", async () => {
+    await files.writeService("shop", "new", { a: 1 });
+    expect(clock.waits).toEqual([]);
+
+    await files.writeService("shop", "a", { a: 1 });
+    await files.writeService("shop", "a", { a: 1 });
+    await files.removeService("shop", "b");
+    expect(clock.waits).toHaveLength(1);
+  });
+
+  it("is taken once for changes that follow each other, and again after a while", async () => {
+    let now = 5_000;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+
+    await files.writeService("shop", "a", { a: 1 });
+    now += 900;
+    await files.writeService("shop", "b", { b: 1 });
+    expect(clock.waits).toHaveLength(1);
+
+    now += 200;
+    await files.writeService("shop", "a", { a: 2 });
+    expect(clock.waits).toHaveLength(2);
+  });
+
+  it("comes with every file ready, and nothing decided, when all of them change", async () => {
+    const commit = vi.fn();
+    const during: unknown[] = [];
+    clock.onWait = () => during.push({ ...seen(), committed: commit.mock.calls.length });
+
+    await files.rewriteAll(() => ({
+      protecting: true,
+      render: () => ({ all: "new" }),
+      commit,
+      revert: vi.fn(),
+    }));
+
+    expect(during).toEqual([{ ready: 3, ...original, committed: 0 }]);
+    expect(commit).toHaveBeenCalledOnce();
+    expect(parse(readAll().b)).toEqual({ all: "new" });
+  });
+
+  it("is taken once at startup, and not at all when no file changes", async () => {
+    expect(await files.reconcile((_file, config) => config as object)).toEqual([]);
+    expect(clock.waits).toEqual([]);
+
+    expect(await files.reconcile(() => ({ all: "new" }))).toEqual([]);
+    expect(clock.waits).toHaveLength(1);
+    expect(parse(readAll().base)).toEqual({ all: "new" });
+  });
+
+  it("isn't taken where no proxy reads the folder", async () => {
+    await new ProxyFiles(dynamicDir, { apply: (_file, config) => config as object }, 0).writeService(
+      "shop",
+      "a",
+      { a: 1 },
+    );
+    expect(clock.waits).toEqual([]);
+    expect(parse(readAll().a)).toEqual({ a: 1 });
   });
 });
 

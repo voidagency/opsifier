@@ -13,7 +13,7 @@ A new service is published as `<project>-<service>` under the server's service d
 ## Use your own domain
 
 1. **Point it at the server.** Add a DNS `A` record for the hostname with the server's IP address, which the **Domains** page shows. Ports 80 and 443 must be open.
-2. **Add it to the service.** On the service's **Domains** tab, choose **Add domain** and fill in:
+2. **Add it to the service.** On the service's **Domains** tab, under **Access**, choose **Add domain** and fill in:
    - **Hostname**: the full name, such as `shop.example.com`. A name typed with accents or in another script is turned into the form DNS uses.
    - **Port**, under **Destination inside the service**: the port the app listens on inside its container. **Choose** lists the ports its image declares.
    - **HTTPS**: on, the proxy sends plain HTTP to HTTPS and asks for a certificate.

@@ -19,11 +19,11 @@ import { previewMove, requestMove } from "./service";
 const tags = ["Projects"];
 const PATH = "/api/v1/projects/{project}/move";
 const invalid = errorResponse(
-  "The request failed validation, or doesn't say which server the project leaves.",
+  "The request failed validation, or doesn't say which server the project leaves, or names one that the service is not on.",
 );
 const denied = errorResponse("Not signed in.");
 const forbidden = errorResponse("Only an administrator can do this.");
-const missing = errorResponse("No such project, or no such server.");
+const missing = errorResponse("No such project, no such service in it, or no such server.");
 const away = errorResponse("One of the two servers can't be reached.");
 
 const planRoute = createRoute({
@@ -31,7 +31,7 @@ const planRoute = createRoute({
   path: PATH,
   tags,
   description:
-    "What moving a project to another server of this panel would do, and what stands in the way. Nothing changes. `from` can be left out when the project is on one server only.",
+    "What moving a project, or one of its services, to another server of this panel would do, and what stands in the way. Nothing changes. `from` can be left out for a service, and when the project is on one server only. `service` names the one that goes: what stays and calls it is in `restarts`.",
   request: { params: projectPath, query: projectMoveQuery },
   responses: {
     200: jsonResponse(
@@ -52,16 +52,16 @@ const moveRoute = createRoute({
   path: PATH,
   tags,
   description:
-    "Moves everything a project has on one server to another: settings, variables, secrets, addresses, schedules, volumes and databases. Images are fetched and built ahead. Then the apps stop, their data is copied, and they start on the other server with the very version that ran, databases first. The project changes servers once its sites answer there as before. Until then nothing can be changed in it, and any failure brings everything back to where it was. Its volumes are kept on the server it leaves.",
+    "Moves everything a project has on one server to another, or one `service` of it: settings, variables, secrets, addresses, schedules, volumes and databases. Images are fetched and built ahead. Then the apps stop, their data is copied, and they start on the other server with the very version that ran, databases first. They change servers once the sites answer as before. Until then nothing can be changed in the project, and any failure brings everything back to where it was. The volumes are kept on the server that is left.\n\nA service that leaves others behind goes on calling them, and they it, by the same names: the project's private network is turned on for it, unless `privateNetwork` is false. The two servers have to have met on it before anything stops. Apps that stay and call what moves stop with it, and start again once it answers from where it went.",
   request: { params: projectPath, body: jsonBody(moveProjectRequest) },
   responses: {
-    202: jsonResponse(actionEntry, "The Action that moves the project."),
+    202: jsonResponse(actionEntry, "The Action that moves them."),
     400: invalid,
     401: denied,
     403: forbidden,
     404: missing,
     409: errorResponse(
-      "The name typed is not the project's, there is nothing to move, or the project is moving already.",
+      "The name typed is not the one of what moves, there is nothing to move, or the project is moving already.",
     ),
   },
 });

@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { BackupsDocument, DatabaseAdvancedSettings, ServiceDetail } from "@opsifier/contract";
 import { databaseImageRule } from "@opsifier/contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -5,7 +7,14 @@ import type { TestContext } from "../../../testing/harness";
 import { fakeEngine } from "../../backups/testing";
 import { rolloutDatabase } from "../../databases/rollout";
 import { requireDatabase } from "../../databases/service";
-import { apiErrorOf, type DatabaseTestContext, PROJECT, setupDatabaseTests } from "../../databases/testing";
+import {
+  apiErrorOf,
+  type DatabaseTestContext,
+  type ExecCall,
+  PROJECT,
+  scriptExec,
+  setupDatabaseTests,
+} from "../../databases/testing";
 import { saveServiceSpec } from "../../services/repo";
 
 let suite: DatabaseTestContext;
@@ -36,6 +45,7 @@ describe("DAT-09: advanced settings", () => {
       command: "",
       envNames: [],
       configFile: "",
+      lean: false,
     });
   });
 
@@ -170,6 +180,131 @@ describe("DAT-09: advanced settings", () => {
     expect(Object.keys(apiErrorOf(refused).fields ?? {})).toEqual(["configFile"]);
   });
 
+  describe("MySQL using less memory and disk", () => {
+    const IMAGE = "mysql:9.7.4";
+    const configPath = () => join(context.dataDir, "projects", PROJECT, "db", "files", "opsifier.cnf");
+    const config = () => (existsSync(configPath()) ? readFileSync(configPath(), "utf8") : null);
+    const asksWhoReads = ({ stdin }: ExecCall) => stdin.includes("Binlog Dump");
+    const cleansUp = ({ options }: ExecCall) => options.command[0] === "sh";
+    /** A server that answers `readers` clients follow its binary logs, and `cleanUp` when told to remove them. */
+    const mysql = ({ readers = 0, cleanUp = "opsifier-ok 0 0", exitCode = 0 } = {}) =>
+      scriptExec(context, (call) =>
+        asksWhoReads(call)
+          ? { exitCode: 0, output: `mysql: [Warning] Something.\nopsifier-ok ${readers}\n` }
+          : cleansUp(call)
+            ? { exitCode, output: `${cleanUp}\n` }
+            : { exitCode: 0, output: "opsifier-ok\n" },
+      );
+
+    it("applies the choice at the next deployment, keeps it when it is left out, and undoes it", async () => {
+      await suite.deployed({ engine: "mysql" });
+      expect(config()).toBeNull();
+
+      const saved = await suite.api<DatabaseAdvancedSettings>(path(), "PUT", { image: IMAGE, lean: true });
+      expect(saved.body.lean).toBe(true);
+      expect(config()).toBeNull();
+      const pending = await suite.api<{ changes: unknown[] }>(`${suite.service()}/deployments/pending`);
+      expect(pending.body.changes).not.toEqual([]);
+
+      expect((await suite.run(`${suite.service()}/deploy`)).status).toBe("succeeded");
+      expect(config()).toContain("performance_schema=OFF\nskip-log-bin\n");
+
+      const own = "[mysqld]\nmax_connections=300\n";
+      await suite.saveThenDeploy(path(), { image: IMAGE, configFile: own });
+      expect(await settings()).toMatchObject({ lean: true, configFile: own });
+      expect(config()).toMatch(/skip-log-bin\n\n\[mysqld\]\nmax_connections=300\n$/);
+
+      await suite.saveThenDeploy(path(), { image: IMAGE, configFile: own, lean: false });
+      expect(config()).toBe(own);
+    });
+
+    it.each(["mariadb", "postgres", "mongo", "redis"] as const)("has nothing to offer %s", async (engine) => {
+      await suite.deployed({ engine });
+      const { image } = await settings();
+
+      const refused = await suite.api(path(), "PUT", { image, lean: true });
+      expect(refused.status).toBe(400);
+      expect(Object.keys(apiErrorOf(refused).fields ?? {})).toEqual(["lean"]);
+      expect((await suite.api(path(), "PUT", { image, lean: false })).status).toBe(200);
+    });
+
+    it("removes the binary logs from before, once the new version is the one that runs", async () => {
+      await suite.deployed({ engine: "mysql", rootPassword: "root-Passw0rd" });
+      const calls = mysql({ cleanUp: "opsifier-ok 18 15658600000" });
+
+      const action = await suite.saveThenDeploy(path(), { image: IMAGE, lean: true });
+
+      expect(action.status).toBe("succeeded");
+      expect(action.log).toMatch(
+        /to settle\n.*Removed the binary logs from before, which nothing reads any more: 18 files, 15\.7 GB/s,
+      );
+      const [cleanUp] = calls.filter(cleansUp);
+      expect(cleanUp?.options.env).toEqual(["MYSQL_PWD=root-Passw0rd"]);
+      expect(cleanUp?.options.command.join(" ")).not.toContain("root-Passw0rd");
+    });
+
+    it("says so when it still writes some, and when they could not be removed", async () => {
+      await suite.deployed({ engine: "mysql" });
+      mysql({ cleanUp: "opsifier-ok kept" });
+      const kept = await suite.saveThenDeploy(path(), {
+        image: IMAGE,
+        lean: true,
+        configFile: "[mysqld]\nlog_bin=binlog\n",
+      });
+      expect(kept.log).toContain("This database still writes binary logs");
+
+      mysql({ cleanUp: "rm: cannot remove 'binlog.000001': Read-only file system", exitCode: 1 });
+      const failed = await suite.run(`${suite.service()}/deploy`);
+      expect(failed.status).toBe("succeeded");
+      expect(failed.log).toMatch(
+        /still on the volume, and the next deployment tries again: rm: cannot remove/,
+      );
+    });
+
+    it("leaves the logs of a server that wasn't asked alone", async () => {
+      await suite.deployed({ engine: "mysql" });
+      const calls = mysql();
+      await suite.run(`${suite.service()}/deploy`);
+      expect(calls.filter((call) => cleansUp(call) || asksWhoReads(call))).toEqual([]);
+    });
+
+    it("changes nothing while a replica reads them", async () => {
+      const own = "[mysqld]\nserver-id=7\n";
+      await suite.deployed({ engine: "mysql" });
+      await suite.saveThenDeploy(path(), { image: IMAGE, configFile: own });
+      const before = await context.docker.inspectService("shop_db");
+      const calls = mysql({ readers: 1 });
+
+      const action = await suite.saveThenDeploy(path(), { image: IMAGE, configFile: own, lean: true });
+
+      expect(action.status).toBe("failed");
+      expect(action.error).toContain("is reading this database's binary logs");
+      expect(await context.docker.inspectService("shop_db")).toEqual(before);
+      expect(config()).toBe(own);
+      expect(calls.filter(cleansUp)).toEqual([]);
+    });
+
+    it("removes them at the next start when the choice was applied while it was stopped", async () => {
+      await suite.deployed({ engine: "mysql" });
+      await suite.api(path(), "PUT", { image: IMAGE, lean: true });
+      await suite.run(`${suite.service()}/stop`);
+      const target = { projectName: PROJECT, serviceName: "db" };
+      const rollout = await context.deps.actions.enqueue({
+        type: "test.rollout",
+        title: "Apply the saved settings",
+        ...target,
+        run: (ctx) => rolloutDatabase(context.deps, target, ctx),
+      });
+      expect((await suite.waitFor(rollout.id)).status).toBe("succeeded");
+      mysql({ cleanUp: "opsifier-ok 1 157" });
+
+      const started = await suite.run(`${suite.service()}/start`);
+
+      expect(started.status).toBe("succeeded");
+      expect(started.log).toMatch(/Started\n.*nothing reads any more: 1 file, 1 MB/s);
+    });
+  });
+
   describe("a fixed version (REQ-495)", () => {
     it.each(["postgres:latest", "postgres", "postgres:18"])("refuses moving to %s", async (image) => {
       await suite.deployed({ engine: "postgres" });
@@ -302,6 +437,23 @@ describe("DAT-09: advanced settings", () => {
 
       expect(action.status).toBe("failed");
       expect((await container())?.Image).toBe(await pinned("postgres:18.6"));
+    });
+
+    it("leaves the running version its own config file too when that backup fails", async () => {
+      const own = "[mysqld]\nmax_connections=200\n";
+      await suite.deployed({ engine: "mysql", image: "mysql:8.4.5" });
+      await suite.saveThenDeploy(path(), { image: "mysql:8.4.5", configFile: own });
+      fakeEngine(context, { dumpExit: 1 });
+
+      const action = await suite.saveThenDeploy(path(), {
+        image: "mysql:9.7.4",
+        configFile: "[mysqld]\nmax_connections=500\n",
+        confirm: "db",
+      });
+
+      expect(action.status).toBe("failed");
+      const file = join(context.dataDir, "projects", PROJECT, "db", "files", "opsifier.cnf");
+      expect(readFileSync(file, "utf8")).toBe(own);
     });
 
     it("goes back to the previous image when the new one does not start, and keeps the backup", async () => {

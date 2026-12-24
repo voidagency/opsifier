@@ -24,6 +24,8 @@ export interface DatabaseEngineInfo {
   port: number;
   /** Where the named data volume is mounted. */
   dataPath: string;
+  /** MySQL alone starts by measuring itself and keeping binary logs, so it alone can be told not to. */
+  canBeLean: boolean;
 }
 
 /** Everything specific to an engine that both the forms and the compiler rely on. */
@@ -36,6 +38,7 @@ export const databaseEngineInfo: Record<DatabaseEngine, DatabaseEngineInfo> = {
     hasRootPassword: false,
     port: 5432,
     dataPath: "/var/lib/postgresql/data",
+    canBeLean: false,
   },
   mysql: {
     defaultImage: "mysql:9.7.4",
@@ -45,6 +48,7 @@ export const databaseEngineInfo: Record<DatabaseEngine, DatabaseEngineInfo> = {
     hasRootPassword: true,
     port: 3306,
     dataPath: "/var/lib/mysql",
+    canBeLean: true,
   },
   mariadb: {
     defaultImage: "mariadb:11.8.9",
@@ -54,6 +58,7 @@ export const databaseEngineInfo: Record<DatabaseEngine, DatabaseEngineInfo> = {
     hasRootPassword: true,
     port: 3306,
     dataPath: "/var/lib/mysql",
+    canBeLean: false,
   },
   mongo: {
     defaultImage: "mongo:8.3.13",
@@ -63,6 +68,7 @@ export const databaseEngineInfo: Record<DatabaseEngine, DatabaseEngineInfo> = {
     hasRootPassword: false,
     port: 27017,
     dataPath: "/data/db",
+    canBeLean: false,
   },
   redis: {
     defaultImage: "redis:7.4.8",
@@ -72,6 +78,7 @@ export const databaseEngineInfo: Record<DatabaseEngine, DatabaseEngineInfo> = {
     hasRootPassword: false,
     port: 6379,
     dataPath: "/data",
+    canBeLean: false,
   },
 };
 
@@ -169,6 +176,8 @@ export const createDatabaseRequest = z.object({
   password: optionalText(databasePassword),
   rootPassword: optionalText(databasePassword),
   image: optionalText(fixedDatabaseImage),
+  /** MySQL only: starts without `performance_schema` and binary logs. False when left out. */
+  lean: z.boolean().optional(),
   node: nodeChoice,
 });
 export type CreateDatabaseRequest = z.infer<typeof createDatabaseRequest>;

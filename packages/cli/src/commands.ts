@@ -50,6 +50,7 @@ import { GIT_COMMAND } from "./repository";
 import { SCAN_COMMAND } from "./scan";
 import { SECURITY_COMMAND } from "./security";
 import { assertProjectFolder, packToSend } from "./sending";
+import { SERVERS_COMMANDS } from "./servers";
 import {
   argument,
   type Command,
@@ -511,6 +512,7 @@ export const COMMANDS: readonly Command[] = [
     },
   },
   NODES_COMMAND,
+  ...SERVERS_COMMANDS,
   {
     name: "status",
     group: "everyday",

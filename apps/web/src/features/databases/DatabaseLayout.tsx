@@ -1,6 +1,6 @@
 import type { ActionEntry, DatabaseEngine, ServiceDetail } from "@opsifier/contract";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, Outlet, useNavigate, useParams } from "@tanstack/react-router";
+import { Outlet, useNavigate, useParams } from "@tanstack/react-router";
 import { MoreHorizontal, Play, Square } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -20,6 +20,7 @@ import {
   toast,
   useDocumentTitle,
 } from "../../ui";
+import { useServiceMove } from "../project-move/MoveService";
 import { projectsKey } from "../projects/api";
 import { ConsoleButton, LogsButton } from "../service-runtime/RuntimeButtons";
 import { useActionFollower } from "../services/ActionFollower";
@@ -27,38 +28,13 @@ import { serviceKey, servicesApi } from "../services/api";
 import { useServiceDetail } from "../services/detail";
 import { NotesDialog } from "../services/NotesDialog";
 import { RenameDialog } from "../services/RenameDialog";
-import { ServiceHeader, TabPictogram, tabLinkClass } from "../services/ServiceHeader";
+import { ServiceHeader } from "../services/ServiceHeader";
 import { awayReason } from "../services/serviceState";
 import { databaseQuery } from "./api";
-import { databaseTabsFor } from "./tabs";
 
 /** The project, engine and service the current route is about. */
 export function useDatabaseParams(): { project: string; engine: DatabaseEngine; service: string } {
   return useParams({ strict: false }) as { project: string; engine: DatabaseEngine; service: string };
-}
-
-function DatabaseTabNav() {
-  const { t } = useTranslation("databases");
-  const { project, engine, service } = useDatabaseParams();
-  return (
-    <nav
-      aria-label={t("tabs.label")}
-      className="-mb-px flex gap-x-5 overflow-x-auto [scrollbar-width:none] md:flex-wrap md:overflow-visible"
-    >
-      {databaseTabsFor(engine).map((tab) => (
-        <Link
-          key={tab.key}
-          to={tab.to}
-          params={{ project, engine, service }}
-          activeOptions={{ exact: tab.key === "overview", includeHash: false, includeSearch: false }}
-          className={tabLinkClass}
-        >
-          <TabPictogram tab={tab.key} />
-          {t(`tabs.${tab.key}`)}
-        </Link>
-      ))}
-    </nav>
-  );
 }
 
 function DatabaseToolbar({ detail }: { detail: ServiceDetail }) {
@@ -100,6 +76,7 @@ function DatabaseToolbar({ detail }: { detail: ServiceDetail }) {
   };
 
   const busyReason = awayReason(detail, t) ?? (busy ? t("services:toolbar.busy") : undefined);
+  const move = useServiceMove(detail, busyReason);
 
   return (
     <>
@@ -134,12 +111,14 @@ function DatabaseToolbar({ detail }: { detail: ServiceDetail }) {
           <DropdownMenuItem disabledReason={busyReason} onSelect={redeploy}>
             {t("toolbar.redeploy")}
           </DropdownMenuItem>
+          {move.entry}
           <DropdownMenuSeparator />
           <DropdownMenuItem destructive onSelect={() => setDestroyOpen(true)}>
             {t("toolbar.destroy")}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      {move.dialogs}
       <NotesDialog
         project={project}
         service={service}
@@ -196,7 +175,6 @@ export function DatabaseLayout() {
         service={service}
         detail={detail}
         toolbar={<DatabaseToolbar detail={detail} />}
-        tabs={<DatabaseTabNav />}
         onRename={() => setRenaming(true)}
       />
       <Outlet />

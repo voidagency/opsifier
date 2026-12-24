@@ -105,6 +105,10 @@ function projectRequirement(method: string, project: string, rest: readonly stri
     // To another server of the panel, which decides who else is served there: an administrator's.
     return ADMIN;
   }
+  if (rest[0] === "private-network") {
+    // Where its services answer is for whoever works on them. Opening it from one server to another isn't.
+    return safe ? { kind: "project", project, level: "operator", session: false } : ADMIN;
+  }
   if (rest[0] === "expiry") {
     // A date on which the project is removed, its volumes perhaps with it: as much as deleting it now.
     return { kind: "project", project, level: safe ? "viewer" : "admin", session: false };
@@ -258,6 +262,8 @@ export function requirementFor(method: string, path: string): Requirement {
       }
       // Anyone signed in may know where their services run; the handler keeps to those.
       return rest.length === 0 && isSafeMethod(method) ? OPEN : SERVER_ADMIN;
+    case "private-network":
+      return isSafeMethod(method) ? ADMIN : SERVER_ADMIN;
     case "me":
       return SESSION;
     case "actions":
