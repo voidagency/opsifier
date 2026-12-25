@@ -3,10 +3,8 @@ import { mkdir, open, readdir, readFile, rename, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { isValidHostname, resourceName } from "@opsifier/contract";
-import { parse, stringify } from "yaml";
-
-/** Generated files stay flat: an alias in a routing file helps nobody reading it. */
-const toYaml = (config: object): string => stringify(config, { aliasDuplicateObjects: false });
+import { parse } from "yaml";
+import { toYaml } from "../yaml";
 
 export const BASE_FILE = "_base.yaml";
 const DEFAULT_PANEL_UPSTREAM = "http://opsifier:3000";
@@ -209,7 +207,7 @@ export function renderBaseConfig(input: BaseProxyConfig = {}): string {
   ];
   const wildcardHosts = [...new Set(input.wildcardCertificateHosts ?? [])];
   if (hosts.length === 0 && wildcardHosts.length === 0) {
-    return stringify({ http: { middlewares, routers, services, serversTransports } });
+    return toYaml({ http: { middlewares, routers, services, serversTransports } });
   }
 
   [...hosts, ...wildcardHosts].forEach(assertHostname);
@@ -242,7 +240,7 @@ export function renderBaseConfig(input: BaseProxyConfig = {}): string {
       },
     };
   };
-  return stringify({
+  return toYaml({
     http: {
       middlewares,
       routers: {
@@ -371,7 +369,7 @@ export class ProxyFiles {
     if (hasNoRoutes(config)) {
       return this.removeService(project, service);
     }
-    return this.enqueue(serviceFileName(project, service), stringify(config));
+    return this.enqueue(serviceFileName(project, service), toYaml(config));
   }
 
   /** Writes one of the panel's own routing files, whose name starts with an underscore. */
@@ -379,7 +377,7 @@ export class ProxyFiles {
     // What somebody typed can name files of theirs: saving it again has Traefik read those again.
     return typeof config === "string"
       ? this.enqueue(ownFileName(name), config, { evenSame: true })
-      : this.enqueue(ownFileName(name), stringify(config));
+      : this.enqueue(ownFileName(name), toYaml(config));
   }
 
   /** Removing a file that does not exist is not an error. */

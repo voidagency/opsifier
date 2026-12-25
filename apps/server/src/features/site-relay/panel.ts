@@ -36,6 +36,8 @@ const TRANSPORTS_FILE = "_relays.yaml";
 const TRANSPORT_PREFIX = "opsifier-relay-";
 /** A name starts or stops leading here without anybody telling this panel. */
 const LOOK_EVERY_MS = 5 * 60_000;
+/** When a name is looked up again, after a first time nobody could say anything about it. */
+const AGAIN_AT_MS = [5_000, 15_000, 40_000, 90_000];
 /** Names asked at once. */
 const LOOKUPS = 10;
 
@@ -138,14 +140,19 @@ export function isRelayConfig(config: unknown): boolean {
  * through the panel.
  */
 export class SiteRelays {
-  /** All three are replaced in tests. */
+  /** All four are replaced in tests. */
   resolve: Resolve = resolveHost;
   atSource = (): Resolve => dnsAccountsOf(this.deps).atSource();
   ask = (node: RelayNode): Promise<RelayAnswer> => askRelay(this.deps, node);
+  againAtMs: readonly number[] = AGAIN_AT_MS;
   private readonly looking = new SharedRun(() => this.look());
   /** What the file of each relayed service last held. Null until the ones on disk were looked at. */
   private written: Map<string, string> | null = null;
   private timer: NodeJS.Timeout | undefined;
+  /** Names nothing is known of yet, and since when DNS has had no answer about them. */
+  private unanswered: ReadonlyMap<string, number> = new Map();
+  private again: NodeJS.Timeout | undefined;
+  private stopped = false;
   private unsubscribe = () => {};
 
   constructor(private readonly deps: AppDeps) {}
@@ -157,19 +164,22 @@ export class SiteRelays {
       this.atSource = () => async () => null;
       this.ask = async () => "ready";
     }
-    const look = () => {
-      this.refresh().catch((error: unknown) => {
-        this.deps.logger.warn({ err: error }, "Could not look at which sites of nodes lead here");
-      });
-    };
-    this.unsubscribe = nodesOf(this.deps).onRoutes(look);
-    this.timer = setInterval(look, LOOK_EVERY_MS);
+    this.unsubscribe = nodesOf(this.deps).onRoutes(this.lookNow);
+    this.timer = setInterval(this.lookNow, LOOK_EVERY_MS);
     this.timer.unref();
-    look();
+    this.lookNow();
   }
 
+  private readonly lookNow = (): void => {
+    this.refresh().catch((error: unknown) => {
+      this.deps.logger.warn({ err: error }, "Could not look at which sites of nodes lead here");
+    });
+  };
+
   async shutdown(): Promise<void> {
+    this.stopped = true;
     clearInterval(this.timer);
+    clearTimeout(this.again);
     this.unsubscribe();
   }
 
@@ -201,6 +211,31 @@ export class SiteRelays {
       );
     }
     await this.write();
+    this.lookAgainSoon(leads);
+  }
+
+  /**
+   * The first lookup of a new name can take longer than it is waited for. Until the name is known to lead
+   * here, its visitors find nothing, so it does not wait for the next round. One that has no answer for good
+   * is left to those rounds after a while.
+   */
+  private lookAgainSoon(leads: ReadonlyMap<string, Lead | null>): void {
+    const now = performance.now();
+    const known = new Set(listSiteRelays(this.deps.db).map(askedName));
+    this.unanswered = new Map(
+      [...leads]
+        .filter(([name, lead]) => lead === null && !known.has(name))
+        .map(([name]) => [name, this.unanswered.get(name) ?? now]),
+    );
+    const waits = [...this.unanswered.values()].flatMap((since) => {
+      const next = this.againAtMs.find((at) => at > now - since);
+      return next === undefined ? [] : [next - (now - since)];
+    });
+    clearTimeout(this.again);
+    if (waits.length > 0 && !this.stopped) {
+      this.again = setTimeout(this.lookNow, Math.min(...waits));
+      this.again.unref();
+    }
   }
 
   private async askDns(services: readonly RelayedService[]): Promise<Map<string, Lead | null>> {

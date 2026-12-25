@@ -454,6 +454,27 @@ describe.skipIf(!enabled)("routing on real Traefik", () => {
   );
 
   it(
+    "keeps taking changes when a text of its own configuration looks like a date",
+    async () => {
+      const { yaml: before } = await api<{ yaml: string }>("/server/proxy/custom-config");
+      const header = '{ headers: { customResponseHeaders: { X-Since: "2026-12-24" } } }';
+      await api("/server/proxy/custom-config", "PUT", {
+        yaml: `http:\n  middlewares:\n    since-${SUFFIX}: ${header}\n`,
+      });
+      try {
+        // Traefik refuses all its files over one it can't read, and a route added after it never loads.
+        const host = `dated.${DOMAIN}`;
+        const route = await addDomain(OWNER, "one", { host, port: 8001, middlewares: [`since-${SUFFIX}`] });
+        expect((await settles(host, "/", answeredBy("one"))).body).toContain("name=one ");
+        await removeDomain(OWNER, "one", route.id);
+      } finally {
+        await api("/server/proxy/custom-config", "PUT", { yaml: before });
+      }
+    },
+    SLOW,
+  );
+
+  it(
     "redirects HTTP to HTTPS once, tells the backend, and refuses rules that would go round",
     async () => {
       const host = `upgrade.${DOMAIN}`;

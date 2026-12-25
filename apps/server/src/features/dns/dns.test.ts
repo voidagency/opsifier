@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   type ActionDetail,
@@ -12,6 +12,7 @@ import {
   route53Policy,
 } from "@opsifier/contract";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { parse } from "yaml";
 import { apiErrorOf, call, setupAdmin, signInMember, type TestContext } from "../../testing/harness";
 import { as, joinNode, startPanel, type TestEngine, until } from "../../testing/nodes";
 import { Route53StandIn, STAND_IN_SERVERS, type StandInRecord } from "../../testing/route53";
@@ -661,8 +662,9 @@ describe("The certificate of a name that comes here", () => {
       JSON.stringify({ letsencrypt: { Certificates: [stored] } }),
     );
   };
+  const ASKED = "_ask-again.yaml";
   const askedIn = async ({ deps }: TestContext) =>
-    (await deps.proxy.readAll()).filter(({ file }) => file === "_ask-again.yaml").length;
+    (await deps.proxy.readAll()).filter(({ file }) => file === ASKED).length;
   /** Only a real proxy is waited for. */
   const real = ({ docker }: TestContext) => Object.defineProperty(docker, "kind", { value: "swarm" });
 
@@ -674,6 +676,13 @@ describe("The certificate of a name that comes here", () => {
       () => askedIn(context),
       (count) => count === 1,
     );
+    // Traefik reads YAML 1.1, and takes no change at all while one of its files has a date in place of a text.
+    // 0.42.0 takes the quotes away, on a server that goes back to it.
+    const written = readFileSync(join(context.dataDir, "traefik", "dynamic", ASKED), "utf8");
+    for (const text of [written, written.replaceAll('"', "")]) {
+      const { headers } = parse(text, { version: "1.1" }).http.middlewares["opsifier-asked-again"];
+      expect(headers.customResponseHeaders["X-Opsifier-Asked"]).toEqual(expect.any(String));
+    }
     giveCertificate(context, "web.example.com");
     const { status, log } = await ended(asked.body.id);
     expect(status, log).toBe("succeeded");

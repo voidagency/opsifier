@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { DomainsOverview } from "@opsifier/contract";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { RELAY_FILE } from "../../core/proxy";
@@ -184,6 +185,42 @@ describe("a site of a node whose name leads to the panel's server", () => {
     dns["shop.example.com"] = ["2001:db8::1"];
     await settled();
     expect(JSON.stringify(await here("shop__site.yaml"))).not.toContain("shop.example.com");
+  });
+
+  describe("with a DNS that had no answer the first time", () => {
+    beforeEach(async () => {
+      dns["shop.example.com"] = null;
+      await addDomain("site", "shop.example.com");
+    });
+
+    it("is looked up again soon, rather than at the next round", async () => {
+      siteRelaysOf(context.deps).againAtMs = [30, 60];
+      await settled();
+      expect(await here("shop__site.yaml")).toBeUndefined();
+
+      dns["shop.example.com"] = [HERE];
+      await until(
+        () => here("shop__site.yaml"),
+        (relay) => relay !== undefined,
+      );
+    });
+
+    it("is left to the rounds when it never answers", async () => {
+      const relays = siteRelaysOf(context.deps);
+      relays.againAtMs = [20, 40];
+      let asked = 0;
+      const { resolve } = relays;
+      relays.resolve = (host) => {
+        asked += host === "shop.example.com" ? 1 : 0;
+        return resolve(host);
+      };
+      await settled();
+      await sleep(200);
+      const once = asked;
+      expect(once).toBeGreaterThan(1);
+      await sleep(200);
+      expect(asked).toBe(once);
+    });
   });
 
   it("goes with its service", async () => {

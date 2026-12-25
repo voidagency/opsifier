@@ -1,4 +1,4 @@
-import { stringify } from "yaml";
+import { toYaml } from "../../core/yaml";
 import { DOCKERFILE_FRONTEND } from "../service-tabs/source/build/builders";
 import { composeChildAddress, projectNetworkName, projectProxyNetworkName } from "../services/compile";
 import { type CopiedFrom, idLabel } from "../services/compile/names";
@@ -88,7 +88,7 @@ export function renderComposeOverride(input: OverrideInput): string {
         : {}),
     };
   }
-  return stringify({
+  return toYaml({
     services,
     networks: {
       default: {},

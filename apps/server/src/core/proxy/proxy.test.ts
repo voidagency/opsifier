@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -30,6 +30,7 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
+const asJson = (value: unknown) => JSON.parse(JSON.stringify(value));
 const read = (name: string) => parse(readFileSync(join(dynamicDir, name), "utf8"));
 
 describe("the base configuration", () => {
@@ -246,6 +247,49 @@ describe("the atomic writer", () => {
       await files.writeOwnFile("_custom.yaml", "tls: {}\n");
 
       expect(inode("_custom.yaml")).not.toBe(before);
+    });
+  });
+
+  describe("a text that the proxy's own reader would take for something else", () => {
+    const text = [
+      "2026-12-24",
+      "2026-12-24T23:08:18.397Z",
+      "2026-1-2 3:04:05",
+      "0777",
+      "1_000",
+      "0b11",
+      "yes",
+      "off",
+    ];
+    const config = {
+      http: { middlewares: { m: { headers: { customResponseHeaders: { ...text } } } }, routers: { r: {} } },
+    };
+    /** Traefik reads YAML 1.1, where a bare date is a date, and refuses its whole directory over one. */
+    const asTraefikReads = (name: string) =>
+      parse(readFileSync(join(dynamicDir, name), "utf8"), { version: "1.1" });
+
+    it("stays a text, whether the panel or a person wrote it", async () => {
+      await files.writeService("shop", "web", config);
+      await files.writeOwnFile("_own.yaml", config);
+      await files.writeOwnFile(
+        "_custom.yaml",
+        'http:\n  middlewares:\n    m: { headers: { x: "2026-12-24" } }\n',
+      );
+
+      expect(asTraefikReads("shop__web.yaml")).toEqual(asJson(config));
+      expect(asTraefikReads("_own.yaml")).toEqual(asJson(config));
+      expect(asTraefikReads("_custom.yaml").http.middlewares.m.headers.x).toBe("2026-12-24");
+    });
+
+    it("is put right at start in a file from before", async () => {
+      mkdirSync(dynamicDir, { recursive: true });
+      const file = join(dynamicDir, "_ask-again.yaml");
+      writeFileSync(file, "http:\n  middlewares:\n    m:\n      x: 2026-12-24T23:08:18.397Z\n");
+      expect(asTraefikReads("_ask-again.yaml").http.middlewares.m.x).toBeInstanceOf(Date);
+
+      expect(await files.reconcile((_file, before) => before as object)).toEqual([]);
+
+      expect(asTraefikReads("_ask-again.yaml").http.middlewares.m.x).toBe("2026-12-24T23:08:18.397Z");
     });
   });
 
