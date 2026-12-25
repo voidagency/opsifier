@@ -11,6 +11,7 @@ import type { AppDeps } from "../../core/context";
 import type { DockerDriverError } from "../../core/docker";
 import { AppError, badRequest, conflict, notFound } from "../../core/errors";
 import { namesElsewhere, runsElsewhere } from "../nodes/directory";
+import { otherThan, processorName, processorOf } from "../processors/kinds";
 import { isClosed } from "../project-move/hold";
 import { movingOn } from "../project-move/repo";
 import { PROXY_SERVICE } from "../projects/network";
@@ -180,6 +181,7 @@ function toDetail(
 ): ServiceDetail {
   const { source, notes, notesHidden, stopped } = record.spec;
   const target = { projectName: record.projectName, serviceName: record.name };
+  const madeFor = processorOf(record.deployed?.madeFor);
   return {
     ...summarize(deps, record, live, indexActiveActions(deps)),
     source: source === null ? null : toPublicSource(source),
@@ -189,6 +191,10 @@ function toDetail(
     primaryUrl: primaryUrl(deps.db, target),
     pendingChanges: hasPendingChanges(deps, target, record),
     answering: record.answering,
+    emulated:
+      madeFor === null
+        ? null
+        : { madeFor: processorName(madeFor), server: processorName(otherThan(madeFor)) },
   };
 }
 

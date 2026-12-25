@@ -72,6 +72,8 @@ export interface DeploymentResult {
   effective: unknown;
   requestedRef: string | null;
   builtCommit: string | null;
+  /** See {@link DeployedImage.madeFor}. */
+  madeFor: string | null;
   rollbackOf: number | null;
   answering: boolean | null;
   desired: number;
@@ -132,6 +134,7 @@ export async function recordSuccess(
       digest: identity.digest,
       commit: result.builtCommit,
       release: number,
+      madeFor: result.madeFor,
     });
     if (serviceId !== null && number !== null) {
       insertReleaseRow(tx, {

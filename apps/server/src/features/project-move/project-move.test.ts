@@ -177,6 +177,38 @@ describe("moving a project to another server", () => {
     expect(there).not.toContain("certResolver");
   });
 
+  it("brings them through the panel's link when that server lets nobody in, and says so first", async () => {
+    await makeShop();
+    const relays = siteRelaysOf(servers.context.deps);
+    relays.ask = async (_, way) => (way === "link" ? "ready" : "closed");
+
+    const { blockers, warnings } = await plan("south");
+    expect(blockers).toEqual([]);
+    expect(warnings).toContainEqual({
+      code: "relay_link",
+      service: null,
+      message: expect.stringContaining("Port 443 of south does not answer this panel's server"),
+      params: { node: "south" },
+    });
+    expect((await servers.move("south")).error).toBeNull();
+
+    const passedOn = async () =>
+      JSON.stringify(
+        (await servers.context.deps.proxy.readAll()).find(({ file }) => file === "shop__web.yaml")?.config,
+      );
+    expect(await passedOn()).toContain("https://opsifier:3443");
+
+    relays.ask = async () => "ready";
+    await relays.tryWays();
+    await until(passedOn, (file) => file.includes("https://203.0.113.7:443"));
+  });
+
+  it("doesn't start when its visitors could not follow", async () => {
+    await makeShop();
+    siteRelaysOf(servers.context.deps).ask = async () => "other";
+    expect(codes(await plan("south"))).toEqual([["relay", null]]);
+  });
+
   it("comes back, and goes from one node to another", async () => {
     await makeShop();
     expect((await servers.move("south")).status).toBe("succeeded");

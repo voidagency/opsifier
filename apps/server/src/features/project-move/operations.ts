@@ -12,6 +12,7 @@ import { probeSites } from "./probe";
 import {
   assertQuiet,
   packProject,
+  readPlatforms,
   releaseServices,
   resumeServices,
   stopServices,
@@ -39,6 +40,7 @@ import {
   askedUses,
   packedProject,
   probed,
+  publishedImages,
   reception,
   startedAgain,
   survey,
@@ -72,6 +74,12 @@ export const operations = {
     output: survey,
     reads: true,
     run: surveyProject,
+  }),
+  published: operation({
+    input: ofProject.extend({ services: z.array(z.string()) }),
+    output: publishedImages,
+    reads: true,
+    run: readPlatforms,
   }),
   pack: operation({ input: aboutServices, output: packedProject, run: packProject }),
   stop: operation({ input: aboutServices, output: nothing, run: stopServices }),

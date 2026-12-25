@@ -85,6 +85,10 @@
     "commandUntil": "La commande fonctionne jusqu'à {{when}}.",
     "identity": "Son identité SSH",
     "site": "Ses sites répondent sur {{ip}}",
+    "visitors": {
+      "link": "Son port 443 ne répond pas au serveur du panneau : les visiteurs qui arrivent ici atteignent ses sites par la liaison du panneau. Quand le panneau redémarre, ils patientent quelques secondes.",
+      "none": "Les visiteurs qui arrivent sur le serveur du panneau ne peuvent pas atteindre ses sites : son proxy ne répond pas."
+    },
     "menu": "Que faire de {{node}}",
     "edit": "Modifier",
     "newCommand": "Nouvelle commande",

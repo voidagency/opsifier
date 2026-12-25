@@ -50,6 +50,9 @@ export function ServiceFlags({ detail }: { detail: ServiceDetail }) {
       {detail.answering === false && detail.status === "running" && (
         <Flag label={t("flags.silent")} hint={t("flags.silentHint")} />
       )}
+      {detail.emulated != null && (
+        <Flag label={t("flags.emulated")} hint={t("flags.emulatedHint", detail.emulated)} />
+      )}
     </>
   );
 }

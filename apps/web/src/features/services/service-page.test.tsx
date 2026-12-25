@@ -141,6 +141,13 @@ describe("what the header says about what is running", () => {
     expect(await screen.findByText("Not answering")).toBeTruthy();
   });
 
+  it("says when what runs was made for another processor", async () => {
+    installFakeServer(base(detail({ emulated: { madeFor: "arm64", server: "x86_64" } })));
+    renderApp("/projects/shop/app/web");
+
+    expect(await screen.findByText("Emulated")).toBeTruthy();
+  });
+
   it("does not hold a silent port against a service that is not running", async () => {
     installFakeServer(base(detail({ answering: false, status: "stopped", stopped: true })));
     renderApp("/projects/shop/app/web");

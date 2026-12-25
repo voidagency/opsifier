@@ -7,6 +7,7 @@ import { requireHostAccess, requireHostAccessFor, requireHostAccessForTask } fro
 import type { Access } from "../access/rules";
 import { noteDeployment } from "../actions/repo";
 import type { Mention } from "../compose/inspect";
+import { fitImage } from "../processors/fit";
 import { assertStaysInProject } from "../projects/isolation";
 import { releaseProxyFromProjectNetwork } from "../projects/network";
 import { appNetworks } from "../services/compile/names";
@@ -67,6 +68,7 @@ async function runRollback(
     digest: row.digest,
   });
 
+  const madeFor = await fitImage(deps, row.imageId, ctx);
   await prepareNetwork(deps, target, ctx);
   const outgoing = await setOutgoingImageAside(deps, target, existing.spec, ctx);
   const { nodeId } = await deps.docker.swarmInfo();
@@ -91,6 +93,7 @@ async function runRollback(
     existing,
     outgoing,
     registryAuth: undefined,
+    madeFor,
   });
 
   ctx.log("Volumes were left as they were: their data has not gone back to that time.");
@@ -107,6 +110,7 @@ async function runRollback(
     effective: onNetworks(snapshot.effective, networks),
     requestedRef: row.requestedRef,
     builtCommit: row.builtCommit,
+    madeFor,
     rollbackOf: number,
     answering,
     desired: swarmSpec.Mode?.Replicated?.Replicas ?? 0,

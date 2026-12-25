@@ -65,6 +65,13 @@ Run by `pack` 0.40.0, with a builder image pinned to a digest or to a release th
 
 Any other builder image can be saved as long as it is pinned, to a digest or to a full release such as `0.4.681`, and it is then up to you what it supports.
 
+## The server's processor
+
+A build makes an image for the processor of the server it runs on, whichever machine the code was written on, and a service that moves to a server with another one is built again there. Two Dockerfiles need more than that, and the deployment's log says so when it happens:
+
+- one that starts from an image that only exists for the other processor is built for that one (`--platform`), and runs through an [emulator](NODES.md#servers-with-different-processors), more slowly;
+- one that asks for a stage of the other processor itself (`FROM --platform=…`), or runs a program made for it, is built with that emulator.
+
 ## Overrides
 
 | Builder    | What can be changed                                                                                              |
@@ -90,6 +97,7 @@ The deployment fails, says why, and leaves what is running alone. These are the 
 | A server can't be reached                            | All                            | To check the server's network                                              |
 | Docker's disk is full                                | All                            | To free some space                                                         |
 | A registry refuses, or an image doesn't exist        | All                            | To check the image's name or the access it needs                           |
+| An image or a program is made for another processor  | All                            | That it is, once an emulator didn't help or couldn't be installed          |
 | An image belongs to another project or to the server | All                            | `image_not_allowed`: which image, and that it isn't this project's to use  |
 | The project isn't one it can build                   | Nixpacks, Railpack, Buildpacks | To check the languages above, or set the commands                          |
 

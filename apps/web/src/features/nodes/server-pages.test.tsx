@@ -108,13 +108,13 @@ describe("the domains of several servers", () => {
     tls: "issued",
     node,
   });
-  const overview = (available = true) => ({
+  const overview = (available = true, visitors: string | null = "direct") => ({
     ...NODES,
     ...splitProject(),
     "GET /domains": {
       domains: [domain("shop", null), ...(available ? [domain("blog", "edge")] : [])],
       serverIp: "203.0.113.10",
-      nodes: [{ name: "edge", serverIp: "203.0.113.7", available }],
+      nodes: [{ name: "edge", serverIp: "203.0.113.7", available, visitors }],
       managedProjects: null,
     },
   });
@@ -162,5 +162,18 @@ describe("the domains of several servers", () => {
     expect(screen.queryByText("https://shop.example.com/")).toBeNull();
     const advice = screen.getByText(/203\.0\.113\.7/).textContent;
     expect(advice).toContain("203.0.113.10 works as well: the panel's server passes visitors on.");
+  });
+
+  it("sends names to the panel's server for a node that lets no visitors in", async () => {
+    chooseNode("edge");
+    installFakeServer(overview(true, "link"));
+    renderApp("/domains");
+
+    const advice = (await screen.findByText(/^DNS records must point at/)).textContent;
+    expect(advice).toContain("point at 203.0.113.10,");
+    expect(advice).toContain(
+      "edge doesn't answer on port 443, so the panel's server passes its visitors on.",
+    );
+    expect(screen.queryByText(/203\.0\.113\.7/)).toBeNull();
   });
 });

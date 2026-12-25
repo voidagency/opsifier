@@ -70,6 +70,8 @@ export interface DeployedImage {
   commit: string | null;
   /** The version kept of it. Null for what has no versions, such as a database. */
   release: number | null;
+  /** The processor it is made for when that isn't the server's own, so that it runs through an emulator. */
+  madeFor?: string | null;
 }
 
 export const users = sqliteTable(
@@ -1644,6 +1646,11 @@ export const nodes = sqliteTable(
     system: text("system", { mode: "json" }).$type<NodeSystem | null>(),
     /** What its proxy shows this panel's own, which passes on the visitors of sites whose names lead here. */
     relayCertificate: text("relay_certificate"),
+    /**
+     * How this panel's proxy gets to it: straight to its port 443, or through the panel's own link to it.
+     * Null until one of them was seen to work.
+     */
+    relayWay: text("relay_way").$type<"direct" | "link" | null>(),
     /** What the other servers know it by on the private network. Null for one that has no such network yet. */
     networkKey: text("network_key"),
     /** The UDP port they look for it on. Null for the usual one. */

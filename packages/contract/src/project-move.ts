@@ -42,7 +42,7 @@ export const moveBlockerCode = z.enum([
   "disk_here",
   /** The other server has no access to the repository's host. */
   "github",
-  /** The panel's server can't pass visitors on to the other one. */
+  /** The panel's server can't pass visitors on to the other one, not even through its own link. */
   "relay",
   /** What moves and what stays call each other, and the private network was asked to stay off. */
   "private_network",
@@ -55,8 +55,12 @@ export const moveWarningCode = z.enum([
   "starts_empty",
   /** Built again there, from the commit that runs. */
   "rebuilt",
-  /** The two servers have different processors. */
+  /** The two servers have different processors. What is built from code is built for the new one. */
   "processor",
+  /** Its image is only made for the processor of the server it leaves, so it runs through an emulator there. */
+  "emulated",
+  /** Nobody could say which processors its image is made for. */
+  "processor_unknown",
   /** A port open on one server is open on the other from then on. */
   "port",
   /** Saved changes that were never deployed are in force once it runs there. */
@@ -69,6 +73,8 @@ export const moveWarningCode = z.enum([
   "imported_certificate",
   /** A name that leads straight to the server the project leaves. */
   "name_leads_away",
+  /** Port 443 of the other server doesn't answer the panel's: visitors go through the panel's own link. */
+  "relay_link",
   /** The two servers were given different purposes, so different people get in. */
   "purpose",
   /** The move turns the private network of the project on. */

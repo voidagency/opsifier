@@ -23,6 +23,7 @@ import { nextRunFrom } from "../backups/service";
 import { isDatabaseRecord, pickVolumeName } from "../databases/service";
 import { type FileSourceRow, insertFileSource } from "../file-sources/repo";
 import { isGithubConfigured } from "../github/service";
+import { emulatorsOf } from "../processors/emulators";
 import { deleteRetainedVolume, saveRetainedVolume } from "../retained-volumes/repo";
 import { removeDockerVolume, removeEmptyParents } from "../retained-volumes/service";
 import { insertException } from "../security-watch/repo";
@@ -176,7 +177,7 @@ export async function inspectArrivals(
     });
   }
   return {
-    architecture: process.arch,
+    architecture: await emulatorsOf(deps).own(),
     purpose: readProtection(db).purpose,
     blockers,
     warnings,

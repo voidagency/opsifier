@@ -40,6 +40,11 @@ export interface BuildInput {
   runImage?: string;
   /** The project the build is for: its `RUN --mount=type=cache` caches are kept apart from others'. */
   project: string;
+  /**
+   * For a Dockerfile whose images only exist for another processor than the server's: what to build it for,
+   * such as `linux/arm64`.
+   */
+  platform?: string;
 }
 
 export interface BuildCommand {
@@ -129,7 +134,7 @@ export const REVISION_DOCKERFILE = "revision.Dockerfile";
  * asks a registry for its base.
  */
 export function revisionCommand(
-  input: Pick<BuildInput, "image" | "workDir">,
+  input: Pick<BuildInput, "image" | "workDir" | "platform">,
   revision: string,
 ): BuildCommand {
   return {
@@ -141,6 +146,7 @@ export function revisionCommand(
       "--load",
       `--tag=${input.image}`,
       `--label=${OCI_REVISION_LABEL}=${revision}`,
+      ...platformFlag(input),
       `--file=${input.workDir}/${REVISION_DOCKERFILE}`,
       "--",
       input.workDir,
@@ -179,6 +185,9 @@ export const pinnedFrontend = (project: string): string[] => [
   `BUILDKIT_CACHE_MOUNT_NS=${project}`,
 ];
 
+const platformFlag = ({ platform }: Pick<BuildInput, "platform">): string[] =>
+  platform === undefined ? [] : [`--platform=${platform}`];
+
 /** Nothing here has a value in it: each tool reads the values from the environment of the process. */
 function dockerfileCommand(
   config: Extract<BuildConfig, { type: "dockerfile" }>,
@@ -196,6 +205,7 @@ function dockerfileCommand(
       "--load",
       `--tag=${input.image}`,
       `--file=${input.dockerfile}`,
+      ...platformFlag(input),
       PULL,
       ...(input.force ? ["--no-cache"] : []),
       ...pinnedFrontend(input.project),
@@ -205,7 +215,7 @@ function dockerfileCommand(
       "--",
       input.context,
     ],
-    label: `docker buildx build ${config.file || "Dockerfile"} ${PULL}${input.force ? " --no-cache" : ""}`,
+    label: `docker buildx build ${[config.file || "Dockerfile", ...platformFlag(input), PULL].join(" ")}${input.force ? " --no-cache" : ""}`,
   };
 }
 
@@ -417,6 +427,14 @@ const KNOWN_FAILURES: ReadonlyArray<readonly [RegExp, string]> = [
     "A registry refused the build. Check the access an image in it needs.",
   ],
   [
+    /no match for platform in manifest|no matching manifest for/i,
+    "An image the build starts from is not made for this server's processor, nor for one it can stand in for.",
+  ],
+  [
+    /exec format error/i,
+    "The build ran a program that can't run on this server: it is made for another processor, or it is a script whose first line does not say what reads it.",
+  ],
+  [
     /manifest unknown|manifest for .* not found|not found: manifest/i,
     "An image the build asks for does not exist. Check its name and tag.",
   ],
@@ -429,6 +447,18 @@ const KNOWN_FAILURES: ReadonlyArray<readonly [RegExp, string]> = [
     "Nixpacks could not work out how to build or start this project. Check the languages it supports, or set the commands on the Source tab.",
   ],
 ];
+
+/**
+ * What of a failed build was made for another processor, from its last lines: an image it starts from, which
+ * exists for the other one only, or a program it ran.
+ */
+export function madeForAnother(tail: readonly string[]): "image" | "program" | null {
+  const text = tail.join("\n");
+  if (/no match for platform in manifest|no matching manifest for/i.test(text)) {
+    return "image";
+  }
+  return /exec format error/i.test(text) ? "program" : null;
+}
 
 /**
  * Turns a failed build's output into the next step. The first match wins, so the causes are in the

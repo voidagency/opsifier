@@ -6,10 +6,11 @@ import {
   type OutgoingHttpHeaders,
 } from "node:http";
 import { connect } from "node:net";
-import { Readable } from "node:stream";
+import { type Duplex, Readable } from "node:stream";
 import { WebSocket } from "ws";
 import type { z } from "zod";
 import { ACTOR_HEADER, type LinkActor, writeActor } from "../../core/link";
+import { PROXY_DOOR } from "../../core/link/passage";
 
 /** The engine at the other end could not be asked, or hung up before it answered. */
 export class LinkError extends Error {
@@ -67,6 +68,7 @@ export class LinkClient {
   /** Reading again costs nothing, so reads share connections. A change always gets one of its own. */
   private readonly agent = new Agent({ keepAlive: true, maxFreeSockets: 8 });
   private readonly underWay = new Set<ClientRequest>();
+  private readonly passages = new Set<Duplex>();
   private closed = false;
 
   constructor(readonly socket: string) {}
@@ -76,6 +78,9 @@ export class LinkClient {
     this.closed = true;
     for (const request of this.underWay) {
       request.destroy(new Error(CLOSED));
+    }
+    for (const passage of this.passages) {
+      passage.destroy();
     }
     this.agent.destroy();
   }
@@ -146,6 +151,46 @@ export class LinkClient {
       handshakeTimeout: HANDSHAKE_TIMEOUT_MS,
       maxPayload: MAX_FRAME_BYTES,
       perMessageDeflate: false,
+    });
+  }
+
+  /** Opens a connection to the proxy of that server, through its engine. */
+  passage(): Promise<Duplex> {
+    if (this.closed) {
+      return Promise.reject(new LinkError(CLOSED));
+    }
+    return new Promise((resolve, reject) => {
+      const asking = httpRequest({
+        socketPath: this.socket,
+        method: "CONNECT",
+        path: PROXY_DOOR,
+        headers: { host: PROXY_DOOR },
+        agent: false,
+      });
+      this.underWay.add(asking);
+      const timer = setTimeout(() => asking.destroy(new Error(TOO_SLOW)), HANDSHAKE_TIMEOUT_MS);
+      asking.once("close", () => {
+        clearTimeout(timer);
+        this.underWay.delete(asking);
+      });
+      asking.once("error", (error) => reject(new LinkError(error.message, { cause: error })));
+      asking.once("connect", (response, passage: Duplex, head: Buffer) => {
+        clearTimeout(timer);
+        this.underWay.delete(asking);
+        if (response.statusCode !== 200) {
+          passage.destroy();
+          reject(new LinkRefusal(response.statusCode ?? 0, "Its proxy does not answer."));
+          return;
+        }
+        this.passages.add(passage);
+        passage.once("close", () => this.passages.delete(passage));
+        passage.on("error", () => {});
+        if (head.length > 0) {
+          passage.unshift(head);
+        }
+        resolve(passage);
+      });
+      asking.end();
     });
   }
 

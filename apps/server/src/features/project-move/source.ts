@@ -22,12 +22,13 @@ import { listCertificates } from "../certificates/service";
 import { isDatabaseRecord } from "../databases/service";
 import { certificateCovers } from "../domains/service";
 import { listFileSources } from "../file-sources/repo";
+import { emulatorsOf } from "../processors/emulators";
 import { listExceptions } from "../security-watch/repo";
 import { readProtection } from "../server-purpose/repo";
 import { listDomainRows } from "../service-tabs/domains/service";
 import { uploadedArchive } from "../service-tabs/source/build/pipeline";
 import { hasPendingChanges } from "../services/applied";
-import { removeServiceEverywhere, runStart, runStop } from "../services/lifecycle";
+import { registryAuthFor, removeServiceEverywhere, runStart, runStop } from "../services/lifecycle";
 import { inspectOwnedService } from "../services/ownership";
 import { anyTaskReachesServer, reachesServer } from "../services/reach";
 import { findService, listServiceRecords, type ServiceRecord, saveServiceSpec } from "../services/repo";
@@ -41,7 +42,15 @@ import { allTogether, asAction, type MoveContext } from "./context";
 import { clearWorkFolder, exists, targetOf } from "./files";
 import { isShutOff, letBackIn } from "./seclude";
 import { openSecrets } from "./secrets";
-import type { About, AboutServices, PackedProject, StartedAgain, Survey, SurveyedService } from "./wire";
+import type {
+  About,
+  AboutServices,
+  PackedProject,
+  PublishedImages,
+  StartedAgain,
+  Survey,
+  SurveyedService,
+} from "./wire";
 
 /** Databases first: whatever starts after them may need them. */
 export const byDependency = (a: ServiceRecord, b: ServiceRecord): number =>
@@ -247,12 +256,42 @@ export async function surveyProject(
     });
   }
   return {
-    architecture: process.arch,
+    architecture: await emulatorsOf(deps).own(),
     purpose: readProtection(db).purpose,
     blockers,
     warnings,
     services,
   };
+}
+
+/** How long a registry is waited for. A plan is read by somebody, and says what it could not find out. */
+const REGISTRY_TIMEOUT_MS = 10_000;
+
+/** Which processors the images of some services are published for. Those built from code are left out. */
+export async function readPlatforms(
+  deps: AppDeps,
+  { project, services }: { project: string; services: string[] },
+  { signal }: MoveContext,
+): Promise<PublishedImages> {
+  const limit = AbortSignal.any([signal, AbortSignal.timeout(REGISTRY_TIMEOUT_MS)]);
+  const found = await Promise.all(
+    services.map(async (service) => {
+      const record = findService(deps.db, project, service);
+      const source = record?.spec.source ?? null;
+      if (source?.type !== "image") {
+        return [];
+      }
+      const platforms = await deps.docker
+        .publishedPlatforms(record?.deployed?.digest ?? source.image, {
+          registryAuth: registryAuthFor(deps, source),
+          signal: limit,
+        })
+        .catch(() => null);
+      signal.throwIfAborted();
+      return [{ service, platforms }];
+    }),
+  );
+  return { images: found.flat() };
 }
 
 /** Refuses while anything of the project is under way here. Nothing new starts by then: it is held. */

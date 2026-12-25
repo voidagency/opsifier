@@ -57,11 +57,15 @@ export async function readDockerfileText(path: string, shown: string): Promise<s
   return readFile(path, "utf8");
 }
 
-/** Pulls each image once, and stops the build at the first a registry won't give. */
+/**
+ * Pulls each image once, and stops the build at the first a registry won't give. As they are made for this
+ * server, or for the platform the build is for.
+ */
 export async function pullBaseImages(
   deps: Pick<AppDeps, "docker">,
   images: readonly string[],
   ctx: Pick<ActionContext, "log" | "signal">,
+  platform?: string,
 ): Promise<void> {
   for (const image of new Set(images)) {
     if (!imageReference.safeParse(image).success) {
@@ -69,7 +73,11 @@ export async function pullBaseImages(
     }
     ctx.log(`Pulling base image ${image}`);
     try {
-      await deps.docker.pullImage(image, { signal: ctx.signal, onProgress: logPullProgress(ctx) });
+      await deps.docker.pullImage(image, {
+        signal: ctx.signal,
+        platform,
+        onProgress: logPullProgress(ctx),
+      });
     } catch (error) {
       ctx.signal.throwIfAborted();
       throw new Error(`Could not pull ${image} from its registry, so nothing was built: ${describe(error)}`, {

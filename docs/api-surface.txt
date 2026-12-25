@@ -1,6 +1,6 @@
 # The public API, one fact per line. Generated: see apps/server/src/api-surface.test.ts.
 # Operation, then its inputs and each field of its answers (`!` means required).
-# documented-changes: 121
+# documented-changes: 123
 GET /api/v1/actions
   200 items![].actorEmail!: null|string
   200 items![].createdAt!: string
@@ -718,6 +718,7 @@ GET /api/v1/domains
   200 nodes[].available!: boolean
   200 nodes[].name!: string
   200 nodes[].serverIp!: null|string
+  200 nodes[].visitors: enum(direct|link|none|null)
   200 serverIp!: null|string
   401
 POST /api/v1/domains/custom
@@ -1255,6 +1256,7 @@ GET /api/v1/nodes
   200 nodes![].details!.update!.error!: null|string
   200 nodes![].details!.update!.state!: enum(ahead|failed|pending|running)
   200 nodes![].details!.update!.version!: string
+  200 nodes![].details!.visitors: enum(direct|link|none|null)
   200 nodes![].id!: string
   200 nodes![].lastSeenAt!: null|string
   200 nodes![].name!: string
@@ -1296,6 +1298,7 @@ POST /api/v1/nodes
   201 node!.details!.update!.error!: null|string
   201 node!.details!.update!.state!: enum(ahead|failed|pending|running)
   201 node!.details!.update!.version!: string
+  201 node!.details!.visitors: enum(direct|link|none|null)
   201 node!.id!: string
   201 node!.lastSeenAt!: null|string
   201 node!.name!: string
@@ -1363,6 +1366,7 @@ GET /api/v1/nodes/{node}
   200 details!.update!.error!: null|string
   200 details!.update!.state!: enum(ahead|failed|pending|running)
   200 details!.update!.version!: string
+  200 details!.visitors: enum(direct|link|none|null)
   200 id!: string
   200 lastSeenAt!: null|string
   200 name!: string
@@ -1404,6 +1408,7 @@ PATCH /api/v1/nodes/{node}
   200 details!.update!.error!: null|string
   200 details!.update!.state!: enum(ahead|failed|pending|running)
   200 details!.update!.version!: string
+  200 details!.visitors: enum(direct|link|none|null)
   200 id!: string
   200 lastSeenAt!: null|string
   200 name!: string
@@ -1453,6 +1458,7 @@ PUT /api/v1/nodes/{node}/credentials
   200 details!.update!.error!: null|string
   200 details!.update!.state!: enum(ahead|failed|pending|running)
   200 details!.update!.version!: string
+  200 details!.visitors: enum(direct|link|none|null)
   200 id!: string
   200 lastSeenAt!: null|string
   200 name!: string
@@ -1501,6 +1507,7 @@ POST /api/v1/nodes/{node}/join
   200 node!.details!.update!.error!: null|string
   200 node!.details!.update!.state!: enum(ahead|failed|pending|running)
   200 node!.details!.update!.version!: string
+  200 node!.details!.visitors: enum(direct|link|none|null)
   200 node!.id!: string
   200 node!.lastSeenAt!: null|string
   200 node!.name!: string
@@ -1544,6 +1551,7 @@ POST /api/v1/nodes/{node}/projects
   200 details!.update!.error!: null|string
   200 details!.update!.state!: enum(ahead|failed|pending|running)
   200 details!.update!.version!: string
+  200 details!.visitors: enum(direct|link|none|null)
   200 id!: string
   200 lastSeenAt!: null|string
   200 name!: string
@@ -1590,6 +1598,7 @@ POST /api/v1/nodes/{node}/reconnect
   200 details!.update!.error!: null|string
   200 details!.update!.state!: enum(ahead|failed|pending|running)
   200 details!.update!.version!: string
+  200 details!.visitors: enum(direct|link|none|null)
   200 id!: string
   200 lastSeenAt!: null|string
   200 name!: string
@@ -1986,6 +1995,8 @@ POST /api/v1/projects/{project}/box
   201 activeAction!.type!: string
   201 answering!: boolean|null
   201 createdAt!: string
+  201 emulated.madeFor!: string
+  201 emulated.server!: string
   201 lastDeployedAt!: null|string
   201 name!: string
   201 node: null|string
@@ -2098,6 +2109,8 @@ POST /api/v1/projects/{project}/compose
   201 activeAction!.type!: string
   201 answering!: boolean|null
   201 createdAt!: string
+  201 emulated.madeFor!: string
+  201 emulated.server!: string
   201 lastDeployedAt!: null|string
   201 name!: string
   201 node: null|string
@@ -2144,6 +2157,8 @@ POST /api/v1/projects/{project}/databases
   201 activeAction!.type!: string
   201 answering!: boolean|null
   201 createdAt!: string
+  201 emulated.madeFor!: string
+  201 emulated.server!: string
   201 lastDeployedAt!: null|string
   201 name!: string
   201 node: null|string
@@ -2929,7 +2944,7 @@ GET /api/v1/projects/{project}/move
   200 services![].volumeBytes!: integer
   200 to!: string
   200 volumeBytes!: integer
-  200 warnings![].code!: enum(apart|backup_destination|imported_certificate|name_leads_away|not_asked|not_restarted|pending_changes|port|private_network|processor|proxy_settings|purpose|rebuilt|reference|starts_empty|web_tools)
+  200 warnings![].code!: enum(apart|backup_destination|emulated|imported_certificate|name_leads_away|not_asked|not_restarted|pending_changes|port|private_network|processor|processor_unknown|proxy_settings|purpose|rebuilt|reference|relay_link|starts_empty|web_tools)
   200 warnings![].message!: string
   200 warnings![].params: object
   200 warnings![].service!: null|string
@@ -3486,6 +3501,8 @@ POST /api/v1/projects/{project}/services
   201 activeAction!.type!: string
   201 answering!: boolean|null
   201 createdAt!: string
+  201 emulated.madeFor!: string
+  201 emulated.server!: string
   201 lastDeployedAt!: null|string
   201 name!: string
   201 node: null|string
@@ -3533,6 +3550,8 @@ POST /api/v1/projects/{project}/services/definition
   201 activeAction!.type!: string
   201 answering!: boolean|null
   201 createdAt!: string
+  201 emulated.madeFor!: string
+  201 emulated.server!: string
   201 lastDeployedAt!: null|string
   201 name!: string
   201 node: null|string
@@ -3661,6 +3680,8 @@ GET /api/v1/projects/{project}/services/{service}
   200 activeAction!.type!: string
   200 answering!: boolean|null
   200 createdAt!: string
+  200 emulated.madeFor!: string
+  200 emulated.server!: string
   200 lastDeployedAt!: null|string
   200 name!: string
   200 node: null|string
@@ -6377,6 +6398,8 @@ POST /api/v1/projects/{project}/services/{service}/rename
   200 activeAction!.type!: string
   200 answering!: boolean|null
   200 createdAt!: string
+  200 emulated.madeFor!: string
+  200 emulated.server!: string
   200 lastDeployedAt!: null|string
   200 name!: string
   200 node: null|string

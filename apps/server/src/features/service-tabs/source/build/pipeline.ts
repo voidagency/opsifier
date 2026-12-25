@@ -3,10 +3,13 @@ import { basename, dirname, join, relative } from "node:path";
 import { type BuildConfig, buildConfig, isPinnedBuilder, isSshRemote } from "@opsifier/contract";
 import type { ActionContext } from "../../../../core/actions";
 import type { AppDeps } from "../../../../core/context";
-import { assertCliFeature, assertEngineSupported } from "../../../../core/docker";
+import { assertCliFeature, assertEngineSupported, OtherProcessorError } from "../../../../core/docker";
 import { ToolNotFoundError, ToolTimeoutError } from "../../../../core/tools";
 import { getGithubToken, isGithubConfigured } from "../../../github/service";
 import { knownHostLines } from "../../../known-hosts/service";
+import { emulatorsOf } from "../../../processors/emulators";
+import { fitImage } from "../../../processors/fit";
+import { otherThan, type Processor, platformOf, processorName } from "../../../processors/kinds";
 import { rememberBuildCache, snapshotBuildCache } from "../../../server/build-cache";
 import { helperImage } from "../../../server/disk";
 import { resolveEnvPairs } from "../../../services/compile/env";
@@ -42,6 +45,7 @@ import {
   declaredBuildArgs,
   explainBuildFailure,
   forcedRebuildNote,
+  madeForAnother,
   NIXPACKS_FOLDER,
   needsBuildx,
   nixpacksImageCommand,
@@ -67,6 +71,18 @@ export interface BuiltImage {
   image: string;
   /** The commit that was built, for sources that have one. */
   gitSha: string | null;
+  /** The processor its program is made for, when that isn't the server's own. */
+  madeFor: Processor | null;
+}
+
+/** A build that ran and failed, with its last lines. */
+class BuildFailure extends Error {
+  constructor(
+    message: string,
+    readonly tail: readonly string[],
+  ) {
+    super(message);
+  }
 }
 
 export const codeDir = (deps: Pick<AppDeps, "config">, target: ServiceTarget): string =>
@@ -504,7 +520,7 @@ async function chooseBuild(
 /** Records in the image itself which commit it came from, and lets go of the copy without it. */
 async function stampRevision(
   deps: Pick<AppDeps, "docker">,
-  build: { image: string; workDir: string },
+  build: Pick<BuildInput, "image" | "workDir" | "platform">,
   revision: string,
   run: (command: BuildCommand) => Promise<void>,
 ): Promise<void> {
@@ -514,6 +530,48 @@ async function stampRevision(
   if (unstamped !== null && (await deps.docker.inspectImage(build.image))?.id !== unstamped.id) {
     await deps.docker.removeImage(unstamped.id).catch(() => undefined);
   }
+}
+
+/**
+ * What a build that failed over another processor needs to be tried once more: an emulator, which this gets
+ * ready, and for a Dockerfile whose images only exist for that processor, to be built for it. Null when the
+ * failure has nothing to do with that.
+ */
+async function forAnotherProcessor(
+  deps: AppDeps,
+  config: BuildConfig,
+  failure: unknown,
+  ctx: ActionContext,
+): Promise<{ built: string | undefined } | null> {
+  ctx.signal.throwIfAborted();
+  const lacks =
+    failure instanceof BuildFailure
+      ? madeForAnother(failure.tail)
+      : failure instanceof Error && failure.cause instanceof OtherProcessorError
+        ? "image"
+        : null;
+  // The other builders choose their own images, which are made for both.
+  if (lacks === null || (lacks === "image" && config.type !== "dockerfile")) {
+    return null;
+  }
+  const emulators = emulatorsOf(deps);
+  const own = await emulators.own();
+  const other = otherThan(own);
+  if (lacks === "program" && (await emulators.runs(other)) !== false) {
+    // It would have run: the program has something else.
+    return null;
+  }
+  ctx.log(
+    `This build needs what is made for ${processorName(other)} processors, and this server has an ${processorName(own)} one. Trying again with an emulator`,
+  );
+  try {
+    await emulators.prepare(other, ctx);
+  } catch (error) {
+    ctx.signal.throwIfAborted();
+    ctx.log(error instanceof Error ? error.message : String(error));
+    return null;
+  }
+  return { built: lacks === "image" ? platformOf(other) : undefined };
 }
 
 function relativePath(path: string): string {
@@ -633,7 +691,8 @@ export async function buildServiceImage(
         "build-values",
       ),
     };
-    const commands = planBuild(config, input);
+    /** Where the commands of a plan end, for what explains the failure of one that comes after them. */
+    const afterPlan = planBuild(config, input).length;
     if (config.type === "nixpacks") {
       // Nixpacks writes here, and the panel only reads a folder it wrote: not a link the code holds.
       await rm(join(context, NIXPACKS_FOLDER), { recursive: true, force: true });
@@ -644,7 +703,7 @@ export async function buildServiceImage(
     };
 
     const redact = serviceRedactor(deps, target);
-    const run = async (command: BuildCommand, step = commands.length) => {
+    const run = async (command: BuildCommand, step = afterPlan) => {
       ctx.log(`$ ${command.label}`);
       let result: Awaited<ReturnType<AppDeps["tools"]["run"]>>;
       try {
@@ -684,28 +743,41 @@ export async function buildServiceImage(
         throw error;
       }
       if (result.exitCode !== 0) {
-        throw new Error(
+        throw new BuildFailure(
           `The build failed with exit code ${result.exitCode}, and what is running was left alone. ${explainBuildFailure(config, step, result.tail)}`,
+          result.tail,
         );
       }
     };
-    await pullBaseImages(deps, pinnedBases, ctx);
-    for (const [step, command] of commands.entries()) {
-      if (config.type === "railpack" && step > 0) {
-        // What it builds from is only known once its plan is written: see base-images.ts.
-        await pullBaseImages(
-          deps,
-          await railpackBaseImages(railpackPlanFile(workDir), target.projectName),
-          ctx,
-        );
+    const buildAll = async (): Promise<void> => {
+      await pullBaseImages(deps, pinnedBases, ctx, input.platform);
+      for (const [step, command] of planBuild(config, input).entries()) {
+        if (config.type === "railpack" && step > 0) {
+          // What it builds from is only known once its plan is written: see base-images.ts.
+          await pullBaseImages(
+            deps,
+            await railpackBaseImages(railpackPlanFile(workDir), target.projectName),
+            ctx,
+          );
+        }
+        await run(command, step);
       }
-      await run(command, step);
-    }
-    if (config.type === "nixpacks") {
-      await run(await nixpacksImage(deps, target, input, ctx), commands.length);
+      if (config.type === "nixpacks") {
+        await run(await nixpacksImage(deps, target, input, ctx));
+      }
+    };
+    try {
+      await buildAll();
+    } catch (error) {
+      const platform = await forAnotherProcessor(deps, config, error, ctx);
+      if (platform === null) {
+        throw error;
+      }
+      input.platform = platform.built;
+      await buildAll();
     }
     if (gitSha !== null) {
-      await stampRevision(deps, { image, workDir }, gitSha, run);
+      await stampRevision(deps, input, gitSha, run);
     }
   } finally {
     await rememberBuildCache(deps, cacheBefore);
@@ -715,7 +787,7 @@ export async function buildServiceImage(
   ctx.log(
     `Built ${image}${gitSha === null ? "" : ` from ${gitSha.slice(0, 12)}`} (${relative(code, context) || "."})`,
   );
-  return { image, gitSha };
+  return { image, gitSha, madeFor: await fitImage(deps, image, ctx) };
 }
 
 function formatDuration(ms: number): string {

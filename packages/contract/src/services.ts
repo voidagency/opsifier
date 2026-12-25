@@ -72,6 +72,11 @@ export const serviceDetail = serviceSummary.extend({
   pendingChanges: z.boolean(),
   /** Whether the service answered on its port at the last deployment. Null when that could not be told. */
   answering: z.boolean().nullable(),
+  /**
+   * Set when what runs is made for another processor than its server's, so that it runs through an emulator,
+   * more slowly. Left out by a panel older than this.
+   */
+  emulated: z.object({ madeFor: z.string(), server: z.string() }).nullable().optional(),
 });
 export type ServiceDetail = z.infer<typeof serviceDetail>;
 

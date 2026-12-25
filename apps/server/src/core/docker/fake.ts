@@ -24,6 +24,7 @@ import {
   type ExecTarget,
   type HelperOptions,
   type HelperResult,
+  type ImageContents,
   type ImageDetail,
   type ImageInfo,
   type LogLine,
@@ -31,6 +32,7 @@ import {
   type NetworkEndpoint,
   type NetworkInfo,
   type NodeInfo,
+  OtherProcessorError,
   type PipedHelperOptions,
   type PlainContainerInfo,
   type PlainContainerSpec,
@@ -81,6 +83,13 @@ const simulatedFiles = ({ command }: PipedHelperOptions): string => {
   ].join("\n");
 };
 const FAKE_CPU_CORES = 4;
+/** How a program made for a processor begins, which is all anybody reads of it. */
+const fakeProgram = (processor: string): Buffer => {
+  const head = Buffer.alloc(64);
+  head.write("7f454c46020101", 0, "hex");
+  head.writeUInt16LE({ amd64: 62, arm64: 183 }[processor] ?? 22, 18);
+  return head;
+};
 const DEFAULT_TAIL = 100;
 const CTRL_C = "\u0003";
 const CTRL_D = "\u0004";
@@ -854,9 +863,47 @@ export class FakeDriver implements DockerDriver {
     }
   }
 
+  /** The simulated server's processor, by the name images give it. */
+  private get processor(): string {
+    return this.engine.architecture === "aarch64" ? "arm64" : "amd64";
+  }
+
+  /** The builds the simulated registry has of an image, where there isn't one for every server. */
+  private readonly platforms = new Map<string, readonly string[]>();
+  /** The processor an image was fetched for, by id. */
+  private readonly fetchedFor = new Map<string, string>();
+  /** What the program of an image is made for, by the image's name, where it isn't what the image says. */
+  readonly programs = new Map<string, string>();
+
+  /** Puts builds of an image in the simulated registry, such as `linux/arm64`, and no others. */
+  publishFor(ref: string, platforms: readonly string[]): void {
+    this.platforms.set(ref, platforms);
+  }
+
+  /** The builds there are of an image, asked by its name or by its digest. */
+  private platformsOf(ref: string): readonly string[] {
+    const named = ref.includes("@")
+      ? [...this.platforms.keys()].find((name) => imageRepository(name) === imageRepository(ref))
+      : undefined;
+    return this.platforms.get(ref) ?? this.platforms.get(named ?? "") ?? ["linux/amd64", "linux/arm64"];
+  }
+
+  async publishedPlatforms(ref: string): Promise<string[]> {
+    this.check("publishedPlatforms");
+    assertImageReference(ref);
+    return [...this.platformsOf(ref)];
+  }
+
   async pullImage(ref: string, options: PullOptions = {}): Promise<void> {
     this.check("pullImage");
     assertImageReference(ref);
+    const platform = options.platform ?? `linux/${this.processor}`;
+    if (!this.platformsOf(ref).includes(platform)) {
+      throw new OtherProcessorError(
+        `The image ${ref} is not made for this server's processor (${platform}). Use one that is, or run it on a server with another processor.`,
+        404,
+      );
+    }
     const steps = ["Pulling fs layer", "Downloading", "Verifying Checksum", "Extracting", "Pull complete"];
     for (const [index, status] of steps.entries()) {
       options.signal?.throwIfAborted();
@@ -869,6 +916,7 @@ export class FakeDriver implements DockerDriver {
     const id = fakeImageId(`${ref}#${this.registryMoves.get(ref) ?? 0}`);
     this.imageNames.set(ref, id);
     this.imageDigests.set(id, `${imageRepository(ref)}@${id}`);
+    this.fetchedFor.set(id, platform.split("/")[1] ?? this.processor);
     const labels = this.registryLabels.get(ref);
     if (labels !== undefined) {
       this.imageLabels.set(id, { ...labels });
@@ -930,6 +978,7 @@ export class FakeDriver implements DockerDriver {
         sizeBytes: listed.sizeBytes,
         labels: listed.labels,
         user: this.imageUsers.get(ref) ?? "",
+        architecture: this.processor,
       };
     }
     const id = this.imageIdOf(ref);
@@ -943,7 +992,31 @@ export class FakeDriver implements DockerDriver {
       sizeBytes: 1024,
       labels: this.imageLabels.get(id) ?? {},
       user: this.imageUser(ref, id),
+      architecture: this.fetchedFor.get(id) ?? this.processor,
     };
+  }
+
+  /** The names an image goes by, itself included. */
+  private namesOf(ref: string): string[] {
+    const id = this.imageIdOf(ref);
+    return [ref, ...[...this.imageNames].filter(([, named]) => named === id).map(([name]) => name)];
+  }
+
+  async readImage<T>(ref: string, read: (image: ImageContents) => Promise<T>): Promise<T> {
+    this.check("readImage");
+    const image = await this.inspectImage(ref);
+    if (image === null) {
+      throw new DockerDriverError(`No such image: ${ref}`, 404);
+    }
+    const told = this.namesOf(ref).find((name) => this.programs.has(name));
+    const program = this.programs.get(told ?? "") ?? image.architecture ?? this.processor;
+    return read({
+      argv: ["/usr/local/bin/start"],
+      env: ["PATH=/usr/local/bin:/usr/bin"],
+      directory: "/",
+      head: async (path, bytes) =>
+        path === "/usr/local/bin/start" ? fakeProgram(program).subarray(0, bytes) : null,
+    });
   }
 
   /** Where images were fetched from, by id, for tests. */
@@ -1048,6 +1121,7 @@ export class FakeDriver implements DockerDriver {
     apiVersion: "1.52",
     operatingSystem: "Fake Linux",
     kernelVersion: "6.1.0",
+    architecture: "x86_64",
     cores: 4,
     memoryBytes: 8 * 1024 ** 3,
     rootDir: "/var/lib/docker",

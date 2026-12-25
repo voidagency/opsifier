@@ -82,7 +82,7 @@ const LOOKS_LIKE: Record<NodeStatus, ServiceStatus> = {
 };
 
 /** What there is to know or to do about a node, for whoever may be told. */
-function noteOf({ t }: CommandContext, { closed, details, current }: ManagedNode): string {
+function noteOf({ t }: CommandContext, { status, closed, details, current }: ManagedNode): string {
   if (details?.problem != null) {
     return t(`node.problem.${details.problem.code}`, {
       address: details.address ?? "-",
@@ -94,6 +94,9 @@ function noteOf({ t }: CommandContext, { closed, details, current }: ManagedNode
   }
   if (!current) {
     return t("node.outdated");
+  }
+  if (status === "connected" && (details?.visitors === "link" || details?.visitors === "none")) {
+    return t(`node.visitors.${details.visitors}`);
   }
   return closed ? t("node.closed") : "";
 }

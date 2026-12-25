@@ -27,6 +27,8 @@ import { assertBinaryLogsUnread, removeUnreadBinaryLogs } from "../databases/bin
 import { copyBeforeMajorChange } from "../databases/major-version";
 import { databaseAvailability, isDatabaseRecord } from "../databases/service";
 import { deleteRepositoryHook } from "../github/hooks";
+import { fetchImage, fitAgain, fitImage } from "../processors/fit";
+import type { Processor } from "../processors/kinds";
 import { assertCapacityAllows } from "../project-expiry/capacity";
 import { assertProjectBoundaries } from "../projects/isolation";
 import {
@@ -53,7 +55,6 @@ import { assertImageAllowed } from "./foreign-images";
 import { firstPortInUse, PortInUseError } from "./host-ports";
 import { type ImageIdentity, pinnedReference, resolveImage } from "./image-identity";
 import { inspectOwnedService, removeOwnedService } from "./ownership";
-import { logPullProgress } from "./pull-progress";
 import {
   deleteServiceRow,
   findService,
@@ -352,6 +353,8 @@ export interface Replacement {
   existing: ServiceInfo | null;
   outgoing: OutgoingImage | null;
   registryAuth: RegistryAuth | undefined;
+  /** The processor it is made for, when that isn't this server's own. */
+  madeFor: Processor | null;
   /** Runs last before the switch, for what has to hold what the old version wrote right up to it. */
   beforeReplacing?: () => Promise<void>;
 }
@@ -376,7 +379,7 @@ export async function replaceRunningTasks(
   deps: AppDeps,
   target: ServiceTarget,
   ctx: ActionContext,
-  { swarmSpec, compiled, existing, outgoing, registryAuth, beforeReplacing }: Replacement,
+  { swarmSpec, compiled, existing, outgoing, registryAuth, madeFor, beforeReplacing }: Replacement,
 ): Promise<boolean | null> {
   const { projectName, serviceName } = target;
   const name = qualifiedName(projectName, serviceName);
@@ -440,7 +443,7 @@ export async function replaceRunningTasks(
       signal: ctx.signal,
       log: ctx.log,
     });
-    return await checkAnswering(deps, target, ctx);
+    return await checkAnswering(deps, target, ctx, { emulated: madeFor !== null });
   } catch (error) {
     throw await settleFailedDeployment(deps, target, ctx, { error, replaced, uncertainBefore, registryAuth });
   }
@@ -471,18 +474,15 @@ export async function pullExactly(
   source: Extract<StoredSource, { type: "image" }>,
   exactly: ExactImage | undefined,
   ctx: Pick<ActionContext, "log" | "signal">,
-): Promise<{ identity: ImageIdentity; pinned: string }> {
+): Promise<{ identity: ImageIdentity; pinned: string; madeFor: Processor | null }> {
   const asked = exactly?.digest ?? source.image;
   ctx.log(`Pulling image ${asked}`);
-  await deps.docker.pullImage(asked, {
-    registryAuth: registryAuthFor(deps, source),
-    signal: ctx.signal,
-    onProgress: logPullProgress(ctx),
-  });
+  await fetchImage(deps, asked, registryAuthFor(deps, source), ctx);
   const found = await resolveImage(deps, asked, { fromRegistry: true });
   return {
     identity: exactly === undefined ? found : { ...found, ref: exactly.image },
     pinned: pinnedReference(found),
+    madeFor: await fitImage(deps, found.id, ctx),
   };
 }
 
@@ -535,9 +535,10 @@ export async function runDeploy(
   let builtCommit: string | null = null;
   let identity: ImageIdentity;
   let pinned: string;
+  let madeFor: Processor | null;
   if (plan.source.type === "image") {
     ctx.phase("pull");
-    ({ identity, pinned } = await pullExactly(deps, plan.source, options.exactly, ctx));
+    ({ identity, pinned, madeFor } = await pullExactly(deps, plan.source, options.exactly, ctx));
   } else {
     ctx.phase("build");
     const built = await buildServiceImage(deps, target, record, ctx, {
@@ -546,6 +547,7 @@ export async function runDeploy(
     });
     plan = planDeployment(deps, target, record, forceUpdate, built.gitSha);
     builtCommit = built.gitSha;
+    madeFor = built.madeFor;
     identity = await resolveImage(deps, built.image, { fromRegistry: false });
     pinned = pinnedReference(identity);
   }
@@ -571,6 +573,7 @@ export async function runDeploy(
     existing,
     outgoing,
     registryAuth,
+    madeFor,
     beforeReplacing:
       replaced === null || !isDatabaseRecord(record)
         ? undefined
@@ -593,6 +596,7 @@ export async function runDeploy(
     effective: plan.effective,
     requestedRef,
     builtCommit,
+    madeFor,
     rollbackOf: null,
     answering,
     desired: currentReplicas(swarmSpec),
@@ -706,6 +710,7 @@ export async function runStart(deps: AppDeps, target: ServiceTarget, ctx: Action
           "This service's image is not on this server. Deploy it to build one.",
         );
       }
+      await fitImage(deps, image, ctx);
     }
     plan = planDeployment(deps, target, record, 0);
     if (source?.type === "image") {
@@ -718,6 +723,7 @@ export async function runStart(deps: AppDeps, target: ServiceTarget, ctx: Action
     desired = currentReplicas(plan.swarmSpec);
   } else {
     assertRunningImageAllowed(target, existing.spec);
+    await fitAgain(deps, record.deployed, ctx);
     desired = record.spec.deploy.replicas;
     ctx.log(`Scaling ${name} to ${desired}`);
     await deps.docker.updateService(name, withReplicas(existing.spec, desired), { registryAuth });
@@ -751,6 +757,7 @@ async function runRestart(deps: AppDeps, target: ServiceTarget, ctx: ActionConte
   assertRunningImageAllowed(target, swarm.spec);
   const registryAuth = record.spec.source === null ? undefined : registryAuthFor(deps, record.spec.source);
   const previous = await currentTaskIds(deps, name, true);
+  await fitAgain(deps, record.deployed, ctx);
 
   ctx.log(`Replacing the tasks of ${name}`);
   const { TaskTemplate } = swarm.spec;

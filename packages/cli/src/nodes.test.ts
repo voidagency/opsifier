@@ -316,6 +316,8 @@ describe("opsifier nodes", () => {
       "did not go to 0.2.0",
     ],
     [{ status: "connected", current: false }, null, "connected", "another version than the panel"],
+    [{ status: "connected" }, { visitors: "link" }, "connected", "visitors go through the panel"],
+    [{ status: "connected" }, { visitors: "none" }, "connected", "visitors can't reach its sites"],
   ] satisfies Array<
     [{ status: NodeStatus; current?: boolean; version?: string }, object | null, string, string]
   >)("says what to do about a node: %o", async (state, details, word, note) => {

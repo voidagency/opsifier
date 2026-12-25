@@ -489,6 +489,8 @@ const en = {
   "node.main": "main is the panel's own server.",
   "node.outdated": "another version than the panel: its services can be started, stopped and deployed",
   "node.closed": "takes no new service for now",
+  "node.visitors.link": "its port 443 does not answer the panel's server: visitors go through the panel",
+  "node.visitors.none": "visitors can't reach its sites from the panel's server: its proxy does not answer",
   "node.mainClosed": "The panel's own server takes no new service for now.",
   "node.leftOut": "Only covers services on the panel's own server. Not covered yet: {services}.",
   "node.status.waiting": "waiting",
@@ -1013,6 +1015,10 @@ const fr: Record<MessageKey, string> = {
   "node.main": "main est le serveur du panneau.",
   "node.outdated": "autre version que le panneau : ses services peuvent être démarrés, arrêtés et déployés",
   "node.closed": "n'accepte plus de nouveau service pour l'instant",
+  "node.visitors.link":
+    "son port 443 ne répond pas au serveur du panneau : les visiteurs passent par le panneau",
+  "node.visitors.none":
+    "les visiteurs n'atteignent pas ses sites depuis le serveur du panneau : son proxy ne répond pas",
   "node.mainClosed": "Le serveur du panneau n'accepte plus de nouveau service pour l'instant.",
   "node.leftOut":
     "Ne concerne que les services du serveur du panneau. Pas encore pris en compte : {services}.",

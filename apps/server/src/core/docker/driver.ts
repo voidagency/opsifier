@@ -74,6 +74,20 @@ export interface DockerDriver {
   /** Null when this image is not on the daemon. */
   inspectImage(ref: string): Promise<ImageDetail | null>;
   /**
+   * What an image starts and what its files begin with, for `read` to look at. Nothing of the image runs: its
+   * files are read from a container that is made for it, never started, and gone once `read` is done.
+   */
+  readImage<T>(
+    ref: string,
+    read: (image: ImageContents) => Promise<T>,
+    options?: { signal?: AbortSignal },
+  ): Promise<T>;
+  /** Which builds of an image its registry has, as `linux/amd64`. Rejects when the registry doesn't say. */
+  publishedPlatforms(
+    ref: string,
+    options?: { registryAuth?: RegistryAuth; signal?: AbortSignal },
+  ): Promise<string[]>;
+  /**
    * The repositories an image was fetched from, so where it can be fetched again. Empty for one that was
    * built or loaded here, and for one Docker can't tell the origin of.
    */
@@ -425,6 +439,19 @@ export interface ImageDetail {
   digests: string[];
   sizeBytes: number;
   labels: Record<string, string>;
+  /** The processor it says it is made for, by the name Docker gives it, such as `arm64`. */
+  architecture: string | null;
+}
+
+/** See {@link DockerDriver.readImage}. */
+export interface ImageContents {
+  /** What it starts, its entry point then its command. Empty when it doesn't say. */
+  argv: string[];
+  env: string[];
+  /** The folder it starts in. */
+  directory: string;
+  /** How a file begins, links followed. Null when there is no file there. */
+  head(path: string, bytes: number): Promise<Buffer | null>;
 }
 
 export interface PullProgress {
@@ -436,6 +463,8 @@ export interface PullProgress {
 
 export interface PullOptions {
   registryAuth?: RegistryAuth;
+  /** Which build of the image, such as `linux/arm64`. The one made for this server when left out. */
+  platform?: string;
   signal?: AbortSignal;
   onProgress?: (progress: PullProgress) => void;
 }
@@ -460,6 +489,8 @@ export interface EngineInfo {
   apiVersion: string;
   operatingSystem: string;
   kernelVersion: string;
+  /** The server's processor, by the name its kernel gives it, such as `x86_64`. */
+  architecture: string;
   cores: number;
   memoryBytes: number;
   rootDir: string;
@@ -688,6 +719,9 @@ export class DockerDriverError extends Error {
 }
 
 export class InvalidDockerInputError extends DockerDriverError {}
+
+/** The image is there, and not for the processor it was asked for. */
+export class OtherProcessorError extends DockerDriverError {}
 
 /** A command that was refused because this daemon can't run it. Nothing was sent to Docker. */
 export class DockerUnsupportedError extends DockerDriverError {

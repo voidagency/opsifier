@@ -28,6 +28,7 @@ import {
   HELPER_LABEL,
   type HelperOptions,
   type HelperResult,
+  type ImageContents,
   type ImageDetail,
   type ImageInfo,
   InvalidDockerInputError,
@@ -38,10 +39,12 @@ import {
   type NodeAvailability,
   type NodeInfo,
   type NodeState,
+  OtherProcessorError,
   type PipedHelperOptions,
   type PlainContainerInfo,
   type PlainContainerSpec,
   type PullOptions,
+  type RegistryAuth,
   type RegistryOptions,
   type ServiceInfo,
   type SwarmContents,
@@ -182,6 +185,7 @@ interface RawEngineInfo {
   ServerVersion?: string;
   OperatingSystem?: string;
   KernelVersion?: string;
+  Architecture?: string;
   NCPU?: number;
   MemTotal?: number;
   DockerRootDir?: string;
@@ -310,11 +314,48 @@ function pullError(ref: string, error: DockerDriverError): DockerDriverError {
   const platform = /no matching manifest for ([\w/.-]+)/.exec(error.message)?.[1];
   return platform === undefined
     ? error
-    : new DockerDriverError(
+    : new OtherProcessorError(
         `The image ${ref} is not made for this server's processor (${platform}). Use one that is, or run it on a server with another processor.`,
         error.statusCode,
         { cause: error },
       );
+}
+
+/** What Docker says of a file it sends. */
+interface PathStat {
+  /** Where a link leads in the end, inside the container. Empty for what is no link. */
+  linkTarget?: string;
+}
+
+const TAR_BLOCK = 512;
+/** Entries of a tar archive that say something of the next one, and are no file themselves. */
+const TAR_ABOUT_NEXT = new Set(["x", "g", "L", "K"]);
+
+/** How the first file of a tar archive begins. Null when the archive starts with anything but a file. */
+async function firstFileOf(archive: AsyncIterable<Buffer>, bytes: number): Promise<Buffer | null> {
+  let held = Buffer.alloc(0);
+  let header = 0;
+  for await (const chunk of archive) {
+    held = Buffer.concat([held, chunk]);
+    while (held.length >= header + TAR_BLOCK) {
+      const size = Number.parseInt(held.toString("latin1", header + 124, header + 136), 8) || 0;
+      const kind = String.fromCharCode(held[header + 156] ?? 0);
+      const start = header + TAR_BLOCK;
+      if (TAR_ABOUT_NEXT.has(kind)) {
+        header = start + Math.ceil(size / TAR_BLOCK) * TAR_BLOCK;
+        continue;
+      }
+      if (kind !== "0" && kind !== "\0") {
+        return null;
+      }
+      const end = start + Math.min(bytes, size);
+      if (held.length < end) {
+        break;
+      }
+      return held.subarray(start, end);
+    }
+  }
+  return null;
 }
 
 /** What Docker said, whichever way the client reports it. */
@@ -915,8 +956,103 @@ export class DockerodeDriver implements DockerDriver {
         sizeBytes: image.Size,
         labels: image.Config?.Labels ?? {},
         user: image.Config?.User ?? "",
+        architecture: image.Architecture || null,
       };
     });
+  }
+
+  async readImage<T>(
+    ref: string,
+    read: (image: ImageContents) => Promise<T>,
+    { signal }: { signal?: AbortSignal } = {},
+  ): Promise<T> {
+    assertImageReference(ref);
+    signal?.throwIfAborted();
+    const { Config: config } = await this.call("inspect image", () => this.docker.getImage(ref).inspect());
+    const container = await this.call("read image", () =>
+      this.docker.createContainer({
+        Image: ref,
+        // Asked for by Docker, and never run.
+        Entrypoint: ["-"],
+        Cmd: [],
+        Healthcheck: { Test: ["NONE"] },
+        Labels: { [HELPER_LABEL]: "true" },
+        HostConfig: {
+          NetworkMode: "none",
+          // Otherwise each volume the image declares would be made, and filled with what the image has there.
+          Mounts: Object.keys(config?.Volumes ?? {}).map((path) => ({
+            Type: "tmpfs" as const,
+            Source: "",
+            Target: path,
+          })),
+        },
+      }),
+    );
+    const head: ImageContents["head"] = async (path, bytes) => {
+      let at = path;
+      // Docker follows every link itself: what it answers for the first is no link any more.
+      for (let asked = 0; asked < 2; asked += 1) {
+        signal?.throwIfAborted();
+        const archive = (await this.orNull("read image", () =>
+          container.getArchive({ path: at, abortSignal: signal, _query: { path: at } } as { path: string }),
+        )) as (Readable & { headers?: Record<string, string | undefined> }) | null;
+        if (archive === null) {
+          return null;
+        }
+        try {
+          const stat = archive.headers?.["x-docker-container-path-stat"];
+          const { linkTarget = "" } =
+            stat === undefined ? {} : (JSON.parse(Buffer.from(stat, "base64").toString("utf8")) as PathStat);
+          if (linkTarget === "") {
+            return await firstFileOf(archive, bytes);
+          }
+          at = linkTarget;
+        } finally {
+          archive.destroy();
+        }
+      }
+      return null;
+    };
+    try {
+      return await read({
+        argv: [config?.Entrypoint ?? [], config?.Cmd ?? []].flat(),
+        env: config?.Env ?? [],
+        directory: config?.WorkingDir || "/",
+        head,
+      });
+    } finally {
+      await container.remove({ force: true, v: true }).catch(() => undefined);
+    }
+  }
+
+  async publishedPlatforms(
+    ref: string,
+    { registryAuth, signal }: { registryAuth?: RegistryAuth; signal?: AbortSignal } = {},
+  ): Promise<string[]> {
+    assertImageReference(ref);
+    const { Platforms: platforms } = (await this.call("ask the registry", () =>
+      this.dial({
+        path: `/distribution/${ref}/json`,
+        method: "GET",
+        authconfig: registryAuth,
+        abortSignal: signal,
+        statusCodes: {
+          200: true,
+          401: "authentication failed",
+          403: "access denied",
+          404: "not found",
+          500: "server error",
+        },
+      } as Parameters<Dockerode["modem"]["dial"]>[0]),
+    )) as { Platforms?: Array<{ architecture?: string; os?: string }> | null };
+    // An image can also list what it was built with, under a processor that isn't one.
+    return [
+      ...new Set(
+        (platforms ?? [])
+          .filter(({ os, architecture }) => os === "linux" && architecture !== undefined)
+          .map(({ os, architecture }) => `${os}/${architecture}`),
+      ),
+    ];
   }
 
   async imageOrigins(id: string): Promise<string[]> {
@@ -976,11 +1112,17 @@ export class DockerodeDriver implements DockerDriver {
       (
         this.docker.pull as unknown as (
           repoTag: string,
-          options: Record<string, never>,
+          options: { platform?: string },
           callback: undefined,
           auth?: unknown,
         ) => Promise<Readable>
-      ).call(this.docker, ref, {}, undefined, options.registryAuth),
+      ).call(
+        this.docker,
+        ref,
+        options.platform === undefined ? {} : { platform: options.platform },
+        undefined,
+        options.registryAuth,
+      ),
     ).catch((error: DockerDriverError) => {
       throw pullError(ref, error);
     });
@@ -1078,6 +1220,7 @@ export class DockerodeDriver implements DockerDriver {
       apiVersion: version.ApiVersion ?? "",
       operatingSystem: raw.OperatingSystem ?? "",
       kernelVersion: raw.KernelVersion ?? "",
+      architecture: raw.Architecture ?? "",
       cores: raw.NCPU ?? 0,
       memoryBytes: raw.MemTotal ?? 0,
       rootDir: raw.DockerRootDir ?? "",

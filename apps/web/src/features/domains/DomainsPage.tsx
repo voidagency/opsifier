@@ -30,7 +30,7 @@ import { NodeTag } from "../nodes/NodeTag";
 import { NothingOnNode } from "../nodes/NothingOnNode";
 import { useOpenSite } from "../server-purpose/open-site";
 import { DomainProtectionLamp } from "../server-purpose/ProtectionIndicator";
-import { addressOf, domainsOverviewKey, domainsOverviewQuery, overviewApi } from "./api";
+import { domainsOverviewKey, domainsOverviewQuery, overviewApi } from "./api";
 import { DomainFormDialog } from "./DomainFormDialog";
 import { DnsTargets, MissingNodes } from "./NodesOfDomains";
 
@@ -234,7 +234,7 @@ export function DomainsPage() {
           }
         }}
         domain={editing}
-        addressOf={(server) => addressOf(data, server)}
+        overview={data}
         canManageCustom={user?.role === "admin"}
         managedProjects={managed}
         onPointed={log.follow}

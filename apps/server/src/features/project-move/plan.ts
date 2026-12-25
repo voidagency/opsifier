@@ -17,16 +17,23 @@ import { findNode, type NodeRow } from "../nodes/repo";
 import { requireNode } from "../nodes/service";
 import { nodePortOf, readProject } from "../private-network/plan";
 import { isNetworked, mainPort } from "../private-network/repo";
+import { type Processor, processorName, processorOf } from "../processors/kinds";
 import { findService, listServiceRecords } from "../services/repo";
 import { requireProject } from "../services/service";
 import { siteRelaysOf } from "../site-relay/panel";
-import { listRelayNodes, listSiteRelays, routeKey, type SiteRelayRow } from "../site-relay/repo";
+import {
+  listRelayNodes,
+  listSiteRelays,
+  type RelayWay,
+  routeKey,
+  type SiteRelayRow,
+} from "../site-relay/repo";
 import { bystandersOf, type Call, findCalls, roundTripTo, usersOf } from "./connections";
 import type { MoveContext } from "./context";
 import { projectMoving } from "./hold";
 import { findOpenMove, type ServerId } from "./repo";
 import { type Side, sideOf } from "./side";
-import type { SurveyedService } from "./wire";
+import type { PublishedImages, SurveyedService } from "./wire";
 
 /** What goes where. */
 export interface Way {
@@ -180,13 +187,23 @@ export async function planMove(
       relay: relays.get(routeKey(address)),
     })),
   );
-  if (target !== null && passesOn(way, addresses) && !(await canPassOn(deps, target))) {
-    blockers.push({
-      code: "relay",
-      service: null,
-      message: `This panel's server can't pass visitors on to ${target.name}: port 443 there does not answer as that node.`,
-      params: { node: target.name },
-    });
+  if (target !== null && passesOn(way, addresses)) {
+    const visitors = await wayOfVisitors(deps, target);
+    if (visitors === null) {
+      blockers.push({
+        code: "relay",
+        service: null,
+        message: `This panel's server can't pass visitors on to ${target.name}: its proxy does not answer, neither on port 443 nor through the panel's link.`,
+        params: { node: target.name },
+      });
+    } else if (visitors === "link") {
+      about(
+        "relay_link",
+        null,
+        `Port 443 of ${target.name} does not answer this panel's server, so visitors go through the panel's link. They wait a little longer for each page, and a few seconds when the panel restarts.`,
+        { node: target.name },
+      );
+    }
   }
   if (source !== null) {
     for (const { service, address, relay } of addresses) {
@@ -203,18 +220,21 @@ export async function planMove(
       }
     }
   }
-  for (const { name, ports, running } of survey.services) {
+  for (const { name, ports } of survey.services) {
     for (const { port } of ports) {
       about("port", name, `Port ${port} opens on the other server instead of this one.`, {
         port: String(port),
       });
     }
-    if (running && survey.architecture !== reception.architecture) {
-      about("processor", name, `${name} was made for another processor, unless its image is made for both.`, {
-        from: survey.architecture,
-        to: reception.architecture,
-      });
-    }
+  }
+  const [here, there] = [survey, reception].map(({ architecture }) => processorOf(architecture));
+  if (here != null && there != null && here !== there && survey.services.length > 0) {
+    const running = survey.services.filter((service) => service.running).map(({ name }) => name);
+    const { images } =
+      running.length === 0
+        ? { images: [] }
+        : await from.run("published", { project, services: running }, ctx);
+    tellProcessors(here, there, images, about);
   }
   if (isProtectedPurpose(survey.purpose) !== isProtectedPurpose(reception.purpose)) {
     about("purpose", null, "The two servers have different purposes, so different people get in.", {
@@ -268,6 +288,47 @@ export async function planMove(
     calls,
     meets,
   };
+}
+
+/**
+ * What another processor changes. Nothing is refused for it: what is built from code is built again for the
+ * new one, an image made for both is fetched for it, and one that is not gets an emulator there.
+ */
+function tellProcessors(
+  here: Processor,
+  there: Processor,
+  images: PublishedImages["images"],
+  about: Tell,
+): void {
+  const [from, to] = [processorName(here), processorName(there)];
+  const processors = { oldProcessor: from, newProcessor: to };
+  about(
+    "processor",
+    null,
+    `The processor changes, from ${from} to ${to}. What is built from code is built again for the new one.`,
+    processors,
+  );
+  for (const { service, platforms } of images) {
+    const madeFor = platforms?.map(processorOf) ?? [];
+    if (madeFor.includes(there)) {
+      continue;
+    }
+    if (madeFor.includes(here)) {
+      about(
+        "emulated",
+        service,
+        `The image of ${service} is only made for ${from}. The move gives the other server an emulator, through which it runs more slowly.`,
+        processors,
+      );
+    } else {
+      about(
+        "processor_unknown",
+        service,
+        `Whether the image of ${service} is made for ${to} could not be found out. If it isn't, the move gives the other server an emulator, through which it runs more slowly.`,
+        processors,
+      );
+    }
+  }
 }
 
 interface Connected {
@@ -373,7 +434,7 @@ async function tellApart(deps: AppDeps, way: Way, { moving, calls }: Connected, 
 const passesOn = ({ from }: Way, addresses: ReadonlyArray<{ relay: SiteRelayRow | undefined }>): boolean =>
   from === null ? addresses.length > 0 : addresses.some(({ relay }) => relay !== undefined);
 
-async function canPassOn(deps: AppDeps, node: NodeRow): Promise<boolean> {
+async function wayOfVisitors(deps: AppDeps, node: NodeRow): Promise<RelayWay | null> {
   const reached = listRelayNodes(deps.db).find(({ id }) => id === node.id);
-  return reached !== undefined && (await siteRelaysOf(deps).ask(reached)) === "ready";
+  return reached === undefined ? null : siteRelaysOf(deps).wayNow(reached);
 }

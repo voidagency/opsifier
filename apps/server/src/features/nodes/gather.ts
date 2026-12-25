@@ -10,6 +10,7 @@ import type { z } from "zod";
 import type { AppDeps, AppEnv } from "../../core/context";
 import { requestAccess } from "../access/guard";
 import { certificatesInForce, tlsStateFor } from "../domains/service";
+import { siteRelaysOf } from "../site-relay/panel";
 import { listSiteRelays, routeKey } from "../site-relay/repo";
 import { within } from "./client";
 import { isOnNode } from "./directory";
@@ -122,6 +123,7 @@ export async function withNodeDomains(
       name: node.name,
       serverIp: value === null ? (node.system?.serverIp ?? null) : value.serverIp,
       available: value !== null,
+      visitors: siteRelaysOf(deps).visitorsTo(node.id),
     })),
   };
 }

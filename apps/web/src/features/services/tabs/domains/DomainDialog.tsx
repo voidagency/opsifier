@@ -23,7 +23,6 @@ import {
   toast,
 } from "../../../../ui";
 import { usePointHere } from "../../../dns/PointHere";
-import { addressOf, passedOnBy } from "../../../domains/api";
 import {
   DomainPrerequisites,
   SendOnFields,
@@ -359,8 +358,8 @@ function DomainForm({
               host={form.values.host}
               wildcard={form.values.wildcard}
               https={form.values.https}
-              serverIp={addressOf(overview, node)}
-              passedOnBy={passedOnBy(overview, node)}
+              overview={overview}
+              node={node}
             />
             {pointHere.offer}
             {leadsHere && (

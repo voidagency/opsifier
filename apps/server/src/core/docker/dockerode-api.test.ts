@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DockerodeDriver } from "./dockerode";
-import { DockerDriverError } from "./driver";
+import { DockerDriverError, type ImageContents, OtherProcessorError } from "./driver";
 
 /** Answers the Docker API's HTTP over a throwaway socket. No daemon is involved. */
 type Responder = (request: IncomingMessage, response: ServerResponse) => void;
@@ -98,11 +98,174 @@ describe("pullImage", () => {
 
     respond = (_request, response) => json(response, 200, { error: said });
     await expect(driver.pullImage("shop/web:1")).rejects.toThrow(plain);
+    await expect(driver.pullImage("shop/web:1")).rejects.toThrow(OtherProcessorError);
+  });
+
+  it("asks for the processor it is told, and for the server's own otherwise", async () => {
+    respond = (_request, response) => json(response, 200, { status: "Status: Image is up to date" });
+    await driver.pullImage("shop/web:1", { platform: "linux/arm64" });
+    await driver.pullImage("shop/web:1");
+    expect(requests).toEqual([
+      "POST /images/create?platform=linux%2Farm64&fromImage=shop%2Fweb&tag=1",
+      "POST /images/create?fromImage=shop%2Fweb&tag=1",
+    ]);
   });
 
   it("repeats what Docker says of any other failure", async () => {
     respond = (_request, response) => json(response, 404, { message: "manifest unknown" });
     await expect(driver.pullImage("shop/web:1")).rejects.toThrow("pull image: manifest unknown");
+  });
+});
+
+describe("readImage", () => {
+  /** An entry of a tar archive, without the sums nobody here checks. */
+  const entry = (kind: string, name: string, content: Buffer | string = ""): Buffer => {
+    const body = Buffer.from(content);
+    const header = Buffer.alloc(512);
+    header.write(name, 0);
+    header.write(body.length.toString(8).padStart(11, "0"), 124);
+    header.write(kind, 156);
+    return Buffer.concat([header, body, Buffer.alloc((512 - (body.length % 512)) % 512)]);
+  };
+  const END = Buffer.alloc(1024);
+  const stat = (linkTarget = "") =>
+    Buffer.from(JSON.stringify({ name: "x", size: 1, mode: 493, linkTarget })).toString("base64");
+
+  /** What a container of the image has at each path, and what it was made with. */
+  let files: Record<string, { archive: Buffer; linkTarget?: string }>;
+  let config: Record<string, unknown>;
+  let made: { HostConfig?: Record<string, unknown>; Entrypoint?: string[] };
+
+  beforeEach(() => {
+    files = {};
+    config = {};
+    made = {};
+    respond = (request, response) => {
+      const url = new URL(request.url ?? "", "http://docker");
+      if (request.method === "GET" && url.pathname === "/images/shop/web:1/json") {
+        json(response, 200, { Id: "sha256:1", Config: config });
+      } else if (request.method === "POST" && url.pathname === "/containers/create") {
+        let body = "";
+        request.on("data", (chunk) => {
+          body += chunk;
+        });
+        request.on("end", () => {
+          made = JSON.parse(body);
+          json(response, 201, { Id: "c1" });
+        });
+      } else if (request.method === "DELETE" && url.pathname === "/containers/c1") {
+        json(response, 204, "");
+      } else if (request.method === "GET" && url.pathname === "/containers/c1/archive") {
+        const file = files[url.searchParams.get("path") ?? ""];
+        if (file === undefined) {
+          json(response, 404, { message: "Could not find the file in container c1" });
+          return;
+        }
+        response.setHeader("content-type", "application/x-tar");
+        response.setHeader("x-docker-container-path-stat", stat(file.linkTarget));
+        response.end(file.archive);
+      } else {
+        json(response, 500, { message: "not expected" });
+      }
+    };
+  });
+
+  const read = <T>(what: (image: ImageContents) => Promise<T>) => driver.readImage("shop/web:1", what);
+
+  it("reads how a file begins in a container that never starts, and takes the container away", async () => {
+    config = { Entrypoint: ["/entry.sh"], Cmd: ["nginx"], Env: ["PATH=/bin"], WorkingDir: "/app" };
+    files["/entry.sh"] = { archive: Buffer.concat([entry("0", "entry.sh", "#!/bin/sh\nexec $@\n"), END]) };
+    const seen = await read(async ({ argv, env, directory, head }) => ({
+      argv,
+      env,
+      directory,
+      head: (await head("/entry.sh", 9))?.toString(),
+      short: (await head("/entry.sh", 4096))?.length,
+      missing: await head("/nothing", 9),
+    }));
+    expect(seen).toEqual({
+      argv: ["/entry.sh", "nginx"],
+      env: ["PATH=/bin"],
+      directory: "/app",
+      head: "#!/bin/sh",
+      short: 18,
+      missing: null,
+    });
+    expect(made.HostConfig?.NetworkMode).toBe("none");
+    expect(requests.some((line) => line.includes("/start"))).toBe(false);
+    expect(requests.at(-1)).toBe("DELETE /containers/c1?force=true&v=true");
+  });
+
+  it("follows a link to what it leads to", async () => {
+    files["/bin/sh"] = {
+      archive: Buffer.concat([entry("2", "sh"), END]),
+      linkTarget: "/bin/busybox",
+    };
+    files["/bin/busybox"] = { archive: Buffer.concat([entry("0", "busybox", "\x7fELF"), END]) };
+    expect((await read(({ head }) => head("/bin/sh", 64)))?.toString("latin1")).toBe("\x7fELF");
+  });
+
+  it("skips what an archive says of a file before the file itself", async () => {
+    files["/server"] = {
+      archive: Buffer.concat([
+        entry("x", "PaxHeaders/server", `30 mtime=1700000000.123456789\n${"a".repeat(600)}`),
+        entry("0", "server", "\x7fELF and the rest of it"),
+        END,
+      ]),
+    };
+    expect((await read(({ head }) => head("/server", 4)))?.toString("latin1")).toBe("\x7fELF");
+  });
+
+  it("says that a folder is no file", async () => {
+    files["/srv"] = { archive: Buffer.concat([entry("5", "srv/"), entry("0", "srv/a", "text"), END]) };
+    expect(await read(({ head }) => head("/srv", 64))).toBeNull();
+  });
+
+  it("makes no volume for those an image declares", async () => {
+    config = { Volumes: { "/var/lib/data": {} } };
+    await read(async () => null);
+    expect(made.HostConfig?.Mounts).toEqual([{ Type: "tmpfs", Source: "", Target: "/var/lib/data" }]);
+  });
+
+  it("takes the container away when reading fails too", async () => {
+    await expect(
+      read(async () => {
+        throw new Error("no luck");
+      }),
+    ).rejects.toThrow("no luck");
+    expect(requests.at(-1)).toBe("DELETE /containers/c1?force=true&v=true");
+  });
+});
+
+describe("publishedPlatforms", () => {
+  it("says which processors an image is published for, asked with the registry's password", async () => {
+    let auth: string | undefined;
+    respond = (request, response) => {
+      auth = request.headers["x-registry-auth"] as string | undefined;
+      json(response, 200, {
+        Descriptor: { digest: "sha256:1" },
+        Platforms: [
+          { architecture: "amd64", os: "linux" },
+          { architecture: "arm64", os: "linux", variant: "v8" },
+          { architecture: "arm64", os: "linux", variant: "v9" },
+          // What it was built with, and a build for another system.
+          { architecture: "unknown", os: "unknown" },
+          { architecture: "amd64", os: "windows" },
+        ],
+      });
+    };
+    expect(
+      await driver.publishedPlatforms("registry.example.com/shop/web:1", {
+        registryAuth: { username: "ada", password: "secret", serveraddress: "registry.example.com" },
+      }),
+    ).toEqual(["linux/amd64", "linux/arm64"]);
+    expect(requests).toEqual(["GET /distribution/registry.example.com/shop/web:1/json"]);
+    expect(JSON.parse(Buffer.from(auth ?? "", "base64").toString())).toMatchObject({ username: "ada" });
+  });
+
+  it("fails as the registry does", async () => {
+    respond = (_request, response) => json(response, 401, { message: "unauthorized" });
+    await expect(driver.publishedPlatforms("shop/web:1")).rejects.toThrow("ask the registry: unauthorized");
   });
 });
 

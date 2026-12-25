@@ -20,6 +20,7 @@ import { isUnderWay, listOpenMoves, serversOf } from "../project-move/repo";
 import { findProject } from "../projects/repo";
 import { createProject } from "../projects/service";
 import { sshFingerprint } from "../service-tabs/source/build/ssh-key";
+import { siteRelaysOf } from "../site-relay/panel";
 import { LinkError } from "./client";
 import { joinCommand, leaveCommand } from "./command";
 import { credentialsOf, setCredentials } from "./credentials";
@@ -82,6 +83,7 @@ function toManagedNode(deps: AppDeps, row: NodeRow, access: Access, services: nu
             fingerprint: sshFingerprint(line),
           })),
           system: row.system,
+          visitors: siteRelaysOf(deps).visitorsTo(row.id),
           update: updateOf(deps, row),
           strays: [...nodesOf(deps).straysOf(row.id)],
           credentials: credentialsOf(deps, row),

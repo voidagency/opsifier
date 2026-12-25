@@ -10,7 +10,7 @@ import type {
   SignedJoinMessage,
 } from "@opsifier/contract";
 import { keysFile } from "../core/link";
-import { listenOnLink } from "../core/link/server";
+import { endPassages, listenOnLink, type ProxyPlace } from "../core/link/server";
 import type { FakeTools, ToolRequest, ToolResult } from "../core/tools";
 import { nodesOf } from "../features/nodes/manager";
 import { openJoin, parseJoinAddress, signJoin } from "../features/nodes/signing";
@@ -149,6 +149,8 @@ export interface EngineOptions extends TestContextOptions {
 export interface TestEngine {
   readonly context: TestContext;
   server: SimulatedServer;
+  /** Where its proxy would be. Nothing answers there until a test listens on that port. */
+  readonly proxy: ProxyPlace;
   /** Stops answering for a moment. */
   restart(): Promise<void>;
   /** Another process takes its place on the same server, as when its version changes. */
@@ -182,28 +184,31 @@ export async function startEngine(
     await prepare?.(started);
     return started;
   };
+  const proxy: ProxyPlace = { host: "127.0.0.1", port: 1 };
   let context = await start(options);
-  let listening = await listenOnLink(context.runtime, socket);
+  let listening = await listenOnLink(context.runtime, socket, proxy);
   const stop = () =>
     new Promise<void>((resolve) => {
       listening.close(() => resolve());
       listening.closeAllConnections();
+      endPassages(listening);
     });
   return {
     get context() {
       return context;
     },
     server: { socket, hostKey: options.hostKey ?? newHostKey() },
+    proxy,
     stop,
     async become(next) {
       await stop();
       await context.close();
       context = await start(next);
-      listening = await listenOnLink(context.runtime, socket);
+      listening = await listenOnLink(context.runtime, socket, proxy);
     },
     async restart() {
       await stop();
-      listening = await listenOnLink(context.runtime, socket);
+      listening = await listenOnLink(context.runtime, socket, proxy);
     },
     async close() {
       await stop();

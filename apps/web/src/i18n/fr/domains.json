@@ -19,6 +19,7 @@
   "dnsHint": "Les enregistrements DNS doivent pointer vers {{ip}}, ports 80 et 443 ouverts.",
   "dnsHintSeveral": "Les enregistrements DNS doivent pointer vers le serveur qui répond au domaine, ports 80 et 443 ouverts :",
   "dnsPassedOn": "{{ip}} convient aussi : le serveur du panneau fait suivre les visiteurs.",
+  "dnsThroughPanel": "{{node}} ne répond pas sur le port 443 : le serveur du panneau fait suivre ses visiteurs.",
   "dnsPassedOnSeveral": "Un nom qui mène au serveur du panneau convient pour tous : il fait suivre les visiteurs.",
   "missingNodes_one": "{{nodes}} est injoignable : ses domaines manquent dans cette liste. Ses sites continuent de répondre.",
   "missingNodes_other": "{{nodes}} sont injoignables : leurs domaines manquent dans cette liste. Leurs sites continuent de répondre.",

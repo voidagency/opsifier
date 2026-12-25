@@ -21,6 +21,7 @@ export const managedNode = (overrides: Partial<ManagedNode> = {}): ManagedNode =
     update: null,
     strays: [],
     credentials: { github: null, destinations: [] },
+    visitors: "direct",
     commandExpiresAt: null,
     createdAt: "2026-01-01T00:00:00.000Z",
   },

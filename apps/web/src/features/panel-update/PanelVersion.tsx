@@ -343,10 +343,14 @@ export function PanelVersion() {
           <button
             type="button"
             onClick={() => setDialog("update")}
-            className="ml-1 inline-flex h-7 items-center gap-1 rounded-sm bg-accent px-2 text-xs font-medium text-on-accent"
+            aria-label={t("update.action", { version: status.latest?.version })}
+            className="ml-1 inline-flex size-8 items-center justify-center gap-1 rounded-sm bg-accent text-xs font-medium text-on-accent sm:h-7 sm:w-auto sm:px-2"
           >
             <ArrowUpCircle aria-hidden="true" className="size-4" />
-            {t("update.action", { version: status.latest?.version })}
+            {/* A phone's header only has room for the icon. The dialog it opens names the version. */}
+            <span className="hidden sm:inline">
+              {t("update.action", { version: status.latest?.version })}
+            </span>
           </button>
         )}
 

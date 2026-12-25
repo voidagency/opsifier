@@ -28,7 +28,7 @@ async function portOf(server: Server): Promise<number> {
 }
 
 const node = selfSigned(relayName("n1"));
-const at = { id: "n1", address: "127.0.0.1", serverIp: null, certificate: node.certificate };
+const at = { id: "n1", address: "127.0.0.1", serverIp: null, certificate: node.certificate, way: null };
 
 const proxy = (trusted: string, own = node) =>
   createServer(

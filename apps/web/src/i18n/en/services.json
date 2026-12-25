@@ -235,7 +235,9 @@
     "pending": "Changes waiting",
     "pendingHint": "Saved settings the running version does not have yet. They arrive with the next deploy. Click to see them.",
     "silent": "Not answering",
-    "silentHint": "Its tasks are running, but nothing answered on its port at the last deployment. A started container does not prove the app works."
+    "silentHint": "Its tasks are running, but nothing answered on its port at the last deployment. A started container does not prove the app works.",
+    "emulated": "Emulated",
+    "emulatedHint": "Its image is made for {{madeFor}} and its server has an {{server}} processor, so it runs through an emulator, more slowly. An image made for {{server}} runs without one."
   },
   "liveAction": {
     "queued": "Waiting for this service's other work to finish.",

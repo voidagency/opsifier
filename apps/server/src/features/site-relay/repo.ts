@@ -104,7 +104,12 @@ export interface RelayNode {
   /** Where the node says it is, for whoever comes from outside. */
   serverIp: string | null;
   certificate: string;
+  /** What was last seen to work. Null for a node whose visitors were never passed on. */
+  way: RelayWay | null;
 }
+
+/** Straight to its port 443, or through the panel's own link to it. */
+export type RelayWay = "direct" | "link";
 
 /** Those that said what they show, and of which it is known where they are. */
 export function listRelayNodes(db: DbHandle): RelayNode[] {
@@ -113,11 +118,23 @@ export function listRelayNodes(db: DbHandle): RelayNode[] {
     .from(nodes)
     .orderBy(nodes.id)
     .all()
-    .flatMap(({ id, address, system, relayCertificate }) =>
+    .flatMap(({ id, address, system, relayCertificate, relayWay }) =>
       address === null || relayCertificate === null
         ? []
-        : [{ id, address, serverIp: system?.serverIp ?? null, certificate: relayCertificate }],
+        : [
+            {
+              id,
+              address,
+              serverIp: system?.serverIp ?? null,
+              certificate: relayCertificate,
+              way: relayWay,
+            },
+          ],
     );
+}
+
+export function noteRelayWay(db: DbHandle, nodeId: string, way: RelayWay): void {
+  db.update(nodes).set({ relayWay: way }).where(eq(nodes.id, nodeId)).run();
 }
 
 /** Makes `wanted` the whole list. Says whether that changed anything. */

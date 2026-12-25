@@ -19,6 +19,7 @@
   "dnsHint": "DNS records must point at {{ip}}, with ports 80 and 443 open.",
   "dnsHintSeveral": "DNS records must point at the server that answers for the domain, with ports 80 and 443 open:",
   "dnsPassedOn": "{{ip}} works as well: the panel's server passes visitors on.",
+  "dnsThroughPanel": "{{node}} doesn't answer on port 443, so the panel's server passes its visitors on.",
   "dnsPassedOnSeveral": "A name that leads to the panel's server works for all of them: it passes visitors on.",
   "missingNodes_one": "{{nodes}} can't be reached: its domains are missing from this list. Its sites keep answering.",
   "missingNodes_other": "{{nodes}} can't be reached: their domains are missing from this list. Their sites keep answering.",

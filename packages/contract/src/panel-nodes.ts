@@ -104,6 +104,14 @@ export const nodeUpdate = z.object({
 });
 export type NodeUpdate = z.infer<typeof nodeUpdate>;
 
+/**
+ * How the visitors whose name leads to the panel's server get to a node. `direct`: to its port 443. `link`:
+ * through the panel's own link to it, because that port doesn't answer the panel's server. `none`: they
+ * don't.
+ */
+export const nodeVisitors = z.enum(["direct", "link", "none"]);
+export type NodeVisitors = z.infer<typeof nodeVisitors>;
+
 export const nodeHostKey = z.object({
   keyType: z.string(),
   /** As `ssh-keygen -lf` prints it. */
@@ -174,6 +182,8 @@ export const managedNode = z.object({
       port: z.number().int().nullable(),
       hostKeys: z.array(nodeHostKey),
       system: nodeSystem.nullable(),
+      /** As last tried, about once a minute. Null before the first time. */
+      visitors: nodeVisitors.nullable().default(null),
       /** Where it is on its way to the panel's version. Null when it runs that one. */
       update: nodeUpdate.nullable(),
       /** What it ran before it joined, or since another panel had it, and this one can't take in as it is. */

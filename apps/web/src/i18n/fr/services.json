@@ -235,7 +235,9 @@
     "pending": "Changements en attente",
     "pendingHint": "Des réglages enregistrés que la version en marche n'a pas encore. Ils arrivent au prochain déploiement. Cliquez pour les voir.",
     "silent": "Ne répond pas",
-    "silentHint": "Ses tâches tournent, mais rien n'a répondu sur son port au dernier déploiement. Un conteneur démarré ne prouve pas que l'application fonctionne."
+    "silentHint": "Ses tâches tournent, mais rien n'a répondu sur son port au dernier déploiement. Un conteneur démarré ne prouve pas que l'application fonctionne.",
+    "emulated": "Émulé",
+    "emulatedHint": "Son image est faite pour {{madeFor}} et le processeur de son serveur est {{server}} : le service tourne à travers un émulateur, plus lentement. Une image faite pour {{server}} s'en passe."
   },
   "liveAction": {
     "queued": "En attente de la fin des autres opérations de ce service.",

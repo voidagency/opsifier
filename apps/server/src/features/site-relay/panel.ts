@@ -1,10 +1,15 @@
 import { createHash } from "node:crypto";
 import { isIPv6 } from "node:net";
-import { isValidHostname, isValidRoutePath } from "@opsifier/contract";
+import { isValidHostname, isValidRoutePath, type NodeVisitors } from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
 import type { DbHandle } from "../../core/db";
 import type { ServiceRoute } from "../../core/db/schema";
-import { BAD_GATEWAY_MIDDLEWARE, REDIRECT_HTTPS_MIDDLEWARE, serviceFileName } from "../../core/proxy";
+import {
+  BAD_GATEWAY_MIDDLEWARE,
+  DEFAULT_PANEL_UPSTREAM_URL,
+  REDIRECT_HTTPS_MIDDLEWARE,
+  serviceFileName,
+} from "../../core/proxy";
 import { dnsAccountsOf } from "../dns/accounts";
 import { justMoved } from "../dns/repo";
 import { findNodeService } from "../nodes/directory";
@@ -18,14 +23,17 @@ import { CERT_RESOLVER, routeRule, sendOnMiddleware, wildcardPriority } from "..
 import { findService } from "../services/repo";
 import { getSystemInfo } from "../system/service";
 import { type Resolve, resolveHost } from "./dns";
+import { LINK_DOOR_PORT, LinkDoor } from "./door";
 import { relayIdentity, relayName } from "./identity";
 import { askRelay, type RelayAnswer } from "./probe";
 import {
   listRelayNodes,
   listRoutedServices,
   listSiteRelays,
+  noteRelayWay,
   type RelayedService,
   type RelayNode,
+  type RelayWay,
   replaceSiteRelays,
   routeKey,
   type SiteRelayRow,
@@ -34,10 +42,21 @@ import {
 /** How this server's proxy reaches each node, in one file of the panel's own. */
 const TRANSPORTS_FILE = "_relays.yaml";
 const TRANSPORT_PREFIX = "opsifier-relay-";
+/**
+ * While the panel starts again, or its link to a node does, the visitors it takes there wait for it instead
+ * of being told that nothing answers. Traefik only tries again what it could not hand to anybody, so nothing
+ * is ever sent twice, and gives up after about ten seconds.
+ */
+const WAIT_MIDDLEWARE = `${TRANSPORT_PREFIX}wait`;
+const WAIT = { retry: { attempts: 10, initialInterval: "800ms" } };
 /** A name starts or stops leading here without anybody telling this panel. */
 const LOOK_EVERY_MS = 5 * 60_000;
 /** When a name is looked up again, after a first time nobody could say anything about it. */
 const AGAIN_AT_MS = [5_000, 15_000, 40_000, 90_000];
+/** A port is opened or closed, or taken by another program, without anybody telling this panel. */
+const ASK_EVERY_MS = 60_000;
+/** When a node that let nobody through is asked again, such as one that has just connected. */
+const ASK_AGAIN_AT_MS = [2_000, 5_000, 15_000, 30_000];
 /** Names asked at once. */
 const LOOKUPS = 10;
 
@@ -61,6 +80,12 @@ interface Lead {
   complete: boolean;
 }
 
+/** Where a node lets visitors in, and which of the two ways leads there. */
+interface Entry {
+  url: string;
+  way: RelayWay;
+}
+
 /**
  * The routes of one service of a node, on this server: its visitors go on to the node's own proxy. Those
  * of a name that sends them on to another are sent there from here, before this server's password.
@@ -68,7 +93,7 @@ interface Lead {
 export function relayConfig(
   service: RelayedService,
   relays: readonly SiteRelayRow[],
-  address: string,
+  { url, way }: Entry,
 ): object {
   const name = qualifiedName(service.project, service.service);
   const routers: Record<string, unknown> = {};
@@ -83,7 +108,11 @@ export function relayConfig(
     if (sendOn !== null) {
       middlewares[sendOn.name] = sendOn.definition;
     }
-    const chain = [...(sendOn === null ? [] : [sendOn.name]), BAD_GATEWAY_MIDDLEWARE];
+    const chain = [
+      ...(sendOn === null ? [] : [sendOn.name]),
+      BAD_GATEWAY_MIDDLEWARE,
+      ...(way === "link" ? [WAIT_MIDDLEWARE] : []),
+    ];
     const route = {
       rule: routeRule(host, path, wildcard),
       service: name,
@@ -115,7 +144,7 @@ export function relayConfig(
           loadBalancer: {
             passHostHeader: true,
             serversTransport: transportName(service.nodeId),
-            servers: [{ url: `https://${isIPv6(address) ? `[${address}]` : address}:443` }],
+            servers: [{ url }],
           },
         },
       },
@@ -136,16 +165,24 @@ export function isRelayConfig(config: unknown): boolean {
 /**
  * Passes on to their node the visitors of sites whose names lead to this server: a site keeps its
  * addresses when it moves to another server, and one made on a node can be given a name that leads here.
- * They go from this server's proxy to the node's, each showing the other its certificate, and don't go
- * through the panel.
+ * They go from this server's proxy to the node's, each showing the other its certificate. They don't go
+ * through the panel, unless its own link is the only way to that node.
  */
 export class SiteRelays {
-  /** All four are replaced in tests. */
+  /** All of these are replaced in tests. */
   resolve: Resolve = resolveHost;
   atSource = (): Resolve => dnsAccountsOf(this.deps).atSource();
-  ask = (node: RelayNode): Promise<RelayAnswer> => askRelay(this.deps, node);
+  ask = (node: RelayNode, way: RelayWay): Promise<RelayAnswer> => this.goBy(way, node);
+  door: LinkDoor;
   againAtMs: readonly number[] = AGAIN_AT_MS;
+  askAgainAtMs: readonly number[] = ASK_AGAIN_AT_MS;
   private readonly looking = new SharedRun(() => this.look());
+  private readonly asking = new SharedRun(() => this.askNodes());
+  /** What the last answers came to, for each node asked since this process started. */
+  private readonly ways = new Map<string, RelayWay | null>();
+  private asker: NodeJS.Timeout | undefined;
+  private askAgain: NodeJS.Timeout | undefined;
+  private unanswering = 0;
   /** What the file of each relayed service last held. Null until the ones on disk were looked at. */
   private written: Map<string, string> | null = null;
   private timer: NodeJS.Timeout | undefined;
@@ -153,9 +190,11 @@ export class SiteRelays {
   private unanswered: ReadonlyMap<string, number> = new Map();
   private again: NodeJS.Timeout | undefined;
   private stopped = false;
-  private unsubscribe = () => {};
+  private unsubscribe: Array<() => void> = [];
 
-  constructor(private readonly deps: AppDeps) {}
+  constructor(private readonly deps: AppDeps) {
+    this.door = new LinkDoor(deps);
+  }
 
   boot(): void {
     if (this.deps.docker.kind === "fake") {
@@ -164,10 +203,118 @@ export class SiteRelays {
       this.atSource = () => async () => null;
       this.ask = async () => "ready";
     }
-    this.unsubscribe = nodesOf(this.deps).onRoutes(this.lookNow);
+    if (listRelayNodes(this.deps.db).some(({ way }) => way === "link")) {
+      // Visitors don't wait for the ways to be tried again. What keeps it shut shows when they are.
+      this.door.open().catch(() => {});
+    }
+    const nodes = nodesOf(this.deps);
+    this.unsubscribe = [nodes.onRoutes(this.lookNow), nodes.onConnected(this.askNow)];
     this.timer = setInterval(this.lookNow, LOOK_EVERY_MS);
     this.timer.unref();
+    this.asker = setInterval(this.askNow, ASK_EVERY_MS);
+    this.asker.unref();
     this.lookNow();
+    this.askNow();
+  }
+
+  /** Goes to a node as its visitors would, the one way or the other. */
+  async goBy(way: RelayWay, node: RelayNode): Promise<RelayAnswer> {
+    if (way === "direct") {
+      return askRelay(this.deps, node);
+    }
+    await this.door.open();
+    const { host, port } = this.door.place;
+    return askRelay(this.deps, { ...node, address: host }, port);
+  }
+
+  /** Tries again how visitors get to each node. Resolves once that is known. */
+  tryWays(): Promise<void> {
+    return this.asking.run();
+  }
+
+  private readonly askNow = (): void => {
+    this.unanswering = 0;
+    this.askNodesNow();
+  };
+
+  private readonly askNodesNow = (): void => {
+    this.tryWays().catch((error: unknown) => {
+      this.deps.logger.warn({ err: error }, "Could not try the ways to the nodes");
+    });
+  };
+
+  /** Asks every node how visitors get to it. One that has just connected may not know this panel yet. */
+  private async askNodes(): Promise<void> {
+    const nodes = listRelayNodes(this.deps.db);
+    const ways = await Promise.all(nodes.map((node) => this.wayTo(node)));
+    clearTimeout(this.askAgain);
+    const silent = nodes.some(
+      ({ id }, index) => ways[index] === null && nodesOf(this.deps).find(id)?.connectedNow === true,
+    );
+    const wait = silent ? this.askAgainAtMs[this.unanswering] : undefined;
+    if (wait !== undefined && !this.stopped) {
+      this.unanswering += 1;
+      this.askAgain = setTimeout(this.askNodesNow, wait);
+      this.askAgain.unref();
+    }
+  }
+
+  private async works(node: RelayNode, way: RelayWay): Promise<boolean> {
+    try {
+      return (await this.ask(node, way)) === "ready";
+    } catch (error) {
+      this.deps.logger.warn({ err: error, node: node.id, way }, "Could not try a way to a node");
+      return false;
+    }
+  }
+
+  /**
+   * How visitors get to a node from here, for somebody who waits for the answer: what worked last is enough
+   * when it still does. Null when nothing does.
+   */
+  async wayNow(node: RelayNode): Promise<RelayWay | null> {
+    const last = node.way ?? "direct";
+    return (await this.works(node, last)) ? last : this.wayTo(node);
+  }
+
+  /**
+   * The best way to a node, tried now: straight, or else through the panel's link to it. When neither works
+   * nothing changes, since what worked last is what is most likely to work again.
+   */
+  private async wayTo(node: RelayNode): Promise<RelayWay | null> {
+    const way = (await this.works(node, "direct"))
+      ? "direct"
+      : (await this.works(node, "link"))
+        ? "link"
+        : null;
+    if (this.stopped) {
+      return way;
+    }
+    this.ways.set(node.id, way);
+    const before = listRelayNodes(this.deps.db).find(({ id }) => id === node.id);
+    if (way !== null && before !== undefined && before.way !== way) {
+      noteRelayWay(this.deps.db, node.id, way);
+      if (way === "link" || before.way !== null) {
+        this.deps.logger.info({ node: node.id, way }, "Visitors get to a node another way");
+        this.lookNow();
+      }
+    }
+    return way;
+  }
+
+  /** What the last try came to, for whoever looks at the server. Null before the first one. */
+  visitorsTo(nodeId: string): NodeVisitors | null {
+    const way = this.ways.get(nodeId);
+    return way === undefined ? null : (way ?? "none");
+  }
+
+  /** Where this server's proxy brings the visitors of a node. */
+  private entryOf({ address, way }: RelayNode): Entry {
+    if (way === "link") {
+      const { hostname } = new URL(this.deps.config.panelUpstream ?? DEFAULT_PANEL_UPSTREAM_URL);
+      return { url: `https://${hostname}:${LINK_DOOR_PORT}`, way };
+    }
+    return { url: `https://${isIPv6(address) ? `[${address}]` : address}:443`, way: "direct" };
   }
 
   private readonly lookNow = (): void => {
@@ -179,8 +326,13 @@ export class SiteRelays {
   async shutdown(): Promise<void> {
     this.stopped = true;
     clearInterval(this.timer);
+    clearInterval(this.asker);
     clearTimeout(this.again);
-    this.unsubscribe();
+    clearTimeout(this.askAgain);
+    for (const unsubscribe of this.unsubscribe) {
+      unsubscribe();
+    }
+    await this.door.close();
   }
 
   /** Looks again at where names lead and brings the proxy in line. Resolves once that is done. */
@@ -339,7 +491,7 @@ export class SiteRelays {
         continue;
       }
       const file = serviceFileName(service.project, service.service);
-      const config = relayConfig(service, own, node.address);
+      const config = relayConfig(service, own, this.entryOf(node));
       const text = JSON.stringify(config);
       wanted.add(file);
       // It may have come back to this server since it was read, and its file with it.
@@ -403,6 +555,8 @@ export class SiteRelays {
             },
           ]),
         ),
+        // Here whether or not a route takes it today: Traefik drops a route that names one it doesn't know.
+        middlewares: { [WAIT_MIDDLEWARE]: WAIT },
       },
     };
     const text = JSON.stringify(config);

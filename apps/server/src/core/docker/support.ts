@@ -190,6 +190,9 @@ const CHANGES_SOMETHING: Readonly<Record<Exclude<keyof DockerDriver, "kind">, bo
   removeVolume: true,
   pullImage: true,
   inspectImage: false,
+  // Makes a container, and never starts it.
+  readImage: true,
+  publishedPlatforms: false,
   imageOrigins: false,
   tagImage: true,
   imageExposedPorts: false,

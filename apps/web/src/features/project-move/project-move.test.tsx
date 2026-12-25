@@ -139,17 +139,29 @@ describe("moving a project to another server", () => {
     fireEvent.click(dialog.getByRole("button", { name: "Move to edge" }));
     expect(server.calls.some(({ method }) => method === "POST")).toBe(false);
 
+    const processors = { oldProcessor: "arm64", newProcessor: "x86_64" };
     server.set({
       "GET /projects/shop/move": plan({
         warnings: [
           { code: "port", service: "db", message: "", params: { port: "3306" } },
-          { code: "processor", service: "db", message: "", params: { from: "x64", to: "arm64" } },
+          { code: "processor", service: null, message: "", params: processors },
+          { code: "emulated", service: "back", message: "", params: processors },
         ],
       }),
     });
     fireEvent.click(dialog.getByRole("button", { name: "Check again" }));
     expect(
       await dialog.findByText("Port 3306 will open on the other server, and no longer on this one."),
+    ).toBeTruthy();
+    expect(
+      dialog.getByText(
+        "The processor changes, from arm64 to x86_64. What is built from code is built again for the new one.",
+      ),
+    ).toBeTruthy();
+    expect(
+      dialog.getByText(
+        "The image of back is only made for arm64. The move gives the other server an emulator for it: it will run, more slowly.",
+      ),
     ).toBeTruthy();
     expect(dialog.queryByRole("alert")).toBeNull();
     expect(dialog.getByRole("textbox")).toBeTruthy();

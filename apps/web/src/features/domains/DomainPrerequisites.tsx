@@ -1,24 +1,28 @@
+import type { DomainsOverview } from "@opsifier/contract";
 import type { ChangeEventHandler } from "react";
 import { useTranslation } from "react-i18next";
 import { Field, Input, Switch, Textarea } from "../../ui";
+import { addressOf, isShut, passedOnBy } from "./api";
 
 /** What has to be true outside the panel before an address answers. */
 export function DomainPrerequisites({
   host,
   wildcard,
   https,
-  serverIp,
-  passedOnBy,
+  overview,
+  node,
 }: {
   host: string;
   wildcard: boolean;
   https: boolean;
-  /** Where DNS records should point. Null while the server's address is unknown. */
-  serverIp: string | null;
-  /** The other address they can point to, whose server passes visitors on. Null when there is none. */
-  passedOnBy: string | null;
+  /** What is known of the servers. Undefined until it is read. */
+  overview: DomainsOverview | undefined;
+  /** The one that answers for the domain: a node, or the panel's own with null. */
+  node: string | null;
 }) {
   const { t } = useTranslation("domains");
+  const serverIp = addressOf(overview, node);
+  const other = passedOnBy(overview, node);
   const name = `${wildcard ? "*." : ""}${host.trim() === "" ? t("prerequisites.thisHost") : host.trim()}`;
   const dns =
     serverIp === null
@@ -33,7 +37,8 @@ export function DomainPrerequisites({
         <dt>{t("prerequisites.dns")}</dt>
         <dd className="m-0 grid min-w-0 gap-0.5">
           <span className="break-words font-mono">{dns}</span>
-          {passedOnBy !== null && <span>{t("prerequisites.dnsPassedOn", { ip: passedOnBy })}</span>}
+          {other !== null && <span>{t("prerequisites.dnsPassedOn", { ip: other })}</span>}
+          {isShut(overview, node) && <span>{t("dnsThroughPanel", { node })}</span>}
         </dd>
         <dt>{t("prerequisites.ports")}</dt>
         <dd className="m-0">{https ? t("prerequisites.portsHttps") : t("prerequisites.portsHttp")}</dd>

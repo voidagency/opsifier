@@ -17,13 +17,21 @@ export const domainsOverviewQuery = queryOptions({
   refetchInterval: 15_000,
 });
 
+/** Whether visitors only get to a node through the panel's server, since its own port 443 doesn't answer. */
+export const isShut = (overview: DomainsOverview | undefined, node: string | null): boolean => {
+  const visitors = overview?.nodes?.find(({ name }) => name === node)?.visitors ?? null;
+  return visitors === "link" || visitors === "none";
+};
+
 /** Where the DNS records of the domains a server answers for should point. Null while it isn't known. */
 export const addressOf = (overview: DomainsOverview | undefined, node: string | null): string | null =>
-  (node === null ? overview?.serverIp : overview?.nodes?.find(({ name }) => name === node)?.serverIp) ?? null;
+  (node === null || isShut(overview, node)
+    ? overview?.serverIp
+    : overview?.nodes?.find(({ name }) => name === node)?.serverIp) ?? null;
 
 /** The address a node's domains can lead to as well: the panel's own server passes their visitors on. */
 export const passedOnBy = (overview: DomainsOverview | undefined, node: string | null): string | null =>
-  node === null ? null : addressOf(overview, null);
+  node === null || isShut(overview, node) ? null : addressOf(overview, null);
 
 export const overviewApi = {
   /** A custom domain belongs to the server that answers for it: a node, or the panel's own with null. */

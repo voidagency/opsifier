@@ -85,6 +85,10 @@
     "commandUntil": "The command works until {{when}}.",
     "identity": "Its SSH identity",
     "site": "Its sites answer on {{ip}}",
+    "visitors": {
+      "link": "Its port 443 doesn't answer this panel's server, so visitors who arrive here reach its sites through the panel's link. When the panel restarts, they wait a few seconds.",
+      "none": "Visitors who arrive at this panel's server can't reach its sites: its proxy doesn't answer."
+    },
     "menu": "What to do with {{node}}",
     "edit": "Edit",
     "newCommand": "New command",

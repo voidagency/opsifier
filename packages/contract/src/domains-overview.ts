@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { nodeVisitors } from "./panel-nodes";
 import { domainEntry, domainHost, routePath } from "./service-tabs/domains";
 
 /** How a domain's HTTPS stands, from the certificates the proxy actually holds. */
@@ -97,6 +98,8 @@ export const domainsOverview = z.object({
         serverIp: z.string().nullable(),
         /** False when it could not be asked, and its domains are missing from the list. */
         available: z.boolean(),
+        /** Unless it is `direct`, only names that lead to the panel's server have a chance to answer. */
+        visitors: nodeVisitors.nullable().default(null),
       }),
     )
     .optional(),

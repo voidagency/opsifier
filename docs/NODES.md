@@ -17,7 +17,7 @@ A node doesn't need the panel to keep going. When the panel is down or the link 
 - A way to the panel's own address while the command runs.
 - For services to [reach each other across servers](#6-let-services-reach-each-other-across-servers): Linux 5.6 or later on each, and one UDP port open between two of them.
 
-In the server's firewall, let visitors in on ports 80 and 443, and the panel in on the SSH port. Docker Swarm also listens on ports 2377, 7946 and 4789, as it does on the panel's own server. Nothing outside needs them: keep them closed to the internet.
+In the server's firewall, let visitors in on ports 80 and 443, and the panel in on the SSH port. A server that can't open 443, or whose 443 belongs to another program, can still [have its visitors through the panel](#a-server-closed-to-visitors). Docker Swarm also listens on ports 2377, 7946 and 4789, as it does on the panel's own server. Nothing outside needs them: keep them closed to the internet.
 
 ## 1. Add the server
 
@@ -69,7 +69,25 @@ Point the service's domain at the node, whose IP address the **Domains** page gi
 - A domain behind a service such as a CDN isn't recognised, since its name leads there. Point the CDN at the node.
 - A domain on the panel's server can only be used by one project, wherever that project runs.
 
-Two servers can have different processors, x86_64 on one and arm64 on the other. An image has to be made for the one it runs on, or its deployment fails. Some servers run the other kind too, more slowly.
+### A server closed to visitors
+
+A server behind a router or a firewall may let the panel in over SSH and nobody on port 443, or another program may already have that port. The panel tries it about once a minute. When it doesn't answer as that server, the panel brings visitors there through its own SSH link, and nothing has to be opened. This is also how a site keeps its visitors when you [move it](#7-move-to-another-server) to such a server.
+
+- **Point the domains of its services at the panel's own server.** A name that leads to the server itself finds the closed port. The **Domains** page gives the address to use. For the addresses made for new services, give that server a [service domain](DOMAINS.md) that leads to the panel, under **Settings, General**.
+- **Those sites depend on the panel.** When it restarts, as during its updates, their visitors wait a few seconds for the page. When it stays down, or its link is cut, they get an error after about ten seconds.
+- **Pages take a little longer**, and large files share the link with what the panel does on that server.
+
+**Settings, Nodes** says when a server is reached this way, and so does `opsifier nodes`. Open port 443 to the panel's server, on that server and on its router, and visitors go straight there again within a minute, without a cut.
+
+### Servers with different processors
+
+Two servers can have different processors, x86_64 on one and arm64 on the other. A program is made for one of them, so at each deployment the panel looks at what the service starts, and sees to it that it runs where it is:
+
+- **An app built from its code** is built for its server's processor. It is built again when it moves to a server with the other one.
+- **An image made for both processors**, as most public ones are, is fetched as it is made for that server.
+- **An image made for the other processor only** runs through an emulator. The panel installs it on the server the first time a service needs it, before it replaces anything, and puts it back when the server restarts. It is slower, often several times, so the service is marked **Emulated**. Have its image made for this processor too, or deploy the service from its code, and it runs without.
+
+The emulator is QEMU, installed as [Docker's documentation](https://docs.docker.com/build/building/multi-platform/#install-qemu-manually) does it, with a container that hands it to the server's kernel. It changes nothing for programs made for the server's own processor.
 
 ### A CMS and its front end on two servers
 
@@ -140,6 +158,8 @@ The copies are then deleted from the other server, except what may have been wri
 What moves is away for as long as the copy takes: count the size of its files over the speed between the two servers, and a few minutes to export and load a large database.
 
 Domains that lead to the panel's own server go on working by themselves. One that leads straight to the node it leaves has to be pointed at the other server, and the panel names it.
+
+When the two servers have [different processors](#servers-with-different-processors), the plan says so, with what it changes for each service. What is built from code is built again for the new one, databases are exported and loaded, and an image that only exists for the old one gets its emulator while everything still runs. Files in a volume are copied as they are: programs that were compiled into one, such as the native modules of a `node_modules` folder kept there, have to be made again.
 
 ### When one service goes alone
 
@@ -230,7 +250,7 @@ You can also add it again, to the same panel or to another one. A panel takes in
 - **Whoever controls the panel controls its nodes.** They hold whatever its administrators put on them, and do what it asks.
 - **Whoever controls a node holds what you gave it**, and nothing else of the panel's: the variables and the members' addresses of the projects brought there, the GitHub account and the backup destinations you ticked. What a node says is believed about its own services only. If one falls into other hands, remove it, then change what it held.
 - **On the private network, a server only reaches what it shares.** Each has a key of its own, which never leaves it. One meets only the servers it shares a connected project with, and what comes in is only let through to the services of the projects the two share. Whoever controls a node can therefore call those services too, databases included, and still needs their passwords.
-- **The panel's key opens one thing.** It signs in to an account of its own, `opsifier-link`, with no password, no shell and no right on Docker, and can only open Opsifier's private socket. The key is sealed in the panel's database.
+- **The panel's key opens one thing.** It signs in to an account of its own, `opsifier-link`, with no password, no shell and no right on Docker, and can only open Opsifier's private socket. For [a server closed to visitors](#a-server-closed-to-visitors), Opsifier joins that socket to the server's own proxy, and to nothing else on the server or behind it. The key is sealed in the panel's database.
 - **The server's SSH settings gain one file**, `/etc/ssh/sshd_config.d/00-opsifier-link.conf`. It is only about that account: it holds it to that socket whatever the key says, and lets it in on a server whose settings allow other accounts only. The command says when it writes it, checks the settings before and after, and takes the file out if the SSH server refuses it. `--leave` removes the file, the key and the account.
 - **People sign in on the panel only.** A node knows who may do what, without their passwords, sessions or API keys, and checks it again before it acts.
 - **Secrets only travel inside the SSH connection**, and each server seals them again with a key of its own.

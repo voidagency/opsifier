@@ -9,6 +9,8 @@ import { qualifiedName } from "./compile";
 import type { ServiceTarget } from "./service";
 
 const SILENT_MARKER = "opsifier-silent";
+/** How many times longer a program is given to answer when it runs through an emulator. */
+const EMULATED_PATIENCE = 5;
 
 /** Run where the proxy runs, so it goes over the same network the service's traffic arrives on. */
 const PROBE_SCRIPT = `command -v nc >/dev/null 2>&1 || exit 0; nc -z -w 3 "$PROBE_HOST" "$PROBE_PORT" && echo ${SUCCESS_MARKER} || echo ${SILENT_MARKER}`;
@@ -39,14 +41,16 @@ export async function checkAnswering(
   deps: Pick<AppDeps, "db" | "docker" | "rollout">,
   target: ServiceTarget,
   ctx: ActionContext,
+  { emulated }: { emulated: boolean },
 ): Promise<boolean | null> {
   const primary = listDomainRows(deps.db, target).find((row) => row.isPrimary);
   if (primary === undefined) {
     return null;
   }
   const host = qualifiedName(target.projectName, target.serviceName);
-  const deadline = performance.now() + deps.rollout.stableMs;
-  for (;;) {
+  const patienceMs = deps.rollout.stableMs * (emulated ? EMULATED_PATIENCE : 1);
+  const deadline = performance.now() + patienceMs;
+  for (let asked = 0; ; asked += 1) {
     const answer = await askProxy(deps, host, primary.port);
     if (answer === true) {
       ctx.log(`Answering on port ${primary.port}`);
@@ -61,6 +65,11 @@ export async function checkAnswering(
         `Its tasks are running, but nothing answers on port ${primary.port}. A started container does not prove the app works: check its logs and the port of its domain. A background worker has nothing to answer with, and can do without a domain.`,
       );
       return false;
+    }
+    if (emulated && asked === 0) {
+      ctx.log(
+        `Nothing answers on port ${primary.port} yet. It starts more slowly through an emulator, so it has up to ${Math.ceil(patienceMs / 1000)} s`,
+      );
     }
     await sleep(deps.rollout.pollMs, undefined, { signal: ctx.signal });
   }

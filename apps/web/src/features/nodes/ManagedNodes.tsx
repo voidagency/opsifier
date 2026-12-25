@@ -54,11 +54,15 @@ function Facts({ node }: { node: ManagedNode }) {
     node.version === null ? null : `Opsifier ${node.version}`,
   ].filter((fact): fact is string => typeof fact === "string");
   const siteIp = system?.serverIp ?? null;
+  const visitors = node.status === "connected" ? details?.visitors : null;
 
   return (
     <div className="grid gap-1 text-xs text-muted">
       {facts.length > 0 && <p className="break-words">{facts.join(" · ")}</p>}
       {siteIp !== null && siteIp !== details?.address && <p>{t("page.site", { ip: siteIp })}</p>}
+      {(visitors === "link" || visitors === "none") && (
+        <p className="max-w-[70ch]">{t(`page.visitors.${visitors}`)}</p>
+      )}
       {hasAccessToGive(node) && (
         <p className="break-words">
           {access.length === 0

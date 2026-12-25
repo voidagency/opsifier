@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { FormBanner } from "../../ui";
 import { isShown } from "../nodes/chosen";
 import { useServerName } from "../nodes/servers";
-import { passedOnBy } from "./api";
+import { addressOf, isShut, passedOnBy } from "./api";
 
 interface Props {
   overview: DomainsOverview;
@@ -30,7 +30,7 @@ export function DnsTargets({ overview, node }: Props) {
   const nameOf = useServerName();
   const targets = [
     { name: MAIN_NODE, label: nameOf(null), ip: overview.serverIp },
-    ...(overview.nodes ?? []).map(({ name, serverIp }) => ({ name, label: name, ip: serverIp })),
+    ...(overview.nodes ?? []).map(({ name }) => ({ name, label: name, ip: addressOf(overview, name) })),
   ].flatMap(({ name, label, ip }) => (ip !== null && isShown(node, name) ? [{ name, label, ip }] : []));
   const [only] = targets;
   if (only === undefined) {
@@ -42,6 +42,7 @@ export function DnsTargets({ overview, node }: Props) {
       <p className="text-xs text-muted">
         {t("dnsHint", { ip: only.ip })}
         {other !== null && ` ${t("dnsPassedOn", { ip: other })}`}
+        {isShut(overview, only.name) && ` ${t("dnsThroughPanel", { node: only.name })}`}
       </p>
     );
   }

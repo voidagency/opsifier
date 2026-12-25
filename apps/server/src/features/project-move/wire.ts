@@ -97,6 +97,18 @@ export type Survey = z.infer<typeof survey>;
 export const reception = z.object({ ...facts, freeBytes: z.number().nullable() });
 export type Reception = z.infer<typeof reception>;
 
+/** What the registry has of the images that run, asked with the password their own server was given. */
+export const publishedImages = z.object({
+  images: z.array(
+    z.object({
+      service: name,
+      /** Such as `linux/arm64`. Null when the registry didn't say. */
+      platforms: z.array(z.string()).nullable(),
+    }),
+  ),
+});
+export type PublishedImages = z.infer<typeof publishedImages>;
+
 /** Exactly what runs, so that a tag that moved meanwhile changes nothing. */
 export const runningVersion = z.object({
   /** The image by the name it was deployed under. Null for what was never deployed. */

@@ -1,4 +1,4 @@
-import type { OverviewDomain } from "@opsifier/contract";
+import type { DomainsOverview, OverviewDomain } from "@opsifier/contract";
 import { MAIN_NODE } from "@opsifier/contract";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, X } from "lucide-react";
@@ -175,8 +175,8 @@ interface DomainFormDialogProps {
   onOpenChange: (open: boolean) => void;
   /** Null to create a domain. */
   domain: OverviewDomain | null;
-  /** Where the DNS records of a server's domains should point: a node's, or the panel's own with null. */
-  addressOf: (node: string | null) => string | null;
+  /** Undefined until it is read. It says where DNS records should point. */
+  overview: DomainsOverview | undefined;
   canManageCustom: boolean;
   /** Null when every project can be changed. */
   managedProjects: readonly string[] | null;
@@ -189,7 +189,7 @@ export function DomainFormDialog({
   open,
   onOpenChange,
   domain,
-  addressOf,
+  overview,
   canManageCustom,
   managedProjects,
   onPointed,
@@ -374,8 +374,8 @@ export function DomainFormDialog({
               host={form.values.host}
               wildcard={form.values.wildcard}
               https={form.values.https}
-              serverIp={addressOf(servedBy)}
-              passedOnBy={servedBy === null ? null : addressOf(null)}
+              overview={overview}
+              node={servedBy}
             />
             {pointHere.offer}
             {canManageCustom && (

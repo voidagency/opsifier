@@ -70,7 +70,8 @@ describe("the domains of every server", () => {
   it("are in one list, each with the server it is on", async () => {
     const { rows, nodes } = await domainsSeen();
     expect(rows.sort()).toEqual(["shop/api@main", "shop/web@front"]);
-    expect(nodes).toEqual([{ name: "front", serverIp: "203.0.113.10", available: true }]);
+    const front = { name: "front", serverIp: "203.0.113.10", available: true };
+    expect(nodes).toEqual([expect.objectContaining(front)]);
   });
 
   it("include what a node serves for no service, which its own page changes", async () => {

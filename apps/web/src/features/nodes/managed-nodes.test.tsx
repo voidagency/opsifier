@@ -29,6 +29,7 @@ const waiting = managedNode({
     port: null,
     hostKeys: [],
     system: null,
+    visitors: null,
     update: null,
     strays: [],
     credentials: { github: null, destinations: [] },
@@ -70,6 +71,30 @@ const problemOf = (code: string, status: ManagedNode["status"] = "unreachable") 
     details: { ...node.details, problem: { code, detail: "said by ssh" } },
   } as ManagedNode;
 };
+
+describe("a server that lets no visitors in", () => {
+  const withVisitors = (
+    visitors: "link" | "none" | "direct",
+    status: ManagedNode["status"] = "connected",
+  ) => {
+    const node = managedNode({ status });
+    return { ...node, details: { ...node.details, visitors } } as ManagedNode;
+  };
+
+  it("says how they get to its sites, or that they don't", async () => {
+    open([withVisitors("link")]);
+    expect(await screen.findByText(/^Its port 443 doesn't answer this panel's server, so/)).toBeTruthy();
+    resetApp();
+    open([withVisitors("none")]);
+    expect(await screen.findByText(/can't reach its sites: its proxy doesn't answer/)).toBeTruthy();
+  });
+
+  it("says nothing of it when they go straight, or when the server is away", async () => {
+    open([withVisitors("direct"), { ...withVisitors("none", "unreachable"), id: "n2", name: "away" }]);
+    expect(await screen.findByText("away")).toBeTruthy();
+    expect(screen.queryByText(/port 443|its proxy/)).toBeNull();
+  });
+});
 
 describe("adding a node", () => {
   it("asks for a name, gives the command and follows the server as it joins", async () => {

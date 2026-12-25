@@ -73,7 +73,7 @@ Filmed on a demo server with sample apps. The voice is generated with AI.
 
 - Add a server with one command, then choose which one each service of a project runs on.
 - An encrypted private network between them, so that an app reaches its database by the same name from any of them.
-- Move a project, or a single service, to another server with its data. If anything goes wrong on the way, everything is put back as it was.
+- Move a project, or a single service, to another server with its data, even one with another processor, or one that lets no visitor in. If anything goes wrong on the way, everything is put back as it was.
 - See how full each server is, side by side, and close one to new services. [Manage several servers](docs/NODES.md) says how it all works.
 
 ### Domains and access
