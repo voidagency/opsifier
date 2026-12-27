@@ -174,7 +174,11 @@ describe("importing a certificate", () => {
         "Takes the place of the one the proxy asked for: b.shop.example, panel.example. The proxy asks for a new one for panel.example if needed.",
       ),
     ).toBeTruthy();
-    expect(dialog.getByText("Every site of this server is unreachable for a few seconds.")).toBeTruthy();
+    expect(
+      dialog.getByText(
+        "Every site of this server is unreachable for a few seconds, or half a minute with many projects running.",
+      ),
+    ).toBeTruthy();
     expect(dialog.queryByText(/without a restart/)).toBeNull();
 
     press("Import");

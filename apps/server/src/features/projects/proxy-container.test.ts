@@ -75,4 +75,24 @@ describe("the proxy's container and the projects' networks", () => {
 
     expect(await proxyNetworks()).toContain("opsifier-shop_proxy");
   });
+
+  it("is put back on the networks a restart left it off, when the panel stopped before the end", async () => {
+    expect((await suite.api("/projects", "POST", { name: NEW })).status).toBe(201);
+    const network = `opsifier-${NEW}_proxy`;
+    await context.docker.disconnectNetwork(network, PROXY_CONTAINER);
+    const before = await proxy();
+
+    await context.restart();
+
+    const { body } = await suite.api<{ items: Array<{ id: string; type: string }> }>("/actions?limit=50");
+    const joined = body.items.find((item) => item.type === "proxy.join");
+    expect((await suite.waitFor(joined?.id ?? "")).status).toBe("succeeded");
+    expect(await proxyNetworks()).toContain(network);
+    expect((await proxy()).startedAt).toBe(before.startedAt);
+
+    // With the proxy where it should be, the next start has nothing to do.
+    await context.restart();
+    const again = await suite.api<{ items: Array<{ type: string }> }>("/actions?limit=50");
+    expect(again.body.items.filter((item) => item.type === "proxy.join")).toHaveLength(1);
+  });
 });

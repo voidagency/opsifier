@@ -4,6 +4,7 @@ import {
   connectProxyNow,
   disconnectProxyNow,
   LEGACY_PROXY_SERVICE,
+  PROXY_CONTAINER,
   serializeProxyChange,
 } from "../../bootstrap/proxy-container";
 import type { AppDeps } from "../../core/context";
@@ -170,6 +171,20 @@ export async function prepareRoutedNetworks(
       }),
   );
   await joinProxyToNetworks(docker, [own, ...others.filter((network) => network !== null)], log);
+}
+
+/**
+ * The projects' proxy networks its container is not on. A restart of the proxy takes it off those where
+ * nothing runs, so a panel that stopped halfway through one leaves some behind.
+ */
+export async function networksWithoutProxy(deps: Pick<AppDeps, "docker" | "db">): Promise<NetworkInfo[]> {
+  const proxy = await deps.docker.inspectPlainContainer(PROXY_CONTAINER);
+  if (proxy === null) {
+    return [];
+  }
+  const names = new Set(listProjects(deps.db).map(({ name }) => projectProxyNetworkName(name)));
+  const joined = new Set(proxy.networks.map(({ name }) => name));
+  return (await deps.docker.listNetworks()).filter(({ name }) => names.has(name) && !joined.has(name));
 }
 
 /** Whether this service still sits on the network databases used to share with the panel. */

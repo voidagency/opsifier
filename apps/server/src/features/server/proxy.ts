@@ -23,7 +23,7 @@ import {
   addressChallengeFor,
 } from "../opsifier-address/proxy-env";
 import { registeredDomain } from "../opsifier-address/repo";
-import { PROXY_SERVICE } from "../projects/network";
+import { joinProxyToNetworks, networksWithoutProxy, PROXY_SERVICE } from "../projects/network";
 import { getSetting, putSetting } from "../system/repo";
 import { generatedServiceBase, getLetsEncryptEmail } from "./settings";
 
@@ -383,6 +383,31 @@ export async function enqueueProxyMove(deps: AppDeps): Promise<void> {
   });
 }
 
+/**
+ * Puts the proxy back on the projects' networks it is missing from, which is where a panel that stopped
+ * while it restarted the proxy leaves it. No site notices.
+ */
+export async function enqueueProxyRejoin(deps: AppDeps): Promise<void> {
+  try {
+    if ((await networksWithoutProxy(deps)).length === 0) {
+      return;
+    }
+  } catch (error) {
+    if (error instanceof DockerDriverError) {
+      deps.logger.warn({ err: error }, "Could not tell whether the proxy is on every project's network");
+      return;
+    }
+    throw error;
+  }
+  deps.actions.enqueue({
+    type: "proxy.join",
+    title: "Put the proxy back on the networks of the projects",
+    // Looked at again: a project can have gone since.
+    run: async (ctx) =>
+      joinProxyToNetworks(deps.docker, await networksWithoutProxy(deps), (line) => ctx.log(line)),
+  });
+}
+
 /** What a change that ends with a restart asks about first: refused then, it would be left halfway. */
 export const PROXY_RESTART = { type: "proxy.restart" } as const;
 
@@ -423,7 +448,7 @@ async function applyProxy(deps: AppDeps, ctx: ActionContext): Promise<void> {
   }
 
   if (container !== null) {
-    ctx.log("Replacing the proxy's container: the sites stop answering for a few seconds");
+    ctx.log("Replacing the proxy's container: the sites stop answering while it is away");
     await replaceProxy(
       deps.docker,
       (spec) => ({ ...spec, env }),

@@ -91,6 +91,140 @@ describe("the proxy's container", () => {
     expect(await docker.inspectPlainContainer("opsifier-traefik-previous")).toBeNull();
   });
 
+  describe("on a server where most projects are stopped", () => {
+    /** Three projects: one with a site that runs, one whose site is stopped, one with nothing. */
+    async function serverWithProjects() {
+      const { docker } = await serverWithProxy();
+      const networks: NetworkInfo[] = [];
+      for (const project of ["shop", "stopped", "empty"]) {
+        networks.push(
+          await docker.createNetwork({
+            name: `opsifier-${project}_proxy`,
+            driver: "overlay",
+            attachable: true,
+          }),
+        );
+      }
+      await connectProxyNow(docker, networks, noLog);
+      const site = { imageId: "sha256:1", image: "nginx", labels: {}, sizeBytes: null };
+      docker.containers.push(
+        { ...site, id: "c1", name: "shop_web.1", state: "running", networks: ["opsifier-shop_proxy"] },
+        { ...site, id: "c2", name: "stopped_web.1", state: "exited", networks: ["opsifier-stopped_proxy"] },
+      );
+      return docker;
+    }
+    const EVERY = ["opsifier", "opsifier-empty_proxy", "opsifier-shop_proxy", "opsifier-stopped_proxy"];
+
+    /** The networks each start of a container had to set up, in order. */
+    function startsOf(docker: FakeDriver): string[][] {
+      const starts: string[][] = [];
+      const start = docker.startContainer.bind(docker);
+      docker.startContainer = async (name) => {
+        starts.push(await networksOf(docker, name));
+        return start(name);
+      };
+      return starts;
+    }
+
+    it("starts with the networks of what runs, then joins the others while it serves", async () => {
+      const docker = await serverWithProjects();
+      const starts = startsOf(docker);
+      const lines: string[] = [];
+
+      await replaceProxy(
+        docker,
+        (spec) => spec,
+        (line) => lines.push(line),
+        FAST,
+      );
+
+      expect(starts).toEqual([["opsifier", "opsifier-shop_proxy"]]);
+      expect(await networksOf(docker)).toEqual(EVERY);
+      expect(lines).toContain("Leaving 2 networks where nothing runs until the proxy is back");
+    });
+
+    it("stays on a network that isn't a project's for the proxy, whatever runs there", async () => {
+      const docker = await serverWithProjects();
+      const others = ["opsifier-shop", "by-hand"];
+      for (const name of others) {
+        const network = await docker.createNetwork({ name, driver: "overlay", attachable: true });
+        await connectProxyNow(docker, [network], noLog);
+      }
+      const starts = startsOf(docker);
+
+      await replaceProxy(docker, (spec) => spec, noLog, FAST);
+
+      expect(starts).toEqual([["by-hand", "opsifier", "opsifier-shop", "opsifier-shop_proxy"]]);
+      expect(await networksOf(docker)).toEqual([...EVERY, ...others].sort());
+    });
+
+    it("comes back on every network when the new one does not start", async () => {
+      const docker = await serverWithProjects();
+      const before = await docker.inspectPlainContainer(PROXY_CONTAINER);
+      const start = docker.startContainer.bind(docker);
+      let starts = 0;
+      docker.startContainer = async (name) => {
+        starts += 1;
+        if (starts === 1) {
+          throw new DockerDriverError("the new image is broken", 500);
+        }
+        return start(name);
+      };
+
+      await expect(replaceProxy(docker, (spec) => spec, noLog, FAST)).rejects.toThrow(/broken/);
+
+      expect((await docker.inspectPlainContainer(PROXY_CONTAINER))?.id).toBe(before?.id);
+      expect(await networksOf(docker)).toEqual(EVERY);
+    });
+
+    it("comes back on every network when the new one can't even be made", async () => {
+      const docker = await serverWithProjects();
+      docker.createPlainContainer = async () => {
+        throw new DockerDriverError("no space left on device", 500);
+      };
+
+      await expect(replaceProxy(docker, (spec) => spec, noLog, FAST)).rejects.toThrow(/no space/);
+
+      expect((await docker.inspectPlainContainer(PROXY_CONTAINER))?.state).toBe("running");
+      expect(await networksOf(docker)).toEqual(EVERY);
+    });
+
+    it("restarts all the same when a network can't be left or joined again", async () => {
+      const docker = await serverWithProjects();
+      const disconnect = docker.disconnectNetwork.bind(docker);
+      const connect = docker.connectNetwork.bind(docker);
+      const stuck = (await docker.inspectNetwork("opsifier-empty_proxy")) as NetworkInfo;
+      const lost = (await docker.inspectNetwork("opsifier-stopped_proxy")) as NetworkInfo;
+      docker.disconnectNetwork = async (network, container) => {
+        if (network === stuck.id) {
+          throw new DockerDriverError("the network is busy", 500);
+        }
+        return disconnect(network, container);
+      };
+      docker.connectNetwork = async (network, container) => {
+        if (network === lost.id) {
+          throw new DockerDriverError("the network has gone", 404);
+        }
+        return connect(network, container);
+      };
+      const lines: string[] = [];
+
+      await replaceProxy(
+        docker,
+        (spec) => spec,
+        (line) => lines.push(line),
+        FAST,
+      );
+
+      expect((await docker.inspectPlainContainer(PROXY_CONTAINER))?.state).toBe("running");
+      expect(await networksOf(docker)).toEqual(["opsifier", "opsifier-empty_proxy", "opsifier-shop_proxy"]);
+      expect(lines).toContain("The proxy stays on opsifier-empty_proxy: the network is busy");
+      expect(lines).toContain(
+        "Could not join opsifier-stopped_proxy again, the next deployment tries: the network has gone",
+      );
+    });
+  });
+
   it("comes back as it was when the new one does not start", async () => {
     const { docker } = await serverWithProxy();
     const before = await docker.inspectPlainContainer(PROXY_CONTAINER);

@@ -72,7 +72,7 @@ By default, Docker doesn't confine its containers with SELinux, and there is not
 - labels `/var/lib/opsifier` so that containers may use it. Install `policycoreutils-python-utils` before you run it: the label then becomes a rule of the server's own policy, and is still there after the whole system is labelled again;
 - lets the panel out of that confinement, since a confined container can't talk to Docker. The proxy, which visitors reach, your apps and your databases stay confined.
 
-If you turn `selinux-enabled` on later, run the installer again: it does both, and leaves the rest as it is. Then restart Traefik from **Settings, General**, which confines the proxy as well: every site is away for a few seconds.
+If you turn `selinux-enabled` on later, run the installer again: it does both, and leaves the rest as it is. Then restart Traefik from **Settings, General**, which confines the proxy as well: every site is away for a few seconds, or half a minute with many projects running.
 
 ## If the install stops partway
 

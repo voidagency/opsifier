@@ -7,6 +7,7 @@ import {
   type PlainContainerSpec,
   type SwarmServiceSpec,
 } from "../core/docker";
+import { isProjectProxyNetwork } from "../features/services/compile/names";
 
 /**
  * The proxy, Traefik, runs as a plain container outside Swarm, kept up by Docker's restart policy. It
@@ -35,6 +36,8 @@ export const PROXY_ROLE_LABEL = "opsifier.role";
 const SWARM_SERVICE_LABEL = "com.docker.swarm.service.name";
 /** Docker's default network, which every plain container is created on. */
 const DEFAULT_BRIDGE = "bridge";
+/** The states of a container that is on its networks in name only. */
+const STOPPED_STATES: ReadonlySet<string> = new Set(["created", "exited", "dead", "removing"]);
 
 export interface ProxyTiming {
   pollMs: number;
@@ -169,9 +172,65 @@ export function proxySpecOf(proxy: PlainContainerInfo): PlainContainerSpec {
 }
 
 /**
- * Replaces the proxy with one made by `change` from the current one: it joins every network the current
+ * The projects' proxy networks where nothing but the proxy runs on this server: those of projects that are
+ * stopped or empty. No other network counts, since a panel that stops halfway through a restart knows only
+ * these to put the proxy back on when it starts.
+ */
+async function idleNetworks(
+  docker: DockerDriver,
+  proxy: PlainContainerInfo,
+): Promise<PlainContainerInfo["networks"]> {
+  const others = (await docker.listContainers({ size: false })).filter(
+    ({ id, state }) => id !== proxy.id && !STOPPED_STATES.has(state),
+  );
+  const busy = new Set(others.flatMap(({ networks }) => networks ?? []));
+  return proxy.networks.filter(({ name }) => isProjectProxyNetwork(name) && !busy.has(name));
+}
+
+/** Takes the proxy off these networks while it runs, and returns those it did leave. */
+async function leaveNetworks(
+  docker: DockerDriver,
+  networks: PlainContainerInfo["networks"],
+  log: Log,
+): Promise<PlainContainerInfo["networks"]> {
+  const left: PlainContainerInfo["networks"] = [];
+  for (const network of networks) {
+    try {
+      await docker.disconnectNetwork(network.id, PROXY_CONTAINER);
+      left.push(network);
+    } catch (error) {
+      // It only makes the start a little longer.
+      log(`The proxy stays on ${network.name}: ${messageOf(error)}`);
+    }
+  }
+  return left;
+}
+
+/** Puts the proxy back on the networks it left. A network that fails is no reason to undo a restart. */
+async function rejoinNetworks(
+  docker: DockerDriver,
+  networks: PlainContainerInfo["networks"],
+  log: Log,
+): Promise<void> {
+  for (const network of networks) {
+    try {
+      await docker.connectNetwork(network.id, PROXY_CONTAINER);
+    } catch (error) {
+      log(`Could not join ${network.name} again, the next deployment tries: ${messageOf(error)}`);
+    }
+  }
+}
+
+/**
+ * Replaces the proxy with one made by `change` from the current one: it joins the networks the current
  * one is on before it starts, the current one stops only then, and comes back if the new one does not
- * stay up. The sites stop answering for the few seconds between the two, as for any restart.
+ * stay up. The sites stop answering in between.
+ *
+ * Docker sets up a container's networks one after the other as it starts, and first has to make those
+ * nothing else holds. With a hundred projects, most of them stopped, that took close to a minute, and
+ * could end with Docker giving up. So the proxy leaves the networks where nothing runs beforehand and joins
+ * them again once it is back, both while it serves. It doesn't stay off them: whatever starts a project,
+ * the panel or not, finds the proxy there.
  */
 export function replaceProxy(
   docker: DockerDriver,
@@ -185,7 +244,6 @@ export function replaceProxy(
     if (current === null) {
       throw new DockerDriverError("The proxy's container is not on this server.", 404);
     }
-    const spec = { ...change(proxySpecOf(current)), name: PROXY_CONTAINER };
     // A replacement that stopped halfway left its predecessor behind: the running one is what counts.
     const leftover = await docker.inspectPlainContainer(PREVIOUS_PROXY);
     if (leftover !== null && leftover.id !== current.id) {
@@ -193,28 +251,49 @@ export function replaceProxy(
       await docker.removeContainer(leftover.id);
     }
 
-    await docker.renameContainer(PROXY_CONTAINER, PREVIOUS_PROXY);
-    try {
-      await docker.createPlainContainer(spec);
-    } catch (error) {
-      await docker.renameContainer(PREVIOUS_PROXY, PROXY_CONTAINER);
-      throw error;
+    const idle = await idleNetworks(docker, current);
+    if (idle.length > 0) {
+      log(`Leaving ${idle.length} networks where nothing runs until the proxy is back`);
     }
-    log("Stopping the proxy for its replacement");
-    await docker.stopContainer(PREVIOUS_PROXY, { timeoutSeconds: PROXY_STOP_SECONDS });
+    const left = await leaveNetworks(docker, idle, log);
     try {
-      await startAndSettle(docker, PROXY_CONTAINER, settings);
-    } catch (error) {
-      log(`The new proxy did not stay up (${messageOf(error)}): the previous one comes back`);
-      await docker.stopContainer(PROXY_CONTAINER, { timeoutSeconds: 0 }).catch(() => undefined);
-      await docker.removeContainer(PROXY_CONTAINER).catch(() => undefined);
-      await docker.renameContainer(PREVIOUS_PROXY, PROXY_CONTAINER);
-      await docker.startContainer(PROXY_CONTAINER);
-      throw error;
+      const networks = current.networks.filter((network) => !left.includes(network));
+      const spec = { ...change(proxySpecOf({ ...current, networks })), name: PROXY_CONTAINER };
+      await switchProxy(docker, spec, log, settings);
+    } finally {
+      await rejoinNetworks(docker, left, log);
     }
-    await docker.removeContainer(PREVIOUS_PROXY);
-    log("The proxy is back");
   });
+}
+
+/** Puts a proxy made from `spec` in the place of the running one, or that one back if it does not stay up. */
+async function switchProxy(
+  docker: DockerDriver,
+  spec: PlainContainerSpec,
+  log: Log,
+  timing: ProxyTiming,
+): Promise<void> {
+  await docker.renameContainer(PROXY_CONTAINER, PREVIOUS_PROXY);
+  try {
+    await docker.createPlainContainer(spec);
+  } catch (error) {
+    await docker.renameContainer(PREVIOUS_PROXY, PROXY_CONTAINER);
+    throw error;
+  }
+  log("Stopping the proxy for its replacement");
+  await docker.stopContainer(PREVIOUS_PROXY, { timeoutSeconds: PROXY_STOP_SECONDS });
+  try {
+    await startAndSettle(docker, PROXY_CONTAINER, timing);
+  } catch (error) {
+    log(`The new proxy did not stay up (${messageOf(error)}): the previous one comes back`);
+    await docker.stopContainer(PROXY_CONTAINER, { timeoutSeconds: 0 }).catch(() => undefined);
+    await docker.removeContainer(PROXY_CONTAINER).catch(() => undefined);
+    await docker.renameContainer(PREVIOUS_PROXY, PROXY_CONTAINER);
+    await docker.startContainer(PROXY_CONTAINER);
+    throw error;
+  }
+  await docker.removeContainer(PREVIOUS_PROXY);
+  log("The proxy is back");
 }
 
 /** Waits until no container of the old proxy service runs any more, which frees the ports it held. */

@@ -1239,6 +1239,7 @@ export class FakeDriver implements DockerDriver {
         state: container.state,
         labels: { ...container.spec.labels },
         sizeBytes: null,
+        networks: [...container.networks.keys()],
         ...(container.state === "running"
           ? { ports: container.spec.ports.map((port) => ({ protocol: "tcp" as const, port })) }
           : {}),

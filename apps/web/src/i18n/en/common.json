@@ -153,7 +153,7 @@
     "upload_empty": "The upload was empty.",
     "upload_rejected": "This archive can't be used.",
     "upload_too_large": "This file is larger than the panel accepts.",
-    "upload_cut_off": "The upload was cut off after a minute: a proxy set up by an earlier version allows no more. An administrator has to restart Traefik once, in Settings, General, which makes every site unreachable for a few seconds. Then send the file again.",
+    "upload_cut_off": "The upload was cut off after a minute: a proxy set up by an earlier version allows no more. An administrator has to restart Traefik once, in Settings, General, which makes every site unreachable for a few seconds, or half a minute with many projects running. Then send the file again.",
     "disk_full": "This server does not have enough free disk space for this file.",
     "import_not_available": "This service can't receive a file of this kind.",
     "not_a_database": "This service is not a database.",

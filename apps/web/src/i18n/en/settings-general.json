@@ -117,7 +117,7 @@
   },
   "proxy": {
     "restarting": "Saved, Traefik is restarting",
-    "restartNeeded": "Traefik still runs with earlier settings. The current ones apply once it restarts, and every site is unreachable for those few seconds.",
+    "restartNeeded": "Traefik still runs with earlier settings. The current ones apply once it restarts, and every site is unreachable meanwhile: a few seconds, or half a minute with many projects running.",
     "restart": "Restart Traefik",
     "saved": "Saved and applied",
     "savedEnv": "Saved. It applies at the next restart.",
@@ -153,7 +153,7 @@
     "panelDescription": "The panel goes away for a few seconds. What it runs keeps running.",
     "panelDone": "The panel is restarting",
     "proxyTitle": "Restart Traefik?",
-    "proxyDescription": "Every site is unreachable for a few seconds, and the dashboard password changes.",
+    "proxyDescription": "Every site is unreachable for a few seconds, or half a minute with many projects running. The dashboard password changes.",
     "proxyDone": "Traefik is restarting",
     "rebootTitle": "Reboot the server?",
     "rebootDescription": "Everything running on it stops until the machine is back.",

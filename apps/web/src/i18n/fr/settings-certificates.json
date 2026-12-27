@@ -68,7 +68,7 @@
     "left": "Le proxy en redemande un pour {{names}} si besoin.",
     "noRestart": "Le proxy le lit de lui-même, sans redémarrer.",
     "restart": "Le proxy redémarre après l'import",
-    "restartHint": "Tous les sites de ce serveur sont injoignables quelques secondes.",
+    "restartHint": "Tous les sites de ce serveur sont injoignables quelques secondes, ou une demi-minute avec beaucoup de projets en marche.",
     "done": "Certificat importé",
     "doneRestarting": "Certificat importé, redémarrage du proxy"
   }

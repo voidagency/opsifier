@@ -52,6 +52,7 @@ import { listSwarmNodes } from "./nodes";
 import {
   closeProxyDashboard,
   enqueueProxyMove,
+  enqueueProxyRejoin,
   enqueueProxyRestart,
   getCustomConfig,
   getDashboardStatus,
@@ -356,6 +357,7 @@ export const feature: Feature = {
     await ensureServerIp(deps);
     await writePanelRoutes(deps);
     await enqueueProxyMove(deps);
+    await enqueueProxyRejoin(deps);
     concludeRestarts(deps);
     await finishInterruptedReboots(deps);
     if (deps.config.environment !== "test") {

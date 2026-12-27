@@ -153,7 +153,7 @@
     "upload_empty": "L'envoi était vide.",
     "upload_rejected": "Cette archive n'est pas utilisable.",
     "upload_too_large": "Ce fichier dépasse la taille acceptée par le panneau.",
-    "upload_cut_off": "L'envoi a été coupé au bout d'une minute : un proxy installé par une version précédente n'accorde pas plus. Un administrateur doit redémarrer Traefik une fois, dans Réglages, Général, ce qui rend tous les sites injoignables quelques secondes. Renvoyez ensuite le fichier.",
+    "upload_cut_off": "L'envoi a été coupé au bout d'une minute : un proxy installé par une version précédente n'accorde pas plus. Un administrateur doit redémarrer Traefik une fois, dans Réglages, Général, ce qui rend tous les sites injoignables quelques secondes, ou une demi-minute avec beaucoup de projets en marche. Renvoyez ensuite le fichier.",
     "disk_full": "Ce serveur n'a pas assez d'espace disque libre pour ce fichier.",
     "import_not_available": "Ce service ne peut pas recevoir ce type de fichier.",
     "not_a_database": "Ce service n'est pas une base de données.",

@@ -163,7 +163,7 @@ An administrator can import a certificate from elsewhere, for a site or for the 
 
 Only the alternative names (SAN) count, as in browsers: a certificate that has a common name and nothing else is refused. `*.shop.example` is good for `www.shop.example`, but not for `shop.example`, nor for `a.www.shop.example`.
 
-When the proxy already has a certificate of its own for one of these names, it has to forget it, which takes a restart: every site of the server is unreachable for a few seconds. The check says so beforehand.
+When the proxy already has a certificate of its own for one of these names, it has to forget it, which takes a restart: every site of the server is unreachable for a few seconds, or half a minute with many projects running. The check says so beforehand.
 
 The key is kept encrypted, and in one file that only the server's `root` can read, which is where the proxy takes it. The panel never shows it again: keep your own copy.
 

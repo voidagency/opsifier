@@ -569,6 +569,8 @@ export interface ContainerInfo {
   sizeBytes: number | null;
   /** The host ports it holds. Only a running container has any. */
   ports?: Array<{ protocol: "tcp" | "udp"; port: number }>;
+  /** The names of the networks it is on, or was on when it stopped. */
+  networks?: string[];
 }
 
 /** A container the panel runs itself, outside Swarm. */

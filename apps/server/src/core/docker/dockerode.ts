@@ -1337,6 +1337,7 @@ export class DockerodeDriver implements DockerDriver {
           ? []
           : [{ protocol: port.Type, port: port.PublicPort }],
       ),
+      networks: Object.keys(container.NetworkSettings?.Networks ?? {}),
     }));
   }
 

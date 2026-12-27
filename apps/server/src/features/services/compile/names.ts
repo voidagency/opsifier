@@ -69,6 +69,9 @@ export const projectNetworkName = (project: string): string => `opsifier-${proje
  */
 export const projectProxyNetworkName = (project: string): string => `${projectNetworkName(project)}_proxy`;
 
+/** Whether this is the proxy's network of some project. No project's name has an underscore. */
+export const isProjectProxyNetwork = (network: string): boolean => /^opsifier-[^_]+_proxy$/.test(network);
+
 /** What a workload the proxy may route to joins, and the names it answers to among its project. */
 export const routedNetworks = (project: string, aliases: string[]) => [
   { Target: projectNetworkName(project), Aliases: aliases },

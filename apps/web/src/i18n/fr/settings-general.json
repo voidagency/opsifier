@@ -117,7 +117,7 @@
   },
   "proxy": {
     "restarting": "Enregistré, Traefik redémarre",
-    "restartNeeded": "Traefik tourne encore avec d'anciens réglages. Les nouveaux s'appliqueront à son redémarrage, et tous les sites seront injoignables pendant ces quelques secondes.",
+    "restartNeeded": "Traefik tourne encore avec d'anciens réglages. Les nouveaux s'appliqueront à son redémarrage, et tous les sites seront injoignables en attendant : quelques secondes, ou une demi-minute avec beaucoup de projets en marche.",
     "restart": "Redémarrer Traefik",
     "saved": "Enregistré et appliqué",
     "savedEnv": "Enregistré. Appliqué au prochain redémarrage.",
@@ -153,7 +153,7 @@
     "panelDescription": "Le panneau disparaît quelques secondes. Ce qu'il exécute continue de tourner.",
     "panelDone": "Le panneau redémarre",
     "proxyTitle": "Redémarrer Traefik ?",
-    "proxyDescription": "Tous les sites sont injoignables quelques secondes, et le mot de passe du tableau de bord change.",
+    "proxyDescription": "Tous les sites sont injoignables quelques secondes, ou une demi-minute avec beaucoup de projets en marche. Le mot de passe du tableau de bord change.",
     "proxyDone": "Traefik redémarre",
     "rebootTitle": "Redémarrer le serveur ?",
     "rebootDescription": "Tout ce qui tourne dessus s'arrête jusqu'au retour de la machine.",

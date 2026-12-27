@@ -68,7 +68,7 @@
     "left": "The proxy asks for a new one for {{names}} if needed.",
     "noRestart": "The proxy reads it by itself, without a restart.",
     "restart": "The proxy restarts after the import",
-    "restartHint": "Every site of this server is unreachable for a few seconds.",
+    "restartHint": "Every site of this server is unreachable for a few seconds, or half a minute with many projects running.",
     "done": "Certificate imported",
     "doneRestarting": "Certificate imported, proxy restarting"
   }
