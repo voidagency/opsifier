@@ -12,7 +12,9 @@ import { toActionEntry } from "../../core/actions";
 import { requireSessionPrincipal } from "../../core/auth";
 import type { Feature } from "../../core/context";
 import { errorResponse, jsonBody, jsonResponse } from "../../core/openapi";
+import { writeHanded } from "./handed";
 import { writeImported } from "./imported";
+import { OWN_FILE, ownTurnOf } from "./own-turn";
 import { checkCertificate, deleteCertificate, importCertificate, listCertificates } from "./service";
 
 const tags = ["Certificates"];
@@ -82,10 +84,20 @@ export const feature: Feature = {
   async boot(deps) {
     try {
       await writeImported(deps);
+      await writeHanded(deps);
+      await deps.proxy.removeOwnFile(OWN_FILE);
     } catch (error) {
       // The proxy goes on with what it was given last: no reason for the panel not to start.
-      deps.logger.error({ err: error }, "Could not give the proxy the imported certificates");
+      deps.logger.error({ err: error }, "Could not give the proxy the certificates it does not ask for");
     }
+  },
+
+  ready(deps) {
+    ownTurnOf(deps).boot();
+  },
+
+  async shutdown(deps) {
+    await ownTurnOf(deps).shutdown();
   },
 
   register(app, deps) {

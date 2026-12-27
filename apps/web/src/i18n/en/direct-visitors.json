@@ -1,0 +1,59 @@
+{
+  "menu": "Way of the visitors",
+  "title": "Way of the visitors of {{node}}",
+  "description": "Visitors can go straight to this server, or come through the panel's, which passes them on. Straight, its sites stay up when the panel's server is down.",
+  "fact": {
+    "none": "Visitors: all through the panel's server",
+    "some_one": "Visitors: {{count}} site of {{total}} straight to it",
+    "some_other": "Visitors: {{count}} sites of {{total}} straight to it"
+  },
+  "count_one": "{{count}} site of {{total}} is reached straight.",
+  "count_other": "{{count}} sites of {{total}} are reached straight.",
+  "onHint": "The panel sends the names of new sites to {{node}} by itself, and brings them back when they leave it.",
+  "offHint": "New sites come through the panel's server.",
+  "address": "Their names lead to {{address}}. The panel writes the DNS records itself, once the certificate of each site is in place there.",
+  "path": {
+    "direct": "Straight",
+    "changing": "Changing",
+    "panel": "Through the panel",
+    "elsewhere": "Elsewhere",
+    "unknown": "Not known"
+  },
+  "send": "Send straight",
+  "sendNamed": "Send {{name}} straight to its server",
+  "bring": "Through the panel",
+  "bringNamed": "Have {{name}} come through the panel again",
+  "sendAll_one": "Send {{count}} site straight",
+  "sendAll_other": "Send {{count}} sites straight",
+  "sendComing": "Send new sites straight",
+  "bringAll": "Bring all back through the panel",
+  "working": "Names are being sent. The sites go on answering.",
+  "log": "See the log",
+  "sites": "Sites of this server",
+  "noSite": "No site here answers on a name yet.",
+  "notThere": "This server has not joined the panel yet.",
+  "obstacle": {
+    "routing_policy": "Route 53 picks one of several records for each visitor: change it there",
+    "not_in_charge": "its domain doesn't use the records the panel can change",
+    "not_known": "nobody could say which name servers its domain uses",
+    "no_account": "no connected DNS account holds its domain",
+    "wildcard": "a wildcard stays with the panel's server, which holds its certificate",
+    "shared": "another server answers on this name too, or on one that follows it",
+    "moving": "its project is moving to another server",
+    "panel_name": "one of the panel's own names",
+    "hides_another": "a record of its own would take another site off the wildcard that serves it"
+  },
+  "problem": {
+    "away": "The panel can't reach {{node}} for now. Nothing is sent there until it is back.",
+    "outdated": "{{node}} runs another version of Opsifier. Sites are sent there once it runs the panel's.",
+    "no_address": "Nobody knows the public address of {{node}}, or it is the panel's own. Its sites stay with the panel's server.",
+    "https_closed": "Port 443 of {{address}} doesn't answer with the proxy of {{node}}. Its sites stay with the panel's server until it does.",
+    "http_closed": "Port 80 of {{address}} doesn't answer. It is needed to renew certificates, so its sites stay with the panel's server until it does."
+  },
+  "password": {
+    "same": "Visitors are asked for the same password as today, with the same exemptions.",
+    "own": "Visitors are asked for this server's own password, as today.",
+    "lost": "The panel's server asks visitors for a password. {{node}} is in production and asks for none: its sites would be open to everybody.",
+    "accept": "Open these sites without a password"
+  }
+}

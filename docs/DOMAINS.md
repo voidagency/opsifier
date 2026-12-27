@@ -193,7 +193,7 @@ A certificate from your company's own authority is only trusted on the devices w
 
 Each server's proxy has its own certificates. Import one on the server its names lead to, chosen in the page's **Server** list. When the name of a [node's](NODES.md) site leads to the panel's server, that server's proxy answers visitors: import the certificate there.
 
-Moving a project to another server doesn't move its certificates. Import them on that server before its names lead there.
+When the panel [sends a site straight to its node](NODES.md#send-visitors-straight-to-a-node), it takes the certificate along, imported or not. It is marked **From another server** there until the node has one of its own, about a month before it ends. In any other case, moving a project doesn't move its certificates: import yours on the other server before its names lead there.
 
 ## Protected servers
 

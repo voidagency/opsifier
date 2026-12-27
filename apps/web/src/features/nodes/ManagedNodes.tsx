@@ -26,6 +26,7 @@ import {
   stateFromNode,
   toast,
 } from "../../ui";
+import { VisitorsDialog, VisitorsFact } from "../direct-visitors/VisitorsDialog";
 import { AccessDialog, hasAccessToGive, useAccessOf } from "./AccessDialog";
 import { nodesApi, nodesKey, nodesQuery } from "./api";
 import { NodeCommandDialog, NodeFormDialog, RemoveNodeDialog } from "./NodeDialogs";
@@ -63,6 +64,7 @@ function Facts({ node }: { node: ManagedNode }) {
       {(visitors === "link" || visitors === "none") && (
         <p className="max-w-[70ch]">{t(`page.visitors.${visitors}`)}</p>
       )}
+      {details !== null && details.hostKeys.length > 0 && <VisitorsFact node={node.name} />}
       {hasAccessToGive(node) && (
         <p className="break-words">
           {access.length === 0
@@ -100,16 +102,18 @@ function NodeRow({
   node,
   onEdit,
   onGive,
+  onVisitors,
   onCommand,
   onRemove,
 }: {
   node: ManagedNode;
   onEdit: () => void;
   onGive: () => void;
+  onVisitors: () => void;
   onCommand: (command: NodeCommand) => void;
   onRemove: () => void;
 }) {
-  const { t } = useTranslation(["nodes", "common"]);
+  const { t } = useTranslation(["nodes", "common", "direct-visitors"]);
   const queryClient = useQueryClient();
   const turn = useServerDoor();
   const [pending, setPending] = useState<"command" | "reconnect" | null>(null);
@@ -167,6 +171,7 @@ function NodeRow({
           <DropdownMenuContent>
             <DropdownMenuItem onSelect={onEdit}>{t("page.edit")}</DropdownMenuItem>
             <DropdownMenuItem onSelect={onGive}>{t("access.menu")}</DropdownMenuItem>
+            {joined && <DropdownMenuItem onSelect={onVisitors}>{t("direct-visitors:menu")}</DropdownMenuItem>}
             <DropdownMenuItem onSelect={() => turn({ node, name: node.name, closed: node.closed })}>
               {t(node.closed ? "closed.reopen" : "closed.close")}
             </DropdownMenuItem>
@@ -233,6 +238,7 @@ export function ManagedNodes() {
   const [main] = useServers();
   const [form, setForm] = useState<{ node: ManagedNode | null } | null>(null);
   const [giving, setGiving] = useState<ManagedNode | null>(null);
+  const [sending, setSending] = useState<ManagedNode | null>(null);
   const [issued, setIssued] = useState<NodeCommand | null>(null);
   const [removing, setRemoving] = useState<ManagedNode | null>(null);
 
@@ -275,6 +281,7 @@ export function ManagedNodes() {
               node={node}
               onEdit={() => setForm({ node })}
               onGive={() => setGiving(node)}
+              onVisitors={() => setSending(node)}
               onCommand={setIssued}
               onRemove={() => setRemoving(node)}
             />
@@ -288,6 +295,7 @@ export function ManagedNodes() {
         onCommand={setIssued}
       />
       {giving !== null && <AccessDialog node={giving} onClose={() => setGiving(null)} />}
+      {sending !== null && <VisitorsDialog node={sending.name} onClose={() => setSending(null)} />}
       {issued !== null && (
         <NodeCommandDialog issued={issued} onClose={() => setIssued(null)} onGive={setGiving} />
       )}

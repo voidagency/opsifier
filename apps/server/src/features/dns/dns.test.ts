@@ -465,7 +465,10 @@ describe("Sending a name here", () => {
       return listSiteRelays(context.deps.db).map(({ host }) => host);
     };
     expect(await relayed()).toEqual(["far.example.com"]);
+    // Some of those who look names up for others keep an answer for longer than it says.
     context.advance(11 * 60_000 + 1000);
+    expect(await relayed()).toEqual(["far.example.com"]);
+    context.advance(24 * 60 * 60_000);
     expect(await relayed()).toEqual([]);
 
     // The same for a change made elsewhere, as long as this server is still told of the one before.

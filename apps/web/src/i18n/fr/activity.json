@@ -157,6 +157,11 @@
       "update": "Opsifier mis à jour",
       "rollback": "Opsifier ramené à une version précédente"
     },
+    "direct-visitors": {
+      "setting": "Chemin des visiteurs modifié",
+      "send": "Sites envoyés droit à leur serveur",
+      "bring": "Sites ramenés vers le serveur du panneau"
+    },
     "dns": {
       "account": "Compte DNS modifié",
       "point": "Nom dirigé vers un serveur",
@@ -205,6 +210,7 @@
     "packages-update": "Mise à jour des paquets",
     "packages-check": "Vérification des paquets",
     "move-check": "Vérification des deux serveurs",
+    "move-names": "Retour des noms vers ce serveur",
     "move-prepare": "Préparation de l'autre serveur",
     "move-stop": "Arrêt de ce qui part",
     "move-copy": "Copie des données",
@@ -215,6 +221,7 @@
     "comparing": "Comparaison des fichiers",
     "copying": "Copie des fichiers",
     "dns-check": "Lecture des enregistrements",
+    "dns-certificates": "Remise des certificats",
     "dns-write": "Écriture des enregistrements",
     "dns-spread": "Attente des serveurs de noms",
     "dns-serve": "Préparation de la réponse"

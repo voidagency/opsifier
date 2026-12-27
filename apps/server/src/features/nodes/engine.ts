@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { hostname } from "node:os";
-import type { NodeSystem } from "@opsifier/contract";
+import { isProtectedPurpose, type NodeSystem } from "@opsifier/contract";
 import { asc, desc, gt, inArray } from "drizzle-orm";
 import type { Context, MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -20,6 +20,8 @@ import {
   type LinkInfo,
   type LinkService,
   linkCertificatesAsked,
+  linkCertificatesGiven,
+  linkCertificatesWanted,
   linkState,
   MAX_OPEN_ACTIONS,
   reachedAt,
@@ -27,6 +29,7 @@ import {
 } from "../../core/link/protocol";
 import { readHealth } from "../alerts/health";
 import { askAgain } from "../certificates/ask-again";
+import { giveCertificates, takeCertificates } from "../certificates/hand-over";
 import { withoutCertificate } from "../domains/service";
 import { panelUpdates } from "../panel-update/service";
 import { endpointOf } from "../private-network/endpoint";
@@ -35,6 +38,7 @@ import { privateNetworkOf } from "../private-network/network";
 import { holdNetwork } from "../private-network/repo";
 import { removeHoldings } from "../project-expiry/service";
 import { adoptAddress } from "../server/host";
+import { readProtection } from "../server-purpose/repo";
 import { routesByService } from "../service-tabs/domains/repo";
 import { reachesServer } from "../services/reach";
 import { listServiceRecords } from "../services/repo";
@@ -270,6 +274,26 @@ export function registerEngine(app: ApiApp, deps: AppDeps, link: { socket: strin
       await askAgain(deps);
     }
     return c.json({ hosts: missing });
+  });
+
+  app.post(`${LINK_PREFIX}/certificates/take`, async (c) => {
+    assertPanel(c);
+    const { hosts, certificates } = await readBody(c, linkCertificatesGiven);
+    await takeCertificates(deps, certificates);
+    return c.json({ hosts: await withoutCertificate(deps, hosts) });
+  });
+
+  app.post(`${LINK_PREFIX}/certificates/give`, async (c) => {
+    assertPanel(c);
+    const { hosts } = await readBody(c, linkCertificatesWanted);
+    const answered = [...routesByService(deps.db).values()].flat();
+    const own = new Set(answered.map(({ host, wildcard }) => `${wildcard ? "*." : ""}${host}`));
+    return c.json({ certificates: await giveCertificates(deps, hosts, own) });
+  });
+
+  app.get(`${LINK_PREFIX}/gate`, (c) => {
+    assertPanel(c);
+    return c.json({ protected: isProtectedPurpose(readProtection(deps.db).purpose) });
   });
 
   app.get(`${LINK_PREFIX}/health`, async (c) => {

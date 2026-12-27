@@ -22,7 +22,8 @@ import { toolRoutes } from "../service-tabs/domains/repo";
 import { GATE_COOKIE, GATE_PASS_PAGE, GATE_PASS_PATH, REALM } from "../services/compile/protection";
 import { safeReturnPath } from "../studio/signin";
 import { needsTwoFactorSetup } from "../two-factor-policy/service";
-import { type ProtectionState, readProtection } from "./repo";
+import type { ProtectionState } from "./repo";
+import { protectionInForce } from "./shared";
 
 /**
  * The server's gate, the password every site of a server that is not in production asks for, remembers
@@ -111,15 +112,21 @@ async function isRight(header: string, users: readonly string[]): Promise<boolea
   }
   const username = decoded.slice(0, colon);
   const password = decoded.slice(colon + 1);
-  const line = users.find((one) => one.slice(0, one.indexOf(":")) === username);
-  if (line === undefined) {
+  // On a node, somebody of this server and somebody of its panel's can go by the same name.
+  const lines = users.filter((one) => one.slice(0, one.indexOf(":")) === username);
+  if (lines.length === 0) {
     dummyHash ??= await bcrypt.hash("opsifier-gate", 10);
     await bcrypt.compare(password, dummyHash);
     return false;
   }
-  // Traefik writes bcrypt's 2y, the same as 2b.
-  const hash = line.slice(line.indexOf(":") + 1).replace(/^\$2y\$/, "$2b$");
-  return bcrypt.compare(password, hash);
+  for (const line of lines) {
+    // Traefik writes bcrypt's 2y, the same as 2b.
+    const hash = line.slice(line.indexOf(":") + 1).replace(/^\$2y\$/, "$2b$");
+    if (await bcrypt.compare(password, hash)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -200,7 +207,7 @@ export function registerGateCheck(app: ApiApp, deps: AppDeps): void {
 
   app.get(GATE_CHECK_PATH, async (c) => {
     c.header("Cache-Control", "no-store");
-    const state = readProtection(deps.db);
+    const state = protectionInForce(deps.db);
     const users = gateUsersOf(state);
     const header = c.req.header("authorization") ?? "";
     const site = siteOf(c);
@@ -444,7 +451,7 @@ export function registerGatePass(app: ApiApp, deps: AppDeps): void {
     if (site === null) {
       return null;
     }
-    const state = readProtection(deps.db);
+    const state = protectionInForce(deps.db);
     const walksPast =
       isProtectedPurpose(state.purpose) && gateUsersOf(state).length > 0 && mayPass(deps.db, principal, site);
     return {
@@ -505,7 +512,7 @@ export function registerGatePass(app: ApiApp, deps: AppDeps): void {
     const form = await c.req.parseBody().catch(() => ({}) as Record<string, unknown>);
     const pass = typeof form.pass === "string" ? form.pass : "";
     if (site !== null && passes.redeem(pass, site)) {
-      const state = readProtection(deps.db);
+      const state = protectionInForce(deps.db);
       const users = gateUsersOf(state);
       if (isProtectedPurpose(state.purpose) && users.length > 0) {
         rememberBrowser(c, deps, users, site, deps.now());

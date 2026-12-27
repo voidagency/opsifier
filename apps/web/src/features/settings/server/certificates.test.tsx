@@ -39,6 +39,7 @@ const HELD: Certificate = {
   notAfter: inDays(80),
   state: "valid",
   imported: false,
+  handed: false,
 };
 
 const IMPORTED: Certificate = {
@@ -51,6 +52,7 @@ const IMPORTED: Certificate = {
   notAfter: inDays(300),
   state: "valid",
   imported: true,
+  handed: false,
 };
 
 const ACTION = {

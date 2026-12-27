@@ -15,6 +15,8 @@ export const certificate = z.object({
   state: certificateState,
   /** Brought by an administrator, so nothing renews it. Left out by a server older than imports. */
   imported: z.boolean().default(false),
+  /** Asked for by another server and handed to this one, which asks for its own before this one ends. */
+  handed: z.boolean().default(false),
 });
 export type Certificate = z.infer<typeof certificate>;
 

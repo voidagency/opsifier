@@ -63,11 +63,33 @@ The rest is the same as for any other service: its page, address in the panel, l
 
 Point the service's domain at the node, whose IP address the **Domains** page gives, or at the panel's own server. The panel looks up each domain, and passes on the visitors of those that lead to it, over an encrypted connection to the node's port 443. So a name for everything the panel serves, such as `*.apps.example.com`, also works for services on its nodes, and a project keeps its addresses when you [move it](#7-move-to-another-server).
 
-- The name that leads to the node itself is the shorter way, and doesn't depend on the panel's server.
-- With your DNS account connected, [the panel sends a name to either of them](DOMAINS.md#point-a-name-here-from-the-panel) by itself.
+- The name that leads to the node itself is the shorter way, and doesn't depend on the panel's server. With your DNS account connected, [the panel sees to it](#send-visitors-straight-to-a-node).
 - A site passed on asks for the password of the panel's server, or of its node when the panel's server is in production, and never for both. It still sees each visitor's own IP address.
 - A domain behind a service such as a CDN isn't recognised, since its name leads there. Point the CDN at the node.
 - A domain on the panel's server can only be used by one project, wherever that project runs.
+
+### Send visitors straight to a node
+
+By default, visitors come through the panel's server, and its sites stop when that server does. With your [DNS account connected](DOMAINS.md#point-a-name-here-from-the-panel), the panel can send them straight to the node instead. Under **Settings, Nodes**, open the menu of the node and choose **Way of the visitors**. It takes an administrator.
+
+- **Send sites straight** does it for every site of the node, and for those that come later. **Bring all back through the panel** undoes it. Each forgets what was chosen for one site alone.
+- **Send straight** and **Through the panel**, beside a site, do it for that one, whatever the rest of the server does.
+
+For each name, the panel first gives the node the certificate that visitors get today, checks that the node shows it, and only then changes the DNS record. Visitors who still follow the old record keep coming through the panel, so the site answers all along. The node renews the certificate itself when its time comes. The change is listed with the others under **Settings, DNS**.
+
+The list says which way each site takes, and why one stays with the panel's server:
+
+- No connected DNS account holds its domain, or the domain uses other name servers.
+- It is a wildcard, or another server answers on it too.
+- The node can't be reached from outside on ports 80 and 443, or runs another version than the panel.
+
+A name that didn't go is tried again a day later, or when you ask.
+
+**The password** follows. Visitors are asked for the same one as on the panel's server, with the same exemptions. A node in production asks for none: its sites would open to everybody, so the panel only sends them once you tick **Open these sites without a password**.
+
+When a project [moves](#7-move-to-another-server) away from a node, its names come back to the panel's server before anything stops, then go straight to the new server if it is set that way. The move first waits until nobody is sent to the old address any more, usually about six minutes, with the project still running.
+
+A site reached straight no longer needs the panel's server. It still needs Opsifier on its own server for one thing: letting in a visitor who gives the password for the first time.
 
 ### A server closed to visitors
 
@@ -157,7 +179,7 @@ The copies are then deleted from the other server, except what may have been wri
 
 What moves is away for as long as the copy takes: count the size of its files over the speed between the two servers, and a few minutes to export and load a large database.
 
-Domains that lead to the panel's own server go on working by themselves. One that leads straight to the node it leaves has to be pointed at the other server, and the panel names it.
+Domains that lead to the panel's own server go on working by themselves. One that leads straight to the node it leaves is brought back to the panel's server first, when the panel can change its DNS record: the plan says so, and it takes about ten minutes more, with the site up. Otherwise you have to point it at the other server, and the panel names it.
 
 When the two servers have [different processors](#servers-with-different-processors), the plan says so, with what it changes for each service. What is built from code is built again for the new one, databases are exported and loaded, and an image that only exists for the old one gets its emulator while everything still runs. Files in a volume are copied as they are: programs that were compiled into one, such as the native modules of a `node_modules` folder kept there, have to be made again.
 

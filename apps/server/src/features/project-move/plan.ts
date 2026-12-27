@@ -9,6 +9,7 @@ import {
 import type { AppDeps } from "../../core/context";
 import type { MovingService } from "../../core/db/schema";
 import { badRequest, conflict, notFound } from "../../core/errors";
+import { directVisitorsOf } from "../direct-visitors/visitors";
 import { findNodeService, listNodeServices } from "../nodes/directory";
 import { assertSameVersion, bringUpToDate } from "../nodes/exchange";
 import { nodesOf } from "../nodes/manager";
@@ -135,8 +136,12 @@ export async function reachBoth(
   return { from: sides.from, to: sides.to };
 }
 
-const shown = ({ host, path, wildcard }: SurveyedService["addresses"][number]): string =>
-  `${wildcard ? "*." : ""}${host}${path === "/" ? "" : path}`;
+type Address = SurveyedService["addresses"][number];
+
+const hostOf = ({ host, wildcard }: Pick<Address, "host" | "wildcard">): string =>
+  `${wildcard ? "*." : ""}${host}`;
+
+const shown = (address: Address): string => `${hostOf(address)}${address.path === "/" ? "" : address.path}`;
 
 type Tell = (
   code: MoveWarning["code"],
@@ -206,8 +211,16 @@ export async function planMove(
     }
   }
   if (source !== null) {
+    const sent = new Set(await directVisitorsOf(deps).sentAmong(source, () => true));
     for (const { service, address, relay } of addresses) {
-      if (relay === undefined || relay.direct) {
+      if (sent.has(hostOf(address))) {
+        about(
+          "name_returns",
+          service,
+          `${hostOf(address)} leads straight to ${source.name}. It leads to this panel's server again before anything stops: the move takes about ten minutes more, with the site up.`,
+          { address: hostOf(address), server: source.name },
+        );
+      } else if (relay === undefined || relay.direct) {
         about(
           "name_leads_away",
           service,

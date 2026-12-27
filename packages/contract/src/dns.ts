@@ -13,7 +13,7 @@ export const dnsActionTypes = {
 } as const;
 
 /** The steps of a change, as its Action reports them. */
-export const dnsPhases = ["dns-check", "dns-write", "dns-spread", "dns-serve"] as const;
+export const dnsPhases = ["dns-check", "dns-certificates", "dns-write", "dns-spread", "dns-serve"] as const;
 
 /** The records that say where visitors go. The panel leaves every other type alone. */
 export const dnsLeadingTypes = ["A", "AAAA", "CNAME"] as const;

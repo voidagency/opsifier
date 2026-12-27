@@ -5,6 +5,7 @@
   "emptyDescription": "Un certificat s'affiche ici une fois émis pour un domaine en HTTPS, ou dès que vous importez le vôtre.",
   "unknownIssuer": "Émetteur inconnu",
   "imported": "Importé",
+  "handed": "Venu d'un autre serveur",
   "startsOn": "valide à partir du {{date}}",
   "expiry": "Temps restant",
   "remove": "Retirer",

@@ -2,7 +2,7 @@ import { isProtectedPurpose } from "@opsifier/contract";
 import { PROXY_CONTAINER } from "../../../bootstrap/proxy-container";
 import type { AppDeps } from "../../../core/context";
 import { gateToken, gateUsersOf, gateWeek } from "../../server-purpose/gate";
-import { readProtection } from "../../server-purpose/repo";
+import { protectionInForce } from "../../server-purpose/shared";
 import { projectProxyNetworkName, qualifiedName } from "../../services/compile";
 import { GATE_COOKIE } from "../../services/compile/protection";
 import type { ServiceRecord } from "../../services/repo";
@@ -89,7 +89,7 @@ export interface SiteCookie {
  * what it gives a person's once they typed it: a cookie, good on these addresses only, for a week.
  */
 export function gateCookies(deps: AppDeps, site: Site): SiteCookie[] {
-  const state = readProtection(deps.db);
+  const state = protectionInForce(deps.db);
   const users = gateUsersOf(state);
   if (!isProtectedPurpose(state.purpose) || users.length === 0) {
     return [];
@@ -110,7 +110,7 @@ export function isLocked(
   { db }: Pick<AppDeps, "db">,
   { projectName, serviceName }: Pick<ServiceTarget, "projectName" | "serviceName">,
 ): boolean {
-  const state = readProtection(db);
+  const state = protectionInForce(db);
   return (
     isProtectedPurpose(state.purpose) &&
     gateUsersOf(state).length === 0 &&

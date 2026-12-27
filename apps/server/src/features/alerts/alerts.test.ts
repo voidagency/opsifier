@@ -509,6 +509,7 @@ describe("the services of the panel's own server", () => {
           sans: [],
           resolver: "letsencrypt",
           imported: false,
+          handed: false,
           issuer: "Test",
           notBefore: new Date(start + (days - 90) * DAY).toISOString(),
           notAfter: new Date(start + days * DAY).toISOString(),

@@ -75,6 +75,37 @@ export interface JustMoved {
   from: string[];
 }
 
+/**
+ * For how long a server still sees to the visitors of a name this panel sent to another one. Some of those
+ * who look names up for others keep an answer for longer than it says.
+ */
+export const LINGER_MS = 24 * 60 * 60_000;
+
+/** The names this panel sent away from an address since then, and has not brought back. */
+export function sentAway(db: DbHandle, address: string, since: Date): Set<string> {
+  const rows = db
+    .select({
+      affected: dnsChanges.affected,
+      addressesBefore: dnsChanges.addressesBefore,
+      addresses: dnsChanges.addresses,
+    })
+    .from(dnsChanges)
+    .where(gt(dnsChanges.appliedAt, since))
+    .orderBy(asc(dnsChanges.seq))
+    .all();
+  const names = new Set<string>();
+  for (const { affected, addressesBefore, addresses } of rows) {
+    for (const name of affected) {
+      if (addresses?.includes(address) === true) {
+        names.delete(name);
+      } else if (addressesBefore?.includes(address) === true) {
+        names.add(name);
+      }
+    }
+  }
+  return names;
+}
+
 /** The names this panel has just sent somewhere, while an answer from before may still be remembered. */
 export function justMoved(db: DbHandle, now: Date): Map<string, JustMoved> {
   const rows = db

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { isIPv6 } from "node:net";
-import { isValidHostname, isValidRoutePath, type NodeVisitors } from "@opsifier/contract";
+import { setTimeout as sleep } from "node:timers/promises";
+import { isValidHostname, isValidRoutePath, type NodeVisitors, type VisitorsPath } from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
 import type { DbHandle } from "../../core/db";
 import type { ServiceRoute } from "../../core/db/schema";
@@ -11,7 +12,7 @@ import {
   serviceFileName,
 } from "../../core/proxy";
 import { dnsAccountsOf } from "../dns/accounts";
-import { justMoved } from "../dns/repo";
+import { justMoved, LINGER_MS, sentAway } from "../dns/repo";
 import { findNodeService } from "../nodes/directory";
 import { nodesOf } from "../nodes/manager";
 import { SharedRun } from "../nodes/shared-run";
@@ -25,7 +26,7 @@ import { getSystemInfo } from "../system/service";
 import { type Resolve, resolveHost } from "./dns";
 import { LINK_DOOR_PORT, LinkDoor } from "./door";
 import { relayIdentity, relayName } from "./identity";
-import { askRelay, type RelayAnswer } from "./probe";
+import { askRelay, isRouted, type RelayAnswer } from "./probe";
 import {
   listRelayNodes,
   listRoutedServices,
@@ -57,6 +58,8 @@ const AGAIN_AT_MS = [5_000, 15_000, 40_000, 90_000];
 const ASK_EVERY_MS = 60_000;
 /** When a node that let nobody through is asked again, such as one that has just connected. */
 const ASK_AGAIN_AT_MS = [2_000, 5_000, 15_000, 30_000];
+/** The proxy takes up a new file by itself, a few seconds after it was written. */
+const TAKEN_UP = { limitMs: 15_000, askEveryMs: 250 };
 /** Names asked at once. */
 const LOOKUPS = 10;
 
@@ -66,6 +69,10 @@ const transportName = (nodeId: string): string =>
 /** Every direct subdomain of a wildcard's host leads to the same place, so any of them says where. */
 const askedName = ({ host, wildcard }: Pick<ServiceRoute, "host" | "wildcard">): string =>
   wildcard ? `opsifier-relay.${host}` : host;
+
+/** As DNS has it. */
+const recordOf = ({ host, wildcard }: Pick<ServiceRoute, "host" | "wildcard">): string =>
+  `${wildcard ? "*." : ""}${host}`;
 
 /** A node is not asked to check what it sends: this ends up in a rule of this server's proxy. */
 const isRoutable = ({ host, path }: ServiceRoute): boolean => isValidHostname(host) && isValidRoutePath(path);
@@ -173,6 +180,9 @@ export class SiteRelays {
   resolve: Resolve = resolveHost;
   atSource = (): Resolve => dnsAccountsOf(this.deps).atSource();
   ask = (node: RelayNode, way: RelayWay): Promise<RelayAnswer> => this.goBy(way, node);
+  /** Whether this server's proxy knows a route by now. Null when it can't be asked. */
+  isRouted = (route: Pick<ServiceRoute, "host" | "wildcard" | "path" | "https">): Promise<boolean | null> =>
+    isRouted({ host: askedName(route), path: route.path, https: route.https });
   door: LinkDoor;
   againAtMs: readonly number[] = AGAIN_AT_MS;
   askAgainAtMs: readonly number[] = ASK_AGAIN_AT_MS;
@@ -191,6 +201,10 @@ export class SiteRelays {
   private again: NodeJS.Timeout | undefined;
   private stopped = false;
   private unsubscribe: Array<() => void> = [];
+  /** Where each name led when they were last asked about. */
+  private leads: ReadonlyMap<string, Lead | null> = new Map();
+  /** Names about to lead here, with how many wait for each: their visitors are passed on from now on. */
+  private readonly expected = new Map<string, number>();
 
   constructor(private readonly deps: AppDeps) {
     this.door = new LinkDoor(deps);
@@ -202,6 +216,7 @@ export class SiteRelays {
       this.resolve = async () => ({ addresses: [], complete: true });
       this.atSource = () => async () => null;
       this.ask = async () => "ready";
+      this.isRouted = async () => null;
     }
     if (listRelayNodes(this.deps.db).some(({ way }) => way === "link")) {
       // Visitors don't wait for the ways to be tried again. What keeps it shut shows when they are.
@@ -340,6 +355,59 @@ export class SiteRelays {
     return this.looking.run();
   }
 
+  /** The way the visitors of a name of a node take, as of the last look. */
+  pathOf(nodeId: string, route: Pick<ServiceRoute, "host" | "wildcard">): VisitorsPath {
+    const lead = this.leads.get(askedName(route)) ?? null;
+    if (lead === null) {
+      return "unknown";
+    }
+    const isThere = lead.nodes.has(nodeId);
+    return isThere ? (lead.here ? "changing" : "direct") : lead.here ? "panel" : "elsewhere";
+  }
+
+  /**
+   * Passes on the visitors of names that are about to lead here, so that the first of them finds something.
+   * They are held for until the returned function is called: from then on, only where they lead counts.
+   */
+  async expect(names: readonly string[]): Promise<() => void> {
+    const count = (by: number) => {
+      for (const name of names) {
+        const left = (this.expected.get(name) ?? 0) + by;
+        if (left > 0) {
+          this.expected.set(name, left);
+        } else {
+          this.expected.delete(name);
+        }
+      }
+    };
+    count(1);
+    try {
+      await this.refresh();
+      await this.takenUp(new Set(names));
+    } catch (error) {
+      count(-1);
+      throw error;
+    }
+    return () => count(-1);
+  }
+
+  /** Until the proxy passes on the visitors of these names, or it takes longer than it ever should. */
+  private async takenUp(names: ReadonlySet<string>): Promise<void> {
+    const deadline = performance.now() + TAKEN_UP.limitMs;
+    let left = listSiteRelays(this.deps.db).filter((route) => names.has(recordOf(route)));
+    while (left.length > 0 && !this.stopped) {
+      const known = await Promise.all(left.map((route) => this.isRouted(route)));
+      left = left.filter((_, index) => known[index] === false);
+      if (left.length === 0 || performance.now() >= deadline) {
+        break;
+      }
+      await sleep(TAKEN_UP.askEveryMs);
+    }
+    if (left.length > 0) {
+      this.deps.logger.warn({ names: left.map(recordOf) }, "The proxy has not taken up where names lead");
+    }
+  }
+
   /** The same, when files may have changed without this having written them. */
   rewrite(): Promise<void> {
     this.written = null;
@@ -349,6 +417,7 @@ export class SiteRelays {
   private async look(): Promise<void> {
     const { db } = this.deps;
     const leads = await this.askDns(listRoutedServices(db));
+    this.leads = leads;
     const changed = db.transaction((tx) => replaceSiteRelays(tx, this.choose(tx, leads)));
     if (changed) {
       // A node that hears of a visitor's site before the visitor comes has an answer for them.
@@ -404,9 +473,7 @@ export class SiteRelays {
     const moved = justMoved(this.deps.db, new Date(this.deps.now()));
     const atSource = this.atSource();
     const routes = services.flatMap((service) => service.routes.filter(isRoutable));
-    const names = new Map(
-      routes.map((route) => [askedName(route), `${route.wildcard ? "*." : ""}${route.host}`]),
-    ).entries();
+    const names = new Map(routes.map((route) => [askedName(route), recordOf(route)])).entries();
     const leads = new Map<string, Lead | null>();
     const askNext = async (): Promise<void> => {
       for (const [name, record] of names) {
@@ -450,11 +517,27 @@ export class SiteRelays {
     const taken: Array<Omit<ServiceRoute, "https"> & { project: string | null }> = localRoutes(db).filter(
       ({ project, service }) => !passing.has(`${project}/${service}`),
     );
+    const { serverIp } = getSystemInfo(this.deps);
+    const since = new Date(this.deps.now() - LINGER_MS);
+    const away = serverIp === null ? new Set<string>() : sentAway(db, serverIp, since);
     const chosen: SiteRelayRow[] = [];
     for (const { service, route, row } of claims) {
+      const record = recordOf(route);
       // While nobody can say where a name leads, what was so stays so.
       const lead = leads.get(askedName(route)) ?? null;
-      const here = row?.moved === true || (lead === null ? row !== undefined : lead.here);
+      // One that came here with its service is kept, whatever is said of it, until it surely leads to its own
+      // server and to no other. One with a resolver of its own has it written nowhere else.
+      const isGone =
+        lead?.complete === true &&
+        !lead.here &&
+        lead.nodes.size === 1 &&
+        lead.nodes.has(service.nodeId) &&
+        row?.certificateResolver == null;
+      const here =
+        this.expected.has(record) ||
+        (row !== undefined && away.has(record) && lead?.nodes.has(service.nodeId) === true) ||
+        (row?.moved === true && !isGone) ||
+        (lead === null ? row !== undefined : lead.here);
       const isTaken = taken.some(
         (held) => routesOverlap(held, route) && (sameRoute(held, route) || held.project !== service.project),
       );

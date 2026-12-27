@@ -268,6 +268,7 @@ export function requirementFor(method: string, path: string): Requirement {
       }
       // Anyone signed in may know where their services run; the handler keeps to those.
       return rest.length === 0 && isSafeMethod(method) ? OPEN : SERVER_ADMIN;
+    case "direct-visitors":
     case "private-network":
       return isSafeMethod(method) ? ADMIN : SERVER_ADMIN;
     case "me":

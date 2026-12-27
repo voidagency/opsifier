@@ -157,6 +157,11 @@
       "update": "Opsifier updated",
       "rollback": "Opsifier taken back to an earlier version"
     },
+    "direct-visitors": {
+      "setting": "Way of the visitors changed",
+      "send": "Sites sent straight to their server",
+      "bring": "Sites brought back to the panel's server"
+    },
     "dns": {
       "account": "DNS account changed",
       "point": "Name pointed to a server",
@@ -205,6 +210,7 @@
     "packages-update": "Updating the packages",
     "packages-check": "Checking the packages",
     "move-check": "Checking both servers",
+    "move-names": "Bringing the names back",
     "move-prepare": "Preparing the other server",
     "move-stop": "Stopping what moves",
     "move-copy": "Copying the data",
@@ -215,6 +221,7 @@
     "comparing": "Comparing the files",
     "copying": "Copying the files",
     "dns-check": "Looking at the records",
+    "dns-certificates": "Handing over the certificates",
     "dns-write": "Writing the records",
     "dns-spread": "Waiting for the name servers",
     "dns-serve": "Getting ready to answer"

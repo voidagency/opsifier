@@ -19,6 +19,7 @@ import {
 import { deleteProject, findProject } from "../projects/repo";
 import { getLetsEncryptEmail, LETS_ENCRYPT_EMAIL_KEY } from "../server/settings";
 import { readProtection } from "../server-purpose/repo";
+import { gateFor } from "../server-purpose/shared";
 import { revokeTriggersOfAccount } from "../service-tabs/deployments/trigger";
 import { openEnv, sealEnv, sealRetired, valuesGone } from "../services/env-store";
 import { countServices, findService } from "../services/repo";
@@ -56,6 +57,7 @@ export function buildState(deps: AppDeps, nodeId: string): LinkState {
   const { db } = deps;
   const names = projectsOnNode(db, nodeId);
   const moving = movingOn(db, nodeId);
+  const gate = gateFor(db, nodeId, deps.now());
   const rows =
     names.length === 0 ? [] : db.select().from(projects).where(inArray(projects.name, names)).all();
   const members =
@@ -118,6 +120,7 @@ export function buildState(deps: AppDeps, nodeId: string): LinkState {
       certificate: relayIdentity(deps).certificate,
       gated: isProtectedPurpose(readProtection(db).purpose),
       hosts: relayedHosts(db, nodeId),
+      ...(gate === null ? {} : { gate }),
     },
     held: heldOn(db, nodeId),
     closed: closedOn(db, nodeId),

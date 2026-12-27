@@ -5,6 +5,7 @@
   "emptyDescription": "A certificate appears here once a domain with HTTPS has been issued one, or once you import your own.",
   "unknownIssuer": "Unknown issuer",
   "imported": "Imported",
+  "handed": "From another server",
   "startsOn": "valid from {{date}}",
   "expiry": "Time left",
   "remove": "Remove",

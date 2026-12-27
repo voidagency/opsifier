@@ -400,6 +400,13 @@
       "when": 1798383862456,
       "tag": "0056_attack_watch",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "6",
+      "when": 1798405200000,
+      "tag": "0057_direct_visitors",
+      "breakpoints": true
     }
   ]
 }

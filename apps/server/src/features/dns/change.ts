@@ -15,6 +15,7 @@ import { panelNames } from "../server/panel-host";
 import { siteRelaysOf } from "../site-relay/panel";
 import { dnsAccountsOf } from "./accounts";
 import { certificateDesk } from "./certificates";
+import { handOverIfAny } from "./hand-over";
 import { answeredNames, asker, followersOf, type LookedAt, lookAt, type Server, serversOf } from "./names";
 import { DnsError, type RecordSet } from "./provider";
 import {
@@ -125,7 +126,8 @@ function targetOf(
       },
     );
   }
-  const names = [name.name, ...followersOf(name.name, open, place.answered)];
+  const isWildcard = name.name.startsWith("*.");
+  const names = [name.name, ...(isWildcard ? followersOf(name.name, open, place.answered) : [])];
   const isThere = names.some((one) => place.answered.get(one)?.by.some(({ node }) => node === server.node));
   if (server.node !== MAIN_NODE && !isThere) {
     throw conflict(
@@ -180,6 +182,13 @@ interface Wanted {
   undoes: ChangeRow | null;
 }
 
+const addressRecords =
+  (deps: AppDeps, row: AccountRow, address: string): Wanted["records"] =>
+  ({ name: { name }, open }) => {
+    const ttl = Math.min(TTL_SECONDS, ...ownRecords(name, open).map((set) => set.ttl ?? TTL_SECONDS));
+    return [dnsAccountsOf(deps).providerOf(row).addressRecord(name, address, ttl)];
+  };
+
 export async function startPoint(
   deps: AppDeps,
   name: string,
@@ -190,15 +199,11 @@ export async function startPoint(
   assertWithinReach(looked, to, by);
   assertChangeable(looked, seen);
   const target = targetOf(deps, looked, to);
-  const provider = dnsAccountsOf(deps).providerOf(looked.row);
   const label = "node" in target && target.node !== MAIN_NODE ? target.node : "this panel";
   return start(deps, looked, by, {
     type: dnsActionTypes.point,
     title: `Point ${name} to ${"node" in target ? label : target.address}`,
-    records: ({ open }) => {
-      const ttl = Math.min(TTL_SECONDS, ...ownRecords(name, open).map((set) => set.ttl ?? TTL_SECONDS));
-      return [provider.addressRecord(name, target.address, ttl)];
-    },
+    records: addressRecords(deps, looked.row, target.address),
     undoes: null,
   });
 }
@@ -217,11 +222,8 @@ function whyKept(deps: AppDeps, row: ChangeRow): AppError | null {
   return null;
 }
 
-export async function startUndo(deps: AppDeps, id: string, by: Requester): Promise<ActionRow> {
-  const row = findChangeRow(deps.db, id);
-  if (row === undefined) {
-    throw notFound("This change does not exist.");
-  }
+/** The name of a change that can be put back, as it is at this moment. */
+async function lookToUndo(deps: AppDeps, row: ChangeRow): Promise<LookedAt> {
   const refusal = whyKept(deps, row);
   if (refusal !== null) {
     throw refusal;
@@ -231,7 +233,15 @@ export async function startUndo(deps: AppDeps, id: string, by: Requester): Promi
   if (looked.open.zone.id !== row.zoneId || !sameRecords(ownRecords(row.name, looked.open), row.after)) {
     throw changedMeanwhile(row.name);
   }
-  return start(deps, looked, by, {
+  return looked;
+}
+
+export async function startUndo(deps: AppDeps, id: string, by: Requester): Promise<ActionRow> {
+  const row = findChangeRow(deps.db, id);
+  if (row === undefined) {
+    throw notFound("This change does not exist.");
+  }
+  return start(deps, await lookToUndo(deps, row), by, {
     type: dnsActionTypes.undo,
     title: `Put ${row.name} back to ${row.ledTo.join(", ") || "no record"}`,
     records: () => row.before,
@@ -265,6 +275,51 @@ async function start(deps: AppDeps, looked: LookedAt, by: Requester, wanted: Wan
   });
 }
 
+/** The change of one name, worked out in full: nothing of it is made yet. */
+export interface PlannedChange {
+  looked: LookedAt;
+  create: readonly RecordSet[];
+  undoes: ChangeRow | null;
+  foreseen: Awaited<ReturnType<typeof foresee>>;
+}
+
+async function plan(
+  deps: AppDeps,
+  looked: LookedAt,
+  create: readonly RecordSet[],
+  undoes: ChangeRow | null,
+): Promise<PlannedChange> {
+  return { looked, create, undoes, foreseen: await foresee(deps, looked, create) };
+}
+
+/** For whoever changes several names in one Action: sending one to a server of this panel. */
+export async function planPoint(deps: AppDeps, name: string, node: string): Promise<PlannedChange> {
+  const looked = await requireName(deps, name);
+  assertChangeable(looked);
+  const { address } = targetOf(deps, looked, { node });
+  return plan(deps, looked, addressRecords(deps, looked.row, address)(looked), null);
+}
+
+/** The same for putting one back where an earlier change took it from. */
+export async function planUndo(deps: AppDeps, row: ChangeRow): Promise<PlannedChange> {
+  return plan(deps, await lookToUndo(deps, row), row.before, row);
+}
+
+/** The server of this panel some addresses are those of. */
+const serverAt = (deps: AppDeps, addresses: readonly string[] | null): string | null =>
+  serversOf(deps).find(({ address }) => addresses?.includes(address) === true)?.node ?? null;
+
+/** Those of these names a server answers on over HTTPS, and which it can ask for a certificate for. */
+export function secureHosts(deps: AppDeps, names: readonly string[], server: string): string[] {
+  const answered = answeredNames(deps.db);
+  return names.filter(
+    (name) =>
+      !name.startsWith("*.") &&
+      answered.get(name)?.https === true &&
+      (server === MAIN_NODE || answered.get(name)?.by.some(({ node }) => node === server) === true),
+  );
+}
+
 async function perform(
   deps: AppDeps,
   ctx: ActionContext,
@@ -277,8 +332,8 @@ async function perform(
   const looked = await requireName(deps, name);
   // Neither what was agreed to nor what it replaces may have changed while this waited its turn.
   assertChangeable(looked, asked.name.seen);
-  const create = wanted.records(looked);
-  const foreseen = await foresee(deps, looked, create);
+  const planned = await plan(deps, looked, wanted.records(looked), wanted.undoes);
+  const { foreseen, create } = planned;
   const from = followedBy(name, looked.open);
   ctx.log(
     from.sets.length === 0
@@ -288,31 +343,46 @@ async function perform(
   if (sameRecords(foreseen.remove, create)) {
     ctx.log("It already has the record asked for: nothing to change there.");
     ctx.commit();
-  } else {
+    ctx.phase("dns-serve");
+    await serve(deps, ctx, foreseen.affected, foreseen.addresses);
+    return;
+  }
+  const to = serverAt(deps, foreseen.addresses);
+  const left = serverAt(deps, foreseen.addressesBefore);
+  if (to !== null && left !== null) {
+    await handOverIfAny(deps, ctx, secureHosts(deps, foreseen.affected, to), { from: left, to });
+  }
+  const release = to === MAIN_NODE ? await siteRelaysOf(deps).expect(foreseen.affected) : () => {};
+  try {
     ctx.phase("dns-write");
     ctx.signal.throwIfAborted();
-    const told = await write(deps, ctx, looked, { ...foreseen, create, undoes: wanted.undoes, actorEmail });
+    const { told } = await carryOut(deps, ctx, planned, actorEmail);
     ctx.phase("dns-spread");
     await waitForServers(deps, ctx, looked.row, told);
+    ctx.phase("dns-serve");
+    await serve(deps, ctx, foreseen.affected, foreseen.addresses);
+  } finally {
+    release();
   }
-  ctx.phase("dns-serve");
-  await serve(deps, ctx, foreseen.affected, foreseen.addresses);
 }
 
-/** Answers with what the provider calls the change. Null when it took it and could not say so. */
-async function write(
+/** A change that was made. */
+export interface MadeChange {
+  id: string;
+  /** What the provider calls it. Null when it took it and could not say so. */
+  told: string | null;
+}
+
+/** Has the provider make a change, and keeps what it takes to put it back. */
+export async function carryOut(
   deps: AppDeps,
-  ctx: ActionContext,
-  { row, open, name }: LookedAt,
-  change: Awaited<ReturnType<typeof foresee>> & {
-    create: readonly RecordSet[];
-    undoes: ChangeRow | null;
-    actorEmail: string | null;
-  },
-): Promise<string | null> {
+  ctx: Pick<ActionContext, "id" | "log" | "commit">,
+  { looked: { row, open, name }, create, undoes, foreseen: change }: PlannedChange,
+  actorEmail: string | null,
+): Promise<MadeChange> {
   const { db } = deps;
   const accounts = dnsAccountsOf(deps);
-  const { remove, create, before } = change;
+  const { remove, before } = change;
   const keptMs = keptFor(before, open) * 1000 + MARGIN_MS;
   const id = nanoid();
   const now = new Date(deps.now());
@@ -331,7 +401,7 @@ async function write(
     addresses: change.addresses,
     settledAt: new Date(now.getTime() + keptMs),
     actionId: ctx.id,
-    actorEmail: change.actorEmail,
+    actorEmail,
     createdAt: now,
     appliedAt: null,
     undoneAt: null,
@@ -356,13 +426,13 @@ async function write(
   ctx.commit();
   const appliedAt = new Date(deps.now());
   updateChange(db, id, { appliedAt, settledAt: new Date(appliedAt.getTime() + keptMs) });
-  if (change.undoes !== null) {
-    updateChange(db, change.undoes.id, { undoneAt: appliedAt });
+  if (undoes !== null) {
+    updateChange(db, undoes.id, { undoneAt: appliedAt });
   }
   ctx.log(
     `${name.name} now leads to ${leadsTo(change.sets).join(", ") || "nowhere"}. Whoever looked it up before can be sent where it led for ${Math.ceil((keptMs - MARGIN_MS) / 60_000)} min more.`,
   );
-  return told;
+  return { id, told };
 }
 
 /** A provider that did not answer may have done what it was asked. Null when that can't be found out. */
@@ -385,9 +455,9 @@ async function isTaken(
   }
 }
 
-async function waitForServers(
+export async function waitForServers(
   deps: AppDeps,
-  ctx: ActionContext,
+  ctx: Pick<ActionContext, "log" | "signal">,
   row: AccountRow,
   told: string | null,
 ): Promise<void> {
@@ -413,23 +483,17 @@ async function serve(
   addresses: readonly string[] | null,
 ): Promise<void> {
   await siteRelaysOf(deps).refresh();
-  const server = serversOf(deps).find(({ address }) => addresses?.includes(address) === true);
-  if (server === undefined) {
+  const server = serverAt(deps, addresses);
+  if (server === null) {
     ctx.log("It does not lead to a server of this panel: there is nothing more to do here.");
     return;
   }
-  const answered = answeredNames(deps.db);
-  const hosts = names.filter(
-    (name) =>
-      !name.startsWith("*.") &&
-      answered.get(name)?.https === true &&
-      (server.node === MAIN_NODE || answered.get(name)?.by.some(({ node }) => node === server.node) === true),
-  );
+  const hosts = secureHosts(deps, names, server);
   if (hosts.length === 0) {
     ctx.log("Nothing here answers on it over HTTPS: no certificate to ask for.");
     return;
   }
-  await certificateDesk(deps, server.node).obtain(hosts, ctx);
+  await certificateDesk(deps, server).obtain(hosts, ctx);
 }
 
 function toChange(deps: AppDeps, row: ChangeRow): DnsChange {

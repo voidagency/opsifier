@@ -17,8 +17,12 @@ const LISTED_FOR_MS = 1000;
 /** The certificates an administrator brought, with their private keys. */
 export const CERTIFICATES_FILE = "_certificates.yaml";
 
+/** Those another server's proxy asked for, handed to this one with their private keys. */
+export const HANDED_CERTIFICATES_FILE = "_handed-certificates.yaml";
+const KEY_FILES: ReadonlySet<string> = new Set([CERTIFICATES_FILE, HANDED_CERTIFICATES_FILE]);
+
 /** However it comes to be written, what holds those keys is for the panel and the proxy alone. */
-const modeOf = (path: string): number => (basename(path) === CERTIFICATES_FILE ? 0o600 : DEFAULT_FILE_MODE);
+const modeOf = (path: string): number => (KEY_FILES.has(basename(path)) ? 0o600 : DEFAULT_FILE_MODE);
 
 /** Where the panel answers with the pages the proxy shows in place of a site. Public, no session. */
 export const PROXY_PAGES_PREFIX = "/api/proxy-pages";

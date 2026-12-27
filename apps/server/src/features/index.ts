@@ -13,6 +13,7 @@ export { feature as compose } from "./compose/routes";
 export { feature as dataImport } from "./data-import/routes";
 export { feature as databases } from "./databases/routes";
 export { feature as dependencyWatch } from "./dependency-watch/routes";
+export { feature as directVisitors } from "./direct-visitors/routes";
 export { feature as dns } from "./dns/routes";
 export { feature as domains } from "./domains/routes";
 export { feature as maintenanceEvents } from "./events/routes";

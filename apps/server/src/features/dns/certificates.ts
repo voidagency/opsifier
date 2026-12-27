@@ -13,7 +13,7 @@ const NODE_TIMEOUT_MS = 20_000;
 
 export interface CertificateDesk {
   /** Asks for the certificates these hosts lack, and waits for them. Throws when one doesn't come. */
-  obtain(hosts: readonly string[], ctx: ActionContext): Promise<void>;
+  obtain(hosts: readonly string[], ctx: Pick<ActionContext, "log" | "signal">): Promise<void>;
 }
 
 /** Has the proxy a name leads to ask for it, now that it does. */

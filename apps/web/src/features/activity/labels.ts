@@ -60,6 +60,7 @@ const familyPictograms: Readonly<Record<string, PictogramName>> = {
   backup: "backup",
   domain: "domain",
   dns: "domain",
+  "direct-visitors": "domain",
   certificate: "certificate",
   template: "template",
   compose: "compose",

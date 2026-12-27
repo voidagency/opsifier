@@ -22,6 +22,7 @@ import { nanoid } from "nanoid";
 import type { AppDeps } from "../../core/context";
 import type { DbHandle } from "../../core/db";
 import { AppError, conflict, notFound } from "../../core/errors";
+import type { LinkRelay } from "../../core/link/protocol";
 import {
   InvalidProxyInputError,
   type ProxyGuard,
@@ -34,6 +35,7 @@ import { findService, listServiceRecords } from "../services/repo";
 import { heldRelay } from "../site-relay/node-routes";
 import { type GateRemembering, gateRemembering, gateTokens, gateUsersOf } from "./gate";
 import { type ProtectionState, readProtection, type StoredUser, saveProtection } from "./repo";
+import { withShared } from "./shared";
 
 /** Traefik checks this on every request, so it stays at bcrypt's usual cost. */
 const BCRYPT_COST = 10;
@@ -56,17 +58,19 @@ const routingFileOf = ({ project, service }: { project: string; service: string 
   `${project}__${service}.yaml`;
 
 /**
- * Visitors a node's panel passes on have given the panel's password already, when its server asks for
- * one. When it doesn't, this server's own purpose holds for them as for anybody.
+ * What the panel of a node says of its visitors, all the rest being this server's own. Those it passes on
+ * have given its password already, when its server asks for one: when it doesn't, this server's own purpose
+ * holds for them as for anybody. Those that come straight here can be known by what the panel shares.
  */
-const passesRelayed = (db: DbHandle): boolean => heldRelay(db)?.gated === true;
+const saidByPanel = (db: DbHandle): Pick<LinkRelay, "gated" | "gate"> | null => heldRelay(db);
 
 function planFor(
   file: string,
-  state: ProtectionState,
+  own: ProtectionState,
   remembering: GateRemembering | null,
-  passRelayed: boolean,
+  relay: Pick<LinkRelay, "gated" | "gate"> | null,
 ): ProtectionPlan {
+  const state = withShared(own, relay?.gate);
   const users = gateUsersOf(state);
   // One moment for the whole file, so that all its routes take the same weeks.
   const now = remembering?.now() ?? 0;
@@ -74,7 +78,7 @@ function planFor(
     enabled: isProtectedPurpose(state.purpose),
     users,
     exemptions: state.allowlist.filter((entry) => routingFileOf(entry) === file),
-    passRelayed,
+    passRelayed: relay?.gated === true,
     remember:
       remembering === null || users.length === 0
         ? null
@@ -96,7 +100,7 @@ export function protectionGuard(
 ): ProxyGuard {
   return {
     apply: (file, config) =>
-      protectRoutingFile(file, config, planFor(file, readProtection(db), remembering, passesRelayed(db))),
+      protectRoutingFile(file, config, planFor(file, readProtection(db), remembering, saidByPanel(db))),
     forget(file) {
       const state = readProtection(db);
       const allowlist = state.allowlist.filter((entry) => routingFileOf(entry) !== file);
@@ -112,7 +116,7 @@ export async function reconcileProtection(deps: AppDeps): Promise<void> {
   const state = readProtection(deps.db);
   const remembering = gateRemembering(deps);
   const failed = await deps.proxy.reconcile((file, config) =>
-    protectRoutingFile(file, config, planFor(file, state, remembering, passesRelayed(deps.db))),
+    protectRoutingFile(file, config, planFor(file, state, remembering, saidByPanel(deps.db))),
   );
   if (failed.length === 0) {
     return;
@@ -150,7 +154,7 @@ export async function refreshGateCookies(deps: AppDeps): Promise<void> {
     protectRoutingFile(
       file,
       config,
-      planFor(file, readProtection(deps.db), remembering, passesRelayed(deps.db)),
+      planFor(file, readProtection(deps.db), remembering, saidByPanel(deps.db)),
     ),
   );
   if (failed.length > 0) {
@@ -178,12 +182,13 @@ function routeOwner(file: string): { project: string; service: string } {
 const domainOrder: Record<ProtectedDomain["status"], number> = { exposed: 0, protected: 1, public: 2 };
 
 function describeState(
-  state: ProtectionState,
+  own: ProtectionState,
   files: readonly RoutingFile[],
-  passRelayed: boolean,
+  relay: Pick<LinkRelay, "gated" | "gate"> | null,
 ): ServerPurposeState {
+  const state = withShared(own, relay?.gate);
   const protection = isProtectedPurpose(state.purpose);
-  const audit = auditRoutingFiles(files, protection, passRelayed);
+  const audit = auditRoutingFiles(files, protection, relay?.gated === true);
   const domains = audit.domains
     .map<ProtectedDomain>((domain) => ({
       host: domain.host,
@@ -217,7 +222,7 @@ function describeState(
 }
 
 export async function getServerPurposeState(deps: AppDeps): Promise<ServerPurposeState> {
-  return describeState(readProtection(deps.db), await deps.proxy.readAll(), passesRelayed(deps.db));
+  return describeState(readProtection(deps.db), await deps.proxy.readAll(), saidByPanel(deps.db));
 }
 
 /** A change to the state, carried out over every routing file as one. */
@@ -225,7 +230,7 @@ function planChange(deps: AppDeps, before: ProtectionState, after: ProtectionSta
   return {
     protecting: isProtectedPurpose(after.purpose) && !isProtectedPurpose(before.purpose),
     render: (file, config) =>
-      protectRoutingFile(file, config, planFor(file, after, gateRemembering(deps), passesRelayed(deps.db))),
+      protectRoutingFile(file, config, planFor(file, after, gateRemembering(deps), saidByPanel(deps.db))),
     commit: () => saveProtection(deps.db, after, new Date(deps.now())),
     revert: () => saveProtection(deps.db, before, new Date(deps.now())),
   };
@@ -322,7 +327,7 @@ export async function setServerPurpose(
         return planChange(deps, before, before);
       }
       if (purpose === "production") {
-        const { confirmation } = describeState(before, await deps.proxy.readAll(), passesRelayed(deps.db));
+        const { confirmation } = describeState(before, await deps.proxy.readAll(), saidByPanel(deps.db));
         requireConfirmation(request.confirm, confirmation);
       }
       changed = true;

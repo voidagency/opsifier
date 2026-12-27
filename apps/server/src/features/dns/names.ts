@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { type DnsName, type DnsNameDetail, type DnsNameList, MAIN_NODE } from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
 import type { DbHandle } from "../../core/db";
@@ -101,19 +102,41 @@ export interface Place {
   servers: readonly Server[];
 }
 
-/** The ones a wildcard's record answers for, among the names something here answers on. */
-export const followersOf = (name: string, open: OpenZone, answered: Place["answered"]): string[] =>
-  name.startsWith("*.")
-    ? [...answered.keys()]
-        .filter(
-          (one) =>
-            one !== name &&
-            one.endsWith(name.slice(1)) &&
-            zoneOf(one, [open]) !== null &&
-            followedBy(one, open).follows === name,
-        )
-        .sort()
-    : [];
+/** How many names in a row can each take after the next. */
+const MAX_FOLLOWED = 8;
+
+/** Whether a name takes after another, by one CNAME or alias after the other. */
+function takesAfter(name: string, other: string, zones: readonly OpenZone[], depth = 0): boolean {
+  const open = zoneOf(name, zones);
+  if (open === null || depth === MAX_FOLLOWED) {
+    return false;
+  }
+  return leadsTo(followedBy(name, open).sets).some(
+    (target) => isIP(target) === 0 && (target === other || takesAfter(target, other, zones, depth + 1)),
+  );
+}
+
+/**
+ * Those that go wherever this name goes, among the names something here answers on: they take after it by a
+ * CNAME or an alias, or it is the wildcard whose record answers for them.
+ */
+export const followersOf = (
+  name: string,
+  open: OpenZone,
+  answered: Place["answered"],
+  zones: readonly OpenZone[] = [open],
+): string[] =>
+  [...answered.keys()]
+    .filter(
+      (one) =>
+        one !== name &&
+        ((name.startsWith("*.") &&
+          one.endsWith(name.slice(1)) &&
+          zoneOf(one, [open]) !== null &&
+          followedBy(one, open).follows === name) ||
+          takesAfter(one, name, zones)),
+    )
+    .sort();
 
 export async function describeName(
   { deps, zones, answered, servers }: Place,
@@ -162,7 +185,9 @@ const openZone = async (
 });
 
 /** Every zone the accounts hold, and those that could not be read. */
-async function readZones(deps: AppDeps): Promise<{ zones: OpenZone[]; problems: DnsNameList["problems"] }> {
+export async function readZones(
+  deps: AppDeps,
+): Promise<{ zones: OpenZone[]; problems: DnsNameList["problems"] }> {
   const problems: DnsNameList["problems"] = [];
   const read = await Promise.all(
     listAccountRows(deps.db).flatMap((row) =>

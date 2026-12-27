@@ -1,6 +1,6 @@
 # The public API, one fact per line. Generated: see apps/server/src/api-surface.test.ts.
 # Operation, then its inputs and each field of its answers (`!` means required).
-# documented-changes: 124
+# documented-changes: 125
 GET /api/v1/actions
   200 items![].actorEmail!: null|string
   200 items![].createdAt!: string
@@ -335,6 +335,7 @@ POST /api/v1/auth/two-factor/enable
   body code!: string
 GET /api/v1/certificates
   200 certificates![].domain!: string
+  200 certificates![].handed: boolean
   200 certificates![].id!: string
   200 certificates![].imported: boolean
   200 certificates![].issuer!: null|string
@@ -347,6 +348,7 @@ GET /api/v1/certificates
   403
 POST /api/v1/certificates
   201 certificate!.domain!: string
+  201 certificate!.handed: boolean
   201 certificate!.id!: string
   201 certificate!.imported: boolean
   201 certificate!.issuer!: null|string
@@ -529,6 +531,67 @@ POST /api/v1/deploy/{token}
   409
   413
   path token!: string
+GET /api/v1/direct-visitors
+  200 servers![].actionId!: null|string
+  200 servers![].address!: null|string
+  200 servers![].node!: string
+  200 servers![].on!: boolean
+  200 servers![].password!: enum(lost|none|null|own|same)
+  200 servers![].problem!: enum(away|http_closed|https_closed|no_address|null|outdated)
+  200 servers![].sites![].choice!: enum(direct|null|panel)
+  200 servers![].sites![].name!: string
+  200 servers![].sites![].obstacle!: enum(hides_another|moving|no_account|not_in_charge|not_known|null|panel_name|routing_policy|shared|wildcard)
+  200 servers![].sites![].path!: enum(changing|direct|elsewhere|panel|unknown)
+  200 servers![].sites![].problem!: null|string
+  200 servers![].sites![].services![].project!: string
+  200 servers![].sites![].services![].service!: string
+  401
+  403
+PUT /api/v1/direct-visitors/{node}
+  200 servers![].actionId!: null|string
+  200 servers![].address!: null|string
+  200 servers![].node!: string
+  200 servers![].on!: boolean
+  200 servers![].password!: enum(lost|none|null|own|same)
+  200 servers![].problem!: enum(away|http_closed|https_closed|no_address|null|outdated)
+  200 servers![].sites![].choice!: enum(direct|null|panel)
+  200 servers![].sites![].name!: string
+  200 servers![].sites![].obstacle!: enum(hides_another|moving|no_account|not_in_charge|not_known|null|panel_name|routing_policy|shared|wildcard)
+  200 servers![].sites![].path!: enum(changing|direct|elsewhere|panel|unknown)
+  200 servers![].sites![].problem!: null|string
+  200 servers![].sites![].services![].project!: string
+  200 servers![].sites![].services![].service!: string
+  400
+  401
+  403
+  404
+  409
+  body on!: boolean
+  body withoutPassword: boolean
+  path node!: string
+PUT /api/v1/direct-visitors/{node}/names/{name}
+  200 servers![].actionId!: null|string
+  200 servers![].address!: null|string
+  200 servers![].node!: string
+  200 servers![].on!: boolean
+  200 servers![].password!: enum(lost|none|null|own|same)
+  200 servers![].problem!: enum(away|http_closed|https_closed|no_address|null|outdated)
+  200 servers![].sites![].choice!: enum(direct|null|panel)
+  200 servers![].sites![].name!: string
+  200 servers![].sites![].obstacle!: enum(hides_another|moving|no_account|not_in_charge|not_known|null|panel_name|routing_policy|shared|wildcard)
+  200 servers![].sites![].path!: enum(changing|direct|elsewhere|panel|unknown)
+  200 servers![].sites![].problem!: null|string
+  200 servers![].sites![].services![].project!: string
+  200 servers![].sites![].services![].service!: string
+  400
+  401
+  403
+  404
+  409
+  body direct!: boolean
+  body withoutPassword: boolean
+  path name!: string
+  path node!: string
 GET /api/v1/dns/accounts
   200 accounts![].accessKeyId!: string
   200 accounts![].createdAt!: string
@@ -2994,7 +3057,7 @@ GET /api/v1/projects/{project}/move
   200 services![].volumeBytes!: integer
   200 to!: string
   200 volumeBytes!: integer
-  200 warnings![].code!: enum(apart|backup_destination|emulated|imported_certificate|name_leads_away|not_asked|not_restarted|pending_changes|port|private_network|processor|processor_unknown|proxy_settings|purpose|rebuilt|reference|relay_link|starts_empty|web_tools)
+  200 warnings![].code!: enum(apart|backup_destination|emulated|imported_certificate|name_leads_away|name_returns|not_asked|not_restarted|pending_changes|port|private_network|processor|processor_unknown|proxy_settings|purpose|rebuilt|reference|relay_link|starts_empty|web_tools)
   200 warnings![].message!: string
   200 warnings![].params: object
   200 warnings![].service!: null|string

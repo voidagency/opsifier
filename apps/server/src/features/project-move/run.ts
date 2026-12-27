@@ -8,8 +8,10 @@ import { domains, type MovingService, nodeServices, siteRelays } from "../../cor
 import { AppError } from "../../core/errors";
 import { LINK_PREFIX, type LinkService, linkServices } from "../../core/link/protocol";
 import { humanSize } from "../backups/run";
+import { directVisitorsOf } from "../direct-visitors/visitors";
 import { bringProject, factsOf, listNodeServices } from "../nodes/directory";
 import { nodesOf } from "../nodes/manager";
+import { findNode } from "../nodes/repo";
 import { privateNetworkOf } from "../private-network/network";
 import { readProject } from "../private-network/plan";
 import { reachTiming } from "../private-network/reach";
@@ -153,6 +155,7 @@ export async function moveProject(
   const before: Journey["before"] = new Map();
   try {
     const { from, to } = await reachBoth(deps, way);
+    await bringNamesBack(deps, way, project, new Set(services.map(({ name }) => name)), ctx);
     const others = serversOf(move).filter((id) => id !== way.from && id !== way.to);
     const sides = [from, to, ...others.flatMap((id) => sideOf(deps, id) ?? [])];
     const { needed } = plan.privateNetwork;
@@ -167,6 +170,31 @@ export async function moveProject(
     throw error;
   }
   await finishMove(deps, move, ctx);
+}
+
+/**
+ * Visitors who go straight to the server the project leaves would find nothing there, until every resolver
+ * forgot the way. They come through this panel's server before anything stops, which follows the move.
+ */
+async function bringNamesBack(
+  deps: AppDeps,
+  way: Way,
+  project: string,
+  moving: ReadonlySet<string>,
+  ctx: ActionContext,
+): Promise<void> {
+  const node = way.from === null ? undefined : findNode(deps.db, way.from);
+  if (node === undefined) {
+    return;
+  }
+  const visitors = directVisitorsOf(deps);
+  const names = await visitors.sentAmong(node, ({ services }) =>
+    services.some((one) => one.project === project && moving.has(one.service)),
+  );
+  if (names.length > 0) {
+    ctx.phase("move-names");
+    await visitors.bringBack(node, names, null, ctx);
+  }
 }
 
 /** The identifiers of a project's services on one server, by their names. */

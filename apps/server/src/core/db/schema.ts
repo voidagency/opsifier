@@ -1651,6 +1651,8 @@ export const nodes = sqliteTable(
      * Null until one of them was seen to work.
      */
     relayWay: text("relay_way").$type<"direct" | "link" | null>(),
+    /** The names of its sites lead straight to it, those to come included: its visitors don't pass by here. */
+    directVisitors: integer("direct_visitors", { mode: "boolean" }).notNull().default(false),
     /** What the other servers know it by on the private network. Null for one that has no such network yet. */
     networkKey: text("network_key"),
     /** The UDP port they look for it on. Null for the usual one. */
@@ -1771,6 +1773,29 @@ export const siteRelays = sqliteTable(
   ],
 );
 
+/**
+ * Names of sites of nodes that this panel sends straight to their server, or was told to leave alone. One
+ * that never led anywhere but through here has no row.
+ */
+export const directNames = sqliteTable(
+  "direct_names",
+  {
+    name: text("name").primaryKey(),
+    nodeId: text("node_id")
+      .notNull()
+      .references(() => nodes.id, { onDelete: "cascade" }),
+    /** What somebody chose for this name alone. Null: it goes the way of its server. */
+    choice: text("choice").$type<"direct" | "panel" | null>(),
+    /** The DNS change that sent it there. Null while it comes through here. */
+    changeId: text("change_id"),
+    /** Why it did not go the last time. */
+    problem: text("problem"),
+    triedAt: millis("tried_at"),
+    updatedAt: millis("updated_at").notNull(),
+  },
+  (table) => [index("direct_names_node_idx").on(table.nodeId)],
+);
+
 /** What a move of a project still has to know of one of its services, should the panel stop halfway. */
 export interface MovingService {
   id: string;
@@ -1870,6 +1895,24 @@ export const importedCertificates = sqliteTable("imported_certificates", {
   createdAt: millis("created_at").notNull(),
   /** The email of whoever imported it. */
   createdBy: text("created_by"),
+});
+
+/**
+ * Certificates the proxy of another server asked for, handed to this one so that it has them before the
+ * names lead to it. It asks for its own in good time, and lets go of these then.
+ */
+export const handedCertificates = sqliteTable("handed_certificates", {
+  id: text("id").primaryKey(),
+  /** The certificate, then those that lead to its authority, in PEM. */
+  chain: text("chain").notNull(),
+  sealedKey: text("sealed_key").notNull(),
+  /** The names it is for, its main one first. */
+  names: text("names", { mode: "json" }).$type<string[]>().notNull(),
+  notBefore: millis("not_before").notNull(),
+  notAfter: millis("not_after").notNull(),
+  takenAt: millis("taken_at").notNull(),
+  /** When this server last asked for one of its own in its place. */
+  askedAt: millis("asked_at"),
 });
 
 /** The backup destinations an administrator gave a node, which holds their credentials from then on. */

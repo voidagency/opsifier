@@ -130,6 +130,26 @@ export const linkRelay = z.object({
       direct: z.boolean(),
     }),
   ),
+  /**
+   * The password the panel's server asks for, once names of this node lead straight to it: whoever gets in
+   * there gets in here, and so does what is exempted there. Left out by a panel that has none to share.
+   */
+  gate: z
+    .object({
+      users: z.array(z.object({ id: z.string(), username: z.string(), passwordHash: z.string() })),
+      allowlist: z.array(
+        z.object({
+          id: z.string(),
+          project: z.string(),
+          service: z.string(),
+          /** Among those this panel knows. A node leaves out one it has never heard of. */
+          kind: z.string(),
+          value: z.string(),
+          path: z.string().optional(),
+        }),
+      ),
+    })
+    .nullish(),
 });
 export type LinkRelay = z.infer<typeof linkRelay>;
 
@@ -196,6 +216,30 @@ export const linkCertificatesAsked = z.object({
   ask: z.boolean(),
 });
 export const linkMissingCertificates = z.object({ hosts: z.array(z.string()) });
+
+/** A certificate with its private key, both in PEM. The link is encrypted, and each end seals the key. */
+const linkCertificate = z.object({ chain: z.string().max(65_536), key: z.string().max(16_384) });
+export type LinkCertificate = z.infer<typeof linkCertificate>;
+
+/** How many go in one message. */
+export const MAX_HANDED_CERTIFICATES = 25;
+
+const handedHosts = z.array(z.string().min(1).max(253)).max(MAX_HANDED_CERTIFICATES);
+
+/**
+ * POST /api/v1/link/certificates/take: certificates to serve for hosts that are about to lead to this
+ * server. Answered with the hosts it has none for all the same, as {@link linkMissingCertificates}.
+ */
+export const linkCertificatesGiven = z.object({
+  hosts: handedHosts,
+  certificates: z.array(linkCertificate).max(MAX_HANDED_CERTIFICATES),
+});
+/** POST /api/v1/link/certificates/give: those it has for hosts that are about to lead somewhere else. */
+export const linkCertificatesWanted = z.object({ hosts: handedHosts });
+export const linkCertificates = linkCertificatesGiven.pick({ certificates: true });
+
+/** GET /api/v1/link/gate: whether this server asks the visitors that come straight to it for a password. */
+export const linkGate = z.object({ protected: z.boolean() });
 
 /** PUT /api/v1/link/state: everything the panel decides and an engine has to know, whole every time. */
 export const linkState = z.object({

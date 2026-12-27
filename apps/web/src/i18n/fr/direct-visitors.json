@@ -1,0 +1,59 @@
+{
+  "menu": "Chemin des visiteurs",
+  "title": "Chemin des visiteurs de {{node}}",
+  "description": "Les visiteurs peuvent aller droit à ce serveur, ou passer par celui du panneau, qui les transmet. En direct, ses sites restent en ligne quand le serveur du panneau est arrêté.",
+  "fact": {
+    "none": "Visiteurs : tous par le serveur du panneau",
+    "some_one": "Visiteurs : {{count}} site sur {{total}} en direct",
+    "some_other": "Visiteurs : {{count}} sites sur {{total}} en direct"
+  },
+  "count_one": "{{count}} site sur {{total}} est atteint en direct.",
+  "count_other": "{{count}} sites sur {{total}} sont atteints en direct.",
+  "onHint": "Le panneau envoie de lui-même les noms des nouveaux sites vers {{node}}, et les ramène quand ils le quittent.",
+  "offHint": "Les nouveaux sites passent par le serveur du panneau.",
+  "address": "Leurs noms mènent à {{address}}. Le panneau écrit lui-même les enregistrements DNS, une fois le certificat de chaque site en place là-bas.",
+  "path": {
+    "direct": "En direct",
+    "changing": "En cours",
+    "panel": "Par le panneau",
+    "elsewhere": "Ailleurs",
+    "unknown": "Inconnu"
+  },
+  "send": "Passer en direct",
+  "sendNamed": "Passer {{name}} en direct",
+  "bring": "Par le panneau",
+  "bringNamed": "Refaire passer {{name}} par le panneau",
+  "sendAll_one": "Passer {{count}} site en direct",
+  "sendAll_other": "Passer {{count}} sites en direct",
+  "sendComing": "Passer les nouveaux sites en direct",
+  "bringAll": "Tout ramener par le panneau",
+  "working": "Des noms changent de chemin. Les sites continuent de répondre.",
+  "log": "Voir le journal",
+  "sites": "Sites de ce serveur",
+  "noSite": "Aucun site d'ici ne répond encore sur un nom.",
+  "notThere": "Ce serveur n'a pas encore rejoint le panneau.",
+  "obstacle": {
+    "routing_policy": "Route 53 choisit un enregistrement parmi plusieurs pour chaque visiteur : changez-le là-bas",
+    "not_in_charge": "son domaine n'utilise pas les enregistrements que le panneau peut changer",
+    "not_known": "impossible de savoir quels serveurs de noms utilise son domaine",
+    "no_account": "aucun compte DNS connecté ne gère son domaine",
+    "wildcard": "un joker reste sur le serveur du panneau, qui a son certificat",
+    "shared": "un autre serveur répond aussi sur ce nom, ou sur un nom qui le suit",
+    "moving": "son projet est en cours de déplacement",
+    "panel_name": "c'est un nom du panneau lui-même",
+    "hides_another": "son propre enregistrement priverait un autre site du joker qui le sert"
+  },
+  "problem": {
+    "away": "Le panneau ne joint pas {{node}} pour l'instant. Rien n'y est envoyé avant son retour.",
+    "outdated": "{{node}} a une autre version d'Opsifier. Les sites y sont envoyés dès qu'il a celle du panneau.",
+    "no_address": "L'adresse publique de {{node}} est inconnue, ou c'est celle du panneau. Ses sites restent sur le serveur du panneau.",
+    "https_closed": "Sur le port 443 de {{address}}, ce n'est pas le proxy de {{node}} qui répond. D'ici là, ses sites restent sur le serveur du panneau.",
+    "http_closed": "Le port 80 de {{address}} ne répond pas. Il sert à renouveler les certificats : d'ici là, ses sites restent sur le serveur du panneau."
+  },
+  "password": {
+    "same": "Les visiteurs donnent le même mot de passe qu'aujourd'hui, avec les mêmes dispenses.",
+    "own": "Les visiteurs donnent le mot de passe propre à ce serveur, comme aujourd'hui.",
+    "lost": "Le serveur du panneau demande un mot de passe aux visiteurs. {{node}} est en production et n'en demande pas : ses sites seraient ouverts à tous.",
+    "accept": "Ouvrir ces sites sans mot de passe"
+  }
+}

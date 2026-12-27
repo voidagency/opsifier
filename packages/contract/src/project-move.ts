@@ -6,6 +6,8 @@ export const moveActionType = "project.move";
 /** The steps of a move, as its Action reports them. */
 export const movePhases = [
   "move-check",
+  /** The names that led straight to the server it leaves lead to the panel's again. */
+  "move-names",
   "move-prepare",
   "move-stop",
   "move-copy",
@@ -73,6 +75,8 @@ export const moveWarningCode = z.enum([
   "imported_certificate",
   /** A name that leads straight to the server the project leaves. */
   "name_leads_away",
+  /** The same for a name the panel sent there itself, and brings back before anything stops. */
+  "name_returns",
   /** Port 443 of the other server doesn't answer the panel's: visitors go through the panel's own link. */
   "relay_link",
   /** The two servers were given different purposes, so different people get in. */

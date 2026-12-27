@@ -10,6 +10,7 @@ import type { AppDeps } from "../../core/context";
 import { conflict, notFound } from "../../core/errors";
 import { enqueueProxyRestart, PROXY_RESTART } from "../server/proxy";
 import { type HeldCertificate, listHeld, takeOut } from "./acme";
+import { dropHanded, HANDED_RESOLVER, type HandedRow, keyOfHanded, listHanded, writeHanded } from "./handed";
 import {
   changeImported,
   IMPORTED_RESOLVER,
@@ -61,6 +62,7 @@ function describeHeld(held: HeldCertificate, now: number): Certificate {
     notAfter: notAfter?.toISOString() ?? null,
     state: stateOf(notAfter, now, EXPIRING_SOON_MS),
     imported: false,
+    handed: false,
   };
 }
 
@@ -78,6 +80,22 @@ function describeImported(deps: AppDeps, row: ImportedRow, now: number): Certifi
     // The proxy was not given one whose key can't be read.
     state: unsealKey(deps, row) === null ? "unreadable" : stateOf(row.notAfter, now, IMPORT_ENDS_SOON_MS),
     imported: true,
+    handed: false,
+  };
+}
+
+function describeHanded(deps: AppDeps, row: HandedRow, now: number): Certificate {
+  return {
+    id: row.id,
+    domain: mainNameOf(row),
+    sans: row.names.slice(1),
+    resolver: HANDED_RESOLVER,
+    issuer: issuerOf(new X509Certificate(row.chain)),
+    notBefore: row.notBefore.toISOString(),
+    notAfter: row.notAfter.toISOString(),
+    state: keyOfHanded(deps, row) === null ? "unreadable" : stateOf(row.notAfter, now, EXPIRING_SOON_MS),
+    imported: false,
+    handed: true,
   };
 }
 
@@ -87,11 +105,12 @@ export async function listCertificates(deps: AppDeps): Promise<Certificate[]> {
   return [
     ...(await listHeld(deps)).map((held) => describeHeld(held, now)),
     ...listImported(deps.db).map((row) => describeImported(deps, row, now)),
+    ...listHanded(deps.db).map((row) => describeHanded(deps, row, now)),
   ].sort((a, b) => a.domain.localeCompare(b.domain));
 }
 
 /** Whether one of these names is that one, or its parent's wildcard, which goes down one level. */
-const covers = (names: readonly string[], name: string): boolean =>
+export const covers = (names: readonly string[], name: string): boolean =>
   names.includes(name) ||
   (!name.startsWith("*.") && names.includes(`*.${name.slice(name.indexOf(".") + 1)}`));
 
@@ -160,7 +179,7 @@ export async function checkCertificate(
 /** One change at a time, so that the database, the proxy's folder and its store end up saying the same. */
 const changes = new WeakMap<AppDeps, Promise<unknown>>();
 
-function inTurn<T>(deps: AppDeps, change: () => Promise<T>): Promise<T> {
+export function inTurn<T>(deps: AppDeps, change: () => Promise<T>): Promise<T> {
   const next = (changes.get(deps) ?? Promise.resolve()).then(change);
   changes.set(
     deps,
@@ -199,6 +218,11 @@ export async function importCertificate(
     const taken = await changeImported(deps, { add: row, remove: replaced }, () =>
       takeOut(deps, (held) => givingWay(row.names, held)),
     );
+    const handed = listHanded(deps.db).filter(({ names }) => names.some((name) => covers(row.names, name)));
+    if (handed.length > 0) {
+      dropHanded(deps.db, handed);
+      await writeHanded(deps);
+    }
     deps.actions.record({
       type: "proxy.certificate",
       title: `Import the certificate of ${domain}`,
@@ -244,6 +268,13 @@ export async function deleteCertificate(
       assertConfirmed(confirm, mainNameOf(imported));
       await changeImported(deps, { remove: [imported] }, async () => undefined);
       return recordRemoval(mainNameOf(imported));
+    }
+    const handed = listHanded(deps.db).find((row) => row.id === id);
+    if (handed !== undefined) {
+      assertConfirmed(confirm, mainNameOf(handed));
+      dropHanded(deps.db, [handed]);
+      await writeHanded(deps);
+      return recordRemoval(mainNameOf(handed));
     }
     deps.actions.assertCanEnqueue(PROXY_RESTART);
     const [removed] = await takeOut(deps, (held) => {

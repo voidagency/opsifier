@@ -55,11 +55,11 @@ function daysLeft(certificate: Certificate): number | null {
 
 function CertificateRow({ certificate, onRemove }: { certificate: Certificate; onRemove: () => void }) {
   const { t, i18n } = useTranslation("settings-certificates");
-  const { imported, notBefore } = certificate;
+  const { imported, handed, notBefore } = certificate;
   const life = lifeOf(certificate);
   const about = [
     certificate.issuer ?? t("unknownIssuer"),
-    ...(imported ? [] : [certificate.resolver]),
+    ...(imported || handed ? [] : [certificate.resolver]),
     ...(notBefore !== null && Date.parse(notBefore) > Date.now()
       ? [t("startsOn", { date: formatDateTime(notBefore, i18n.language) })]
       : []),
@@ -76,6 +76,7 @@ function CertificateRow({ certificate, onRemove }: { certificate: Certificate; o
           <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <MonoValue value={certificate.domain} className="block min-w-0 truncate text-sm" />
             {imported && <Badge className="shrink-0">{t("imported")}</Badge>}
+            {handed && <Badge className="shrink-0">{t("handed")}</Badge>}
           </p>
           <p className="truncate text-xs text-muted">{about.join(" · ")}</p>
         </div>
@@ -123,7 +124,7 @@ export function CertificatesPage() {
     await removeCertificate(node, removing.id, removing.domain);
     await queryClient.invalidateQueries({ queryKey: keyOn(node, ["certificates"]) });
     void queryClient.invalidateQueries({ queryKey: ["domains"] });
-    toast.success(t(removing.imported ? "removedImported" : "removed"));
+    toast.success(t(removing.imported || removing.handed ? "removedImported" : "removed"));
     return true;
   };
 
@@ -164,7 +165,9 @@ export function CertificatesPage() {
         open={removing !== null}
         onOpenChange={(open) => !open && setRemoving(null)}
         title={t("removeTitle")}
-        description={t(removing?.imported ? "removeImportedDescription" : "removeDescription")}
+        description={t(
+          removing?.imported || removing?.handed ? "removeImportedDescription" : "removeDescription",
+        )}
         confirmLabel={t("remove")}
         confirmText={removing?.domain}
         onConfirm={remove}

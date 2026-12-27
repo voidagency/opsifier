@@ -82,6 +82,7 @@
     "backup_destination": "The backups of {{service}} to {{destination}} stop: the other server doesn't have this destination.",
     "proxy_settings": "{{host}} uses settings of this server's proxy. The other one has to know them too.",
     "imported_certificate": "The certificate imported for {{host}} stays on the server it leaves. Import it on the other one too, before this name leads there.",
+    "name_returns": "Visitors of {{address}} go straight to {{server}}. They come through the panel's server again before anything stops: about ten more minutes, with the site up.",
     "name_leads_away": "{{address}} leads straight to {{server}}. Point this name to the new server.",
     "relay_link": "Port 443 of {{node}} doesn't answer this server, so visitors will go through the panel's link. Pages take a little longer, and a few seconds more when the panel restarts. Once this port is open, visitors go straight there.",
     "purpose": "The two servers have different purposes: not the same people can see the sites.",

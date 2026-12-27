@@ -1,5 +1,6 @@
 import type { AppDeps } from "../../core/context";
 import { RELAY_FILE, RELAYED_ADDRESS } from "../../core/proxy";
+import { refreshGateCookies } from "../server-purpose/service";
 import { rewriteCompanionRoutes } from "../service-tabs/companions/service";
 import { rewriteAllRoutes } from "../service-tabs/domains/changes";
 import type { KeyAndCertificate } from "./certificate";
@@ -59,5 +60,7 @@ export async function applyRelay(deps: AppDeps): Promise<void> {
   await writeRelayFile(deps);
   await rewriteAllRoutes(deps);
   await rewriteCompanionRoutes(deps);
+  // Every other route asks for the password too, and who has one may just have changed.
+  await refreshGateCookies(deps);
   applied.set(deps, wanted);
 }

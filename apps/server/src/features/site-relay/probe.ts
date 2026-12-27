@@ -1,4 +1,7 @@
+import { get as getPlain, type IncomingMessage } from "node:http";
+import { get as getSecure } from "node:https";
 import { connect } from "node:tls";
+import { PROXY_CONTAINER } from "../../bootstrap/proxy-container";
 import type { AppDeps } from "../../core/context";
 import { relayIdentity, relayName } from "./identity";
 import type { RelayNode } from "./repo";
@@ -55,5 +58,47 @@ export function askRelay(
     });
     socket.on("error", failed);
     socket.on("close", failed);
+  });
+}
+
+/** What the proxy answers by itself for a name or a path it has no route for. */
+const isNobodys = ({ statusCode, headers }: IncomingMessage): boolean =>
+  statusCode === 404 &&
+  headers["content-length"] === "19" &&
+  headers["x-content-type-options"] === "nosniff" &&
+  headers["content-type"]?.startsWith("text/plain") === true;
+
+/**
+ * Whether this server's proxy has a route for a site, going by what it answers a visitor of it. One that asks
+ * for the password of the server does. Null when the proxy can't be asked, as where it does not run.
+ */
+export function isRouted(
+  { host, path, https }: { host: string; path: string; https: boolean },
+  proxy: { address: string; http: number; https: number } = {
+    address: PROXY_CONTAINER,
+    http: 80,
+    https: 443,
+  },
+): Promise<boolean | null> {
+  return new Promise((resolve) => {
+    const answered = (response: IncomingMessage) => {
+      response.destroy();
+      // Over HTTP, whatever has no route can be sent on to HTTPS.
+      const isSentOn = !https && response.headers.location?.startsWith(`https://${host}`) === true;
+      resolve(!isNobodys(response) && !isSentOn);
+    };
+    const request = {
+      host: proxy.address,
+      path,
+      headers: { host, "user-agent": "opsifier" },
+      timeout: PROBE_TIMEOUT_MS,
+      agent: false,
+    };
+    const asked = https
+      ? // Its certificate may only come once the name leads here.
+        getSecure({ ...request, port: proxy.https, servername: host, rejectUnauthorized: false }, answered)
+      : getPlain({ ...request, port: proxy.http }, answered);
+    asked.on("timeout", () => asked.destroy(new Error("Too slow.")));
+    asked.on("error", () => resolve(null));
   });
 }
