@@ -34,16 +34,25 @@ export function resolveClientIp(
     return direct;
   }
 
-  const hops = forwardedFor
+  return nearestUntrusted(readHops(forwardedFor), trustedProxies) ?? direct;
+}
+
+const readHops = (chain: string): string[] =>
+  chain
     .split(",")
     .map(normalize)
     .filter((hop) => isIP(hop) !== 0);
-  for (const hop of hops.reverse()) {
-    if (!isTrusted(hop, trustedProxies)) {
-      return hop;
-    }
-  }
-  return direct;
+
+const nearestUntrusted = (hops: readonly string[], trusted: BlockList): string | undefined =>
+  hops.findLast((hop) => !isTrusted(hop, trusted));
+
+/**
+ * The same for a chain a proxy wrote down whole, with nothing else to go by. One made of nothing but
+ * trusted proxies came from the first of them. Null when it holds no address.
+ */
+export function nearestClient(chain: string, trustedProxies: BlockList): string | null {
+  const hops = readHops(chain);
+  return nearestUntrusted(hops, trustedProxies) ?? hops[0] ?? null;
 }
 
 export interface SchemeSignals {

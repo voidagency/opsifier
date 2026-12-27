@@ -1,0 +1,93 @@
+{
+  "title": "Attaques",
+  "description": "Ce que CrowdSec bloquerait sur ce serveur, d'après les visites que note son proxy. Il regarde seulement : personne n'est bloqué.",
+  "off": {
+    "title": "Les attaques ne sont pas surveillées",
+    "description": "CrowdSec est un programme gratuit qui reconnaît les attaques au comportement des visiteurs. Il tourne sur ce serveur, prend environ 700 Mo de disque et au plus 512 Mo de mémoire, et ne dit à personne ce qu'il voit : il demande seulement au DNS le nom d'une adresse suspecte, pour reconnaître les moteurs de recherche. Il récupère ses règles sur internet une fois par jour."
+  },
+  "state": {
+    "off": "Éteint",
+    "starting": "Démarrage",
+    "watching": "Surveillance en cours",
+    "failed": "Surveillance arrêtée",
+    "stopping": "Arrêt"
+  },
+  "startingHint": "CrowdSec et ses règles sont en cours de récupération. Cela peut prendre quelques minutes.",
+  "nothingBlocked": "Rien n'est bloqué",
+  "lastVisit": "dernière visite lue {{when}}",
+  "noVisitYet": "aucune visite lue pour l'instant",
+  "start": {
+    "action": "Surveiller les attaques",
+    "done": "Les attaques sont surveillées",
+    "failed": "Impossible de surveiller les attaques"
+  },
+  "stop": {
+    "action": "Ne plus surveiller",
+    "title": "Ne plus surveiller les attaques ?",
+    "description": "CrowdSec est retiré de ce serveur, et tout ce qui a été vu jusqu'ici est effacé. Les sites ne sont pas touchés.",
+    "done": "Les attaques ne sont plus surveillées",
+    "failed": "Impossible d'arrêter la surveillance"
+  },
+  "problems": {
+    "no_download": {
+      "title": "CrowdSec n'a pas pu être récupéré",
+      "what": "Ce serveur doit joindre Docker Hub pour le programme, et cdn-hub.crowdsec.net et version.crowdsec.net pour ses règles. Un nouvel essai a lieu chaque minute."
+    },
+    "no_visits": {
+      "title": "Les visites ne peuvent pas être lues",
+      "what": "Le journal du proxy ne répond pas : il n'y a rien à regarder. Un nouvel essai a lieu tout seul."
+    },
+    "failed": {
+      "title": "CrowdSec ne répond pas",
+      "what": "Les sites ne sont pas touchés. Voici ce qu'il a dit en dernier :"
+    }
+  },
+  "period": {
+    "label": "Période",
+    "1": "24 heures",
+    "7": "7 jours",
+    "30": "30 jours"
+  },
+  "none": {
+    "title": "Aucune attaque vue",
+    "description": "Ce que CrowdSec aurait bloqué sur cette période s'affiche ici, avec l'adresse d'où cela venait."
+  },
+  "figures": {
+    "attacks": "Attaques",
+    "addresses": "Adresses",
+    "known": "Adresses connues",
+    "trend": "Sur la période"
+  },
+  "attacks_one": "{{count}} attaque",
+  "attacks_other": "{{count}} attaques",
+  "more": "Les {{shown}} adresses les plus importantes, sur {{total}}.",
+  "panel": "le panneau",
+  "noTarget": "Aucun site de ce serveur",
+  "known": {
+    "signed_in": "Connectée au panneau",
+    "exempt": "Dispensée",
+    "private": "Adresse privée"
+  },
+  "knownWhy": {
+    "signed_in": "Un compte de ce panneau est connecté depuis cette adresse. La bloquer aurait mis cette personne dehors.",
+    "exempt": "Un administrateur laisse passer cette adresse sans le mot de passe commun. La bloquer aurait été une erreur.",
+    "private": "Ce n'est pas une adresse d'internet : tous les visiteurs qui passent par elle se ressemblent. Si un proxy est placé devant ce serveur, ajoutez-le aux proxies de confiance dans les réglages généraux."
+  },
+  "kinds": {
+    "probing": "Cherche des pages au hasard",
+    "secrets": "Cherche des fichiers secrets",
+    "admin": "Cherche une page d'administration",
+    "injection": "Glisse des commandes",
+    "known_hole": "Essaie une faille connue",
+    "passwords": "Essaie des mots de passe",
+    "crawling": "Aspire les pages",
+    "other": "Autre"
+  },
+  "details": {
+    "targets": "Sites",
+    "paths": "A demandé",
+    "rules": "Règles",
+    "period": "Vue",
+    "fromTo": "du {{from}} au {{to}}"
+  }
+}

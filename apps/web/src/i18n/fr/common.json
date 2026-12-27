@@ -25,6 +25,8 @@
     "unexpected": "Une erreur est survenue. Réessayez dans un instant."
   },
   "apiErrors": {
+    "attack_watch_busy": "Un changement est déjà en cours. Attendez qu'il se termine, puis réessayez.",
+    "attack_watch_unchanged": "C'est déjà le cas. Rechargez la page pour le voir.",
     "exception_end_past": "Ce jour est passé : choisissez un jour après aujourd'hui.",
     "exception_too_long": "Une exception dure au plus un an : choisissez un jour plus proche.",
     "results_out_of_order": "Comparez un résultat plus ancien avec un plus récent, de la même sorte.",

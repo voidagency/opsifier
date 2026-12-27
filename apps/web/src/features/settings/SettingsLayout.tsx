@@ -31,6 +31,7 @@ const settingsMenu = [
       { to: "/settings/server/notifications", key: "notifications" },
       { to: "/settings/server/dns", key: "dns" },
       { to: "/settings/server/certificates", key: "certificates" },
+      { to: "/settings/server/attacks", key: "attacks" },
       { to: "/settings/server/monitoring", key: "monitoring" },
     ],
   },

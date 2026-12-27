@@ -102,6 +102,7 @@
       "companion-reveal": "Jeton de l'outil d'administration affiché"
     },
     "server": {
+      "attack-watch": "Surveillance des attaques",
       "purpose": "Rôle du serveur modifié",
       "known-host": "Hôtes connus modifiés",
       "capacity-gate": "Limites de capacité modifiées"
@@ -173,6 +174,7 @@
   },
   "phases": {
     "pull": "Récupération de l'image",
+    "rules": "Récupération des règles",
     "build": "Construction",
     "fetch": "Récupération de la source",
     "rollout": "Déploiement",

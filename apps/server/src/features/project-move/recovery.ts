@@ -74,22 +74,24 @@ async function goOn(deps: AppDeps, id: string, ctx: ActionContext): Promise<void
 export class MoveRecovery {
   private timer: NodeJS.Timeout | undefined;
   private attempts = 0;
+  /** Actions that were at work on a move when a server came back: they may have needed it just before. */
+  private readonly overtaken = new Set<string>();
   private readonly stops: Array<() => void> = [];
 
   constructor(private readonly deps: AppDeps) {}
 
   boot(): void {
     this.stops.push(
-      nodesOf(this.deps).onConnected(() => this.look()),
+      nodesOf(this.deps).onConnected(() => this.look(true)),
       // Nobody waits any more for a node that was removed.
       this.deps.actions.onAnnounced(({ type }) => {
         if (type === "node.remove") {
-          this.look();
+          this.look(true);
         }
       }),
-      this.deps.actions.onFinished(({ type, node }) => {
+      this.deps.actions.onFinished(({ id, type, node }) => {
         if (type === moveActionType && node === null) {
-          this.later();
+          this.later(id);
         }
       }),
     );
@@ -103,11 +105,18 @@ export class MoveRecovery {
     }
   }
 
-  /** Takes up what can be taken up now. */
-  look(): void {
+  /**
+   * Takes up what can be taken up now. When that is because a server `came` back, or went for good, what is
+   * under way is looked at again as soon as it ends.
+   */
+  look(came = false): void {
     try {
       for (const move of listOpenMoves(this.deps.db)) {
-        if (!isUnderWay(this.deps.db, move) && canGoOn(this.deps, move)) {
+        if (isUnderWay(this.deps.db, move)) {
+          if (came && move.actionId !== null) {
+            this.overtaken.add(move.actionId);
+          }
+        } else if (canGoOn(this.deps, move)) {
           this.takeUp(move);
         }
       }
@@ -131,7 +140,8 @@ export class MoveRecovery {
   }
 
   /** Something may be left of the one that just ended. */
-  private later(): void {
+  private later(actionId: string): void {
+    const wasOvertaken = this.overtaken.delete(actionId);
     const open = listOpenMoves(this.deps.db);
     if (open.length === 0) {
       this.attempts = 0;
@@ -142,5 +152,8 @@ export class MoveRecovery {
     this.timer = setTimeout(() => this.look(), Math.min(RETRY_MS * 2 ** this.attempts, longest));
     this.timer.unref();
     this.attempts += 1;
+    if (wasOvertaken) {
+      this.look();
+    }
   }
 }

@@ -1885,3 +1885,29 @@ export const nodeDestinations = sqliteTable(
   },
   (table) => [primaryKey({ columns: [table.nodeId, table.providerId] })],
 );
+
+/**
+ * What CrowdSec would have blocked on this server, copied from it as it comes: it only keeps the last few
+ * days itself. Gone once attacks are no longer watched for.
+ */
+export const attackAlerts = sqliteTable(
+  "attack_alerts",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    /** CrowdSec's own number, which starts again with it: the time tells two apart. */
+    number: integer("number").notNull(),
+    at: millis("at").notNull(),
+    rule: text("rule").notNull(),
+    address: text("address").notNull(),
+    country: text("country"),
+    network: text("network"),
+    /** The sites it was after, by the name the proxy knows them by. */
+    sites: text("sites", { mode: "json" }).$type<string[]>().notNull(),
+    /** Some of what was asked for, without what followed the `?`. */
+    paths: text("paths", { mode: "json" }).$type<string[]>().notNull(),
+  },
+  (table) => [
+    uniqueIndex("attack_alerts_number_unique").on(table.number, table.at),
+    index("attack_alerts_at_idx").on(table.at),
+  ],
+);

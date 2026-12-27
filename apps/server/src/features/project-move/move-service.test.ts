@@ -1,18 +1,19 @@
 import type { FileSource, FileSourceList, ProjectNetworkState, ProjectSummary } from "@opsifier/contract";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { fileSources } from "../../core/db/schema";
 import type { FakeTools } from "../../core/tools";
 import { apiErrorOf } from "../../testing/harness";
 import { SimulatedSsh, TEST_LINK_TIMING, until } from "../../testing/nodes";
 import { FILE_SOURCE_KEY_CONTEXT } from "../file-sources/key";
-import { nodesOf } from "../nodes/manager";
+import { NodeManager, nodesOf } from "../nodes/manager";
+import { unreachable } from "../nodes/remote";
 import { listNodeRows } from "../nodes/repo";
 import { buildState } from "../nodes/state";
 import { reachTiming } from "../private-network/reach";
 import { isNetworked } from "../private-network/repo";
 import { findService, listServiceRecords } from "../services/repo";
 import { isRelayConfig } from "../site-relay/panel";
-import { findLastMove, listOpenMoves } from "./repo";
+import { findLastMove, isUnderWay, listOpenMoves } from "./repo";
 import { moveTiming } from "./run";
 import { useShop } from "./shop-testing";
 import type { Carrier, FinishedAction, Servers } from "./testing";
@@ -507,6 +508,75 @@ describe("a panel that stops while the app waits", () => {
       (open) => open.length === 0,
     );
     expect(namesOn("south")).toEqual([]);
+  });
+
+  it.each([
+    { lost: 1, title: "removes the copies at once when their server comes back during an attempt" },
+    { lost: 2, title: "makes only one more attempt for that, then waits" },
+  ])("$title", async ({ lost }) => {
+    await makeShop();
+    engineOf("main").holdDumps = true;
+    await begin("db", "south");
+    await until(engineOf("main").held, (held) => held === 1);
+    answerAs("main", { shop_web: 502 });
+    engineOf("main").holdDumps = false;
+    engineOf("main").release();
+    await until(
+      () => listOpenMoves(panelDb()),
+      ([open]) => open?.step === "join",
+    );
+    await until(() => isUp("main", "web"), Boolean);
+    await nodesOf(servers.context.deps).shutdown();
+
+    // The link goes just when the copies are to be removed, and is back before the attempt has ended.
+    const reach = NodeManager.prototype.reach;
+    let letGo = () => {};
+    const back = new Promise<void>((resolve) => {
+      letGo = resolve;
+    });
+    let cut = 0;
+    const spy = vi.spyOn(NodeManager.prototype, "reach").mockImplementation(function (
+      this: NodeManager,
+      row,
+    ) {
+      if (cut === lost || listOpenMoves(panelDb())[0]?.step !== "discard") {
+        return reach.call(this, row);
+      }
+      cut += 1;
+      const sync = () => back.then(() => Promise.reject(unreachable(row.name)));
+      return { sync } as unknown as ReturnType<typeof reach>;
+    });
+    onTestFinished(() => spy.mockRestore());
+    const next = await servers.context.restart();
+    await until(() => cut, Boolean);
+    const ssh = new SimulatedSsh(next.deps.tools as FakeTools);
+    for (const [address, server] of servers.ssh.servers) {
+      ssh.servers.set(address, server);
+    }
+    const nodes = nodesOf(next.deps);
+    nodes.timing = TEST_LINK_TIMING;
+    await Promise.all(listNodeRows(next.deps.db).map(({ id }) => nodes.reopen(id)));
+    await until(
+      () => nodes.connected(),
+      ({ length }) => length === 2,
+    );
+    const first = listOpenMoves(next.deps.db)[0]?.actionId;
+    letGo();
+
+    if (lost === 1) {
+      await until(
+        () => listOpenMoves(next.deps.db),
+        ({ length }) => length === 0,
+      );
+      expect(namesOn("south")).toEqual([]);
+      return;
+    }
+    const again = await until(
+      () => listOpenMoves(next.deps.db)[0],
+      (left) => left !== undefined && left.actionId !== first && !isUnderWay(next.deps.db, left),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(listOpenMoves(next.deps.db)).toEqual([again]);
   });
 });
 

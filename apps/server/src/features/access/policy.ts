@@ -43,6 +43,7 @@ const SERVER_SETTINGS_ROOTS = new Set([
   "notifications",
   "certificates",
   "server-purpose",
+  "attack-watch",
   "storage-providers",
   "maintenance",
 ]);
@@ -210,6 +211,7 @@ const SERVER_SECTIONS = new Set([
 /** The routes about one server, which a panel also has for each of its nodes, under `nodes/{node}/`. */
 export function isServerPage([root, section]: readonly string[]): boolean {
   switch (root) {
+    case "attack-watch":
     case "monitor":
     case "certificates":
     case "domains":

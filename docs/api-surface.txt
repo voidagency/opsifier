@@ -1,6 +1,6 @@
 # The public API, one fact per line. Generated: see apps/server/src/api-surface.test.ts.
 # Operation, then its inputs and each field of its answers (`!` means required).
-# documented-changes: 123
+# documented-changes: 124
 GET /api/v1/actions
   200 items![].actorEmail!: null|string
   200 items![].createdAt!: string
@@ -74,6 +74,56 @@ POST /api/v1/actions/{id}/cancel
   404
   409
   path id!: string
+GET /api/v1/attack-watch
+  200 addresses!: integer
+  200 attackers![].address!: string
+  200 attackers![].attacks!: integer
+  200 attackers![].country!: null|string
+  200 attackers![].firstAt!: string
+  200 attackers![].kinds![]: enum(admin|crawling|injection|known_hole|other|passwords|probing|secrets)
+  200 attackers![].known!: enum(exempt|null|private|signed_in)
+  200 attackers![].lastAt!: string
+  200 attackers![].network!: null|string
+  200 attackers![].paths![]: string
+  200 attackers![].rules![]: string
+  200 attackers![].targets![]: string
+  200 attacks!: integer
+  200 days!: integer
+  200 engineVersion!: string
+  200 knownAddresses!: integer
+  200 lastVisitAt!: null|string
+  200 problem!.code!: enum(failed|no_download|no_visits)
+  200 problem!.detail!: null|string
+  200 since!: null|string
+  200 state!: enum(failed|off|starting|stopping|watching)
+  200 timeline![].at!: string
+  200 timeline![].attacks!: integer
+  400
+  401
+  403
+  query days: integer
+PUT /api/v1/attack-watch
+  202 actorEmail!: null|string
+  202 createdAt!: string
+  202 error!: null|string
+  202 finishedAt!: null|string
+  202 hasLog!: boolean
+  202 id!: string
+  202 node: null|string
+  202 origin: enum(api_key|session|system|trigger|webhook)
+  202 originDetail: null|string
+  202 phase: null|string
+  202 projectName!: null|string
+  202 serviceName!: null|string
+  202 startedAt!: null|string
+  202 status!: enum(cancelled|failed|queued|running|succeeded|uncertain)
+  202 title!: string
+  202 type!: string
+  400
+  401
+  403
+  409
+  body enabled!: boolean
 GET /api/v1/auth/cli/requests/{code}
   200 address!: null|string
   200 client!: string

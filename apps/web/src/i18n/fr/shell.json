@@ -32,6 +32,7 @@
     "notifications": "Notifications",
     "dns": "DNS",
     "certificates": "Certificats",
+    "attacks": "Attaques",
     "monitoring": "Supervision",
     "purpose": "Rôle",
     "knownHosts": "Hôtes connus",

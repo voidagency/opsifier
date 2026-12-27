@@ -79,6 +79,7 @@ const types: Record<Language, ReadonlyMap<string, string>> = {
     ["database.companion-reveal", "Web admin tool token revealed"],
     ["server.purpose", "Server role changed"],
     ["server.known-host", "Known hosts changed"],
+    ["server.attack-watch", "Watching for attacks"],
     ["server.capacity-gate", "Capacity limits changed"],
     ["node.add", "Node added"],
     ["node.command", "New command for a node"],
@@ -194,6 +195,7 @@ const types: Record<Language, ReadonlyMap<string, string>> = {
     ["database.companion-reveal", "Jeton de l'outil d'administration affiché"],
     ["server.purpose", "Rôle du serveur modifié"],
     ["server.known-host", "Hôtes connus modifiés"],
+    ["server.attack-watch", "Surveillance des attaques"],
     ["server.capacity-gate", "Limites de capacité modifiées"],
     ["node.add", "Nœud ajouté"],
     ["node.command", "Nouvelle commande pour un nœud"],
@@ -242,6 +244,7 @@ const types: Record<Language, ReadonlyMap<string, string>> = {
 const phases: Record<Language, ReadonlyMap<string, string>> = {
   en: new Map([
     ["pull", "Pulling the image"],
+    ["rules", "Fetching the rules"],
     ["build", "Building"],
     ["fetch", "Fetching the source"],
     ["rollout", "Rolling out"],
@@ -288,6 +291,7 @@ const phases: Record<Language, ReadonlyMap<string, string>> = {
   ]),
   fr: new Map([
     ["pull", "Récupération de l'image"],
+    ["rules", "Récupération des règles"],
     ["build", "Construction"],
     ["fetch", "Récupération de la source"],
     ["rollout", "Déploiement"],

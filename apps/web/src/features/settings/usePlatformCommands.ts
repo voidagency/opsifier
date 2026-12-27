@@ -91,6 +91,14 @@ const destinations: readonly Destination[] = [
     keywords: ["tls", "https", "acme"],
   },
   {
+    key: "attacks",
+    label: "settingsNav.attacks",
+    to: "/settings/server/attacks",
+    group: "server",
+    pictogram: "vulnerability",
+    keywords: ["security", "crowdsec", "intrusion", "ip", "ban"],
+  },
+  {
     key: "monitoring",
     label: "settingsNav.monitoring",
     to: "/settings/server/monitoring",

@@ -47,6 +47,7 @@ const typePictograms: Readonly<Record<string, PictogramName>> = {
   "database.expose": "port",
   "database.settings": "settings",
   "studio.settings": "settings",
+  "server.attack-watch": "vulnerability",
   "panel.update": "deployment",
   "panel.rollback": "restore",
 };

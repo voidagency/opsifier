@@ -89,6 +89,7 @@ Filmed on a demo server with sample apps. The voice is generated with AI.
 - Live status, deployment history and an activity log for every project, live logs with search, an in-browser console and per-service metrics.
 - Notifications by e-mail, Slack, Discord, Telegram or webhook, when a service goes down, a server can't be reached, a certificate is close to its end, a backup fails or a disk fills up.
 - Known vulnerabilities in the image a service runs, with the version that fixes each one, read on the server by Trivy.
+- Who attacks your sites, and with what, seen by [CrowdSec](docs/ATTACK_WATCH.md) on the server. It is off until you turn it on, and only looks: nobody is blocked.
 - Tests of your sites, in a real browser on the server: their pages on a computer's screen and on a phone's, after each deployment if you like, and your project's own Playwright tests.
 
 ### Work with it
@@ -179,6 +180,7 @@ The guides below are also published, with search, at [opsifier.com/docs](https:/
 - [Run a server in production](docs/PRODUCTION.md): what to set up first, what is told when something breaks, and what Opsifier doesn't do.
 - [Manage several servers](docs/NODES.md): adding one, a project on two of them, the private network, and moving a project or a service.
 - [Run a database](docs/DATABASES.md): Postgres, MySQL, MariaDB, MongoDB and Redis, their credentials, a public port and new versions.
+- [See who attacks your sites](docs/ATTACK_WATCH.md): what CrowdSec would block, and what it doesn't see.
 - [Domains and HTTPS](docs/DOMAINS.md): default addresses, your own domains, certificates, paths and wildcards.
 - [Back up databases and whole servers](docs/BACKUPS.md): destinations, schedules, retention, downloads, restores, and rebuilding a server from its backup.
 - [Builders](docs/BUILDERS.md): how source code becomes an image.

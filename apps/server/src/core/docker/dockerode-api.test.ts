@@ -797,6 +797,7 @@ describe("a container shut in for the private network", () => {
       stopTimeoutSeconds: 1,
       command: ["/bin/sh", "-c", "exec sleep infinity"],
       confined: { capabilities: ["NET_ADMIN"], sysctls: { "net.ipv4.ip_forward": "1" } },
+      limits: { memoryBytes: 256 * 1024 * 1024, cpus: 0.5, processes: 64 },
       nameServers: ["127.0.0.1"],
     });
     await driver.connectNetwork("opsifier-private", id, { address: "10.212.0.2" });
@@ -815,6 +816,10 @@ describe("a container shut in for the private network", () => {
         Sysctls: { "net.ipv4.ip_forward": "1" },
         SecurityOpt: ["no-new-privileges"],
         ReadonlyRootfs: true,
+        Memory: 256 * 1024 * 1024,
+        MemorySwap: 256 * 1024 * 1024,
+        NanoCpus: 500_000_000,
+        PidsLimit: 64,
         Dns: ["127.0.0.1"],
       },
     });

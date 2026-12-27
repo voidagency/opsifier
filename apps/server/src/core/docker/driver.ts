@@ -602,6 +602,8 @@ export interface PlainContainerSpec {
     /** Kernel settings of its own network. */
     sysctls: Record<string, string>;
   };
+  /** The most it may take of the server. It is killed past the memory, and refused another process past those. */
+  limits?: { memoryBytes: number; cpus: number; processes: number };
   /** Where names go that none of its networks knows. Left out, to the servers of its host. */
   nameServers?: string[];
 }

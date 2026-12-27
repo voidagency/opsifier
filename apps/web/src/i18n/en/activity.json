@@ -102,6 +102,7 @@
       "companion-reveal": "Web admin tool token revealed"
     },
     "server": {
+      "attack-watch": "Watching for attacks",
       "purpose": "Server role changed",
       "known-host": "Known hosts changed",
       "capacity-gate": "Capacity limits changed"
@@ -173,6 +174,7 @@
   },
   "phases": {
     "pull": "Pulling the image",
+    "rules": "Fetching the rules",
     "build": "Building",
     "fetch": "Fetching the source",
     "rollout": "Rolling out",

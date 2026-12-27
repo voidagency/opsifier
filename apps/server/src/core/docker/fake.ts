@@ -1452,6 +1452,11 @@ export class FakeDriver implements DockerDriver {
     container.spec = { ...container.spec, labels: { ...container.spec.labels, ...labels } };
   }
 
+  /** For tests: what a container was asked to be. */
+  plainSpecOf(nameOrId: string): PlainContainerSpec {
+    return this.requirePlainContainer(nameOrId).spec;
+  }
+
   private findPlainContainer(nameOrId: string): FakePlainContainer | undefined {
     return (
       this.plainContainers.get(nameOrId) ??

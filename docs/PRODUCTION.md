@@ -49,6 +49,7 @@ What happens at the same time makes one message, sent within half a minute, exce
 
 ## What it doesn't do
 
+- **Block attackers.** It can [show who attacks your sites](ATTACK_WATCH.md), and that is all: a flood of visits is for your host, or a service in front of your server, to stop.
 - **Keep a site up when its server is down.** Each service runs on one server. A second one that takes over, or a service spread over several, is still to come.
 - **Back up Redis**, or a database that runs inside a Compose stack in a way that is sure to come back. Use a managed Postgres, MySQL, MariaDB or MongoDB for what must not be lost.
 - **Promise that nothing changes.** Before 1.0, a version can still change how something works. Its release notes say what, and what to do.

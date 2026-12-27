@@ -528,6 +528,18 @@ The watch looks at every project by itself, at night, and says what changed sinc
 
 Reading a service's history, its differences and its exceptions takes a viewer of the project; asking for a survey and making an exception take an operator. The Security page, the settings and the list of every exception are for administrators.
 
+### Attacks on a server
+
+`features/attack-watch` shows what CrowdSec would block on a server, and blocks nothing: no visit goes through it, and nothing reads its decisions, which are marked as pretended. [`docs/ATTACK_WATCH.md`](ATTACK_WATCH.md) is the user's guide.
+
+- **Visits come from the proxy's log**, which the panel follows like any container's (`visits.ts`) and writes to a file that only CrowdSec reads, 64 MB at most. CrowdSec could read the log itself, but only with the Docker socket. Each line is rewritten on the way: the client is the nearest address that is no trusted proxy, since the first of the chain is whatever its sender says, and the account goes. So does the address of the service it was sent to. CrowdSec drops a line whole, without a word, when that isn't a host name to it, and `project_service` never is.
+- **CrowdSec runs in a plain container** outside the projects' networks, with a read-only root, no capability, 512 MB and one processor. It starts through a program of ours (`engine.ts`), as the image's own gives up when CrowdSec's site can't be reached. The version is pinned by digest and the rules follow the hub, fetched again at each start and once a day.
+- **The panel asks it every minute** for its latest alerts (`watch.ts`) and keeps 30 days of them in `attack_alerts`, without the query of an address, where secrets travel. An alert is known by its number and its time, so asking for the last quarter of an hour again adds nothing twice.
+- **After a stop of the panel, two minutes of the log are read again**, no more. CrowdSec goes by the time it reads a visit at, and an hour of them at once would turn every visitor into an attacker.
+- **Known addresses** (`addresses.ts`) are worked out when the page is read, not kept: signed in to the panel, exempt from the common password, or private.
+
+Its real behaviour is only visible with the real thing, so `attack-watch.e2e.test.ts` attacks a site through a real proxy.
+
 ### Tests of a site
 
 The Tests tab looks at a service's site in a real browser, in two ways. A check of pages opens the ones somebody chose, for an app, a box or a Compose stack with a domain, and needs nothing of the project. A suite is the project's own Playwright tests, in a folder of a box's workspace or sent for one run, to test an app or what isn't committed yet. Each is an Action, `service.pages-check` or `service.tests-run`, which keeps what it found and then fails if a page or a test did.

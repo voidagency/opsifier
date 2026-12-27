@@ -1394,6 +1394,15 @@ export class DockerodeDriver implements DockerDriver {
                 ReadonlyRootfs: true,
                 Tmpfs: { "/run": "rw,nosuid,nodev,noexec,size=1m" },
               }),
+          ...(spec.limits === undefined
+            ? {}
+            : {
+                Memory: spec.limits.memoryBytes,
+                // The same again, so that none of it is swap.
+                MemorySwap: spec.limits.memoryBytes,
+                NanoCpus: Math.round(spec.limits.cpus * 1e9),
+                PidsLimit: spec.limits.processes,
+              }),
         },
       });
       return container.id;

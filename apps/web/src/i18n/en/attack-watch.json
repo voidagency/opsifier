@@ -1,0 +1,93 @@
+{
+  "title": "Attacks",
+  "description": "What CrowdSec would block on this server, from the visits its proxy writes down. It only looks: nobody is kept out.",
+  "off": {
+    "title": "Attacks are not watched for",
+    "description": "CrowdSec is a free program that recognises attacks by how visitors behave. It runs on this server, takes about 700 MB of disk and at most 512 MB of memory, and tells nobody what it sees: it only asks the DNS for the name of a suspicious address, to recognise search engines. It fetches its rules from the internet once a day."
+  },
+  "state": {
+    "off": "Off",
+    "starting": "Starting",
+    "watching": "Watching",
+    "failed": "Not watching",
+    "stopping": "Stopping"
+  },
+  "startingHint": "CrowdSec and its rules are being fetched. It can take a few minutes.",
+  "nothingBlocked": "Nothing is blocked",
+  "lastVisit": "last visit read {{when}}",
+  "noVisitYet": "no visit read yet",
+  "start": {
+    "action": "Watch for attacks",
+    "done": "Attacks are watched for",
+    "failed": "Attacks could not be watched for"
+  },
+  "stop": {
+    "action": "Stop watching",
+    "title": "Stop watching for attacks?",
+    "description": "CrowdSec is taken off this server, and everything seen so far is deleted. The sites are not affected.",
+    "done": "Attacks are no longer watched for",
+    "failed": "Could not stop watching for attacks"
+  },
+  "problems": {
+    "no_download": {
+      "title": "CrowdSec could not be fetched",
+      "what": "This server has to reach Docker Hub for the program, and cdn-hub.crowdsec.net and version.crowdsec.net for its rules. It is tried again every minute."
+    },
+    "no_visits": {
+      "title": "The visits can't be read",
+      "what": "The proxy's log doesn't answer, so there is nothing to look at. It is tried again by itself."
+    },
+    "failed": {
+      "title": "CrowdSec doesn't answer",
+      "what": "The sites are not affected. This is the last thing it said:"
+    }
+  },
+  "period": {
+    "label": "Period",
+    "1": "24 hours",
+    "7": "7 days",
+    "30": "30 days"
+  },
+  "none": {
+    "title": "No attack seen",
+    "description": "What CrowdSec would have blocked over this period shows here, with the address it came from."
+  },
+  "figures": {
+    "attacks": "Attacks",
+    "addresses": "Addresses",
+    "known": "Known addresses",
+    "trend": "Over the period"
+  },
+  "attacks_one": "{{count}} attack",
+  "attacks_other": "{{count}} attacks",
+  "more": "The {{shown}} addresses that matter most, out of {{total}}.",
+  "panel": "the panel",
+  "noTarget": "No site of this server",
+  "known": {
+    "signed_in": "Signed in to the panel",
+    "exempt": "Exempt",
+    "private": "Private address"
+  },
+  "knownWhy": {
+    "signed_in": "An account of this panel is signed in from this address. Blocking it would have kept that person out.",
+    "exempt": "An administrator lets this address through without the shared password. Blocking it would have been a mistake.",
+    "private": "This is not an address of the internet: all the visitors behind it look the same. If a proxy stands in front of this server, add it to the trusted proxies in the General settings."
+  },
+  "kinds": {
+    "probing": "Looks for pages at random",
+    "secrets": "Looks for secret files",
+    "admin": "Looks for an administration page",
+    "injection": "Slips in commands",
+    "known_hole": "Tries a known hole",
+    "passwords": "Tries passwords",
+    "crawling": "Takes pages in bulk",
+    "other": "Other"
+  },
+  "details": {
+    "targets": "Sites",
+    "paths": "Asked for",
+    "rules": "Rules",
+    "period": "Seen",
+    "fromTo": "from {{from}} to {{to}}"
+  }
+}
