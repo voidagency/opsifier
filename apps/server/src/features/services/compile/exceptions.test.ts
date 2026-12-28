@@ -10,7 +10,7 @@ import {
 } from "../../../core/proxy";
 import { appServiceSpec } from "../spec";
 import { type CompiledDomains, compileDomains, type DomainInput, wildcardPriority } from "./domains";
-import { exceptionConditions, exemptDomainIds, requestCondition } from "./exceptions";
+import { exceptionConditions, exemptDomainIds, isRequestCondition, requestCondition } from "./exceptions";
 import { compileService } from "./index";
 import { compileMiddlewares, REDIRECT_HTTPS_MIDDLEWARE } from "./middlewares";
 
@@ -49,14 +49,17 @@ const compile = (
 const twins = (compiled: CompiledDomains) =>
   Object.keys(compiled.routers).filter((name) => exceptionOrigin(name) !== null);
 
-const POST_WEBFORM = "(Method(`POST`) && PathPrefix(`/webform/`))";
+/** Everything under a folder, but an address the site could read as one outside it. */
+const under = (folder: string) =>
+  `(PathPrefix(\`${folder}\`) && !PathRegexp(\`${String.raw`(?i)/\.\.|;|\\|[[:cntrl:]]|%(?:[01]|2[5ef]|3b|5c|7f)`}\`))`;
+const POST_WEBFORM = `(Method(\`POST\`) && ${under("/webform/")})`;
 
 describe("the condition an exception adds", () => {
   it.each([
     ["method", "POST", "/webform/*", POST_WEBFORM],
     ["method", "OPTIONS", "/api/submit", "(Method(`OPTIONS`) && Path(`/api/submit`))"],
     ["path", "/webform", undefined, "Path(`/webform`)"],
-    ["path", "/api/*", undefined, "PathPrefix(`/api/`)"],
+    ["path", "/api/*", undefined, under("/api/")],
     ["ip", "203.0.113.0/24", undefined, "ClientIP(`203.0.113.0/24`)"],
     ["ip", "2001:db8::1", undefined, "ClientIP(`2001:db8::1`)"],
   ] as const)("reads the %s %s %s as %s", (kind, value, path, condition) => {
@@ -91,7 +94,7 @@ describe("the condition an exception adds", () => {
       { id: "f", kind: "method", value: "OPTIONS" },
     ];
 
-    expect(exceptionConditions(stored)).toEqual([POST_WEBFORM, "PathPrefix(`/api/`)"]);
+    expect(exceptionConditions(stored)).toEqual([POST_WEBFORM, under("/api/")]);
     expect([...exemptDomainIds(stored)]).toEqual(["domain-id"]);
   });
 
@@ -112,6 +115,82 @@ describe("the condition an exception adds", () => {
     });
 
     expect(spec.basicAuthExceptions).toEqual([{ id: "b", kind: "path", value: "/api/*" }]);
+  });
+});
+
+describe("a folder an exception opens", () => {
+  const [, folder = "", wayOut = ""] =
+    /^\(PathPrefix\(`(.*)`\) && !PathRegexp\(`(.*)`\)\)$/.exec(under("/files/")) ?? [];
+  const held = new RegExp(wayOut.replace("(?i)", "").replace("[[:cntrl:]]", "[\\x00-\\x1f\\x7f]"), "i");
+  const opens = (address: string) => address.startsWith(folder) && !held.test(address);
+  /** As Traefik compares an address: decoded, but for the characters that have a meaning of their own in one. */
+  const compared = (address: string) =>
+    address.replace(/(?:%(?!2[1346-9a-cf5]|3[abdf]|40|5[bd])[0-9a-f]{2})+/gi, decodeURIComponent);
+
+  it.each([
+    "/files/image.png",
+    "/files/folder/a%20b.png",
+    "/files/a..b.png",
+    "/files/a.%20.b.png",
+    "/files/%C3%A9t%C3%A9.jpg",
+    "/files/a%2Bb%40c%3D.png",
+    "/files/.well-known/thing",
+  ])("lets %s through", (address) => {
+    expect(opens(address)).toBe(true);
+    expect(opens(compared(address))).toBe(true);
+  });
+
+  it.each([
+    "/files/../robots.txt",
+    "/files/..%2f..%2frobots.txt",
+    "/files/a/..%2F..%2Findex.php",
+    "/files/%2e%2e%2frobots.txt",
+    "/files/..%5crobots.txt",
+    "/files/..\\robots.txt",
+    "/files/%252e%252e%252frobots.txt",
+    "/files/..;/robots.txt",
+    "/files/..%3b/robots.txt",
+    "/files/a;/..%3Bx/robots.txt",
+    "/files/%00/robots.txt",
+    "/files/.%09./robots.txt",
+    "/files/.%0a./robots.txt",
+    "/files/.%7f./robots.txt",
+  ])("still asks for the password at %s", (address) => {
+    expect(opens(address)).toBe(false);
+    expect(opens(compared(address))).toBe(false);
+  });
+});
+
+describe("reading a condition back", () => {
+  it.each([
+    ["path", "/webform", undefined],
+    ["path", "/api/*", undefined],
+    ["ip", "203.0.113.0/24", undefined],
+    ["method", "POST", "/webform"],
+    ["method", "OPTIONS", "/webform/*"],
+  ] as const)("knows the one of the %s %s on %s", (kind, value, path) => {
+    expect(isRequestCondition(requestCondition(kind, value, path) ?? "")).toBe(true);
+  });
+
+  it.each([
+    // As versions up to 0.45.0 wrote a folder's.
+    "PathPrefix(`/api/`)",
+    "(Method(`POST`) && PathPrefix(`/webform/`))",
+    "PathPrefix(`/`)",
+    under("/"),
+    under("/api"),
+    "(PathPrefix(`/api/`) && !PathRegexp(`nothing`))",
+    `${under("/api/")} || Path(\`/admin\`)`,
+    `(${under("/api/")})`,
+    "Path(`/`)",
+    "Path(`/a`) || Path(`/b`)",
+    "ClientIP(`0.0.0.0/0`)",
+    "Method(`POST`)",
+    "(Method(`CONNECT`) && Path(`/webform`))",
+    "(Method(`POST`) && ClientIP(`203.0.113.7`))",
+    "",
+  ])("doesn't take %j for one", (condition) => {
+    expect(isRequestCondition(condition)).toBe(false);
   });
 });
 

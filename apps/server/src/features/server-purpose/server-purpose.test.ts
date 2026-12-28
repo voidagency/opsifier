@@ -13,7 +13,7 @@ import {
 } from "@opsifier/contract";
 import bcrypt from "bcryptjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { parse } from "yaml";
+import { parse, stringify } from "yaml";
 import { z } from "zod";
 import { apiErrorOf, call, signInMember, TEST_ORIGIN, type TestContext } from "../../testing/harness";
 import { requirementFor } from "../access/policy";
@@ -1137,9 +1137,42 @@ describe("the allowlist", () => {
     const exempt = allRouters().filter(({ name }) => name.startsWith("opsifier-protect-exempt-"));
     expect(exempt.length).toBeGreaterThan(0);
     for (const { router } of exempt) {
-      expect(router.rule).toMatch(/\) && \(Method\(`POST`\) && PathPrefix\(`\/webform\/`\)\)$/);
+      expect(router.rule).toMatch(
+        /\) && \(Method\(`POST`\) && \(PathPrefix\(`\/webform\/`\) && !PathRegexp\(`[^`]+`\)\)\)$/,
+      );
       expect(gated(router)).toBe(false);
     }
+  });
+
+  it("closes at its next start the folders an earlier version left a way out of", async () => {
+    const web = "/projects/shop/services/web";
+    await suite.api(`${web}/domains`, "POST", { host: "app.example.test" });
+    await suite.api(`${web}/basic-auth`, "POST", { username: "owner", password: "a long enough secret" });
+    await suite.api(`${web}/basic-auth-exceptions`, "POST", { kind: "path", value: "/api/*" });
+    await add({ kind: "path", value: "/hooks/*" });
+    await add({ kind: "method", value: "POST", path: "/webform/*" });
+    const file = join(dynamicDir(), "shop__web.yaml");
+    const now = readFileSync(file, "utf8");
+    const exposed = async () =>
+      (await stateNow()).domains.flatMap(({ host, status }) => (status === "exposed" ? [host] : []));
+    expect(await exposed()).toEqual([]);
+
+    // The file as versions up to 0.45.0 wrote it.
+    const config = parse(now) as { http: { routers: Record<string, Router> } };
+    let changed = 0;
+    for (const router of Object.values(config.http.routers)) {
+      const rule = router.rule.replace(/\((PathPrefix\(`[^`]*`\)) && !PathRegexp\(`[^`]*`\)\)/g, "$1");
+      changed += rule === router.rule ? 0 : 1;
+      router.rule = rule;
+    }
+    expect(changed).toBeGreaterThan(3);
+    writeFileSync(file, stringify(config));
+    expect(await exposed()).toContain("app.example.test");
+
+    await context.runtime.boot();
+
+    expect(readFileSync(file, "utf8")).toBe(now);
+    expect(await exposed()).toEqual([]);
   });
 
   it("stores a method where a panel rolled back to 0.25.0 still reads everything else", async () => {

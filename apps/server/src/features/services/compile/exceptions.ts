@@ -7,12 +7,32 @@ import {
 import { exceptionRouterName, NO_METHOD_OVERRIDE_MIDDLEWARE, sendsElsewhere } from "../../../core/proxy";
 import type { ProxyRouter } from "./domains";
 
-/** Exactly one path, or everything under a path that ends in `/*`. */
+/**
+ * What an address holds when the site behind may read it as one outside the folder it seems to be in.
+ * Traefik settles a plain `..` itself, but compares an encoded slash, percent sign or semicolon as it
+ * came, and passes the address on as it came: many servers then read `/files/..%2fadmin` as `/admin`.
+ * So here is every form servers are known to undo: a segment that starts with two dots; a dot, a slash,
+ * a backslash or a percent sign that is encoded, the last to be undone twice; a backslash; a semicolon,
+ * since some take what follows it off a segment before they read its dots; and a control character,
+ * where some end the address. Encoded or not: how much of it Traefik decodes first is up to its version.
+ */
+const WAY_OUT = String.raw`(?i)/\.\.|;|\\|[[:cntrl:]]|%(?:[01]|2[5ef]|3b|5c|7f)`;
+
+/** Exactly one path, or everything under a path that ends in `/*`, for an address that stays there. */
 function pathCondition(value: string): string | null {
   if (!isAllowlistPath(value)) {
     return null;
   }
-  return value.endsWith("/*") ? `PathPrefix(\`${value.slice(0, -1)}\`)` : `Path(\`${value}\`)`;
+  return value.endsWith("/*")
+    ? `(PathPrefix(\`${value.slice(0, -1)}\`) && !PathRegexp(\`${WAY_OUT}\`))`
+    : `Path(\`${value}\`)`;
+}
+
+/** The path a condition is for, when it is one {@link pathCondition} writes, to the letter. */
+function readPath(condition: string): string | null {
+  const [, exact, folder] = /^(?:Path\(`([^`]*)`\)|\(PathPrefix\(`([^`]*)`\) && .*\))$/.exec(condition) ?? [];
+  const value = exact ?? `${folder ?? ""}*`;
+  return pathCondition(value) === condition ? value : null;
 }
 
 /**
@@ -34,6 +54,20 @@ export function requestCondition(
   }
   const onPath = path === undefined ? null : pathCondition(path);
   return isExemptMethod(value) && onPath !== null ? `(Method(\`${value}\`) && ${onPath})` : null;
+}
+
+/**
+ * Whether a condition is one {@link requestCondition} writes: read, then written again the same. One an
+ * earlier version left in a file, which let more through, is not.
+ */
+export function isRequestCondition(condition: string): boolean {
+  const ip = /^ClientIP\(`([^`]*)`\)$/.exec(condition)?.[1];
+  if (ip !== undefined) {
+    return requestCondition("ip", ip) === condition;
+  }
+  const [, method, onPath] = /^\(Method\(`([A-Z]+)`\) && (.*)\)$/.exec(condition) ?? [];
+  const path = readPath(onPath ?? condition);
+  return path !== null && (method === undefined || requestCondition("method", method, path) === condition);
 }
 
 /** Whether a condition lets a method through, which then needs the method override headers taken off. */

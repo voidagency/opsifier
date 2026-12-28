@@ -303,7 +303,7 @@ describe("exceptions to the basic auth", () => {
     expect(twins().length).toBeGreaterThan(0);
     for (const [, twin] of twins()) {
       expect((twin as { rule: string }).rule).toMatch(
-        /\) && \(\(Method\(`POST`\) && PathPrefix\(`\/webform\/`\)\)\)$/,
+        /\) && \(\(Method\(`POST`\) && \(PathPrefix\(`\/webform\/`\) && !PathRegexp\(`[^`]+`\)\)\)\)$/,
       );
       expect(twin.middlewares ?? []).not.toContain(AUTH);
       expect(twin.middlewares ?? []).toContain(NO_METHOD_OVERRIDE_MIDDLEWARE);

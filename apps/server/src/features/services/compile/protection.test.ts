@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { BASE_FILE, NO_METHOD_OVERRIDE_MIDDLEWARE, renderBaseConfig } from "../../../core/proxy";
 import { compileDomains } from "./domains";
+import { requestCondition } from "./exceptions";
 import { compileMiddlewares } from "./middlewares";
 import {
   auditRoutingFiles,
@@ -472,6 +473,12 @@ describe("the gate remembering a browser", () => {
         (routers[exempt] as { rule: string }).rule = `(${rule}) || Path(\`/hooks\`)`;
       }),
     ).toBe(false);
+    // An exemption for a folder as versions up to 0.45.0 wrote it, which had a way out.
+    expect(
+      audited((routers) => {
+        (routers[exempt] as { rule: string }).rule = `(${rule}) && PathPrefix(\`/hooks/\`)`;
+      }),
+    ).toBe(false);
   });
 });
 
@@ -491,7 +498,7 @@ describe("exemptions", () => {
   it("turns /hooks/* into a prefix", () => {
     expect(
       withExemption("path", "/hooks/*").http.routers[`${EXEMPT_ROUTER_PREFIX}http-shop_web-0-0`]?.rule,
-    ).toBe(`(${rule}) && PathPrefix(\`/hooks/\`)`);
+    ).toBe(`(${rule}) && ${requestCondition("path", "/hooks/*")}`);
   });
 
   it("adds a route for an IP range", () => {
@@ -504,7 +511,7 @@ describe("exemptions", () => {
     expect(
       withExemption("method", "POST", "/webform/*").http.routers[`${EXEMPT_ROUTER_PREFIX}https-shop_web-0-0`],
     ).toMatchObject({
-      rule: `(${rule}) && (Method(\`POST\`) && PathPrefix(\`/webform/\`))`,
+      rule: `(${rule}) && ${requestCondition("method", "POST", "/webform/*")}`,
       middlewares: [NOINDEX_MIDDLEWARE, NO_METHOD_OVERRIDE_MIDDLEWARE, "opsifier-error-bad-gateway"],
     });
   });
@@ -542,7 +549,8 @@ describe("a service's own exceptions behind the gate", () => {
   const CLIENT_HASH = `$2b$10$${"s".repeat(53)}`;
   const CLIENT = `client:${CLIENT_HASH}`;
   const TWIN = "opsifier-except-https-shop_web-0";
-  const POST_WEBFORM = "(Method(`POST`) && PathPrefix(`/webform/`))";
+  const POST_WEBFORM = requestCondition("method", "POST", "/webform/*") ?? "";
+  const UNDER_API = requestCondition("path", "/api/*") ?? "";
   const TOKEN = "d".repeat(64);
   const remembering: ProtectionPlan = {
     ...on,
@@ -657,7 +665,7 @@ describe("a service's own exceptions behind the gate", () => {
 
   it("counts a twin on its route's domain in the audit, and open once its gate is gone", () => {
     const base = { file: BASE_FILE, config: protectBaseConfig({ http: { routers: {} } }, on) };
-    const config = protect(service({ exceptions: [POST_WEBFORM, "PathPrefix(`/api/`)"] }), {
+    const config = protect(service({ exceptions: [POST_WEBFORM, UNDER_API] }), {
       ...on,
       exemptions: [{ kind: "method", value: "OPTIONS", path: "/api/*" }],
     });
@@ -677,7 +685,7 @@ describe("a service's own exceptions behind the gate", () => {
 
   it("counts a route named like a twin on its own domain when its rule is not its route's", () => {
     const base = { file: BASE_FILE, config: protectBaseConfig({ http: { routers: {} } }, on) };
-    const config = protect(service({ exceptions: ["PathPrefix(`/api/`)"] }), on);
+    const config = protect(service({ exceptions: [UNDER_API] }), on);
     config.http.routers[TWIN] = {
       ...config.http.routers[TWIN],
       rule: "Host(`other.example.test`) && PathPrefix(`/`)",

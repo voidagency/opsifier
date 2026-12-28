@@ -14,7 +14,7 @@ import {
   STUDIO_SIGNIN_PREFIX,
   sendsElsewhere,
 } from "../../../core/proxy";
-import { isMethodCondition, requestCondition } from "./exceptions";
+import { isMethodCondition, isRequestCondition, requestCondition } from "./exceptions";
 
 /**
  * What a non-production server adds to every route. Pure, and it works on the routing files
@@ -609,8 +609,6 @@ function isGated(
   );
 }
 
-const EXEMPTION_CONDITION =
-  /^(?:(?:ClientIP|Path|PathPrefix)\(`[^`]*`\)|\(Method\(`[A-Z]+`\) && (?:Path|PathPrefix)\(`[^`]*`\)\))$/;
 const TWIN_TOKENS = new RegExp(`${GATE_COOKIE}=\\(\\?:([0-9a-f|]+)\\)`);
 
 /** The route a twin or an exemption was made from, by its name. */
@@ -640,7 +638,7 @@ function isBounded(name: string, router: Router, sibling: Router | undefined): b
     return (
       isSoundRule(sibling.rule) &&
       router.rule.startsWith(prefix) &&
-      EXEMPTION_CONDITION.test(router.rule.slice(prefix.length))
+      isRequestCondition(router.rule.slice(prefix.length))
     );
   }
   const tokens = TWIN_TOKENS.exec(router.rule)?.[1]?.split("|") ?? [];

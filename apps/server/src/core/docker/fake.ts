@@ -335,6 +335,19 @@ export class FakeDriver implements DockerDriver {
     this.appendLog(this.containerLogSource(id), stream, line);
   }
 
+  /** Ends what a service runs as its program would by itself, without an error. Swarm then goes by its rule. */
+  endTasks(name: string): void {
+    const service = this.requireService(name);
+    const condition = service.spec.TaskTemplate.RestartPolicy?.Condition ?? "any";
+    for (const task of service.tasks.filter(({ state, stopping }) => state === "running" && !stopping)) {
+      this.setState(task, "complete", "finished");
+      task.desiredState = "shutdown";
+      if (condition === "any") {
+        this.restartTask(service, task);
+      }
+    }
+  }
+
   /** Advances every task one state without waiting for the timer. */
   advance(steps = 1): void {
     for (let step = 0; step < steps; step += 1) {

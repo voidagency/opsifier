@@ -20,6 +20,7 @@ export { feature as maintenanceEvents } from "./events/routes";
 export { feature as fileSources } from "./file-sources/routes";
 export { feature as github } from "./github/routes";
 export { feature as invitations } from "./invitations/routes";
+export { feature as keepRunning } from "./keep-running/routes";
 export { feature as knownHosts } from "./known-hosts/routes";
 export { feature as maintenance } from "./maintenance/routes";
 export { feature as monitor } from "./monitor/routes";

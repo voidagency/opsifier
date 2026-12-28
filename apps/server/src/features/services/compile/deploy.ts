@@ -5,6 +5,12 @@ const NANOS_PER_SECOND = 1_000_000_000;
 const RESTART_DELAY_NANOS = 5 * NANOS_PER_SECOND;
 const MONITOR_NANOS = 5 * NANOS_PER_SECOND;
 
+/**
+ * Whatever it ended with: many servers and workers leave with 0 when they are asked to stop or have run
+ * for as long as they were told, and one that isn't started again is a site that is down.
+ */
+export const RESTART_POLICY = { Condition: "any" as const, Delay: RESTART_DELAY_NANOS, MaxAttempts: 0 };
+
 export interface DeployInput {
   settings: DeploySettings;
   /** Stopped services run no replicas. */
@@ -122,9 +128,7 @@ export function compileDeploy({
   return {
     container: containerOptions(settings),
     task: {
-      // Whatever it ended with: many servers and workers leave with 0 when they are asked to stop or have
-      // run for as long as they were told, and one that isn't started again is a site that is down.
-      RestartPolicy: { Condition: "any", Delay: RESTART_DELAY_NANOS, MaxAttempts: 0 },
+      RestartPolicy: RESTART_POLICY,
       LogDriver: { Name: "json-file", Options: { "max-file": "3", "max-size": "10m" } },
       ForceUpdate: forceUpdate,
     },

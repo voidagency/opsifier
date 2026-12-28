@@ -47,6 +47,7 @@ import { prepareMounts } from "../service-tabs/storage/service";
 import { compileDesired, effectiveOf, recordApplied } from "./applied";
 import { checkAnswering } from "./availability";
 import { type CompiledService, qualifiedName } from "./compile";
+import { RESTART_POLICY } from "./compile/deploy";
 import type { MountFile } from "./compile/mounts";
 import { builtImageName, heldImageName } from "./compile/names";
 import { type DeployRequest, deployRun, type ExactImage, joinDeployRun } from "./deploy-request";
@@ -750,7 +751,13 @@ export async function runStart(deps: AppDeps, target: ServiceTarget, ctx: Action
   }
 }
 
-async function runRestart(deps: AppDeps, target: ServiceTarget, ctx: ActionContext): Promise<void> {
+/** Replaces its tasks and leaves the rest of what Docker was told as it is, but for what `changes` says. */
+async function runRestart(
+  deps: AppDeps,
+  target: ServiceTarget,
+  ctx: ActionContext,
+  changes: Partial<SwarmServiceSpec["TaskTemplate"]> = {},
+): Promise<void> {
   const record = requireService(deps, target);
   const name = qualifiedName(target.projectName, target.serviceName);
   const swarm = await requireSwarmService(deps, target);
@@ -763,7 +770,10 @@ async function runRestart(deps: AppDeps, target: ServiceTarget, ctx: ActionConte
   const { TaskTemplate } = swarm.spec;
   await deps.docker.updateService(
     name,
-    { ...swarm.spec, TaskTemplate: { ...TaskTemplate, ForceUpdate: (TaskTemplate.ForceUpdate ?? 0) + 1 } },
+    {
+      ...swarm.spec,
+      TaskTemplate: { ...TaskTemplate, ...changes, ForceUpdate: (TaskTemplate.ForceUpdate ?? 0) + 1 },
+    },
     { registryAuth },
   );
   await waitForRollout({
@@ -1022,6 +1032,28 @@ export async function enqueueRestart(
   return enqueue(deps, target, { type: "service.restart", title: "Restart" }, actorEmail, (ctx) =>
     runRestart(deps, target, ctx),
   );
+}
+
+/**
+ * For a service that ended although nobody stopped it, and that Docker leaves off. It runs what it ran,
+ * and from then on Swarm starts it again by itself, as it does for whatever this version deploys.
+ * `isOff` is asked when its turn comes, since somebody may have seen to it by then.
+ */
+export function enqueueStartAgain(
+  deps: AppDeps,
+  target: ServiceTarget,
+  isOff: () => Promise<boolean>,
+): ActionRow {
+  return enqueue(deps, target, { type: "service.restart", title: "Start again" }, undefined, async (ctx) => {
+    if (!(await isOff())) {
+      ctx.log("It has been seen to meanwhile: there is nothing left to do.");
+      return;
+    }
+    ctx.log("Its program ended without an error, so Docker left it off. Nobody had stopped it.");
+    ctx.log("A health check that keeps failing also ends it like that, when the program stops properly.");
+    await runRestart(deps, target, ctx, { RestartPolicy: RESTART_POLICY });
+    ctx.log("From now on, Docker starts it again by itself, however it ends");
+  });
 }
 
 export function enqueueDestroy(

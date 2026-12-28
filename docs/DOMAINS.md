@@ -127,7 +127,7 @@ Each service has tabs of its own for what happens in front of it:
 A service with users under **Security** asks for a password with every request, and some requests can't give one: a form that a front end sends from the visitor's browser, the check a browser makes before sending a request to another site (a CORS preflight), or a webhook. **Security, Exceptions** lets them through without it:
 
 - **Method on a path**: the requests sent with that method to one path, such as `POST` on `/webform_rest/*` for forms and `OPTIONS` there for the browser's check. A method always comes with its path: most sites answer a `POST` or an `OPTIONS` to any page with that page, and frameworks such as Symfony (Drupal included), Laravel and Rails read a header or a form field as the real method, so a method on its own would open every page. The proxy also takes those headers off the requests it lets through this way.
-- **Path**: exactly that path, such as `/webform`, or everything under it, written `/webform/*`, whatever the method.
+- **Path**: exactly that path, such as `/webform`, or everything under it, written `/webform/*`, whatever the method. An address under it still asks for the password when it holds a semicolon, a backslash, an encoded slash or percent sign, or a name that starts with two dots: the site could read it as a page outside that folder.
 - **IP range**: one address, or a range such as `203.0.113.0/24`, no wider than `/8`, or `/28` with IPv6.
 - **Domain**: every request to one of the service's domains. Its other domains still ask, and the **Domains** tab marks the ones that don't. The exception goes when the domain is deleted, or when it takes another name.
 

@@ -27,8 +27,8 @@ const MIN_PREFIX = { 4: 8, 6: 28 } as const;
 
 /**
  * A path a callback or health check uses, exactly, or everything under it when it ends in `/*`.
- * Only unreserved characters: nothing here can end a Traefik rule, and no percent-encoding, because
- * Traefik matches decoded paths. The whole site is not a path someone can exempt.
+ * Only unreserved characters: nothing here can end a Traefik rule, and none of them is ever compared
+ * in its encoded form. The whole site is not a path someone can exempt.
  */
 export function isAllowlistPath(value: string): boolean {
   if (value.length > MAX_ALLOWLIST_VALUE || !value.startsWith("/")) {
