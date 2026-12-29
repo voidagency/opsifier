@@ -47,4 +47,8 @@ describe("the texts iOS shows before the photos, the camera and the microphone",
   it("leave the microphone out on Android, where the preview does without", () => {
     expect(app.expo.android.blockedPermissions).toContain("android.permission.RECORD_AUDIO");
   });
+
+  it("leave the app to devices without a camera, which Google Play would hide it from", () => {
+    expect(app.expo.plugins).toContain("./plugins/optional-camera");
+  });
 });

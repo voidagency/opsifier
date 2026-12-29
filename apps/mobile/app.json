@@ -43,6 +43,7 @@
       "expo-secure-store",
       "expo-localization",
       "expo-web-browser",
+      "./plugins/optional-camera",
       [
         "expo-local-authentication",
         {
