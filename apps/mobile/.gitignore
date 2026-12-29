@@ -3,8 +3,8 @@
 dist/
 web-build/
 expo-env.d.ts
-ios/
-android/
+/ios/
+/android/
 
 # Signing material never belongs in the repository: EAS and the vault keep it.
 *.jks

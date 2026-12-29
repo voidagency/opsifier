@@ -253,7 +253,8 @@ export const en = {
     language: "Language",
     languageSystem: "Same as the phone",
     lock: "Lock with {{method}}",
-    lockHint: "Asks for {{method}} when the app opens, and when it comes back after a minute away.",
+    lockHint:
+      "Asks for {{method}} when the app opens, and when it comes back after a minute away. The phone's app switcher then hides what the app shows.",
     lockMethod: {
       faceId: "Face ID",
       touchId: "Touch ID",
@@ -535,7 +536,8 @@ export const fr: Shape<typeof en> = {
     language: "Langue",
     languageSystem: "Celle du téléphone",
     lock: "Verrouiller avec {{method}}",
-    lockHint: "Demande {{method}} à l'ouverture de l'app, et à son retour après une minute d'absence.",
+    lockHint:
+      "Demande {{method}} à l'ouverture de l'app, et à son retour après une minute d'absence. Le sélecteur d'apps du téléphone masque alors ce que montre l'app.",
     lockMethod: {
       faceId: "Face ID",
       touchId: "Touch ID",

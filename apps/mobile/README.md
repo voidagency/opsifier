@@ -41,7 +41,7 @@ browser back to `opsifier://auth/done`, which carries no secret.
 
 The app offers only what the panel says the person may do (`GET /api/v1/auth/identity`), connects only
 over HTTPS (plain HTTP only in a development build), and can lock itself behind Face ID, Touch ID or
-the phone's biometrics.
+the phone's biometrics. With the lock on, the phone's app switcher shows nothing of what the app shows.
 
 ## The Studio's preview
 
@@ -74,6 +74,7 @@ requires. The privacy page of the site says all this: change both together.
 - `src/i18n/`: the English and French texts. A test checks that both have every key and the same
   placeholders. What the panel refuses is told in the web app's words, read from its own dictionary.
 - `src/ui/`: the panel's colours and the components the screens are made of.
+- `modules/`: the little native code the app has of its own, which Expo links by itself.
 
 ## Working on it
 

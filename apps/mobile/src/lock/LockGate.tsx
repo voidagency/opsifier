@@ -6,6 +6,7 @@ import { readLockEnabled } from "../state/storage";
 import { Button } from "../ui/components";
 import { Logo } from "../ui/Logo";
 import { space, usePalette } from "../ui/theme";
+import { hideInAppSwitcher } from "./appSwitcher";
 import { authenticate } from "./biometrics";
 
 /** Away for longer than this, and the app asks again. */
@@ -16,7 +17,7 @@ export const lockKey = ["lock-enabled"] as const;
 /**
  * Keeps the app behind Face ID, Touch ID or the phone's biometrics when the person turned the lock on:
  * at launch, and on coming back after a minute away. While the app is in the background its content is
- * covered, so the app switcher shows no server's state.
+ * covered, so the app switcher shows no server's state; Android, which doesn't wait for the cover, is told.
  */
 export function LockGate({ children }: { children: ReactNode }) {
   const t = useT();
@@ -42,6 +43,12 @@ export function LockGate({ children }: { children: ReactNode }) {
       setLocked(false);
     }
   }, [t]);
+
+  useEffect(() => {
+    if (enabled.data !== undefined) {
+      hideInAppSwitcher(enabled.data).catch(() => undefined);
+    }
+  }, [enabled.data]);
 
   // The lock turned off, or never on: nothing to ask.
   useEffect(() => {
