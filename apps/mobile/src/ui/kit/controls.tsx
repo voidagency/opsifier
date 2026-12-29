@@ -211,9 +211,15 @@ export function Chip({
   );
 }
 
-/** Puts a text in the phone's clipboard, and says so. */
+/** Puts a text in the phone's clipboard, and says so. Android shows on the screen what was just copied. */
 export async function copy(text: string, said: string): Promise<void> {
   await Clipboard.setStringAsync(text);
+  showToast(said);
+}
+
+/** The same for a password or a key, which Android then hides. */
+export async function copySecret(text: string, said: string): Promise<void> {
+  await Clipboard.setStringAsync(text, { android: { isSensitive: true } });
   showToast(said);
 }
 

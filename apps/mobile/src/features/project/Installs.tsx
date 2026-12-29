@@ -5,7 +5,7 @@ import { useI18n } from "../../i18n/I18nProvider";
 import { useServer } from "../../state/ServerContext";
 import { useCall, useMay, useServerQuery } from "../../state/use-server-query";
 import { Row, Section } from "../../ui/components";
-import { copy } from "../../ui/kit/controls";
+import { copySecret } from "../../ui/kit/controls";
 import { Icon } from "../../ui/kit/Icon";
 import { MarkdownView } from "../../ui/kit/MarkdownView";
 import { Rows } from "../../ui/kit/Rows";
@@ -60,7 +60,7 @@ function InstallSheet({
   const reveal = useCall(
     (api, secret: { service: string; name: string }) =>
       api.server.revealTemplateSecret(project, install.id, secret),
-    { onDone: ({ value }) => copy(value, t("project.installs.copied")) },
+    { onDone: ({ value }) => copySecret(value, t("project.installs.copied")) },
   );
   const mayReveal = may("revealTemplateSecret", project);
   return (

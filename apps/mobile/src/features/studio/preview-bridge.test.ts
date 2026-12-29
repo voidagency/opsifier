@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { BEFORE_PAGE, destinationOf, fromPage, pageOf, toPage } from "./preview-bridge";
 
 /** The least of a page the scripts need: enough to run them, and to hear what they say. */
@@ -6,6 +6,8 @@ function page() {
   const sent: unknown[] = [];
   const heard: { data: unknown; source: unknown }[] = [];
   const styles = new Map<string, { id: string; textContent: string; remove: () => void }>();
+  const scripts: { src: string }[] = [];
+  const listeners = new Map<string, Set<(event: unknown) => void>>();
   class MessageEvent {
     data: unknown;
     constructor(
@@ -28,10 +30,16 @@ function page() {
       return style;
     },
     documentElement: { append: (style: never) => styles.set((style as { id: string }).id, style) },
+    scripts,
+    head: { append: (script: { src: string }) => scripts.push(script) },
+    addEventListener: (type: string, listener: (event: unknown) => void) =>
+      listeners.set(type, (listeners.get(type) ?? new Set()).add(listener)),
+    removeEventListener: (type: string, listener: (event: unknown) => void) =>
+      listeners.get(type)?.delete(listener),
   };
   const run = (script: string) =>
     new Function("window", "document", "MessageEvent", script)(window, document, MessageEvent);
-  return { window, sent, heard, styles, run };
+  return { window, sent, heard, styles, scripts, listeners, run };
 }
 
 describe("the preview's page and the app", () => {
@@ -44,6 +52,55 @@ describe("the preview's page and the app", () => {
       "*",
     );
     expect(sent).toEqual([{ source: "opsifier-studio-preview", type: "ready", path: "/" }]);
+  });
+
+  it("starts again an inspector that was faster than the app, once", () => {
+    const { window, scripts, run } = page();
+    const inspector = { src: "https://panel.example.com/studio-inspector.js" };
+    scripts.push({ src: "https://shop.example.com/a.js" }, inspector);
+    window.__opsifierStudioInspector = true;
+    run(BEFORE_PAGE);
+    expect(window.__opsifierStudioInspector).toBe(false);
+    expect(scripts.map(({ src }) => src).slice(2)).toEqual([inspector.src]);
+    window.__opsifierStudioInspector = true;
+    run(BEFORE_PAGE);
+    expect(scripts).toHaveLength(3);
+  });
+
+  it("leaves alone an inspector that comes after it, and a page without one", () => {
+    for (const src of ["https://panel.example.com/studio-inspector.js", "https://shop.example.com/a.js"]) {
+      const { scripts, run } = page();
+      scripts.push({ src });
+      run(BEFORE_PAGE);
+      expect(scripts, src).toHaveLength(1);
+    }
+  });
+
+  it("keeps a changed text on a return that comes as a letter, only while texts are changed", () => {
+    vi.useFakeTimers();
+    try {
+      const { listeners, run } = page();
+      const blur = vi.fn();
+      const type = (data: string | null, isContentEditable = true) => {
+        for (const listener of listeners.get("beforeinput") ?? []) {
+          listener({ target: { isContentEditable, blur }, data });
+        }
+        vi.runAllTimers();
+      };
+      run(toPage({ type: "edit", on: true }));
+      run(toPage({ type: "edit", on: true }));
+      type("Tul");
+      type(null);
+      type("Tul\n", false);
+      expect(blur).not.toHaveBeenCalled();
+      type("Tul\n");
+      expect(blur).toHaveBeenCalledTimes(1);
+      run(toPage({ type: "edit", on: false }));
+      type("Tul\n");
+      expect(blur).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("leaves a frame inside the page as it is", () => {
@@ -91,6 +148,8 @@ describe("the preview's page and the app", () => {
     }
     expect(inspector).toContain('"opsifier-studio-preview"');
     expect(inspector).toContain("window.parent !== window");
+    // What starts it again relies on: the mark it leaves, and the name it is served under.
+    expect(inspector).toContain("if (window.__opsifierStudioInspector) {");
   });
 
   it("sends a remark's words as data, whatever they hold", () => {
@@ -166,6 +225,22 @@ describe("where a link of the preview leads", () => {
     ]) {
       expect(where(url), url).toEqual({ kind: "nowhere" });
     }
+  });
+
+  it("takes a link as the page's own when the phone doesn't say, as Android never does", () => {
+    const silent = (url: string) =>
+      destinationOf(url, {
+        preview: "https://shop.example.com/fr",
+        panel: "https://panel.example.com",
+        topFrame: undefined,
+      });
+    const other = "https://elsewhere.example.org/";
+    expect(silent(other)).toEqual({ kind: "elsewhere", url: other });
+    expect(silent("https://shop.example.com/contact")).toEqual({ kind: "here" });
+    expect(silent("https://panel.example.com/api/v1/studio/preview-signin?to=/a")).toEqual({
+      kind: "sign-in",
+      path: "/a",
+    });
   });
 
   it("compares pages by their path alone", () => {

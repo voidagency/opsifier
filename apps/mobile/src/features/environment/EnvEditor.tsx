@@ -6,7 +6,7 @@ import { useI18n } from "../../i18n/I18nProvider";
 import { isEnvName, isEnvValue, removeEnv, setEnv } from "../../lib/env-text";
 import { useCall, useServerQuery } from "../../state/use-server-query";
 import { Button, EmptyRow, Muted, Row, Section } from "../../ui/components";
-import { copy } from "../../ui/kit/controls";
+import { copySecret } from "../../ui/kit/controls";
 import { TextField } from "../../ui/kit/fields";
 import { confirm, showMenu } from "../../ui/kit/menu";
 import { QueryPart } from "../../ui/kit/QueryPart";
@@ -94,7 +94,7 @@ export function EnvEditor({
         {
           label: t("pages.environment.copyValue"),
           icon: "copy-outline",
-          onPress: () => copy(pair.value, t("common.copied")),
+          onPress: () => copySecret(pair.value, t("common.copied")),
         },
         maySave
           ? {

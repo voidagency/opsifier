@@ -8,7 +8,7 @@ import {
 } from "@opsifier/contract/studio-conversation";
 import * as WebBrowser from "expo-web-browser";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Linking, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, BackHandler, Linking, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
 import type { ShouldStartLoadRequest } from "react-native-webview/lib/WebViewTypes";
@@ -330,6 +330,23 @@ export function PreviewPane({
       tell({ type: next, on: true });
     }
   };
+  // Android's « back » first undoes what was done here, the mode then the page, before it leaves the project.
+  const pageBehind = canGoBack && phase.kind === "shown";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `change` reads nothing else that moves
+  useEffect(() => {
+    if (!visible || (mode === null && !pageBehind)) {
+      return;
+    }
+    const pressed = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (mode === null) {
+        web.current?.goBack();
+      } else {
+        change(mode);
+      }
+      return true;
+    });
+    return () => pressed.remove();
+  }, [visible, mode, inspectable, pageBehind]);
   const unanswered = settled && !inspectable && mode !== null;
   useEffect(() => {
     if (unanswered) {

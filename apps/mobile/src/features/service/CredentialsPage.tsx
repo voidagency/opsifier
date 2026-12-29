@@ -3,7 +3,7 @@ import type { DatabaseSecretName } from "@opsifier/contract";
 import { useI18n } from "../../i18n/I18nProvider";
 import { useCall, useMay, useServerQuery } from "../../state/use-server-query";
 import { Banner, Muted, Row, Section, Separator } from "../../ui/components";
-import { CopyRow, copy } from "../../ui/kit/controls";
+import { CopyRow, copySecret } from "../../ui/kit/controls";
 import { Icon } from "../../ui/kit/Icon";
 import { QueryScreen } from "../../ui/kit/QueryScreen";
 import { usePalette } from "../../ui/theme";
@@ -16,7 +16,7 @@ export function CredentialsPage({ target }: { target: ServiceRef }) {
   const may = useMay();
   const credentials = useServerQuery(serviceKey("credentials", target), (api) => api.credentials(target));
   const reveal = useCall((api, secret: DatabaseSecretName) => api.revealCredential(target, secret), {
-    onDone: ({ value }) => copy(value, t("pages.credentials.revealed")),
+    onDone: ({ value }) => copySecret(value, t("pages.credentials.revealed")),
   });
   const secret = (name: DatabaseSecretName, title: string, masked = "••••••••") => (
     <>

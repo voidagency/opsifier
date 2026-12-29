@@ -921,6 +921,16 @@
     },
     true,
   );
+  // Android's keyboards write « return » as a letter of the word being typed, and send no key for it.
+  document.addEventListener(
+    "beforeinput",
+    (event) => {
+      if (editing && event.target === editing.element && event.data?.includes("\n")) {
+        setTimeout(() => finishEditing(true), 0);
+      }
+    },
+    true,
+  );
 
   // ---- In the Studio's frame: the Studio says what to do. ----
 

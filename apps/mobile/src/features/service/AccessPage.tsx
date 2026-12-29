@@ -11,7 +11,7 @@ import { useState } from "react";
 import { useI18n } from "../../i18n/I18nProvider";
 import { useCall, useMay, useServerQuery } from "../../state/use-server-query";
 import { Banner, Button, Muted, Row, Section } from "../../ui/components";
-import { Chips, copy } from "../../ui/kit/controls";
+import { Chips, copy, copySecret } from "../../ui/kit/controls";
 import { ChoiceRows, TextField } from "../../ui/kit/fields";
 import { confirm, showMenu } from "../../ui/kit/menu";
 import { QueryPart } from "../../ui/kit/QueryPart";
@@ -41,7 +41,7 @@ export function AccessPage({ target }: { target: ServiceRef }) {
           {
             label: t("pages.access.copyPassword"),
             icon: "copy-outline",
-            onPress: () => copy(value, t("common.copied")),
+            onPress: () => copySecret(value, t("common.copied")),
           },
         ],
         `${entry.username} · ${value}`,

@@ -5,13 +5,25 @@
  * with the same care as in the panel, and it is told nothing but what to show.
  */
 
-/** Runs in the page before anything else. What carries its words to the app may only come after it. */
+/**
+ * Runs in the page before anything else. What carries its words to the app may only come after it.
+ *
+ * Android gives no such promise: this may run after the page's first scripts. An inspector that was
+ * faster found no window around it and says nothing to anyone: it is started again.
+ */
 export const BEFORE_PAGE = `(() => {
-  if (window.top !== window) return;
+  if (window.top !== window || window.parent !== window) return;
   const studio = {
     postMessage: (message) => { try { window.ReactNativeWebView.postMessage(JSON.stringify(message)); } catch {} },
   };
   try { Object.defineProperty(window, "parent", { configurable: true, value: studio }); } catch {}
+  if (!window.__opsifierStudioInspector) return;
+  const early = [...document.scripts].find((script) => /\\/studio-inspector\\.js(?:[?#]|$)/.test(script.src));
+  if (!early) return;
+  window.__opsifierStudioInspector = false;
+  const again = document.createElement("script");
+  again.src = early.src;
+  document.head.append(again);
 })(); true;`;
 
 /**
@@ -32,6 +44,16 @@ const touchable = (on: boolean) => `
     style.remove();
   }`;
 
+/**
+ * Android's keyboards write « return » as a letter of the word being typed, with no key the inspector
+ * can see: leaving the text, which keeps the change, is then done here.
+ */
+const returnKeeps = (on: boolean) => `
+  window.__opsifierStudioReturn ??= ({ target, data }) => {
+    if (target.isContentEditable && data?.includes("\\n")) setTimeout(() => target.blur(), 0);
+  };
+  document.${on ? "add" : "remove"}EventListener("beforeinput", window.__opsifierStudioReturn, true);`;
+
 /** What the app tells the page, as the script that says it there. */
 export type ToPage =
   | { type: "ping" }
@@ -43,7 +65,8 @@ export type ToPage =
 export function toPage(message: ToPage): string {
   const data = JSON.stringify({ source: "opsifier-studio", ...message });
   const touch = message.type === "inspect" || message.type === "edit" ? touchable(message.on) : "";
-  return `(() => {${touch}
+  const keep = message.type === "edit" ? returnKeeps(message.on) : "";
+  return `(() => {${touch}${keep}
   const event = new MessageEvent("message", { data: ${data}, origin: "null" });
   Object.defineProperty(event, "source", { value: window.parent });
   window.dispatchEvent(event);
@@ -101,7 +124,16 @@ export type Destination =
 
 export function destinationOf(
   url: string,
-  { preview, panel, topFrame }: { preview: string; panel: string; topFrame: boolean },
+  {
+    preview,
+    panel,
+    topFrame,
+  }: {
+    preview: string;
+    panel: string;
+    /** Android only asks about the page itself, and doesn't say so: nothing said is the page. */
+    topFrame: boolean | undefined;
+  },
 ): Destination {
   if (url === "about:blank" || url === "about:srcdoc") {
     return { kind: "here" };
@@ -113,7 +145,7 @@ export function destinationOf(
     return { kind: "nowhere" };
   }
   const web = target.protocol === "https:" || target.protocol === "http:";
-  if (!topFrame) {
+  if (topFrame === false) {
     // A map or a video in the page: a frame of the site's own.
     return web || target.protocol === "blob:" || target.protocol === "data:"
       ? { kind: "here" }
