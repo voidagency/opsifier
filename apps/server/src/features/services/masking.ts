@@ -6,6 +6,7 @@ import { unsealSecrets } from "../databases/service";
 import { COMPANION_TOKEN_CONTEXT } from "../databases/spec";
 import { getGithubToken } from "../github/service";
 import { findProject, type ProjectRow } from "../projects/repo";
+import { REGISTRY_PANEL_PASSWORD_CONTEXT } from "../registry/spec";
 import { SSH_KEY_CONTEXT, WEBHOOK_SECRET_CONTEXT } from "../service-tabs/source/stored";
 import { resolveReferences } from "../templates/references";
 import { resolveEnvPairs } from "./compile/env";
@@ -192,6 +193,16 @@ function addRepository(deps: MaskingDeps, redact: Redactor, record: ServiceRecor
   }
 }
 
+/** What the panel itself opens a registry with. Of its other accesses, no password is kept. */
+function addRegistry(deps: MaskingDeps, redact: Redactor, record: ServiceRecord): void {
+  const { registry } = record.spec;
+  if (registry !== null) {
+    attempt(deps, () => {
+      redact.addSecret(deps.secrets.unseal(registry.sealedPanelPassword, REGISTRY_PANEL_PASSWORD_CONTEXT));
+    });
+  }
+}
+
 /** The passwords of the service's basic auth users, where the panel kept them. */
 function addBasicAuth(deps: MaskingDeps, redact: Redactor, record: ServiceRecord): void {
   for (const { sealedPassword } of record.spec.basicAuth) {
@@ -228,6 +239,7 @@ export function serviceRedactor(
     addBuild(deps, redact, record);
     addRepository(deps, redact, record);
     addDatabase(deps, redact, record);
+    addRegistry(deps, redact, record);
     addBasicAuth(deps, redact, record);
   }
   for (const entry of applied) {

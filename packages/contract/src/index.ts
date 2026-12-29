@@ -39,6 +39,7 @@ export * from "./project-profile";
 export * from "./projects";
 export * from "./publication";
 export * from "./realtime";
+export * from "./registry";
 export * from "./retained-volumes";
 export * from "./scenarios";
 export * from "./security-watch";

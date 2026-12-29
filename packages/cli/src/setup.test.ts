@@ -247,6 +247,15 @@ describe("creating", () => {
     expect(jsonOf<ServiceDetail>(result)).toMatchObject({ projectName: "shop", name: "cache" });
   });
 
+  it("creates a registry for images", async () => {
+    const result = await run(["create", "shop/images", "--registry"]);
+
+    expect(result.code).toBe(0);
+    expect(jsonOf<ServiceDetail>(result)).toMatchObject({ projectName: "shop", type: "registry" });
+    const waited = await run(["create", "shop/more", "--registry", "--deploy", "--wait"]);
+    expect(waited.code, waited.stderr).toBe(0);
+  });
+
   it("links the folder to the new service when asked", async () => {
     const here = await folder("created-and-linked");
 
@@ -271,6 +280,7 @@ describe("creating", () => {
   it.each([
     [["create", "shop/two", "--image", "a:1.0", "--git", "https://example.com/a.git"]],
     [["create", "shop/odd", "--database", "oracle"]],
+    [["create", "shop/both", "--registry", "--database", "redis"]],
     [["create", "shop/norepo", "--ref", "main"]],
     [["create", "shop/nothing", "--deploy"]],
     [["create", "lonely", "--image", "a:1.0"]],

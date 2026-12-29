@@ -4,6 +4,8 @@ import { runInDatabase, SUCCESS_MARKER } from "../databases/exec";
 import { PROXY_SERVICE } from "../projects/network";
 import { externalUrl, listDomainRows } from "../service-tabs/domains/service";
 import { qualifiedName } from "../services/compile";
+import { REGISTRY_ROOT } from "../services/compile/registry";
+import { findService } from "../services/repo";
 import type { MoveContext } from "./context";
 import { targetOf } from "./files";
 import type { AboutServices, Probed } from "./wire";
@@ -71,13 +73,16 @@ export async function probeSites(
         return [];
       }
       const { host, wildcard, port, path, stripPath, destinationPath } = primary;
+      const isRegistry = findService(deps.db, project, name)?.spec.registry != null;
       const status = await ask(
         deps,
         {
           service: qualifiedName(project, name),
           port,
           host: wildcard ? `opsifier-probe.${host}` : host,
-          path: `${destinationPath === "/" ? "" : destinationPath}${stripPath ? "/" : path}`,
+          path: isRegistry
+            ? REGISTRY_ROOT
+            : `${destinationPath === "/" ? "" : destinationPath}${stripPath ? "/" : path}`,
         },
         ctx.signal,
       ).catch(() => null);

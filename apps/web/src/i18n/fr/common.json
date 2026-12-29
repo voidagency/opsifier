@@ -356,7 +356,13 @@
     "dns_panel_name": "{{name}} est l'adresse de ce panneau : il ne peut mener qu'à son serveur.",
     "dns_already_undone": "Ce changement a déjà été remis comme avant.",
     "dns_changed_later": "Ce nom a changé de nouveau depuis : remettez d'abord le dernier changement.",
-    "dns_account_gone": "Le compte avec lequel ce changement a été fait n'est plus là."
+    "dns_account_gone": "Le compte avec lequel ce changement a été fait n'est plus là.",
+    "registry_managed": "Le panneau fait tourner ce registre lui-même : cela ne se change pas ici.",
+    "registry_images_missing": "Le dossier des images de ce registre est absent. Si elles sont sur un disque à part, montez-le, puis redémarrez le panneau, qui ne voit que les disques présents à son démarrage. Pour repartir sans aucune image, créez ce dossier.",
+    "registry_access_exists": "Ce registre a déjà un accès de ce nom. Choisissez-en un autre.",
+    "too_many_registry_accesses": "Ce registre a autant d'accès qu'il peut en tenir. Supprimez-en un qui ne sert plus.",
+    "registry_domain": "Docker ne cherche un registre qu'à la racine d'un nom de domaine complet. Donnez-lui un nom à lui, sans chemin.",
+    "registry_unreachable": "Le registre ne répond pas. Vérifiez qu'il est en marche, puis réessayez."
   },
   "retention": {
     "removed": "Supprimé",

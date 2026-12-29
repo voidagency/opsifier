@@ -37,6 +37,7 @@ export { feature as projectProfile } from "./project-profile/routes";
 export { feature as projects } from "./projects/routes";
 export { feature as proxyPages } from "./proxy-pages/routes";
 export { feature as publication } from "./publication/routes";
+export { feature as registry } from "./registry/routes";
 export { feature as releases } from "./releases/routes";
 export { feature as retainedVolumes } from "./retained-volumes/routes";
 export { feature as scenarios } from "./scenarios/routes";

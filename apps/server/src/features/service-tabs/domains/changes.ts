@@ -5,6 +5,7 @@ import type { AppDeps } from "../../../core/context";
 import type { DbHandle } from "../../../core/db";
 import { DockerDriverError } from "../../../core/docker";
 import { badRequest, conflict, notFound } from "../../../core/errors";
+import { assertFitsRegistry } from "../../registry/limits";
 import { assertHostAvailableForPanel } from "../../server/panel-host";
 import { compileService } from "../../services/compile";
 import { builtImageName } from "../../services/compile/names";
@@ -185,7 +186,7 @@ export async function createDomain(
   target: ServiceTarget,
   fields: SaveDomainFields,
 ): Promise<DomainEntry> {
-  requireService(deps, target);
+  assertFitsRegistry(requireService(deps, target), fields);
   assertHostAvailableForPanel(deps, fields.host, fields.wildcard);
   assertReadableCertificates(fields.upstreamCa);
   const id = nanoid();
@@ -221,7 +222,7 @@ export async function updateDomain(
   id: string,
   fields: SaveDomainFields,
 ): Promise<DomainEntry> {
-  requireService(deps, target);
+  assertFitsRegistry(requireService(deps, target), fields);
   assertReadableCertificates(fields.upstreamCa);
   const now = new Date(deps.now());
   const row = await applyRouteChange(deps, target, (tx) => {

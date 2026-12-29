@@ -12,6 +12,7 @@ import { z } from "zod";
 import { storedBox } from "../box/spec";
 import { storedCompose } from "../compose/spec";
 import { type StoredDatabase, storedDatabase } from "../databases/spec";
+import { storedRegistry } from "../registry/spec";
 import { storedScript } from "../service-tabs/scripts/stored";
 import { type StoredImageSource, storedBuildState, storedSource } from "../service-tabs/source/stored";
 import { storedReferences, storedTemplateRef } from "../templates/spec";
@@ -53,6 +54,8 @@ export const appServiceSpec = z.object({
   compose: storedCompose.nullable().default(null),
   /** Set on a box, which reuses every other field here. */
   box: storedBox.nullable().default(null),
+  /** Set on an image registry, which reuses every other field here. */
+  registry: storedRegistry.nullable().default(null),
   /** Sealed values and databases this service's environment refers to. Usually from a template. */
   references: storedReferences.prefault({}),
   /** The services this one is a copy of, the latest last: it goes on answering to their names as well. */

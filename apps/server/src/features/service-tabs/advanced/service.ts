@@ -12,6 +12,7 @@ import { badRequest, conflict, notFound } from "../../../core/errors";
 import { requireHostAccess, requireHostAccessFor } from "../../access/guard";
 import type { Access } from "../../access/rules";
 import { isDatabaseRecord } from "../../databases/service";
+import { assertNotRegistry } from "../../registry/limits";
 import { firstPortInUse } from "../../services/host-ports";
 import { saveServiceSpec } from "../../services/repo";
 import { assertRuntimeCertain } from "../../services/runtime-state";
@@ -66,6 +67,7 @@ export function saveDeploySettings(
       "A box runs one task at a time under its own supervisor. Its processes and hooks have their own tabs.",
     );
   }
+  assertNotRegistry(record, "A registry runs one task at a time, on the settings the panel gives it.");
   if (settings.replicas < 1 && !record.spec.stopped) {
     throw replicasError();
   }
@@ -152,7 +154,12 @@ async function assertFreeForService(
 }
 
 export async function addPort(deps: AppDeps, target: ServiceTarget, port: PortSpec): Promise<PortSpec[]> {
-  const { ports, deploy } = requireService(deps, target).spec;
+  const record = requireService(deps, target);
+  assertNotRegistry(
+    record,
+    "A registry is reached on its domains, through the proxy, and publishes no port.",
+  );
+  const { ports, deploy } = record.spec;
   if (ports.length >= MAX_PORTS) {
     throw badRequest("too_many_ports", "This service publishes as many ports as it can hold.");
   }

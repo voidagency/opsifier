@@ -69,7 +69,8 @@
     "empty": {
       "title": "Aucun domaine pour l'instant",
       "description": "Les sites ajoutés seront protégés dès leur création."
-    }
+    },
+    "registry": "Registre d'images : demande un accès à lui"
   },
   "problems": {
     "no_credentials": "Aucun identifiant : tous les sites sont verrouillés. Ajoutez un utilisateur ci-dessous.",

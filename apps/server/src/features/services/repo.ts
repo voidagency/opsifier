@@ -191,6 +191,10 @@ export interface ServiceKey {
  * token, a webhook secret one of them made, and its IDE token. They keep those when the service moves
  * to another project, whose people did not hand them out, so none of it works there. Nor does what a box
  * sends its commits with: its new project's people were not given the right to write to that repository.
+ *
+ * The accesses of a registry are not among those: they open its images and nothing of the panel, as the
+ * password of a database opens its data, and the servers that pull with them would find it closed. Its new
+ * project's people see every one of them, with who made it, and take back what they don't want.
  */
 function withoutHandedOutAccess(spec: AppServiceSpec): AppServiceSpec {
   const { build } = spec;

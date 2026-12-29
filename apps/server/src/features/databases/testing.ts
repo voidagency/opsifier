@@ -9,6 +9,7 @@ import {
   setupAdmin,
   TEST_ORIGIN,
   type TestContext,
+  type TestContextOptions,
 } from "../../testing/harness";
 
 export const PROJECT = "shop";
@@ -33,8 +34,8 @@ export interface DatabaseTestContext {
   close(): Promise<void>;
 }
 
-export async function setupDatabaseTests(): Promise<DatabaseTestContext> {
-  const context = await createTestContext();
+export async function setupDatabaseTests(options: TestContextOptions = {}): Promise<DatabaseTestContext> {
+  const context = await createTestContext(options);
   const cookie = await setupAdmin(context.app);
 
   const api: DatabaseTestContext["api"] = (path, method = "GET", body) =>

@@ -29,6 +29,7 @@ const kindPictograms: Record<RetainedVolume["kind"], PictogramName> = {
   app: "volume",
   database: "postgres",
   compose: "compose",
+  registry: "registry",
 };
 
 /** What destroyed services left behind. Deleting one of these is the only way a kept volume goes. */

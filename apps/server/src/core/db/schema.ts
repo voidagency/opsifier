@@ -760,12 +760,12 @@ export const retainedVolumes = sqliteTable(
     // Plain names, not references: the record must outlive the service and its project.
     projectName: text("project_name").notNull(),
     serviceName: text("service_name").notNull(),
-    kind: text("kind", { enum: ["app", "database", "compose"] }).notNull(),
+    kind: text("kind", { enum: ["app", "database", "compose", "registry"] }).notNull(),
     retainedAt: millis("retained_at").notNull(),
   },
   (table) => [
     index("retained_volumes_service_idx").on(table.projectName, table.serviceName),
-    check("retained_volumes_kind_check", sql`${table.kind} IN ('app', 'database', 'compose')`),
+    check("retained_volumes_kind_check", sql`${table.kind} IN ('app', 'database', 'compose', 'registry')`),
   ],
 );
 

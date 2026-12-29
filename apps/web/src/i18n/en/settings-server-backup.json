@@ -1,6 +1,6 @@
 {
   "title": "Server backup",
-  "description": "Everything on this server in one encrypted backup: the panel's own state, a dump of every database and the files of every volume. Each run sends only what changed.",
+  "description": "Everything on this server in one encrypted backup: the panel's own state, a dump of every database and the files of every volume, except the images of a registry. Each run sends only what changed.",
   "enabled": "Back up this server every day",
   "enabledHint": "The first backup starts within a minute of turning it on.",
   "destination": "Destination",

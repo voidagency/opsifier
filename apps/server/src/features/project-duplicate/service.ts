@@ -18,6 +18,7 @@ import { listNodeServices } from "../nodes/directory";
 import { assertTakesNew } from "../nodes/panel-server";
 import { deleteProject, findProject, updateProjectEnv } from "../projects/repo";
 import { createProject } from "../projects/service";
+import { newStoredRegistry } from "../registry/service";
 import { type DomainRow, mainDomain } from "../service-tabs/domains/repo";
 import { assignDefaultDomain, type DomainTreatment, listDomainRows } from "../service-tabs/domains/service";
 import { saveSchedule } from "../service-tabs/scripts/repo";
@@ -38,7 +39,7 @@ import {
 import { indexActiveActions, readLiveState, summarize } from "../services/status";
 import { copyDatabase, copyUploadedArchive, copyVolume } from "./copy";
 import { copyMemberships } from "./repo";
-import { copiedSpec, publishesPorts } from "./spec";
+import { copiedSpec, type OwnParts, publishesPorts } from "./spec";
 
 /** One service of the copy, and what it takes from the source. */
 interface PlannedService {
@@ -90,9 +91,16 @@ function planService(record: ServiceRecord, data: DuplicateDataMode, running: bo
     notes.push(`${record.name}: its published ports stay with the source, so the copy publishes none`);
   }
   const copyData = data === "copy";
-  const volumes = copyData
-    ? spec.mounts.flatMap((mount) => (mount.type === "volume" ? [mount.name] : []))
-    : [];
+  // Files read while a registry writes them would not make one, and nothing pulls from the copy yet.
+  const volumes =
+    copyData && spec.registry === null
+      ? spec.mounts.flatMap((mount) => (mount.type === "volume" ? [mount.name] : []))
+      : [];
+  if (spec.registry !== null) {
+    notes.push(
+      `${record.name}: its images and its accesses stay with the source, so the copy starts empty and closed. What pulls from the source goes on doing so`,
+    );
+  }
   let database = false;
   if (isDatabaseRecord(record) && copyData) {
     database = backupOpsFor(record.spec.database.engine) !== null;
@@ -193,8 +201,7 @@ function writeCopy(
   deps: AppDeps,
   sourceName: string,
   copy: string,
-  records: readonly ServiceRecord[],
-  volumes: ReadonlyMap<string, string>,
+  services: ReadonlyArray<{ record: ServiceRecord; own: OwnParts }>,
   unattended: boolean,
 ): void {
   const source = requireProject(deps, sourceName);
@@ -202,9 +209,9 @@ function writeCopy(
   deps.db.transaction((tx) => {
     updateProjectEnv(tx, copy, source.sealedEnv, source.sealedRetired, now);
     copyMemberships(tx, sourceName, copy, now);
-    for (const record of records) {
+    for (const { record, own } of services) {
       const target = targetOf(copy, record.name);
-      const spec = copiedSpec(record, volumes.get(record.name) ?? null);
+      const spec = copiedSpec(record, own);
       // A scenario authorizes only the steps in its plan. Never inherit scheduled or deployment jobs.
       if (unattended) {
         spec.stopped = true;
@@ -259,11 +266,16 @@ export async function duplicateProject(
   }
   await assertCopyPossible(deps, request.name, records, request.data);
 
-  const volumes = new Map<string, string>();
+  const services: Array<{ record: ServiceRecord; own: OwnParts }> = [];
   for (const record of records) {
-    if (isDatabaseRecord(record)) {
-      volumes.set(record.name, await pickVolumeName(deps, request.name, record.name));
-    }
+    const isDatabase = isDatabaseRecord(record);
+    services.push({
+      record,
+      own: {
+        databaseVolume: isDatabase ? await pickVolumeName(deps, request.name, record.name) : null,
+        registry: record.spec.registry === null ? null : await newStoredRegistry(deps),
+      },
+    });
   }
   const live = await readLiveState(deps);
   const active = indexActiveActions(deps);
@@ -286,7 +298,7 @@ export async function duplicateProject(
     actorEmail,
   );
   try {
-    writeCopy(deps, sourceName, created.name, records, volumes, access === null);
+    writeCopy(deps, sourceName, created.name, services, access === null);
     for (const record of records) {
       await mkdir(serviceDir(deps, created.name, record.name), { recursive: true, mode: 0o700 });
     }

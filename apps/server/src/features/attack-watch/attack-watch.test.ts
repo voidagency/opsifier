@@ -13,6 +13,7 @@ import {
   TEST_ORIGIN,
   type TestContext,
 } from "../../testing/harness";
+import { registryRouteName } from "../services/compile/registry";
 import { listOf } from "./addresses";
 import { kindOf, readAlerts, siteOf } from "./alerts";
 import { NO_RULES } from "./engine";
@@ -22,12 +23,20 @@ import { attackWatchOf } from "./watch";
 
 const DAY_MS = 86_400_000;
 
-const visit = (client: string, path: string, { account = "-", sentTo = "http://shop_web:80/" } = {}) =>
-  `${client} - ${account} [27/Dec/2026:14:54:51 +0000] "GET ${path} HTTP/2.0" 404 19 "-" "-" 7 "https-shop_web-0@file" "${sentTo}" 3ms`;
+const visit = (
+  client: string,
+  path: string,
+  { account = "-", router = "https-shop_web-0@file", sentTo = "http://shop_web:80/" } = {},
+) =>
+  `${client} - ${account} [27/Dec/2026:14:54:51 +0000] "GET ${path} HTTP/2.0" 404 19 "-" "-" 7 "${router}" "${sentTo}" 3ms`;
 /** The same as CrowdSec gets it. */
 const handedOver = (client: string, path: string) => visit(client, path, { sentTo: "-" });
 /** The same from a proxy that writes JSON. */
-const jsonVisit = (client: string, path: string, { account = "-", sentTo = "http://shop_web:80/" } = {}) =>
+const jsonVisit = (
+  client: string,
+  path: string,
+  { account = "-", router = "https-shop_web-0@file", sentTo = "http://shop_web:80/" } = {},
+) =>
   JSON.stringify({
     ClientHost: client,
     ClientUsername: account,
@@ -38,7 +47,7 @@ const jsonVisit = (client: string, path: string, { account = "-", sentTo = "http
     RequestMethod: "GET",
     RequestPath: path,
     RequestProtocol: "HTTP/2.0",
-    RouterName: "https-shop_web-0@file",
+    RouterName: router,
     ServiceURL: sentTo,
     StartUTC: "2026-12-27T14:54:51.721865707Z",
     level: "info",
@@ -76,6 +85,20 @@ describe.each([
     for (const sentTo of ["http://shop_web:80/", "http://10.0.1.5:80", "-"]) {
       expect(read(written("203.0.113.7", "/a", { sentTo }), none)).toMatch(
         / 7 "https-shop_web-0@file" "-" 3ms$/,
+      );
+    }
+  });
+
+  it("leaves out what an image registry is asked for, and nothing else at its address", () => {
+    const layer = `/v2/team/site/blobs/sha256:${"a".repeat(64)}`;
+    for (const name of ["http-tools_images-0", "https-tools_images-12", "relayed-https-tools_images-0"]) {
+      const router = `${registryRouteName(name)}@file`;
+      expect(read(written("203.0.113.7", layer, { router }), none)).toBeNull();
+    }
+    // What no route takes, and a service that is only called so.
+    for (const router of ["-", "https-tools_registry-0@file", "https-registry_registry-1@file"]) {
+      expect(read(written("203.0.113.7", "/.env", { router }), none)).toMatch(
+        / "GET \/\.env HTTP\/2\.0" 404 /,
       );
     }
   });

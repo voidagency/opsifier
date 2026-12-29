@@ -2,6 +2,7 @@ import {
   createBoxRequest,
   createComposeRequest,
   createDatabaseRequest,
+  createRegistryRequest,
   createServiceRequest,
   installTemplateRequest,
   MAIN_NODE,
@@ -50,6 +51,7 @@ const CREATIONS: Record<string, Creation> = {
     database === null ? [name] : [name, database.name],
   ),
   compose: creation(createComposeRequest, ({ name }) => [name]),
+  registries: creation(createRegistryRequest, ({ name }) => [name]),
   // One that uses a database that is there already creates no other in its place.
   templates: creation(installTemplateRequest, ({ services }) =>
     Object.values(services).flatMap(({ name, existing }) => (existing === null ? [name] : [])),

@@ -196,6 +196,7 @@ function describeState(
       wildcard: domain.wildcard,
       ...routeOwner(domain.file),
       status: !protection ? "public" : domain.protected ? "protected" : "exposed",
+      registry: domain.registry === true,
     }))
     .sort((a, b) => domainOrder[a.status] - domainOrder[b.status] || a.host.localeCompare(b.host));
 

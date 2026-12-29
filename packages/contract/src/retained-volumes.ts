@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** What a volume belonged to when its service was destroyed. */
-export const retainedVolumeKinds = ["app", "database", "compose"] as const;
+export const retainedVolumeKinds = ["app", "database", "compose", "registry"] as const;
 export const retainedVolumeKind = z.enum(retainedVolumeKinds);
 export type RetainedVolumeKind = z.infer<typeof retainedVolumeKind>;
 

@@ -138,6 +138,7 @@
       "process-limit": "Limite de processus",
       "cpu-reservation": "Réservation CPU",
       "memory-reservation": "Réservation mémoire",
+      "start-settings": "Ce qu'il lit au démarrage",
       "repository": "Dépôt",
       "ref": "Branche ou tag",
       "path": "Chemin",

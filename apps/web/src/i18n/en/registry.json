@@ -1,0 +1,315 @@
+{
+  "tabs": {
+    "label": "Registry sections",
+    "overview": "Overview",
+    "images": "Images",
+    "accesses": "Accesses",
+    "domains": "Domains",
+    "resources": "Resources",
+    "deployments": "Deployments",
+    "vulnerabilities": "Vulnerabilities"
+  },
+  "copy": "Copy {{what}}",
+  "create": {
+    "title": "Add an image registry",
+    "description": "It keeps the container images your servers download, in {{project}}. It starts closed to everyone: you then give each server an access of its own.",
+    "nodeHint": "Where its images are kept. Leave room: they grow with every version.",
+    "notBackedUp": "Its images are not in the server's backup, for the room they take.",
+    "submit": "Add registry",
+    "created": "{{name}} is starting"
+  },
+  "toolbar": {
+    "start": {
+      "action": "Start",
+      "done": "The registry is up",
+      "failed": "The registry didn't start"
+    },
+    "stop": {
+      "action": "Stop",
+      "done": "The registry is down",
+      "failed": "The registry didn't stop"
+    },
+    "redeploy": {
+      "action": "Redeploy",
+      "done": "Redeploy finished",
+      "failed": "The redeploy didn't finish"
+    }
+  },
+  "destroy": {
+    "title": "Destroy this registry?",
+    "description": "You are about to destroy",
+    "confirm": "Destroy registry",
+    "copyName": "Copy the name",
+    "started": "Destroying {{name}}",
+    "removed": "The registry, its accesses and its domains. No server can download an image from it any more.",
+    "kept": "Its images, in their volume. Delete it later under Monitor, Storage. A new registry never reuses it."
+  },
+  "problems": {
+    "disk": {
+      "title": "The folder of its images is not there",
+      "what": "If they are on a disk of their own, mount it, then restart the panel: it only sees the disks that were there when it started. Until then, a registry that is down stays down, rather than start empty."
+    },
+    "silent": {
+      "title": "The registry doesn't answer",
+      "what": "Nobody can send or download an image. Its logs, further down, say why."
+    },
+    "settings": {
+      "title": "The last change isn't applied yet",
+      "what": "The registry still goes by the accesses it had. The panel asks it again by itself."
+    },
+    "address": {
+      "title": "It has no address yet",
+      "what": "No server can reach it without one."
+    },
+    "https": {
+      "title": "Its address is not in HTTPS",
+      "what": "Docker refuses to sign in to it."
+    },
+    "domains": "Open its domains"
+  },
+  "overview": {
+    "state": "State",
+    "states": {
+      "answering": "Running",
+      "starting": "Starting",
+      "stopped": "Stopped",
+      "unreachable": "Not answering"
+    },
+    "address": "Address",
+    "noAddress": "None yet",
+    "images": "Images",
+    "lastPush": "last sent {{when}}",
+    "unknown": "Not known for now",
+    "accesses": "Accesses",
+    "closed": "None: closed to everyone",
+    "disk": "Disk",
+    "diskUse": "{{used}} used, {{free}} free",
+    "ownDisk": "Its own disk",
+    "backup": "Server backup",
+    "notBackedUp": "Without its images"
+  },
+  "use": {
+    "title": "Use it",
+    "description": "An image's whole name starts with the registry's address. The user and the password are those of an access, made on the Accesses tab. For a service of this panel, enter that whole name as its image, with the same user and password.",
+    "closed": "Nobody can sign in to it yet.",
+    "send": "Send an image, from the machine that builds it",
+    "download": "Download it, on a server"
+  },
+  "images": {
+    "count_one": "{{count}} image",
+    "count_other": "{{count}} images",
+    "foundOf": "{{found}} of {{count}}",
+    "tagCount_one": "{{count}} tag",
+    "tagCount_other": "{{count}} tags",
+    "search": "Search images",
+    "sort": {
+      "label": "Sort by",
+      "pushed": "Last sent first",
+      "name": "By name",
+      "size": "Largest first",
+      "downloads": "Most downloaded first"
+    },
+    "columns": {
+      "name": "Image",
+      "tags": "Tags",
+      "size": "Size",
+      "pushed": "Last sent",
+      "downloads": "Downloads"
+    },
+    "none": "No image has “{{search}}” in its name.",
+    "pastLast": "There is nothing on this page any more.",
+    "showAll": "Show all images",
+    "partial": "This registry holds more images than this page reads. {{max}} are listed.",
+    "pages": "Pages of images",
+    "range": "{{first}} to {{last}} of {{count}}",
+    "previous": "Previous",
+    "next": "Next",
+    "empty": {
+      "title": "No image yet",
+      "closed": "Nobody can send one for now. Start with an access that can download and send.",
+      "open": "The first one shows here once it has been sent.",
+      "give": "Give an access"
+    },
+    "stopped": {
+      "title": "The registry is stopped",
+      "description": "Its images are still there. Start it to see them."
+    },
+    "starting": {
+      "title": "The registry is starting",
+      "description": "Its images show here as soon as it answers."
+    }
+  },
+  "image": {
+    "back": "All images",
+    "copyName": "Copy the image's whole name",
+    "columns": {
+      "tag": "Tag",
+      "platforms": "Made for",
+      "size": "Size",
+      "pushed": "Sent",
+      "downloads": "Downloads",
+      "digest": "Digest",
+      "actions": "Actions"
+    },
+    "pushedAt": "Sent {{when}}",
+    "builtAt": "Built {{when}}",
+    "used_one": "Used by {{count}} service",
+    "used_other": "Used by {{count}} services",
+    "copyDigest": "Copy the digest of {{tag}}",
+    "copyTag": "Copy the whole name of {{tag}}",
+    "more": "{{shown}} of {{count}} tags are listed.",
+    "sizeHint": "A size is what a server downloads the first time. On the registry's disk, images share what they have in common.",
+    "gone": {
+      "title": "This image is not here any more",
+      "description": "Its last tag was deleted, or its address is wrong."
+    },
+    "delete": {
+      "open": "Delete {{tag}}",
+      "action": "Delete",
+      "viewer": "Deleting a tag takes the operator role on this project.",
+      "title": "Delete this tag?",
+      "about": "You are about to delete",
+      "confirm": "Delete tag",
+      "done": "{{tag}} is deleted",
+      "used_one": "{{count}} service uses it",
+      "used_other": "{{count}} services use it",
+      "usedWhy": "What runs goes on running, but can't be deployed again nor moved to another server.",
+      "removed": "This tag: no server can download it any more. Its room on the disk is freed later, within a day or two.",
+      "kept": "The image's other tags, and what servers have already downloaded.",
+      "unsure": "The panel couldn't ask every server who uses it. Check them before you delete it.",
+      "outside": "Servers outside this panel may use it too. The panel can't see them."
+    }
+  },
+  "users": {
+    "title": "Used by",
+    "none": "No service of this panel uses it.",
+    "on": "on {{node}}",
+    "gone": "not in the registry any more",
+    "goneWhy": "What runs goes on running, but can't be deployed again nor moved to another server.",
+    "hidden_one": "{{count}} more service uses it, in a project you have no part in.",
+    "hidden_other": "{{count}} more services use it, in projects you have no part in.",
+    "missing_one": "{{servers}} didn't answer: what runs there is not counted.",
+    "missing_other": "{{servers}} didn't answer: what runs there is not counted.",
+    "unasked": "Some servers of this panel are out of your reach: what runs there is not counted.",
+    "outside": "Servers outside this panel are not known here."
+  },
+  "accesses": {
+    "title": "Accesses",
+    "description": "Give one to each server and each build. It opens only the images you name, and you can take it back without touching the others. A change counts within seconds.",
+    "new": "New access",
+    "count_one": "{{count}} access",
+    "count_other": "{{count}} accesses",
+    "endedCount_one": "{{count}} ended",
+    "endedCount_other": "{{count}} ended",
+    "columns": {
+      "name": "Name",
+      "images": "Images",
+      "level": "What it can do",
+      "until": "Until",
+      "password": "Password",
+      "actions": "Actions"
+    },
+    "open": "Open",
+    "ended": "Ended",
+    "always": "No end",
+    "endedOn": "Ended on {{when}}",
+    "passwordMade": "made {{when}}",
+    "everyImage": "Every image",
+    "moreImages_one": "and {{count}} more",
+    "moreImages_other": "and {{count}} more",
+    "actions": "Actions for {{name}}",
+    "change": "Change",
+    "tooMany": "A registry has {{count}} accesses at most. Delete one that nobody uses any more.",
+    "renew": {
+      "action": "New password",
+      "title": "Make a new password for {{name}}?",
+      "description": "The one it has stops working within seconds. Every server that uses it has to sign in again with the new one.",
+      "confirm": "Make a new password"
+    },
+    "remove": {
+      "action": "Delete",
+      "title": "Delete the access {{name}}?",
+      "confirm": "Delete access",
+      "removed": "What signs in with it can't download or send anything any more, within seconds.",
+      "kept": "The images it sent, and what runs already.",
+      "done": {
+        "applied": "{{name}} is deleted",
+        "pending": "{{name}} is deleted. The registry has not taken it in yet: see its Overview.",
+        "stopped": "{{name}} is deleted, for when the registry starts"
+      }
+    },
+    "empty": {
+      "title": "Closed to everyone",
+      "description": "Nobody can download or send an image until you give an access: one for each server, one for each build."
+    },
+    "reserved": {
+      "title": "For maintainers",
+      "description": "An administrator or a maintainer of this project gives the accesses, and sees them."
+    }
+  },
+  "levels": {
+    "pull": "Download",
+    "push": "Download and send"
+  },
+  "accessForm": {
+    "new": "New access",
+    "newDescription": "The panel makes its password, and shows it once.",
+    "change": "Change {{name}}",
+    "changeDescription": "Its password stays the same.",
+    "create": "Create access",
+    "save": "Save",
+    "name": {
+      "label": "Name",
+      "hint": "The user to sign in with. One for each server or build.",
+      "none": "Give it a name.",
+      "wrong": "Use lowercase letters, digits, dots, dashes and underscores. A name can't start with opsifier."
+    },
+    "level": "What it can do",
+    "levels": {
+      "pull": "For a server that runs images.",
+      "push": "For what builds them. It can also replace an image by sending it again, never delete one."
+    },
+    "images": {
+      "label": "Images",
+      "hint": "One on each line: a whole name, such as team/site, or the start of one, such as team/*. A single * opens them all.",
+      "none": "Name at least one image.",
+      "wrong": "{{image}} isn't an image's name. Leave out its tag, and put * only at the end.",
+      "tooMany": "Name {{count}} images at most, or the start they share followed by *."
+    },
+    "until": {
+      "label": "Until",
+      "hint": "It still works on that day. Left empty, it has no end.",
+      "past": "That day has passed."
+    },
+    "saved": {
+      "applied": "{{name}} is changed",
+      "pending": "{{name}} is changed. The registry has not taken it in yet: see its Overview.",
+      "stopped": "{{name}} is changed, for when the registry starts"
+    }
+  },
+  "password": {
+    "title": "The password of {{name}}",
+    "description": "Copy it now: it is shown only this once.",
+    "user": "User",
+    "password": "Password",
+    "copyUser": "Copy the user",
+    "copyPassword": "Copy the password",
+    "login": "To sign in",
+    "loginHint": "Docker then asks for the password.",
+    "noAddress": "The registry has no address yet: give it one on its Domains tab.",
+    "done": "I have copied it",
+    "settings": {
+      "applied": "It works now.",
+      "pending": "The registry has not taken it in yet. The Overview says when it has.",
+      "stopped": "The registry is stopped. It works as soon as it starts."
+    }
+  },
+  "domains": {
+    "copy": "Copy the address",
+    "hint": "Docker takes the name alone, without https://. It goes in front of every image's name, so choose it before other servers use it.",
+    "hostHint": "The name given to Docker, such as registry.example.com. It is needed whole: Docker looks for a registry nowhere else than at its root.",
+    "httpOnly": "Docker refuses to sign in to a registry without HTTPS.",
+    "primary": "{{host}} becomes the address the panel shows for this registry. The others go on working.",
+    "delete": "{{url}} stops answering right away. Servers that download images under this name can't any more."
+  }
+}

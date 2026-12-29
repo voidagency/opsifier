@@ -1,6 +1,6 @@
 {
   "title": "Sauvegarde du serveur",
-  "description": "Tout ce serveur dans une sauvegarde chiffrée : l'état du panneau, un dump de chaque base et les fichiers de chaque volume. Chaque exécution n'envoie que ce qui a changé.",
+  "description": "Tout ce serveur dans une sauvegarde chiffrée : l'état du panneau, un dump de chaque base et les fichiers de chaque volume, sauf les images d'un registre. Chaque exécution n'envoie que ce qui a changé.",
   "enabled": "Sauvegarder ce serveur chaque jour",
   "enabledHint": "La première sauvegarde part dans la minute qui suit l'activation.",
   "destination": "Destination",

@@ -28,6 +28,7 @@ import { hasPendingChanges } from "./applied";
 import { compileService, qualifiedName } from "./compile";
 import { volumeName } from "./compile/mounts";
 import { builtImageName, formerNames, heldImageName, networkNames } from "./compile/names";
+import { hasDiskOfItsOwn } from "./own-disk";
 import { assertNameFreeInDocker, isOwnedSwarmService, isOwnedVolume, removeOwnedService } from "./ownership";
 import {
   countServices,
@@ -266,6 +267,12 @@ export async function performRename(
       throw error;
     }
   });
+
+  if (await hasDiskOfItsOwn(destination)) {
+    log(
+      `Its volumes are on a disk of their own, which is now mounted on ${join(destination, "volumes")}. Write that path in the server's /etc/fstab in place of ${join(source, "volumes")}: the disk won't be found again when the server restarts otherwise.`,
+    );
+  }
 
   log("Rewriting the routes");
   await deps.proxy.removeService(from.projectName, from.serviceName);

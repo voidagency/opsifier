@@ -521,4 +521,34 @@ describe("upgrading the database", () => {
       after.close();
     }
   });
+
+  it("goes on keeping what destroyed services left behind, now that a registry can be one of them", () => {
+    scratch = mkdtempSync(join(tmpdir(), "opsifier-migrations-"));
+    const file = join(scratch, "panel.db");
+    const before = openDatabase(file, migrationsBefore("0058_registry_volumes"));
+    before.db.$client.exec(`
+      INSERT INTO retained_volumes (name,project_name,service_name,kind,retained_at)
+        VALUES ('shop_web_data','shop','web','app',10), ('shop_db_data','shop','db','database',11),
+               ('shop_stack_files','shop','stack','compose',12);
+    `);
+    const read = "SELECT * FROM retained_volumes ORDER BY retained_at";
+    const rows = before.db.$client.prepare(read).all();
+    before.close();
+
+    const after = openDatabase(file);
+    try {
+      const sql = after.db.$client;
+      const keep = (kind: string) =>
+        sql.prepare("INSERT INTO retained_volumes VALUES (?,'shop','images',?,13)").run(kind, kind);
+      expect(rows).toHaveLength(3);
+      expect(sql.prepare(read).all()).toEqual(rows);
+      keep("registry");
+      expect(() => keep("anything")).toThrow("retained_volumes_kind_check");
+      expect(sql.prepare("PRAGMA index_list('retained_volumes')").all()).toContainEqual(
+        expect.objectContaining({ name: "retained_volumes_service_idx" }),
+      );
+    } finally {
+      after.close();
+    }
+  });
 });

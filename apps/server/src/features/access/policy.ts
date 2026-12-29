@@ -136,6 +136,9 @@ function projectRequirement(method: string, project: string, rest: readonly stri
   if (rest[2] === "box" && rest[3] === "repository") {
     return boxRepositoryRequirement(method, project, rest[4]);
   }
+  if (rest[2] === "registry") {
+    return registryRequirement(method, project, rest[3]);
+  }
   if (rest[2] === "file-sources" && !safe && rest[4] === undefined) {
     // Which other server a service takes its files from. Whoever works on it then compares and copies.
     return { kind: "project", project, level: "maintainer", session: false };
@@ -160,6 +163,19 @@ function boxRepositoryRequirement(method: string, project: string, part: string 
     return { kind: "project", project, level: "maintainer", session: true };
   }
   return { kind: "project", project, level: "operator", session: part === "push" };
+}
+
+/**
+ * Which images a registry has is for whoever sees the project, and deleting one for whoever works on it. An
+ * access lets a program in from anywhere, whatever becomes of the account that made it: a maintainer of the
+ * project gives those out and takes them back, at a browser, so that no key held by a program makes another.
+ */
+function registryRequirement(method: string, project: string, part: string | undefined): Requirement {
+  const safe = isSafeMethod(method);
+  if (part === "accesses") {
+    return { kind: "project", project, level: "maintainer", session: !safe };
+  }
+  return { kind: "project", project, level: safe ? "viewer" : "operator", session: false };
 }
 
 /**
@@ -295,6 +311,9 @@ export function requirementFor(method: string, path: string): Requirement {
       return second === "accounts" ? SERVER_ADMIN : ADMIN;
     case "domains":
       return second === undefined && isSafeMethod(method) ? OPEN : SERVER_ADMIN;
+    case "image-users":
+      // The services that use an image: the handler names those of the caller's projects, and counts the others.
+      return second === undefined && isSafeMethod(method) ? OPEN : ADMIN;
     case "studio":
       // The list and the models are for anyone signed in: the list holds the projects shared with
       // the caller. Adding a project is administration.

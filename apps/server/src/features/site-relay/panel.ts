@@ -21,6 +21,7 @@ import { isReservedForPanel } from "../server/panel-host";
 import { localRoutes, routesOverlap, sameRoute } from "../service-tabs/domains/repo";
 import { qualifiedName } from "../services/compile";
 import { CERT_RESOLVER, routeRule, sendOnMiddleware, wildcardPriority } from "../services/compile/domains";
+import { REGISTRY_ROOT, registryRouteName, registryRule } from "../services/compile/registry";
 import { findService } from "../services/repo";
 import { getSystemInfo } from "../system/service";
 import { type Resolve, resolveHost } from "./dns";
@@ -120,18 +121,19 @@ export function relayConfig(
       BAD_GATEWAY_MIDDLEWARE,
       ...(way === "link" ? [WAIT_MIDDLEWARE] : []),
     ];
+    const routeName = service.isRegistry ? registryRouteName(`${name}-${index}`) : `${name}-${index}`;
     const route = {
-      rule: routeRule(host, path, wildcard),
+      rule: service.isRegistry ? registryRule(host) : routeRule(host, path, wildcard),
       service: name,
       ...(wildcard ? { priority: wildcardPriority(path) } : {}),
     };
-    routers[`http-${name}-${index}`] = {
+    routers[`http-${routeName}`] = {
       ...route,
       entryPoints: ["web"],
       middlewares: [...(https ? [REDIRECT_HTTPS_MIDDLEWARE] : []), ...chain],
     };
     if (https) {
-      routers[`https-${name}-${index}`] = {
+      routers[`https-${routeName}`] = {
         ...route,
         entryPoints: ["websecure"],
         middlewares: chain,
@@ -393,8 +395,15 @@ export class SiteRelays {
 
   /** Until the proxy passes on the visitors of these names, or it takes longer than it ever should. */
   private async takenUp(names: ReadonlySet<string>): Promise<void> {
+    const { db } = this.deps;
     const deadline = performance.now() + TAKEN_UP.limitMs;
-    let left = listSiteRelays(this.deps.db).filter((route) => names.has(recordOf(route)));
+    const registries = new Set(
+      listRoutedServices(db).flatMap(({ isRegistry, serviceId }) => (isRegistry ? [serviceId] : [])),
+    );
+    let left = listSiteRelays(db)
+      .filter((route) => names.has(recordOf(route)))
+      // A registry has no route for anything else.
+      .map((route) => (registries.has(route.serviceId) ? { ...route, path: REGISTRY_ROOT } : route));
     while (left.length > 0 && !this.stopped) {
       const known = await Promise.all(left.map((route) => this.isRouted(route)));
       left = left.filter((_, index) => known[index] === false);

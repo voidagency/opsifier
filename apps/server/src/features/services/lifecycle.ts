@@ -37,6 +37,7 @@ import {
   prepareRoutedNetworks,
   releaseProxyFromProjectNetwork,
 } from "../projects/network";
+import { prepareRegistry } from "../registry/apply";
 import { recordSuccess, removeReleases } from "../releases/service";
 import { retainServiceVolumes } from "../retained-volumes/service";
 import { moveCompanionsToProxyNetwork, removeAllCompanions } from "../service-tabs/companions/service";
@@ -388,6 +389,7 @@ export async function replaceRunningTasks(
   ctx.phase("rollout");
   await assertPortsAvailable(deps, target, swarmSpec);
   const replacedFiles = await readMountFiles(compiled.files);
+  await prepareRegistry(deps, target);
   await prepareMounts(deps, target, { ...compiled, swarmSpec }, ctx.log);
   if (beforeReplacing !== undefined) {
     try {
@@ -718,6 +720,7 @@ export async function runStart(deps: AppDeps, target: ServiceTarget, ctx: Action
       plan = { ...plan, swarmSpec: await pullPinned(deps, target, ctx, source, plan.swarmSpec) };
     }
     await prepareNetwork(deps, target, ctx);
+    await prepareRegistry(deps, target);
     await prepareMounts(deps, target, plan.compiled, ctx.log);
     ctx.log(`Creating the Swarm service ${name}`);
     await deps.docker.createService(plan.swarmSpec, { registryAuth });
@@ -791,8 +794,16 @@ async function runRestart(
   }
 }
 
-/** Everything in the service's folder except its volumes, which are not a service's to take with it. */
-async function removeServiceFiles(deps: Pick<AppDeps, "config">, target: ServiceTarget): Promise<void> {
+/**
+ * Everything in the service's folder except its volumes, which are not a service's to take with it. The
+ * volumes of a registry can be a disk of their own. One mounted since the panel started looks like an empty
+ * folder from here, and removing that folder would unmount the disk: it is left where it is.
+ */
+async function removeServiceFiles(
+  deps: Pick<AppDeps, "config">,
+  target: ServiceTarget,
+  record: ServiceRecord | undefined,
+): Promise<void> {
   const directory = serviceDir(deps, target.projectName, target.serviceName);
   const entries = await readdir(directory).catch(() => []);
   await Promise.all(
@@ -801,7 +812,9 @@ async function removeServiceFiles(deps: Pick<AppDeps, "config">, target: Service
       .map((entry) => rm(join(directory, entry), { recursive: true, force: true })),
   );
   // Only an empty folder can go, so one holding a kept volume stays.
-  await rmdir(join(directory, "volumes")).catch(() => undefined);
+  if (record?.spec.registry == null) {
+    await rmdir(join(directory, "volumes")).catch(() => undefined);
+  }
   await rmdir(directory).catch(() => undefined);
 }
 
@@ -895,7 +908,7 @@ export async function removeServiceEverywhere(
     await removeAllCompanions(deps, target, record, log);
   }
   log("Removing the service's files");
-  await removeServiceFiles(deps, target);
+  await removeServiceFiles(deps, target, record);
   await removeBuiltImages(deps, target, log);
   await removeReleases(deps, record, log);
   await retainServiceVolumes(deps, target, record, log);

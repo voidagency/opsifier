@@ -21,6 +21,7 @@ const domain = (host: string, status: "protected" | "exposed" | "public") => ({
   project: "shop",
   service: "web",
   status,
+  registry: false,
 });
 
 const state = (overrides: Partial<ServerPurposeState> = {}): ServerPurposeState => ({

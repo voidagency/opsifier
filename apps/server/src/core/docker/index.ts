@@ -10,6 +10,7 @@ export {
   FakeDriver,
   type FakeDriverOptions,
   type FakeExec,
+  type FakeExecConversation,
   type FakeExecReply,
   type FakeExecResponder,
 } from "./fake";

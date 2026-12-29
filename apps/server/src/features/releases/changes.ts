@@ -1,4 +1,5 @@
 import type { ConfigChange, ConfigChangeArea } from "@opsifier/contract";
+import { START_SETTINGS_LABEL } from "../services/compile/registry";
 
 /**
  * What separates two records of an applied configuration, in the words a person would use. Pure, and
@@ -206,12 +207,17 @@ function networkTargets(networks: unknown): string | undefined {
 const SAID_ELSEWHERE =
   /^(?:Name$|Labels\.|TaskTemplate\.Placement\.|TaskTemplate\.ForceUpdate$|TaskTemplate\.Networks$|TaskTemplate\.Resources\.|TaskTemplate\.ContainerSpec\.(?:(?:Image|Env|Mounts|Command|Args)$|Healthcheck\.)|Mode\.Replicated\.Replicas$|EndpointSpec\.Ports$)/;
 
+/** Known by a print, which tells nobody anything. */
+const START_SETTINGS = `TaskTemplate.ContainerSpec.Labels.${START_SETTINGS_LABEL}`;
+
 /** The Swarm settings nothing above speaks for. Anything added to the compiler is caught here. */
 function diffAdvanced(before: unknown, after: unknown): ConfigChange[] {
   const remainder = (value: unknown) =>
     new Map([...flattened(value)].filter(([path]) => !SAID_ELSEWHERE.test(path)));
   return diffMaps(remainder(before), remainder(after), (path, was, is) =>
-    changeOf("advanced", path.replace(/^TaskTemplate\.(?:ContainerSpec\.)?/, ""), was, is),
+    path === START_SETTINGS
+      ? unquoted(changeOf("advanced", "start-settings", was, is))
+      : changeOf("advanced", path.replace(/^TaskTemplate\.(?:ContainerSpec\.)?/, ""), was, is),
   );
 }
 

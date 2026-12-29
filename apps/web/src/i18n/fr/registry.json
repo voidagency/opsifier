@@ -1,0 +1,315 @@
+{
+  "tabs": {
+    "label": "Sections du registre",
+    "overview": "Aperçu",
+    "images": "Images",
+    "accesses": "Accès",
+    "domains": "Domaines",
+    "resources": "Ressources",
+    "deployments": "Déploiements",
+    "vulnerabilities": "Vulnérabilités"
+  },
+  "copy": "Copier {{what}}",
+  "create": {
+    "title": "Ajouter un registre d'images",
+    "description": "Il garde les images de conteneurs que vos serveurs téléchargent, dans {{project}}. Il démarre fermé à tous : vous donnez ensuite à chaque serveur son propre accès.",
+    "nodeHint": "Là où sont gardées ses images. Prévoyez de la place : elles s'accumulent à chaque version.",
+    "notBackedUp": "Ses images ne sont pas dans la sauvegarde du serveur, à cause de la place qu'elles prennent.",
+    "submit": "Ajouter le registre",
+    "created": "{{name}} démarre"
+  },
+  "toolbar": {
+    "start": {
+      "action": "Démarrer",
+      "done": "Le registre est lancé",
+      "failed": "Le registre n'a pas démarré"
+    },
+    "stop": {
+      "action": "Arrêter",
+      "done": "Le registre est arrêté",
+      "failed": "Le registre ne s'est pas arrêté"
+    },
+    "redeploy": {
+      "action": "Redéployer",
+      "done": "Redéploiement terminé",
+      "failed": "Le redéploiement n'a pas abouti"
+    }
+  },
+  "destroy": {
+    "title": "Supprimer ce registre ?",
+    "description": "Vous allez supprimer",
+    "confirm": "Supprimer le registre",
+    "copyName": "Copier le nom",
+    "started": "Suppression de {{name}}",
+    "removed": "Le registre, ses accès et ses domaines. Plus aucun serveur ne pourra y télécharger une image.",
+    "kept": "Ses images, dans leur volume. Supprimez-le plus tard dans Supervision, Stockage. Un nouveau registre ne le réutilise jamais."
+  },
+  "problems": {
+    "disk": {
+      "title": "Le dossier de ses images est absent",
+      "what": "Si elles sont sur un disque à part, montez-le, puis redémarrez le panneau : il ne voit que les disques présents à son démarrage. D'ici là, un registre arrêté le reste, plutôt que de repartir vide."
+    },
+    "silent": {
+      "title": "Le registre ne répond pas",
+      "what": "Personne ne peut envoyer ni télécharger d'image. Ses journaux, plus bas, disent pourquoi."
+    },
+    "settings": {
+      "title": "Le dernier changement n'est pas encore appliqué",
+      "what": "Le registre suit encore les accès d'avant. Le panneau le lui redemande tout seul."
+    },
+    "address": {
+      "title": "Il n'a pas encore d'adresse",
+      "what": "Aucun serveur ne peut le joindre sans elle."
+    },
+    "https": {
+      "title": "Son adresse n'est pas en HTTPS",
+      "what": "Docker refuse de s'y connecter."
+    },
+    "domains": "Ouvrir ses domaines"
+  },
+  "overview": {
+    "state": "État",
+    "states": {
+      "answering": "En marche",
+      "starting": "Démarre",
+      "stopped": "Arrêté",
+      "unreachable": "Ne répond pas"
+    },
+    "address": "Adresse",
+    "noAddress": "Aucune pour l'instant",
+    "images": "Images",
+    "lastPush": "dernier envoi {{when}}",
+    "unknown": "Inconnu pour l'instant",
+    "accesses": "Accès",
+    "closed": "Aucun : fermé à tous",
+    "disk": "Disque",
+    "diskUse": "{{used}} occupés, {{free}} libres",
+    "ownDisk": "Son propre disque",
+    "backup": "Sauvegarde du serveur",
+    "notBackedUp": "Sans ses images"
+  },
+  "use": {
+    "title": "L'utiliser",
+    "description": "Le nom complet d'une image commence par l'adresse du registre. L'utilisateur et le mot de passe sont ceux d'un accès, créé dans l'onglet Accès. Pour un service de ce panneau, indiquez ce nom complet comme image, avec le même utilisateur et le même mot de passe.",
+    "closed": "Personne ne peut encore s'y connecter.",
+    "send": "Envoyer une image, depuis la machine qui la construit",
+    "download": "La télécharger, sur un serveur"
+  },
+  "images": {
+    "count_one": "{{count}} image",
+    "count_other": "{{count}} images",
+    "foundOf": "{{found}} sur {{count}}",
+    "tagCount_one": "{{count}} tag",
+    "tagCount_other": "{{count}} tags",
+    "search": "Chercher une image",
+    "sort": {
+      "label": "Trier par",
+      "pushed": "Dernier envoi d'abord",
+      "name": "Par nom",
+      "size": "Les plus grosses d'abord",
+      "downloads": "Les plus téléchargées d'abord"
+    },
+    "columns": {
+      "name": "Image",
+      "tags": "Tags",
+      "size": "Taille",
+      "pushed": "Dernier envoi",
+      "downloads": "Téléchargements"
+    },
+    "none": "Aucune image n'a « {{search}} » dans son nom.",
+    "pastLast": "Il n'y a plus rien sur cette page.",
+    "showAll": "Voir toutes les images",
+    "partial": "Ce registre contient plus d'images que cette page n'en lit. {{max}} sont affichées.",
+    "pages": "Pages d'images",
+    "range": "{{first}} à {{last}} sur {{count}}",
+    "previous": "Précédent",
+    "next": "Suivant",
+    "empty": {
+      "title": "Aucune image pour l'instant",
+      "closed": "Personne ne peut encore en envoyer. Commencez par un accès qui peut télécharger et envoyer.",
+      "open": "La première apparaîtra ici dès son envoi.",
+      "give": "Donner un accès"
+    },
+    "stopped": {
+      "title": "Le registre est arrêté",
+      "description": "Ses images sont toujours là. Démarrez-le pour les voir."
+    },
+    "starting": {
+      "title": "Le registre démarre",
+      "description": "Ses images s'afficheront ici dès qu'il répondra."
+    }
+  },
+  "image": {
+    "back": "Toutes les images",
+    "copyName": "Copier le nom complet de l'image",
+    "columns": {
+      "tag": "Tag",
+      "platforms": "Faite pour",
+      "size": "Taille",
+      "pushed": "Envoi",
+      "downloads": "Téléchargements",
+      "digest": "Empreinte",
+      "actions": "Actions"
+    },
+    "pushedAt": "Envoyée le {{when}}",
+    "builtAt": "Construite le {{when}}",
+    "used_one": "Utilisé par {{count}} service",
+    "used_other": "Utilisé par {{count}} services",
+    "copyDigest": "Copier l'empreinte de {{tag}}",
+    "copyTag": "Copier le nom complet de {{tag}}",
+    "more": "{{shown}} tags affichés sur {{count}}.",
+    "sizeHint": "Une taille est ce qu'un serveur télécharge la première fois. Sur le disque du registre, les images partagent ce qu'elles ont en commun.",
+    "gone": {
+      "title": "Cette image n'est plus là",
+      "description": "Son dernier tag a été supprimé, ou son adresse est fausse."
+    },
+    "delete": {
+      "open": "Supprimer {{tag}}",
+      "action": "Supprimer",
+      "viewer": "Supprimer un tag demande le rôle opérateur sur ce projet.",
+      "title": "Supprimer ce tag ?",
+      "about": "Vous allez supprimer",
+      "confirm": "Supprimer le tag",
+      "done": "{{tag}} est supprimé",
+      "used_one": "{{count}} service l'utilise",
+      "used_other": "{{count}} services l'utilisent",
+      "usedWhy": "Ce qui tourne continue de tourner, mais ne pourra plus être déployé à nouveau ni déplacé vers un autre serveur.",
+      "removed": "Ce tag : plus aucun serveur ne pourra le télécharger. Sa place sur le disque est rendue plus tard, d'ici un jour ou deux.",
+      "kept": "Les autres tags de l'image, et ce que des serveurs ont déjà téléchargé.",
+      "unsure": "Le panneau n'a pas pu demander à tous les serveurs qui l'utilise. Vérifiez-les avant de le supprimer.",
+      "outside": "Des serveurs hors de ce panneau peuvent aussi l'utiliser. Le panneau ne les voit pas."
+    }
+  },
+  "users": {
+    "title": "Utilisée par",
+    "none": "Aucun service de ce panneau ne l'utilise.",
+    "on": "sur {{node}}",
+    "gone": "n'est plus dans le registre",
+    "goneWhy": "Ce qui tourne continue de tourner, mais ne pourra plus être déployé à nouveau ni déplacé vers un autre serveur.",
+    "hidden_one": "{{count}} autre service l'utilise, dans un projet qui ne vous est pas ouvert.",
+    "hidden_other": "{{count}} autres services l'utilisent, dans des projets qui ne vous sont pas ouverts.",
+    "missing_one": "{{servers}} n'a pas répondu : ce qui y tourne n'est pas compté.",
+    "missing_other": "{{servers}} n'ont pas répondu : ce qui y tourne n'est pas compté.",
+    "unasked": "Certains serveurs de ce panneau ne vous sont pas ouverts : ce qui y tourne n'est pas compté.",
+    "outside": "Les serveurs hors de ce panneau ne sont pas connus ici."
+  },
+  "accesses": {
+    "title": "Accès",
+    "description": "Donnez-en un à chaque serveur et à chaque construction. Il n'ouvre que les images que vous nommez, et se retire sans toucher aux autres. Un changement compte en quelques secondes.",
+    "new": "Nouvel accès",
+    "count_one": "{{count}} accès",
+    "count_other": "{{count}} accès",
+    "endedCount_one": "{{count}} terminé",
+    "endedCount_other": "{{count}} terminés",
+    "columns": {
+      "name": "Nom",
+      "images": "Images",
+      "level": "Ce qu'il peut faire",
+      "until": "Jusqu'au",
+      "password": "Mot de passe",
+      "actions": "Actions"
+    },
+    "open": "Ouvert",
+    "ended": "Terminé",
+    "always": "Sans fin",
+    "endedOn": "Terminé le {{when}}",
+    "passwordMade": "créé {{when}}",
+    "everyImage": "Toutes les images",
+    "moreImages_one": "et {{count}} autre",
+    "moreImages_other": "et {{count}} autres",
+    "actions": "Actions pour {{name}}",
+    "change": "Modifier",
+    "tooMany": "Un registre a {{count}} accès au plus. Supprimez-en un qui ne sert plus.",
+    "renew": {
+      "action": "Nouveau mot de passe",
+      "title": "Créer un nouveau mot de passe pour {{name}} ?",
+      "description": "L'actuel cesse de marcher en quelques secondes. Chaque serveur qui l'utilise devra se reconnecter avec le nouveau.",
+      "confirm": "Créer le mot de passe"
+    },
+    "remove": {
+      "action": "Supprimer",
+      "title": "Supprimer l'accès {{name}} ?",
+      "confirm": "Supprimer l'accès",
+      "removed": "Ce qui se connecte avec lui ne pourra plus rien télécharger ni envoyer, en quelques secondes.",
+      "kept": "Les images qu'il a envoyées, et ce qui tourne déjà.",
+      "done": {
+        "applied": "{{name}} est supprimé",
+        "pending": "{{name}} est supprimé. Le registre ne l'a pas encore pris en compte : voyez son Aperçu.",
+        "stopped": "{{name}} est supprimé, pour le prochain démarrage du registre"
+      }
+    },
+    "empty": {
+      "title": "Fermé à tous",
+      "description": "Personne ne peut télécharger ni envoyer d'image tant que vous ne donnez pas d'accès : un par serveur, un par construction."
+    },
+    "reserved": {
+      "title": "Réservé aux responsables",
+      "description": "Les accès sont donnés, et vus, par l'administration du panneau et les responsables de ce projet."
+    }
+  },
+  "levels": {
+    "pull": "Télécharger",
+    "push": "Télécharger et envoyer"
+  },
+  "accessForm": {
+    "new": "Nouvel accès",
+    "newDescription": "Le panneau crée son mot de passe et l'affiche une seule fois.",
+    "change": "Modifier {{name}}",
+    "changeDescription": "Son mot de passe ne change pas.",
+    "create": "Créer l'accès",
+    "save": "Enregistrer",
+    "name": {
+      "label": "Nom",
+      "hint": "L'utilisateur avec lequel se connecter. Un par serveur ou par construction.",
+      "none": "Donnez-lui un nom.",
+      "wrong": "Utilisez des minuscules, des chiffres, des points, des tirets et des tirets bas. Un nom ne peut pas commencer par opsifier."
+    },
+    "level": "Ce qu'il peut faire",
+    "levels": {
+      "pull": "Pour un serveur qui fait tourner des images.",
+      "push": "Pour ce qui les construit. Il peut aussi remplacer une image en la renvoyant, jamais en supprimer une."
+    },
+    "images": {
+      "label": "Images",
+      "hint": "Une par ligne : un nom entier, comme team/site, ou le début d'un nom, comme team/*. Un * seul les ouvre toutes.",
+      "none": "Nommez au moins une image.",
+      "wrong": "{{image}} n'est pas un nom d'image. Retirez son tag, et ne mettez * qu'à la fin.",
+      "tooMany": "Nommez {{count}} images au plus, ou le début qu'elles partagent suivi de *."
+    },
+    "until": {
+      "label": "Jusqu'au",
+      "hint": "Il marche encore ce jour-là. Laissé vide, il n'a pas de fin.",
+      "past": "Ce jour est passé."
+    },
+    "saved": {
+      "applied": "{{name}} est modifié",
+      "pending": "{{name}} est modifié. Le registre ne l'a pas encore pris en compte : voyez son Aperçu.",
+      "stopped": "{{name}} est modifié, pour le prochain démarrage du registre"
+    }
+  },
+  "password": {
+    "title": "Le mot de passe de {{name}}",
+    "description": "Copiez-le maintenant : il n'est affiché que cette fois.",
+    "user": "Utilisateur",
+    "password": "Mot de passe",
+    "copyUser": "Copier l'utilisateur",
+    "copyPassword": "Copier le mot de passe",
+    "login": "Pour se connecter",
+    "loginHint": "Docker demande ensuite le mot de passe.",
+    "noAddress": "Le registre n'a pas encore d'adresse : donnez-lui-en une dans son onglet Domaines.",
+    "done": "Je l'ai copié",
+    "settings": {
+      "applied": "Il marche dès maintenant.",
+      "pending": "Le registre ne l'a pas encore pris en compte. L'Aperçu dira quand c'est fait.",
+      "stopped": "Le registre est arrêté. Il marchera dès son démarrage."
+    }
+  },
+  "domains": {
+    "copy": "Copier l'adresse",
+    "hint": "Docker prend le nom seul, sans https://. Il se place devant le nom de chaque image : choisissez-le avant que d'autres serveurs ne l'utilisent.",
+    "hostHint": "Le nom donné à Docker, comme registry.example.com. Il le faut en entier : Docker ne cherche un registre qu'à sa racine.",
+    "httpOnly": "Docker refuse de se connecter à un registre sans HTTPS.",
+    "primary": "{{host}} devient l'adresse que le panneau affiche pour ce registre. Les autres continuent de marcher.",
+    "delete": "{{url}} cesse tout de suite de répondre. Les serveurs qui téléchargent des images sous ce nom ne le pourront plus."
+  }
+}

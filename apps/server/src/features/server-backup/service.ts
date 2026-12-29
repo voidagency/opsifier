@@ -22,8 +22,11 @@ import { AppError, badRequest, conflict } from "../../core/errors";
 import { Redactor, ToolNotFoundError } from "../../core/tools";
 import { exportInstanceToFile } from "../backups/run";
 import { isDatabaseRecord } from "../databases/service";
+import { listRegistries } from "../registry/record";
+import { keptImagesFolders } from "../retained-volumes/service";
 import { helperImage } from "../server/disk";
 import { isAnyActive, listServiceRecords } from "../services/repo";
+import { serviceDir } from "../services/service";
 import { findProviderRow, listProviderRows, type ProviderRow } from "../storage-providers/repo";
 import {
   destinationNotGiven,
@@ -208,6 +211,9 @@ const LOCKED_DETAIL =
   "another backup is using this repository, or one was cut short there less than half an hour ago";
 
 const shellQuoted = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`;
+
+/** A path as one of restic's patterns, which it takes for that very path and nothing else. */
+const exactly = (path: string): string => path.replaceAll(/[\\*?[\]]/g, "\\$&");
 
 /**
  * restic in a container of the panel's image, which sees the data directory where the panel does and
@@ -555,9 +561,29 @@ async function runServerBackup(deps: AppDeps, ctx: ActionContext): Promise<void>
         present.push(path);
       }
     }
+    const registries = listRegistries(deps);
+    for (const { projectName, name } of registries) {
+      ctx.log(
+        `${projectName}/${name}: its images are left out, for the room they take. Its settings and its accesses are in.`,
+      );
+    }
+    const images = [
+      ...registries.map(({ projectName, name }) => join(serviceDir(deps, projectName, name), "volumes")),
+      ...keptImagesFolders(deps),
+    ];
     const host = await serverName(deps);
     const lines = await restic.run(
-      ["backup", "--json", "--tag", TAG, "--host", host, "--exclude-caches", ...present],
+      [
+        "backup",
+        "--json",
+        "--tag",
+        TAG,
+        "--host",
+        host,
+        "--exclude-caches",
+        ...images.flatMap((folder) => ["--exclude", exactly(folder)]),
+        ...present,
+      ],
       { ctx, timeoutMs: RESTIC_TIMEOUT_MS, volumes },
     );
     const summary = lines

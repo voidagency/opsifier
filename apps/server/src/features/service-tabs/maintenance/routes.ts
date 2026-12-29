@@ -3,6 +3,7 @@ import { maintenanceSettings, servicePath } from "@opsifier/contract";
 import { requirePrincipal } from "../../../core/auth";
 import type { Feature } from "../../../core/context";
 import { errorResponse, jsonBody, jsonResponse } from "../../../core/openapi";
+import { assertNotRegistry } from "../../registry/limits";
 import { saveServiceSpec } from "../../services/repo";
 import { requireService, writeProxyConfig } from "../../services/service";
 
@@ -53,6 +54,7 @@ export const feature: Feature = {
       const { project, service } = c.req.valid("param");
       const target = { projectName: project, serviceName: service };
       const record = requireService(deps, target);
+      assertNotRegistry(record, "A registry has no page to put a message on. Stop it instead.");
       const maintenance = c.req.valid("json");
       const spec = { ...record.spec, maintenance };
       saveServiceSpec(deps.db, project, service, spec, new Date(deps.now()));

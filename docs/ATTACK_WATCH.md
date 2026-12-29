@@ -45,6 +45,7 @@ CrowdSec reads what strangers write, so it runs shut in: no privileges, a file s
 - **Stop a flood.** Many machines asking at once is for your host or a service in front of your server to stop.
 - **Know visitors by their browser.** The proxy doesn't write it down, so the rules about it never match.
 - **See everything.** Passwords tried on a form are only seen when the site answers with an error code, and what happens inside an app isn't seen at all. Visits made during its daily restart, which takes less than a minute, aren't looked at, nor those of a stop of the panel but for the last two minutes. A proxy that writes its visits to a file of yours, with `TRAEFIK_ACCESSLOG_FILEPATH`, shows none here.
+- **Look at an [image registry](REGISTRY.md).** Docker asks one for each layer before it sends it. Those of a new image aren't there yet, which looks like somebody trying one page after the other. So nothing that is asked of a registry is looked at, and passwords tried on one aren't reported. Anything else that is asked for at its address still is.
 - **Keep every attack of a storm.** Beyond 500 in a minute, some may be missing from the count.
 
 With [several servers](NODES.md), each one watches its own visitors. A site whose visitors go through the panel's server is seen from both. A node doesn't know who is signed in to the panel, so it can't mark those addresses.

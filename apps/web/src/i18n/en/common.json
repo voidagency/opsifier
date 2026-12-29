@@ -356,7 +356,13 @@
     "dns_panel_name": "{{name}} is this panel's own address: it can only lead to its server.",
     "dns_already_undone": "This change was already put back.",
     "dns_changed_later": "This name was changed again since: put the last change back first.",
-    "dns_account_gone": "The account this change was made with is gone."
+    "dns_account_gone": "The account this change was made with is gone.",
+    "registry_managed": "The panel runs this registry by itself: this can't be changed here.",
+    "registry_images_missing": "The folder of this registry's images is not there. If they are on a disk of their own, mount it, then restart the panel, which only sees the disks that were there when it started. To start again with no image, make that folder.",
+    "registry_access_exists": "This registry already has an access of that name. Pick another one.",
+    "too_many_registry_accesses": "This registry has as many accesses as it can hold. Delete one that nobody uses any more.",
+    "registry_domain": "Docker only looks for a registry at the root of a full hostname. Give it a name of its own, with no path.",
+    "registry_unreachable": "The registry doesn't answer. Check that it is running, then try again."
   },
   "retention": {
     "removed": "Removed",

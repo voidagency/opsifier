@@ -15,6 +15,7 @@ import {
   sendsElsewhere,
 } from "../../../core/proxy";
 import { isMethodCondition, isRequestCondition, requestCondition } from "./exceptions";
+import { isRegistryRule } from "./registry/route";
 
 /**
  * What a non-production server adds to every route. Pure, and it works on the routing files
@@ -313,6 +314,10 @@ function gatedChain(chain: readonly string[], gate: string | readonly string[] |
 const behindPanelSignIn = (chain: readonly string[]): boolean =>
   chain.some((name) => name.startsWith(STUDIO_SIGNIN_PREFIX));
 
+/** Nor does an image registry's, which asks everyone for an access of its own. */
+const signsIn = ({ rule, middlewares }: Router): boolean =>
+  behindPanelSignIn(middlewares ?? []) || isRegistryRule(rule);
+
 const gateUsers = (plan: ProtectionPlan): string[] =>
   plan.users.length > 0 ? [...plan.users] : [LOCKED_USER];
 
@@ -400,7 +405,7 @@ function gateFor(
   plan: ProtectionPlan,
   added: Record<string, unknown>,
 ): string | null {
-  if (behindPanelSignIn(router.middlewares ?? [])) {
+  if (signsIn(router)) {
     return null;
   }
   const accepted = own.length > 0 ? own : service;
@@ -569,6 +574,8 @@ export interface AuditedDomain {
   wildcard: boolean;
   file: string;
   protected: boolean;
+  /** Set on an image registry, whose own accesses stand in for the server's password. */
+  registry?: true;
 }
 
 export interface RoutingAudit {
@@ -592,14 +599,10 @@ function routeShape(rule: string): Pick<AuditedDomain, "host" | "path" | "wildca
 const definedUsers = (definition: unknown): readonly unknown[] =>
   isBasicAuth(definition) ? (definition.basicAuth.users ?? []) : [];
 
-function isGated(
-  chain: readonly string[],
-  shared: Record<string, unknown>,
-  own: Record<string, unknown>,
-): boolean {
+function isGated(router: Router, shared: Record<string, unknown>, own: Record<string, unknown>): boolean {
   return (
-    behindPanelSignIn(chain) ||
-    chain.some(
+    signsIn(router) ||
+    (router.middlewares ?? []).some(
       (name) =>
         ((name === GATE_MIDDLEWARE || name === GATE_CHECK_MIDDLEWARE) &&
           definedUsers(shared[GATE_MIDDLEWARE]).length > 0 &&
@@ -671,7 +674,12 @@ function auditServiceFile(
     const shape = routeShape(rule);
     const key = `${shape.wildcard}|${shape.host}|${shape.path}`;
     const known = domains.get(key);
-    domains.set(key, { ...shape, file, protected: isProtected && (known?.protected ?? true) });
+    domains.set(key, {
+      ...shape,
+      file,
+      protected: isProtected && (known?.protected ?? true),
+      ...(isRegistryRule(rule) ? { registry: true as const } : {}),
+    });
   };
   for (const [name, router] of routers) {
     if (name.startsWith(STUDIO_GUEST_ROUTER_PREFIX)) {
@@ -689,7 +697,7 @@ function auditServiceFile(
     const chain = router.middlewares ?? [];
     const isProtected =
       chain[0] === NOINDEX_MIDDLEWARE &&
-      isGated(chain, shared, own) &&
+      isGated(router, shared, own) &&
       robots.has(`${hostMatcher(router.rule) ?? "*"}|${entryKey(router)}`);
     // An exception's twin is a narrower copy of its route: it counts on that route's domain, never as one
     // of its own. Only what reads as one, though: anything else under such a name counts on its own rule.

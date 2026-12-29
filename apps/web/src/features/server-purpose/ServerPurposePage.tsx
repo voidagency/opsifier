@@ -180,7 +180,10 @@ function DomainRow({ domain }: { domain: ProtectedDomain }) {
   return (
     <li className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 border-b py-2.5 last:border-b-0">
       <Lamp state={stateFromProtection(domain.status)} size="sm" still label={t(`lamp.${domain.status}`)} />
-      <MonoValue value={address} truncate className="text-sm" />
+      <span className="grid min-w-0 gap-0.5">
+        <MonoValue value={address} truncate className="text-sm" />
+        {domain.registry && <span className="text-xs text-muted">{t("protection.registry")}</span>}
+      </span>
       <span className="font-mono text-xs text-muted">{owner}</span>
     </li>
   );

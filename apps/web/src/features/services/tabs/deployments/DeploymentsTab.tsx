@@ -113,7 +113,12 @@ function Lineage({ action }: { action: DeploymentEntry }) {
 }
 
 /** Every deployment of the service. A row stays live until its Action has finished. */
-export function DeploymentsTab() {
+export function DeploymentsTab({
+  historyOnly = false,
+}: {
+  /** For a service whose version comes with the panel: nothing to go back to, and no build to wait for. */
+  historyOnly?: boolean;
+}) {
   const { t, i18n } = useTranslation(["service-deployments", "common"]);
   const { project, service } = useServiceParams();
   const { data, isPending, isError, error, refetch } = useQuery(deploymentsQuery(project, service));
@@ -143,7 +148,9 @@ export function DeploymentsTab() {
   return (
     <div className="grid gap-8 px-4 py-6 md:px-6 lg:px-8">
       {detail?.pendingChanges === true && <PendingChangesPanel project={project} service={service} />}
-      <VersionsPanel project={project} service={service} busy={detail?.activeAction !== null} />
+      {!historyOnly && (
+        <VersionsPanel project={project} service={service} busy={detail?.activeAction !== null} />
+      )}
       {items.length === 0 ? (
         <EmptyState
           illustration="no-deployments"
@@ -203,7 +210,7 @@ export function DeploymentsTab() {
           </Table>
         </div>
       )}
-      <TriggerCard />
+      {!historyOnly && <TriggerCard />}
       <ActionLogDialog action={viewing} onClose={() => setViewingId(null)} />
     </div>
   );

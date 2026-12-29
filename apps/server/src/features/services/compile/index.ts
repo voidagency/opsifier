@@ -1,3 +1,4 @@
+import { REGISTRY_TYPE } from "@opsifier/contract";
 import type { SwarmServiceSpec } from "../../../core/docker";
 import type { AppServiceSpec } from "../spec";
 import { compileDeploy } from "./deploy";
@@ -8,6 +9,7 @@ import { compileMiddlewares } from "./middlewares";
 import { compileMounts, type MountFile, type MountVolume } from "./mounts";
 import { appNetworks, builtImageName, idLabel, qualifiedName } from "./names";
 import { compilePorts } from "./ports";
+import { REGISTRY_START_MARK, registrySettingsMount, START_SETTINGS_LABEL } from "./registry";
 import { compileResources } from "./resources";
 
 const DEFAULT_PORT = 80;
@@ -50,6 +52,10 @@ export interface CompiledService {
   volumes?: MountVolume[];
 }
 
+/** What a service is, as the panel reads it back from Docker. */
+const typeLabel = ({ box, registry }: AppServiceSpec): string =>
+  registry !== null ? REGISTRY_TYPE : box !== null ? "box" : "app";
+
 /** The configuration of one service as a Swarm spec and Traefik routes. Pure: no I/O. */
 export function compileService(input: CompileInput): CompiledService {
   const { project, service, domains } = input;
@@ -74,6 +80,7 @@ export function compileService(input: CompileInput): CompiledService {
     stopped: spec.stopped,
     middlewares,
     exceptions: exceptionConditions(spec.basicAuthExceptions),
+    registry: spec.registry !== null,
   });
   const definitions = { ...middlewares.definitions, ...compiledDomains.middlewares };
   const proxyConfig: ProxyConfig = {
@@ -109,6 +116,10 @@ export function compileService(input: CompileInput): CompiledService {
     dataDir: input.dataDir,
     id: service.id,
   });
+  const containerMounts = [
+    ...mounts.mounts,
+    ...(spec.registry === null ? [] : [registrySettingsMount(input.dataDir, project.name, service.name)]),
+  ];
   const deploy = compileDeploy({
     settings: spec.deploy,
     stopped: spec.stopped,
@@ -121,15 +132,16 @@ export function compileService(input: CompileInput): CompiledService {
     Labels: {
       "opsifier.project": project.name,
       "opsifier.service": service.name,
-      "opsifier.type": spec.box === null ? "app" : "box",
+      "opsifier.type": typeLabel(spec),
       ...idLabel(service.id),
     },
     TaskTemplate: {
       ContainerSpec: {
         Image: spec.source.type === "image" ? spec.source.image : builtImageName(project.name, service.name),
         Env: env,
+        ...(spec.registry === null ? {} : { Labels: { [START_SETTINGS_LABEL]: REGISTRY_START_MARK } }),
         ...deploy.container,
-        ...(mounts.mounts.length > 0 ? { Mounts: mounts.mounts } : {}),
+        ...(containerMounts.length > 0 ? { Mounts: containerMounts } : {}),
       },
       Resources: compileResources(spec.resources),
       Placement: mounts.constraints.length > 0 ? { Constraints: mounts.constraints } : {},

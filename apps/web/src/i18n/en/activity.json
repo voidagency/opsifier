@@ -166,6 +166,11 @@
       "account": "DNS account changed",
       "point": "Name pointed to a server",
       "undo": "Name put back"
+    },
+    "registry": {
+      "access": "Registry access given or changed",
+      "access-ended": "Registry access past its end",
+      "tag-delete": "Image tag deleted"
     }
   },
   "healthLabel": "Recent actions by outcome",

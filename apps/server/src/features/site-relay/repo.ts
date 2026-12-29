@@ -1,3 +1,4 @@
+import { REGISTRY_TYPE } from "@opsifier/contract";
 import { and, eq, inArray } from "drizzle-orm";
 import type { DbHandle } from "../../core/db";
 import { domains, nodeServices, nodes, type ServiceRoute, siteRelays } from "../../core/db/schema";
@@ -17,6 +18,8 @@ export interface RelayedService {
   serviceId: string;
   project: string;
   service: string;
+  /** What the node says it is. An image registry's route only lets through what Docker asks one. */
+  isRegistry: boolean;
   routes: ServiceRoute[];
 }
 
@@ -27,13 +30,16 @@ export function listRoutedServices(db: DbHandle): RelayedService[] {
       serviceId: nodeServices.serviceId,
       project: nodeServices.projectName,
       service: nodeServices.name,
+      summary: nodeServices.summary,
       routes: nodeServices.routes,
     })
     .from(nodeServices)
     .orderBy(nodeServices.projectName, nodeServices.name)
     .all()
-    .flatMap(({ serviceId, ...row }) =>
-      serviceId === null || row.routes.length === 0 ? [] : [{ ...row, serviceId }],
+    .flatMap(({ serviceId, summary, ...row }) =>
+      serviceId === null || row.routes.length === 0
+        ? []
+        : [{ ...row, serviceId, isRegistry: summary?.type === REGISTRY_TYPE }],
     );
 }
 

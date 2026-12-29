@@ -42,7 +42,7 @@ export async function retainServiceVolumes(
       labels["opsifier.project"] === target.projectName &&
       labels["opsifier.service"] === target.serviceName
     ) {
-      kept.set(name, "app");
+      kept.set(name, record === undefined ? "app" : folderVolumeKind(record));
     } else if (labels["com.docker.compose.project"] === stack) {
       kept.set(name, "compose");
     }
@@ -59,10 +59,17 @@ export async function retainServiceVolumes(
   }
 }
 
-/** A volume of an App lives in a folder of the data directory. Stacks and databases keep theirs in Docker. */
-function volumeDirectory(deps: Pick<AppDeps, "config">, row: RetainedVolumeRow): string | null {
+/** Whether a kept volume holds the images of a registry, for a volume that is in a folder of the panel's. */
+export const folderVolumeKind = ({ spec }: Pick<ServiceRecord, "spec">): RetainedVolumeRow["kind"] =>
+  spec.registry === null ? "app" : "registry";
+
+/**
+ * A volume of an App or of a registry lives in a folder of the data directory. Stacks and databases keep
+ * theirs in Docker.
+ */
+export function keptVolumeFolder(deps: Pick<AppDeps, "config">, row: RetainedVolumeRow): string | null {
   const prefix = `${qualifiedName(row.projectName, row.serviceName)}_`;
-  if (row.kind !== "app" || !row.name.startsWith(prefix)) {
+  if ((row.kind !== "app" && row.kind !== "registry") || !row.name.startsWith(prefix)) {
     return null;
   }
   const mount = row.name.slice(prefix.length);
@@ -99,6 +106,12 @@ function assertUnclaimed(deps: Pick<AppDeps, "db">, row: RetainedVolumeRow): voi
   }
 }
 
+/** Where the images of registries that are gone are kept, but for what another service has taken up since. */
+export const keptImagesFolders = (deps: Pick<AppDeps, "db" | "config">): string[] =>
+  listRows(deps.db)
+    .filter((row) => row.kind === "registry" && claimingService(deps, row) === undefined)
+    .flatMap((row) => keptVolumeFolder(deps, row) ?? []);
+
 /** What is left of destroyed services: anything no service has picked up again and that still exists. */
 export async function listRetainedVolumes(
   deps: Pick<AppDeps, "db" | "docker" | "config">,
@@ -112,7 +125,7 @@ export async function listRetainedVolumes(
   const volumes = listRows(deps.db)
     .filter((row) => claimingService(deps, row) === undefined)
     .filter((row) => {
-      const directory = volumeDirectory(deps, row);
+      const directory = keptVolumeFolder(deps, row);
       return present.has(row.name) || (directory !== null && existsSync(directory));
     })
     .map((row) => ({ ...row, retainedAt: row.retainedAt.toISOString() }));
@@ -158,7 +171,7 @@ async function deleteVolume(deps: AppDeps, name: string, ctx: ActionContext): Pr
   }
   assertUnclaimed(deps, row);
 
-  const directory = volumeDirectory(deps, row);
+  const directory = keptVolumeFolder(deps, row);
   const expected = directory === null ? null : await directorySize(directory);
   const readFree = directory === null ? () => readDockerDisk(deps, ctx.signal) : () => readPanelDisk(deps);
   const freeBefore = await readFree();
@@ -166,7 +179,10 @@ async function deleteVolume(deps: AppDeps, name: string, ctx: ActionContext): Pr
 
   ctx.log(`Deleting the volume ${name}${expected === null ? "" : ` (about ${formatSize(expected)})`}`);
   await removeDockerVolume(deps, name, ctx.signal);
-  if (directory !== null) {
+  if (directory !== null && !existsSync(directory)) {
+    // The folder it was in stays too: a disk may be mounted there that this panel doesn't see.
+    ctx.log(`Its folder was not there: ${directory}. If it was on a disk of its own, its files still are.`);
+  } else if (directory !== null) {
     await rm(directory, { recursive: true, force: true });
     if (findService(deps.db, row.projectName, row.serviceName) === undefined) {
       await removeEmptyParents(deps, directory);

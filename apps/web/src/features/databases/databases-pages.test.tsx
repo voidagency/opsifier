@@ -130,7 +130,7 @@ const base = (extra: FakeRoute = {}): FakeRoute => ({
 const button = (name: string | RegExp) => screen.findByRole("button", { name });
 
 describe("the service chooser (DAT-01)", () => {
-  it("shows the nine types, the databases active, and opens a dialog named for the type", async () => {
+  it("shows the ten types, the databases active, and opens a dialog named for the type", async () => {
     installFakeServer({ "GET /projects": { projects: [] } });
     renderApp("/projects/shop/create");
 
@@ -144,6 +144,7 @@ describe("the service chooser (DAT-01)", () => {
       "Redis",
       "Box",
       "Compose",
+      "Image registry",
       "WordPress",
     ]) {
       expect(screen.getByText(name)).toBeTruthy();

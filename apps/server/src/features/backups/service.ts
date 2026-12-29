@@ -93,13 +93,17 @@ const databaseOf = (record: ServiceRecord): string | null => record.spec.databas
 /**
  * The volumes a backup can reach: the ones the deployed version really mounts. Saved mounts that were
  * never deployed do not exist yet, and removing one from the settings changes nothing until it is
- * deployed. A service with no record of what was deployed is judged by what is saved.
+ * deployed. A service with no record of what was deployed is judged by what is saved. A registry offers
+ * none: like a database, it would not survive files changing under it, and what it holds can be sent again.
  */
 export function mountedVolumes(
   deps: Pick<AppDeps, "secrets" | "logger">,
   target: ServiceTarget,
   record: ServiceRecord,
 ): DeployedVolume[] {
+  if (record.spec.registry !== null) {
+    return [];
+  }
   return (
     deployedVolumes(deps, target, record) ??
     record.spec.mounts.flatMap((mount) =>
@@ -120,6 +124,9 @@ function requireBackupable(record: ServiceRecord): "database" | "volume" {
       throw conflict("backups_not_available", "This engine has no backups.");
     }
     return "database";
+  }
+  if (record.spec.registry !== null) {
+    throw conflict("backups_not_available", "The images of a registry are not backed up.");
   }
   return "volume";
 }

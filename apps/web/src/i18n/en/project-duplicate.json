@@ -4,7 +4,7 @@
     "description": "A new project with this one's services, ready for a test, a review or a demonstration.",
     "kept": "Settings, variables, passwords and members come along.",
     "data": "Databases and volumes are copied as they are at that moment, while this project keeps running.",
-    "left": "The copy gets its own default domains, publishes no ports, and issues its own deploy tokens and webhooks. A box keeps the address of its Git repository, without the key or token that opens it.",
+    "left": "The copy gets its own default domains, publishes no ports, and issues its own deploy tokens and webhooks. A box keeps the address of its Git repository, without the key or token that opens it. An image registry starts empty and closed: its images and its accesses stay here.",
     "button": "Duplicate this project"
   },
   "dialog": {

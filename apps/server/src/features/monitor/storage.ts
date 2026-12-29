@@ -1,10 +1,8 @@
-import type { Dirent } from "node:fs";
-import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { StorageReport } from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
 import { DockerDriverError } from "../../core/docker";
-import { readDockerDisk } from "../server/disk";
+import { directorySize, readDockerDisk } from "../server/disk";
 import { rememberOwnedImages } from "../server/docker-admin";
 import { rememberRepositories } from "../server/fetched-images";
 import { listServiceRecords } from "../services/repo";
@@ -20,35 +18,6 @@ const MAX_ENTRIES_PER_SCAN = 2_000_000;
 interface ScanResult {
   scannedAt: number;
   sizes: Map<string, number>;
-}
-
-async function directorySize(
-  path: string,
-  budget: { entries: number },
-  signal: AbortSignal,
-): Promise<number> {
-  let total = 0;
-  const pending = [path];
-  while (pending.length > 0 && budget.entries > 0 && !signal.aborted) {
-    const current = pending.pop() as string;
-    let children: Dirent[];
-    try {
-      children = await readdir(current, { withFileTypes: true, encoding: "utf8" });
-    } catch {
-      continue;
-    }
-    for (const child of children) {
-      budget.entries -= 1;
-      const full = join(current, child.name);
-      if (child.isDirectory()) {
-        pending.push(full);
-      } else if (child.isFile()) {
-        const info = await stat(full).catch(() => null);
-        total += info?.size ?? 0;
-      }
-    }
-  }
-  return total;
 }
 
 /** Sizes of the per-service directories. A scan is slow, so it runs behind the answer, one at a time. */

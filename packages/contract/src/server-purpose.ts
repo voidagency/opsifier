@@ -202,6 +202,8 @@ export const protectedDomain = z.object({
   project: z.string(),
   service: z.string(),
   status: domainProtection,
+  /** An image registry: it asks everyone for an access of its own, so it never asks for the shared password. */
+  registry: z.boolean().default(false),
 });
 export type ProtectedDomain = z.infer<typeof protectedDomain>;
 

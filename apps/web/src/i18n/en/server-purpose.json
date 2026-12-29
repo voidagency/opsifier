@@ -69,7 +69,8 @@
     "empty": {
       "title": "No domains yet",
       "description": "Sites you add will be protected as soon as they exist."
-    }
+    },
+    "registry": "Image registry: asks for an access of its own"
   },
   "problems": {
     "no_credentials": "There are no credentials, so every site is locked. Add a user below.",

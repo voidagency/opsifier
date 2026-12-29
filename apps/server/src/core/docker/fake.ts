@@ -187,6 +187,21 @@ export interface FakeExecReply {
  */
 export type FakeExecResponder = (input: string) => FakeExecReply | Promise<FakeExecReply>;
 
+/** What a {@link FakeExecConversation} can do each time it hears something. */
+export interface FakeSpeaker {
+  say(output: string): void;
+  /** Ends by itself, as when the other side hangs up or was never there. */
+  end(exitCode: number, errors?: string): void;
+}
+
+/**
+ * A process that answers while its input is still open, as one that carries a protocol does. It hears its
+ * input as it comes, says what it has to, and ends once its input does.
+ */
+export interface FakeExecConversation {
+  heard(piece: Buffer, speaker: FakeSpeaker): void;
+}
+
 /** Says which of the two outputs it is, as everything Docker sends does. */
 function framed(output: 1 | 2, text: string): Buffer {
   const part = Buffer.from(text);
@@ -237,6 +252,47 @@ function scripted(reply: FakeExecReply | FakeExecResponder, messages?: PassThrou
         callback();
         finish(answer.exitCode);
       });
+    },
+  });
+  return { stream, state, exited };
+}
+
+/** The process of a {@link FakeExecConversation}. */
+function conversing(conversation: FakeExecConversation) {
+  const state: ExecState = { running: true, exitCode: null };
+  let finish: (code: number | null) => void = () => {};
+  const exited = new Promise<number | null>((resolve) => {
+    finish = (code) => {
+      if (state.running) {
+        state.running = false;
+        state.exitCode = code;
+        resolve(code);
+      }
+    };
+  });
+  const end = (exitCode: number, errors?: string): void => {
+    if (!stream.readableEnded && state.running) {
+      if (errors !== undefined) {
+        stream.push(framed(2, errors));
+      }
+      stream.push(null);
+      // After what was said last has been taken, as with a real process.
+      setImmediate(() => finish(exitCode));
+    }
+  };
+  const stream = new Duplex({
+    read() {},
+    write(piece: Buffer, _encoding, callback) {
+      conversation.heard(Buffer.from(piece), { say: (output) => this.push(framed(1, output)), end });
+      callback();
+    },
+    final(callback) {
+      end(0);
+      callback();
+    },
+    destroy(error, callback) {
+      finish(null);
+      callback(error);
     },
   });
   return { stream, state, exited };
@@ -301,6 +357,11 @@ export class FakeDriver implements DockerDriver {
   readonly endedMarkers: string[] = [];
   /** Runs first. Answering for a command replaces the simulation of a shell. */
   execHandler: ((options: ExecOptions) => FakeExecReply | FakeExecResponder | undefined) | undefined;
+  /**
+   * Asked before anything else, for a command that is talked with instead of only listened to. It says by
+   * itself what happens when what it stands for does not run.
+   */
+  execConversation: ((options: ExecOptions) => FakeExecConversation | undefined) | undefined;
 
   constructor(options: FakeDriverOptions = {}) {
     this.tickMs = options.tickMs ?? 250;
@@ -643,9 +704,18 @@ export class FakeDriver implements DockerDriver {
     }
   }
 
+  /** Whether a service has a task that runs, as whoever connects to it would find out. */
+  isServiceRunning(name: string): boolean {
+    return this.services.get(name)?.tasks.some((task) => task.state === "running") ?? false;
+  }
+
   async execAttach(options: ExecOptions): Promise<ExecSession> {
     this.check("execAttach");
     assertServiceName(options.service);
+    const conversation = this.execConversation?.(options);
+    if (conversation !== undefined) {
+      return this.recordedExec(options, conversing(conversation));
+    }
     if (options.containerId === undefined) {
       const service = this.requireService(options.service);
       const running = service.tasks.filter(
@@ -663,7 +733,7 @@ export class FakeDriver implements DockerDriver {
 
     const reply = this.execHandler?.(options);
     if (reply !== undefined) {
-      return this.scriptedExec(options, reply);
+      return this.recordedExec(options, scripted(reply));
     }
 
     let resolveExit: (code: number | null) => void = () => {};
@@ -781,8 +851,10 @@ export class FakeDriver implements DockerDriver {
   }
 
   /** A process whose whole output is known: it prints it and exits as soon as its input ends. */
-  private scriptedExec(options: ExecOptions, reply: FakeExecReply | FakeExecResponder): ExecSession {
-    const { stream, state, exited } = scripted(reply);
+  private recordedExec(
+    options: ExecOptions,
+    { stream, state, exited }: ReturnType<typeof scripted | typeof conversing>,
+  ): ExecSession {
     const exec: FakeExec = {
       id: randomUUID().replaceAll("-", ""),
       options,

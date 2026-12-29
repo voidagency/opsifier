@@ -13,6 +13,7 @@ import bcrypt from "bcryptjs";
 import { nanoid } from "nanoid";
 import type { AppDeps } from "../../../core/context";
 import { badRequest, conflict, notFound } from "../../../core/errors";
+import { assertNotRegistry } from "../../registry/limits";
 import { saveServiceSpec } from "../../services/repo";
 import { requireService, type ServiceTarget, writeProxyConfig } from "../../services/service";
 import { type AppServiceSpec, BASIC_AUTH_PASSWORD_CONTEXT } from "../../services/spec";
@@ -53,6 +54,7 @@ async function protect(
 }
 
 const TAKEN = "This username is already in the list";
+const ASKS_ALREADY = "A registry asks everyone for an access of its own, and Docker only sends one password.";
 
 function assertUsernameFree(
   entries: readonly StoredBasicAuthEntry[],
@@ -81,7 +83,9 @@ export async function addBasicAuth(
   target: ServiceTarget,
   request: CreateBasicAuthRequest,
 ): Promise<BasicAuthEntry> {
-  assertUsernameFree(requireService(deps, target).spec.basicAuth, request.username);
+  const record = requireService(deps, target);
+  assertNotRegistry(record, ASKS_ALREADY);
+  assertUsernameFree(record.spec.basicAuth, request.username);
   const secret = await protect(deps, request.password);
 
   // Hashing yields to other requests, so the list is read again after it.
@@ -187,7 +191,9 @@ export async function addBasicAuthException(
   target: ServiceTarget,
   request: CreateBasicAuthExceptionRequest,
 ): Promise<BasicAuthException> {
-  const current = requireService(deps, target).spec.basicAuthExceptions;
+  const record = requireService(deps, target);
+  assertNotRegistry(record, ASKS_ALREADY);
+  const current = record.spec.basicAuthExceptions;
   const domains = domainAddresses(deps, target);
   if (request.kind === "domain" && !domains.has(request.value)) {
     throw badRequest("basic_auth_exception_domain", `${NOT_A_DOMAIN}.`, { value: NOT_A_DOMAIN });

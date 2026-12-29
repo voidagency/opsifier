@@ -1,6 +1,15 @@
 import { withoutRepositoryAccess } from "../box/spec";
+import type { StoredRegistry } from "../registry/spec";
 import type { ServiceRecord } from "../services/repo";
 import type { AppServiceSpec } from "../services/spec";
+
+/** What the copy of a service has in place of what the source has, made before anything is written. */
+export interface OwnParts {
+  /** Null for what is not a database. */
+  databaseVolume: string | null;
+  /** Opened by the panel alone, with another password. Null for what is not a registry. */
+  registry: StoredRegistry | null;
+}
 
 /**
  * A service's settings as its copy gets them. Everything that makes it work is kept, variables,
@@ -8,7 +17,8 @@ import type { AppServiceSpec } from "../services/spec";
  * collide with it on the server, is left out:
  * - the deploy token and webhooks, which name one service: the copy issues its own;
  * - published ports, which the source holds on the server;
- * - the people and tools a database was opened to, and a box's IDE token, which were given for the source;
+ * - the people and tools a database was opened to, a registry's accesses and a box's IDE token, which were
+ *   given for the source;
  * - the key and the token a box sends its commits with: the copy keeps the address of its repository;
  * - the template install it came from, which belongs to the source's project;
  * - the basic auth exceptions that name one of the source's domains, so the copy asks for the password;
@@ -18,7 +28,7 @@ import type { AppServiceSpec } from "../services/spec";
  */
 export function copiedSpec(
   { projectName, name, spec }: Pick<ServiceRecord, "projectName" | "name" | "spec">,
-  databaseVolume: string | null,
+  { databaseVolume, registry }: OwnParts,
 ): AppServiceSpec {
   const source = spec.source?.type === "github" ? { ...spec.source, webhookId: null } : spec.source;
   return {
@@ -37,6 +47,7 @@ export function copiedSpec(
             companions: {},
             rotation: null,
           },
+    registry,
     box:
       spec.box === null
         ? null

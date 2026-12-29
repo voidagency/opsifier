@@ -1,6 +1,6 @@
 # The public API, one fact per line. Generated: see apps/server/src/api-surface.test.ts.
 # Operation, then its inputs and each field of its answers (`!` means required).
-# documented-changes: 128
+# documented-changes: 129
 GET /api/v1/actions
   200 items![].actorEmail!: null|string
   200 items![].createdAt!: string
@@ -1017,6 +1017,18 @@ GET /api/v1/ide/{project}/{service}/tree
   path project!: string
   path service!: string
   query path: any
+GET /api/v1/image-users
+  200 hidden!: integer
+  200 missing![]: string
+  200 unasked!: boolean
+  200 users![].digest!: null|string
+  200 users![].node!: null|string
+  200 users![].projectName!: string
+  200 users![].serviceName!: string
+  200 users![].tag!: null|string
+  400
+  401
+  query image!: string
 GET /api/v1/inventory
   200 items![].branch!: string
   200 items![].checkedAt!: string
@@ -3430,6 +3442,55 @@ DELETE /api/v1/projects/{project}/publication/{id}
   403
   404
   path id!: string
+  path project!: string
+POST /api/v1/projects/{project}/registries
+  201 activeAction!.id!: string
+  201 activeAction!.type!: string
+  201 answering!: boolean|null
+  201 createdAt!: string
+  201 emulated.madeFor!: string
+  201 emulated.server!: string
+  201 lastDeployedAt!: null|string
+  201 name!: string
+  201 node: null|string
+  201 notes!: string
+  201 notesHidden: boolean
+  201 pendingChanges!: boolean
+  201 primaryUrl!: null|string
+  201 projectName!: string
+  201 replicas!.desired!: integer
+  201 replicas!.running!: integer
+  201 runtimeUncertain!: enum(interrupted|null|restore_failed)
+  201 source!.autoDeploy!: boolean
+  201 source!.dockerfile!: string
+  201 source!.fileName!: string
+  201 source!.hasPassword!: boolean
+  201 source!.image!: string
+  201 source!.path!: string
+  201 source!.ref!: string
+  201 source!.repository!: string
+  201 source!.sizeBytes!: integer
+  201 source!.type!: enum(dockerfile)
+  201 source!.type!: enum(git)
+  201 source!.type!: enum(github)
+  201 source!.type!: enum(image)
+  201 source!.type!: enum(upload)
+  201 source!.uploadedAt!: string
+  201 source!.url!: string
+  201 source!.username!: null|string
+  201 source!: null
+  201 staleSince: null|string
+  201 status!: enum(failing|running|starting|stopped|undeployed|unknown)
+  201 stopped!: boolean
+  201 type!: string
+  201 wake![]: enum(cancelled|failed|running|succeeded|uncertain)
+  400
+  401
+  403
+  404
+  409
+  body name!: string
+  body node: string
   path project!: string
 GET /api/v1/projects/{project}/schema
   200 services![].data!.deploy!.command!: null|string
@@ -6433,6 +6494,166 @@ PUT /api/v1/projects/{project}/services/{service}/redirects/{redirect}
   path project!: string
   path redirect!: string
   path service!: string
+GET /api/v1/projects/{project}/services/{service}/registry
+  200 accesses!.ended!: integer
+  200 accesses!.total!: integer
+  200 address!: null|string
+  200 disk!: enum(missing|null|own|server)
+  200 freeBytes!: integer|null
+  200 https!: boolean
+  200 images!: integer|null
+  200 lastPushedAt!: null|string
+  200 otherAddresses![]: string
+  200 settings!: enum(applied|pending|stopped)
+  200 state!: enum(answering|starting|stopped|unreachable)
+  200 usedBytes!: integer|null
+  400
+  401
+  404
+  path project!: string
+  path service!: string
+GET /api/v1/projects/{project}/services/{service}/registry/accesses
+  200 accesses![].createdAt!: string
+  200 accesses![].createdBy!: null|string
+  200 accesses![].ended!: boolean
+  200 accesses![].expiresAt!: null|string
+  200 accesses![].id!: string
+  200 accesses![].images![]: string
+  200 accesses![].level!: enum(pull|push)
+  200 accesses![].name!: string
+  200 accesses![].passwordSince!: string
+  400
+  401
+  403
+  404
+  path project!: string
+  path service!: string
+POST /api/v1/projects/{project}/services/{service}/registry/accesses
+  201 access!.createdAt!: string
+  201 access!.createdBy!: null|string
+  201 access!.ended!: boolean
+  201 access!.expiresAt!: null|string
+  201 access!.id!: string
+  201 access!.images![]: string
+  201 access!.level!: enum(pull|push)
+  201 access!.name!: string
+  201 access!.passwordSince!: string
+  201 password!: string
+  201 settings!: enum(applied|pending|stopped)
+  400
+  401
+  403
+  404
+  409
+  body expiresAt: null|string
+  body images![]: string
+  body level!: enum(pull|push)
+  body name!: string
+  path project!: string
+  path service!: string
+DELETE /api/v1/projects/{project}/services/{service}/registry/accesses/{access}
+  200 id!: string
+  200 settings!: enum(applied|pending|stopped)
+  400
+  401
+  403
+  404
+  409
+  body confirm!: string
+  path access!: string
+  path project!: string
+  path service!: string
+PUT /api/v1/projects/{project}/services/{service}/registry/accesses/{access}
+  200 access!.createdAt!: string
+  200 access!.createdBy!: null|string
+  200 access!.ended!: boolean
+  200 access!.expiresAt!: null|string
+  200 access!.id!: string
+  200 access!.images![]: string
+  200 access!.level!: enum(pull|push)
+  200 access!.name!: string
+  200 access!.passwordSince!: string
+  200 settings!: enum(applied|pending|stopped)
+  400
+  401
+  403
+  404
+  body expiresAt: null|string
+  body images![]: string
+  body level!: enum(pull|push)
+  path access!: string
+  path project!: string
+  path service!: string
+POST /api/v1/projects/{project}/services/{service}/registry/accesses/{access}/password
+  200 access!.createdAt!: string
+  200 access!.createdBy!: null|string
+  200 access!.ended!: boolean
+  200 access!.expiresAt!: null|string
+  200 access!.id!: string
+  200 access!.images![]: string
+  200 access!.level!: enum(pull|push)
+  200 access!.name!: string
+  200 access!.passwordSince!: string
+  200 password!: string
+  200 settings!: enum(applied|pending|stopped)
+  400
+  401
+  403
+  404
+  path access!: string
+  path project!: string
+  path service!: string
+GET /api/v1/projects/{project}/services/{service}/registry/image
+  200 name!: string
+  200 tags![].builtAt!: null|string
+  200 tags![].bytes!: integer
+  200 tags![].digest!: string
+  200 tags![].downloads!: integer
+  200 tags![].platforms![]: string
+  200 tags![].pushedAt!: null|string
+  200 tags![].tag!: string
+  200 total!: integer
+  400
+  401
+  404
+  503
+  path project!: string
+  path service!: string
+  query name!: string
+GET /api/v1/projects/{project}/services/{service}/registry/images
+  200 found!: integer
+  200 images![].bytes!: integer
+  200 images![].downloads!: integer
+  200 images![].name!: string
+  200 images![].newestTag!: null|string
+  200 images![].pushedAt!: null|string
+  200 images![].tags!: integer|null
+  200 page!: integer
+  200 partial!: boolean
+  200 total!: integer
+  400
+  401
+  404
+  503
+  path project!: string
+  path service!: string
+  query page: integer
+  query search: string
+  query sort: enum(downloads|name|pushed|size)
+DELETE /api/v1/projects/{project}/services/{service}/registry/tags
+  200 image!: string
+  200 tag!: string
+  400
+  401
+  403
+  404
+  409
+  503
+  body confirm!: string
+  body image!: string
+  body tag!: string
+  path project!: string
+  path service!: string
 GET /api/v1/projects/{project}/services/{service}/releases
   200 available!: boolean
   200 items![].actionId!: null|string
@@ -8729,7 +8950,7 @@ GET /api/v1/projects/{project}/tracked-branches/{id}/history
   path project!: string
   query reference: string
 GET /api/v1/retained-volumes
-  200 volumes![].kind!: enum(app|compose|database)
+  200 volumes![].kind!: enum(app|compose|database|registry)
   200 volumes![].name!: string
   200 volumes![].projectName!: string
   200 volumes![].retainedAt!: string
@@ -8983,6 +9204,7 @@ GET /api/v1/server-purpose
   200 domains![].host!: string
   200 domains![].path!: string
   200 domains![].project!: string
+  200 domains![].registry: boolean
   200 domains![].service!: string
   200 domains![].status!: enum(exposed|protected|public)
   200 domains![].wildcard!: boolean
@@ -9000,6 +9222,7 @@ PUT /api/v1/server-purpose
   200 state!.domains![].host!: string
   200 state!.domains![].path!: string
   200 state!.domains![].project!: string
+  200 state!.domains![].registry: boolean
   200 state!.domains![].service!: string
   200 state!.domains![].status!: enum(exposed|protected|public)
   200 state!.domains![].wildcard!: boolean

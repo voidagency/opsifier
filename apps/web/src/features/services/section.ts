@@ -1,9 +1,10 @@
-import { isDatabaseEngine } from "@opsifier/contract";
+import { isDatabaseEngine, REGISTRY_TYPE } from "@opsifier/contract";
 import type { PictogramName } from "../../ui";
 import { boxTabs } from "../box/tabs";
 import { composeTabs } from "../compose/tabs";
 import { servicePageLink } from "../databases/links";
 import { databaseTabsFor } from "../databases/tabs";
+import { registryTabs } from "../registry/tabs";
 import { serviceTabs } from "./tabs";
 
 /** The section of a service's page an address is about, by its segment. Null on its first one. */
@@ -23,6 +24,10 @@ export function serviceSectionLink(project: string, name: string, type: string, 
     const tab = boxTabs.find(({ key }) => key === section);
     return tab === undefined ? servicePageLink(project, name, type) : { to: tab.to, params };
   }
+  if (type === REGISTRY_TYPE) {
+    const tab = registryTabs.find(({ key }) => key === section);
+    return tab === undefined ? servicePageLink(project, name, type) : { to: tab.to, params };
+  }
   if (isDatabaseEngine(type)) {
     const tab = databaseTabsFor(type).find(({ key }) => key === section);
     return tab === undefined
@@ -40,6 +45,9 @@ export function sectionsOf(type: string): { namespace: string; sections: readonl
   }
   if (type === "box") {
     return { namespace: "box", sections: boxTabs.map(({ key }) => key) };
+  }
+  if (type === REGISTRY_TYPE) {
+    return { namespace: "registry", sections: registryTabs.map(({ key }) => key) };
   }
   if (isDatabaseEngine(type)) {
     return { namespace: "databases", sections: databaseTabsFor(type).map(({ key }) => key) };

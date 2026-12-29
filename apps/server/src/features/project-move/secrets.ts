@@ -6,6 +6,7 @@ import {
   DATABASE_ROOT_PASSWORD_CONTEXT,
 } from "../databases/spec";
 import { FILE_SOURCE_KEY_CONTEXT } from "../file-sources/key";
+import { REGISTRY_PANEL_PASSWORD_CONTEXT } from "../registry/spec";
 import { SSH_KEY_CONTEXT, WEBHOOK_SECRET_CONTEXT } from "../service-tabs/source/stored";
 import { BUILD_SECRET_CONTEXT, ENV_CONTEXT, RETIRED_CONTEXT } from "../services/env-store";
 import { BASIC_AUTH_PASSWORD_CONTEXT, REGISTRY_PASSWORD_CONTEXT } from "../services/spec";
@@ -26,6 +27,7 @@ const CONTEXTS = [
   COMPANION_TOKEN_CONTEXT,
   TEMPLATE_SECRET_CONTEXT,
   FILE_SOURCE_KEY_CONTEXT,
+  REGISTRY_PANEL_PASSWORD_CONTEXT,
 ] as const;
 
 /** The name every field that holds a sealed value goes by. */

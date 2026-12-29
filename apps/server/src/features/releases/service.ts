@@ -60,9 +60,12 @@ export function releasesKept(deps: Pick<AppDeps, "db">): number {
     : DEFAULT_RELEASES_KEPT;
 }
 
-/** One container per service: Compose stacks are not, and an engine's data files can't go backwards. */
+/**
+ * One container per service: Compose stacks are not. The data files of an engine or of a registry can't go
+ * backwards either, and the panel picks what a registry runs.
+ */
 export const hasReleases = (record: ServiceRecord): boolean =>
-  record.spec.compose === null && !isDatabaseRecord(record);
+  record.spec.compose === null && !isDatabaseRecord(record) && record.spec.registry === null;
 
 export interface DeploymentResult {
   identity: ImageIdentity;

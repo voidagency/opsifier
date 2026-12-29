@@ -180,6 +180,7 @@ The guides below are also published, with search, at [opsifier.com/docs](https:/
 - [Run a server in production](docs/PRODUCTION.md): what to set up first, what is told when something breaks, and what Opsifier doesn't do.
 - [Manage several servers](docs/NODES.md): adding one, a project on two of them, the private network, and moving a project or a service.
 - [Run a database](docs/DATABASES.md): Postgres, MySQL, MariaDB, MongoDB and Redis, their credentials, a public port and new versions.
+- [Keep your own container images](docs/REGISTRY.md): a registry on your server, and who can download and send its images.
 - [See who attacks your sites](docs/ATTACK_WATCH.md): what CrowdSec would block, and what it doesn't see.
 - [Domains and HTTPS](docs/DOMAINS.md): default addresses, your own domains, certificates, paths and wildcards.
 - [Back up databases and whole servers](docs/BACKUPS.md): destinations, schedules, retention, downloads, restores, and rebuilding a server from its backup.

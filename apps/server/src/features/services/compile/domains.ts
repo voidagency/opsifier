@@ -7,6 +7,7 @@ import {
 import { assertHostname, InvalidProxyInputError, PANEL_SERVICE, SEND_ON_PREFIX } from "../../../core/proxy";
 import { exceptionRouters } from "./exceptions";
 import { type CompiledMiddlewares, routerMiddlewares } from "./middlewares";
+import { registryRouteName, registryRule } from "./registry/route";
 
 export interface DomainInput {
   host: string;
@@ -62,6 +63,8 @@ export interface DomainsInput {
   middlewares: CompiledMiddlewares;
   /** The conditions under which a request reaches the service without its basic auth. */
   exceptions?: readonly string[];
+  /** An image registry: only what Docker asks one goes through, and what answers is never a page. */
+  registry?: boolean;
 }
 
 export interface CompiledDomains {
@@ -237,6 +240,7 @@ export function compileDomains({
   stopped,
   middlewares,
   exceptions = [],
+  registry = false,
 }: DomainsInput): CompiledDomains {
   const routers: Record<string, ProxyRouter> = {};
   const services: Record<string, ProxyService> = {};
@@ -246,8 +250,9 @@ export function compileDomains({
   domains.forEach((domain, index) => {
     assertRoutable(domain);
     const name = `${qualifiedName}-${index}`;
+    const route = registry ? registryRouteName(name) : name;
     const wildcard = domain.wildcard === true;
-    const rule = routeRule(domain.host, domain.path, wildcard);
+    const rule = registry ? registryRule(domain.host) : routeRule(domain.host, domain.path, wildcard);
     const certificateHost = wildcard ? `*.${domain.host}` : domain.host;
     const service = middlewares.maintenance === null ? name : PANEL_SERVICE;
 
@@ -276,6 +281,7 @@ export function compileDomains({
         stopped,
         domainSpecific,
         withAuth,
+        withPages: !registry,
         ...(sendOn === null ? {} : { sendOn: sendOn.name }),
       });
     // Each route first, then the twins that let its exceptions through, which are only ever narrower.
@@ -286,10 +292,14 @@ export function compileDomains({
       }
     };
 
-    add(`http-${name}`, "http", withOptional({ rule, entryPoints: ["web"], service }, domain, chain("http")));
+    add(
+      `http-${route}`,
+      "http",
+      withOptional({ rule, entryPoints: ["web"], service }, domain, chain("http")),
+    );
     if (domain.https) {
       add(
-        `https-${name}`,
+        `https-${route}`,
         "https",
         withOptional(
           {

@@ -7,6 +7,7 @@ import { PROXY_CONTAINER } from "../../bootstrap/proxy-container";
 import { nearestClient } from "../../core/auth";
 import type { AppDeps } from "../../core/context";
 import { inOnePiece, readVisitLine, visitAsText, writesVisitsAsJson } from "../../core/proxy/access-log";
+import { isRegistryRoute } from "../services/compile/registry";
 import { visitsFolder } from "./engine";
 import { VISITS_FILE } from "./names";
 
@@ -32,10 +33,14 @@ const RETRY_AFTER_MS = 5_000;
 
 /** `[date] "GET /path HTTP/2.0" 200 …`: a visit in a proxy's text, after `client - account `. */
 const ASKED = /^(\[[^\]]+\] "\S+ )(\S+)( \S+" \d{3} .*)$/;
-/** How each one ends: where the proxy sent it, and how long that took. */
-const SENT_TO = /"[^"]*" (\d+ms)$/;
+/** How each one ends: the route that took it, where the proxy sent it, and how long that took. */
+const ENDING = /"([^"]*)" "[^"]*" (\d+ms)$/;
 
-/** Reads one line of the proxy's log as CrowdSec gets it. Null when it isn't a visit. */
+/**
+ * Reads one line of the proxy's log as CrowdSec gets it. Null when it isn't a visit, or when it is one to an
+ * image registry: Docker asks for each layer before it sends it, and a new image, whose layers are not there
+ * yet, looks like somebody who tries one page after the other.
+ */
 type VisitReader = (line: string, trusted: BlockList) => string | null;
 
 /** How a value begins, once written down. */
@@ -55,7 +60,7 @@ function beginning(value: string, maxChars: number): string {
 export const readVisit: VisitReader = (line, trusted) => {
   const visit = readVisitLine(line);
   const client = visit === null ? null : nearestClient(visit.chain, trusted);
-  if (visit === null || client === null) {
+  if (visit === null || client === null || isRegistryRoute(visit.router ?? "")) {
     return null;
   }
   return visitAsText({
@@ -85,8 +90,9 @@ export const readTextVisit: VisitReader = (line, trusted) => {
     return null;
   }
   const client = nearestClient(line.slice(0, Math.max(0, line.indexOf(" - "))), trusted);
-  const visit = `${client} - - ${before}${path.slice(0, MAX_PATH_CHARS)}${after.replace(SENT_TO, '"-" $1')}`;
-  return client === null || visit.length > MAX_LINE_CHARS ? null : visit;
+  const visit = `${client} - - ${before}${path.slice(0, MAX_PATH_CHARS)}${after.replace(ENDING, '"$1" "-" $2')}`;
+  const isOfRegistry = isRegistryRoute(ENDING.exec(after)?.[1] ?? "");
+  return client === null || isOfRegistry || visit.length > MAX_LINE_CHARS ? null : visit;
 };
 
 /** Hands the visits the proxy writes down to CrowdSec, as they come, for as long as it is started. */

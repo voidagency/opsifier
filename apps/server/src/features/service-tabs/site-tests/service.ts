@@ -78,7 +78,8 @@ async function suiteUnavailable(
   record: ServiceRecord,
   access: Access,
 ): Promise<ServiceTests["suiteUnavailable"]> {
-  if (record.spec.compose !== null || record.spec.database !== null) {
+  const { compose, database, registry } = record.spec;
+  if (compose !== null || database !== null || registry !== null) {
     return "not_supported";
   }
   if (!isDeployed(record)) {

@@ -408,6 +408,7 @@ export const COMMANDS: readonly Command[] = [
       "create <project>/<service> --git https://github.com/me/app.git [--ref main] [--path /]",
       "create <project>/<service> --dockerfile ./Dockerfile",
       "create <project>/<service> --database postgres",
+      "create <project>/<service> --registry",
       "create <project>/<service> --box drupal [--with-database mariadb] [--deploy [--wait]]",
       "create <project>/<service> --image nginx:1.27 --node <node>",
       "create <project> --expires 7d",
@@ -419,6 +420,7 @@ export const COMMANDS: readonly Command[] = [
       path: { type: "string", description: "flag.gitPath" },
       dockerfile: { type: "string", description: "flag.dockerfile" },
       database: { type: "string", description: "flag.database" },
+      registry: { type: "boolean", description: "flag.registry" },
       box: { type: "string", description: "flag.box" },
       "with-database": { type: "string", description: "flag.withDatabase" },
       "database-name": { type: "string", description: "flag.databaseName" },
@@ -1271,7 +1273,11 @@ async function create(context: CommandContext): Promise<CommandResult> {
   const { t, flags } = context;
   const value = argument(context, 0, "<project>[/<service>]");
   noMoreArguments(context, 1);
-  const sources = SOURCE_FLAGS.filter((flag) => flags[flag] !== undefined);
+  const isRegistry = flags.registry === true;
+  const sources = [
+    ...SOURCE_FLAGS.filter((flag) => flags[flag] !== undefined),
+    ...(isRegistry ? ["registry"] : []),
+  ];
   const [image, git, dockerfilePath, engine, box] = SOURCE_FLAGS.map((flag) => textFlag(context, flag));
 
   // Everything that can be wrong with the command line is said before anything is created.
@@ -1328,9 +1334,11 @@ async function create(context: CommandContext): Promise<CommandResult> {
         ? await context.api.box.create(target.project, newBox)
         : engine !== undefined
           ? await context.api.createDatabase(target, engine as CreateDatabaseRequest["engine"], node)
-          : source !== undefined
-            ? await context.api.defineService(target, source, node)
-            : await context.api.createService(target, node);
+          : isRegistry
+            ? await context.api.createRegistry(target, node)
+            : source !== undefined
+              ? await context.api.defineService(target, source, node)
+              : await context.api.createService(target, node);
   } catch (error) {
     // The panel leaves nothing behind when it refuses a service, and neither does this command: the
     // project it made for it goes too.
@@ -1350,7 +1358,9 @@ async function create(context: CommandContext): Promise<CommandResult> {
       ? t("create.box", { target: label(target) })
       : engine !== undefined
         ? t("create.database", { target: label(target), engine })
-        : t("create.service", { target: label(target) }),
+        : isRegistry
+          ? t("create.registry", { target: label(target) })
+          : t("create.service", { target: label(target) }),
     ...(database === null
       ? []
       : [
@@ -1373,6 +1383,10 @@ async function create(context: CommandContext): Promise<CommandResult> {
       "deploy.queued",
       label(target),
     );
+  }
+  // A registry starts as it is made: there is nothing of its own to deploy next.
+  if (isRegistry) {
+    return { data: service, text: () => done.join("\n") };
   }
   const next =
     newBox !== undefined ? "create.nextBox" : sources.length === 0 ? "create.nextPush" : "create.nextDeploy";

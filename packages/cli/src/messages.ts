@@ -245,6 +245,7 @@ const en = {
   "flag.gitPath": "The folder to build from, inside the repository. / when not given",
   "flag.dockerfile": "Build from this Dockerfile, read on this machine",
   "flag.database": "A database instead of an app: postgres, mysql, mariadb, mongo or redis",
+  "flag.registry": "A registry for container images instead of an app",
   "flag.link": "Link this folder to the new service",
   "flag.deployCreated": "Deploy the new service at once",
   "flag.dir": "The folder to send. The linked folder, or this one, when not given",
@@ -274,7 +275,7 @@ const en = {
   "usage.loginKey": "No API key was given.",
   "usage.projectOnly":
     "{project} is a project: a source, --node, --link and --deploy go with a service, as {project}/<service>.",
-  "usage.oneSource": "Give one source: --image, --git, --dockerfile, --database or --box.",
+  "usage.oneSource": "Give one source: --image, --git, --dockerfile, --database, --registry or --box.",
   "usage.refWithoutGit": "--ref and --path go with --git.",
   "usage.engine": 'Not a database engine: "{value}". Use one of {engines}.',
   "usage.deployWithoutSource":
@@ -284,6 +285,8 @@ const en = {
   "create.project": "Created project {project}.",
   "create.service": "Created {target}.",
   "create.database": "Created {target}, a {engine} database. The panel generated its credentials.",
+  "create.registry":
+    "Created {target}, an image registry. Its accesses are given in the panel, on its Accesses tab.",
   "create.linked": "This folder is linked to {target}.",
   "create.nextPush": "Next: opsifier push {target} sends a folder's code and deploys it.",
   "create.nextDeploy": "Next: opsifier deploy {target} --wait",
@@ -763,6 +766,7 @@ const fr: Record<MessageKey, string> = {
   "flag.gitPath": "Le dossier à construire, dans le dépôt. / par défaut",
   "flag.dockerfile": "Construire depuis ce Dockerfile, lu sur cette machine",
   "flag.database": "Une base de données plutôt qu'une application : postgres, mysql, mariadb, mongo ou redis",
+  "flag.registry": "Un registre d'images de conteneurs plutôt qu'une application",
   "flag.link": "Lier ce dossier au nouveau service",
   "flag.deployCreated": "Déployer aussitôt le nouveau service",
   "flag.dir": "Le dossier à envoyer. Par défaut, le dossier lié, ou celui-ci",
@@ -794,7 +798,8 @@ const fr: Record<MessageKey, string> = {
   "usage.loginKey": "Aucune clé API n'a été donnée.",
   "usage.projectOnly":
     "{project} est un projet : une source, --node, --link et --deploy vont avec un service, sous la forme {project}/<service>.",
-  "usage.oneSource": "Indiquez une seule source : --image, --git, --dockerfile, --database ou --box.",
+  "usage.oneSource":
+    "Indiquez une seule source : --image, --git, --dockerfile, --database, --registry ou --box.",
   "usage.refWithoutGit": "--ref et --path vont avec --git.",
   "usage.engine": "Moteur de base de données inconnu : « {value} ». Utilisez {engines}.",
   "usage.deployWithoutSource":
@@ -804,6 +809,8 @@ const fr: Record<MessageKey, string> = {
   "create.project": "Projet {project} créé.",
   "create.service": "{target} créé.",
   "create.database": "{target} créé, une base de données {engine}. Le panneau a généré ses identifiants.",
+  "create.registry":
+    "{target} créé, un registre d'images. Ses accès se donnent dans le panneau, dans son onglet Accès.",
   "create.linked": "Ce dossier est lié à {target}.",
   "create.nextPush": "Ensuite : opsifier push {target} envoie le code d'un dossier et le déploie.",
   "create.nextDeploy": "Ensuite : opsifier deploy {target} --wait",

@@ -1,4 +1,4 @@
-import { isDatabaseEngine, type SessionState } from "@opsifier/contract";
+import type { SessionState } from "@opsifier/contract";
 import type { QueryClient } from "@tanstack/react-query";
 import {
   createRootRouteWithContext,
@@ -27,6 +27,7 @@ import { MonitorPage } from "../features/monitor/MonitorPage";
 import { OverviewPage } from "../features/overview/OverviewPage";
 import { ProjectPage } from "../features/projects/ProjectPage";
 import { ProjectSettingsPage } from "../features/projects/ProjectSettingsPage";
+import { createRegistryRoutes } from "../features/registry/routes";
 import { SecurityPage } from "../features/security/SecurityPage";
 import { ServerPurposePage } from "../features/server-purpose/ServerPurposePage";
 import { ServersPage } from "../features/servers/ServersPage";
@@ -347,8 +348,9 @@ const serviceRoute = createRoute({
       .catch((error: unknown) => {
         throw isApiError(error) && error.status === 404 ? notFound() : error;
       });
-    if (isDatabaseEngine(detail.type) || detail.type === "box") {
-      throw redirect({ ...servicePageLink(params.project, params.service, detail.type), replace: true });
+    const page = servicePageLink(params.project, params.service, detail.type);
+    if (page.to !== "/projects/$project/app/$service/") {
+      throw redirect({ ...page, replace: true });
     }
     const atInit = location.pathname.endsWith("/init/source");
     if (detail.source === null && !atInit) {
@@ -416,6 +418,7 @@ const routeTree = rootRoute.addChildren([
       createComposeRoutes(() => projectRoute),
       createBoxRoutes(() => projectRoute),
       createInstallRoute(() => projectRoute),
+      createRegistryRoutes(() => projectRoute),
       createDatabaseRoutes(() => projectRoute),
     ]),
   ]),

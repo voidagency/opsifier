@@ -73,6 +73,7 @@ function DomainRow({
   tls,
   dns,
   exempt,
+  registry,
   onEdit,
   onDelete,
   onMakePrimary,
@@ -86,12 +87,14 @@ function DomainRow({
   dns: DnsName | undefined;
   /** An exception of the service's basic auth names this domain. */
   exempt: boolean;
+  /** It leads to an image registry: Docker is given its name alone, and there is no page to open. */
+  registry: boolean;
   onEdit: () => void;
   onDelete: () => void;
   onMakePrimary: () => void;
   onPoint: (name: string) => void;
 }) {
-  const { t } = useTranslation("service-domains");
+  const { t } = useTranslation(["service-domains", "registry"]);
   const openSite = useOpenSite(node);
   return (
     <li className="grid grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1 border-b py-2.5 last:border-b-0 sm:grid-cols-[auto_auto_minmax(0,1fr)_auto]">
@@ -121,9 +124,9 @@ function DomainRow({
               wildcard={domain.wildcard}
             />
             <MonoValue
-              value={domain.url}
+              value={registry ? domain.host : domain.url}
               copy
-              copyLabel={t("copyUrl")}
+              copyLabel={t(registry ? "registry:domains.copy" : "copyUrl")}
               truncate
               className="min-w-0 text-sm"
             />
@@ -133,7 +136,7 @@ function DomainRow({
           {domain.stripPath && domain.path !== "/" && <Badge>{t("pathStripped")}</Badge>}
           {exempt && <Badge>{t("noBasicAuth")}</Badge>}
         </span>
-        {domain.redirectTo === null ? (
+        {registry ? null : domain.redirectTo === null ? (
           <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
             <span aria-hidden="true">→</span>
             <MonoValue value={domain.internalUrl} copy copyLabel={t("copyInternal")} truncate />
@@ -147,7 +150,7 @@ function DomainRow({
         <DnsLead name={dns} onPoint={onPoint} />
       </span>
       <span className="col-span-full flex items-center justify-end gap-1 sm:col-span-1">
-        {!domain.wildcard && (
+        {!domain.wildcard && !registry && (
           <Tooltip content={t("open")}>
             <a
               href={domain.url}
@@ -176,8 +179,15 @@ function DomainRow({
   );
 }
 
-export function DomainsTab({ composeServices }: { composeServices?: readonly string[] } = {}) {
-  const { t } = useTranslation(["service-domains", "common"]);
+export function DomainsTab({
+  composeServices,
+  registry = false,
+}: {
+  composeServices?: readonly string[];
+  /** For an image registry, whose domains only pick a name. */
+  registry?: boolean;
+} = {}) {
+  const { t } = useTranslation(["service-domains", "registry", "common"]);
   const { project, service } = useServiceParams();
   const queryClient = useQueryClient();
   const node = useServiceNode(project, service);
@@ -252,6 +262,7 @@ export function DomainsTab({ composeServices }: { composeServices?: readonly str
                 tls={tlsById.get(domain.id)}
                 dns={dnsOf(recordNameOf(domain))}
                 exempt={exempt.has(domain.id)}
+                registry={registry}
                 onEdit={() => setPending({ kind: "edit", domain })}
                 onDelete={() => setPending({ kind: "delete", domain })}
                 onMakePrimary={() => setPending({ kind: "primary", domain })}
@@ -259,7 +270,9 @@ export function DomainsTab({ composeServices }: { composeServices?: readonly str
               />
             ))}
           </ul>
-          <p className="max-w-[640px] text-xs text-muted">{t("internalHint")}</p>
+          <p className="max-w-[640px] text-xs text-muted">
+            {t(registry ? "registry:domains.hint" : "internalHint")}
+          </p>
           <div>{add}</div>
         </div>
       )}
@@ -271,6 +284,7 @@ export function DomainsTab({ composeServices }: { composeServices?: readonly str
         domain={pending?.kind === "edit" ? pending.domain : undefined}
         exempt={pending?.kind === "edit" && exempt.has(pending.domain.id)}
         composeServices={composeServices}
+        registry={registry}
         onOpenChange={(open) => {
           if (!open) {
             close();
@@ -285,7 +299,11 @@ export function DomainsTab({ composeServices }: { composeServices?: readonly str
         onOpenChange={(open) => !open && close()}
         title={t("deleteDialog.title")}
         description={
-          pending?.kind === "delete" ? t("deleteDialog.description", { url: pending.domain.url }) : undefined
+          pending?.kind === "delete"
+            ? t(registry ? "registry:domains.delete" : "deleteDialog.description", {
+                url: registry ? pending.domain.host : pending.domain.url,
+              })
+            : undefined
         }
         confirmLabel={t("deleteDialog.confirm")}
         onConfirm={async () => {
@@ -303,7 +321,9 @@ export function DomainsTab({ composeServices }: { composeServices?: readonly str
         title={t("primaryDialog.title")}
         description={
           pending?.kind === "primary"
-            ? t("primaryDialog.description", { host: pending.domain.host })
+            ? t(registry ? "registry:domains.primary" : "primaryDialog.description", {
+                host: pending.domain.host,
+              })
             : undefined
         }
         confirmLabel={t("primaryDialog.confirm")}
@@ -312,7 +332,7 @@ export function DomainsTab({ composeServices }: { composeServices?: readonly str
           if (pending?.kind === "primary") {
             await domainsApi.makePrimary(project, service, pending.domain.id);
             await refresh();
-            toast.success(t("primaryMoved"), t("primaryMovedHint"));
+            toast.success(t("primaryMoved"), registry ? undefined : t("primaryMovedHint"));
           }
         }}
       />

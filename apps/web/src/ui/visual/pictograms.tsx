@@ -49,6 +49,14 @@ export const servicePictograms = {
       <path d="M12 12V21" {...amber} />
     </>
   ),
+  registry: (
+    <>
+      <path d="M4 3V21M20 3V21M4 11H20M4 20H20" />
+      <rect x="7" y="5" width="4" height="4" {...inkFill} />
+      <rect x="7" y="14" width="4" height="4" {...inkFill} />
+      <rect x="13" y="14" width="4" height="4" {...amberFill} />
+    </>
+  ),
   wordpress: (
     <>
       <g transform="rotate(45 12 12)">

@@ -1,6 +1,11 @@
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type ActionEntry, deploymentActionTypes, type ServerBackupState } from "@opsifier/contract";
+import {
+  type ActionEntry,
+  deploymentActionTypes,
+  type ServerBackupState,
+  type ServiceDetail,
+} from "@opsifier/contract";
 import { eq, inArray } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActionRow } from "../../core/actions";
@@ -138,6 +143,46 @@ describe("the databases of a server backup", () => {
       status: "succeeded",
       error: "Stopped when it ran, so none of its data is in it: shop/db.",
     });
+  });
+});
+
+describe("the images of a registry", () => {
+  async function registry(name: string) {
+    const created = await suite.api<ServiceDetail>(`/projects/${PROJECT}/registries`, "POST", { name });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const deployment = await suite.waitFor(created.body.activeAction?.id ?? "");
+    expect(deployment.status, deployment.log).toBe("succeeded");
+  }
+
+  const excluded = () => {
+    const args = restic.find((request) => request.args[0] === "backup")?.args ?? [];
+    return args.filter((_, index) => args[index - 1] === "--exclude").sort();
+  };
+
+  it("are left out, and the log of the backup says so", async () => {
+    await registry("images");
+
+    const action = await backUp();
+
+    expect(action.status, action.log).toBe("succeeded");
+    expect(excluded()).toEqual([join(suite.context.dataDir, "projects", PROJECT, "images", "volumes")]);
+    expect(action.log).toContain("shop/images: its images are left out");
+  });
+
+  it("don't come in once it is destroyed, unlike the files of an App that takes its place", async () => {
+    await registry("images");
+    await suite.run(suite.service("images"), "DELETE", { confirm: "images" });
+
+    await backUp();
+    const kept = join(suite.context.dataDir, "projects", PROJECT, "images", "volumes", "data");
+    expect(excluded()).toEqual([kept]);
+
+    await suite.api(`/projects/${PROJECT}/services`, "POST", { name: "images" });
+    const mount = { type: "volume", name: "data", mountPath: "/srv" };
+    expect((await suite.api(`${suite.service("images")}/storage/mounts`, "POST", mount)).status).toBe(201);
+    restic = [];
+    await backUp();
+    expect(excluded()).toEqual([]);
   });
 });
 

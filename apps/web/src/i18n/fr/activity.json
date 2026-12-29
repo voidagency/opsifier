@@ -166,6 +166,11 @@
       "account": "Compte DNS modifié",
       "point": "Nom dirigé vers un serveur",
       "undo": "Nom rétabli"
+    },
+    "registry": {
+      "access": "Accès au registre donné ou modifié",
+      "access-ended": "Accès au registre arrivé à sa fin",
+      "tag-delete": "Tag d'image supprimé"
     }
   },
   "healthLabel": "Actions récentes par résultat",

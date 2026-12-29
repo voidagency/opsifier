@@ -144,6 +144,10 @@
         "name": "Compose",
         "hint": "A whole stack from a compose file."
       },
+      "registry": {
+        "name": "Image registry",
+        "hint": "Keeps your container images on your own server."
+      },
       "wordpress": {
         "name": "WordPress",
         "hint": "A site with its database."
@@ -209,7 +213,8 @@
     "mysql": "MySQL",
     "mariadb": "MariaDB",
     "mongo": "Mongo",
-    "redis": "Redis"
+    "redis": "Redis",
+    "registry": "Image registry"
   },
   "notice": {
     "stopped": {

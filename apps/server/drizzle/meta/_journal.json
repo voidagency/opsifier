@@ -407,6 +407,13 @@
       "when": 1798405200000,
       "tag": "0057_direct_visitors",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "6",
+      "when": 1798574400000,
+      "tag": "0058_registry_volumes",
+      "breakpoints": true
     }
   ]
 }

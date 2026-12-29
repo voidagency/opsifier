@@ -2,6 +2,7 @@ import { MAX_REDIRECT_RULES, type RedirectRule, type SaveRedirectRequest } from 
 import { nanoid } from "nanoid";
 import type { AppDeps } from "../../../core/context";
 import { badRequest, notFound } from "../../../core/errors";
+import { assertNotRegistry } from "../../registry/limits";
 import { saveServiceSpec } from "../../services/repo";
 import { requireService, type ServiceTarget, writeProxyConfig } from "../../services/service";
 import { listServiceDomains } from "../domains/repo";
@@ -42,7 +43,9 @@ export async function addRedirect(
   target: ServiceTarget,
   fields: RuleFields,
 ): Promise<RedirectRule> {
-  const { redirects } = requireService(deps, target).spec;
+  const record = requireService(deps, target);
+  assertNotRegistry(record, "Docker doesn't send its credentials on to another address.");
+  const { redirects } = record.spec;
   if (redirects.length >= MAX_REDIRECT_RULES) {
     throw badRequest("too_many_redirects", `A service can have at most ${MAX_REDIRECT_RULES} redirects.`, {
       regex: `A service can have at most ${MAX_REDIRECT_RULES} redirects`,

@@ -58,7 +58,7 @@ export function askNodes<T>(
 }
 
 /** The nodes the caller has a part in. The others have never heard of them. */
-function nodesKnowing(deps: AppDeps, c: Context<AppEnv>): NodeRow[] {
+export function nodesKnowing(deps: AppDeps, c: Context<AppEnv>): NodeRow[] {
   const seen = new Set(listNodes(deps, requestAccess(deps, c)).nodes.map((node) => node.id));
   return listNodeRows(deps.db).filter((node) => seen.has(node.id) && hasJoined(node));
 }

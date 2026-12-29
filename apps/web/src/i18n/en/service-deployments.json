@@ -138,6 +138,7 @@
       "process-limit": "Process limit",
       "cpu-reservation": "CPU reservation",
       "memory-reservation": "Memory reservation",
+      "start-settings": "What it reads when it starts",
       "repository": "Repository",
       "ref": "Branch or tag",
       "path": "Path",

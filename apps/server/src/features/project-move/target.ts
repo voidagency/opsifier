@@ -25,7 +25,7 @@ import { type FileSourceRow, insertFileSource } from "../file-sources/repo";
 import { isGithubConfigured } from "../github/service";
 import { emulatorsOf } from "../processors/emulators";
 import { deleteRetainedVolume, saveRetainedVolume } from "../retained-volumes/repo";
-import { removeDockerVolume, removeEmptyParents } from "../retained-volumes/service";
+import { folderVolumeKind, removeDockerVolume, removeEmptyParents } from "../retained-volumes/service";
 import { insertException } from "../security-watch/repo";
 import { isReservedForPanel } from "../server/panel-host";
 import { readProtection } from "../server-purpose/repo";
@@ -602,7 +602,7 @@ export async function discardArrivals(
       // Should this stop halfway, they are left where somebody finds them.
       saveRetainedVolume(deps.db, {
         name: volumeName(project, name, volume),
-        kind: "app",
+        kind: folderVolumeKind(record),
         ...target,
         retainedAt,
       });
@@ -611,7 +611,7 @@ export async function discardArrivals(
       leaving: { removeRoutes: () => removeRoutes(deps, project, name) },
     });
     for (const volume of volumesOf(record)) {
-      if (await dropVolume(deps, target, volume, { started, last }, ctx)) {
+      if (await dropVolume(deps, record, volume, { started, last }, ctx)) {
         kept.add(name);
       }
     }
@@ -636,11 +636,12 @@ export async function discardArrivals(
  */
 async function dropVolume(
   deps: AppDeps,
-  target: ServiceTarget,
+  record: ServiceRecord,
   volume: string,
   { started, last }: { started: number | null; last: boolean },
   ctx: MoveContext,
 ): Promise<boolean> {
+  const target = targetOf({ project: record.projectName, service: record.name });
   const docker = volumeName(target.projectName, target.serviceName, volume);
   const directory = volumeDirectory(deps, target, volume);
   const keeps =
@@ -655,7 +656,7 @@ async function dropVolume(
     const moment = retainedAt.toISOString().slice(0, 19).replaceAll(/[-:]/g, "").replace("T", "-");
     const aside = `${volume}-copy-${moment}`;
     const name = volumeName(target.projectName, target.serviceName, aside);
-    saveRetainedVolume(deps.db, { name, kind: "app", ...target, retainedAt });
+    saveRetainedVolume(deps.db, { name, kind: folderVolumeKind(record), ...target, retainedAt });
     await rename(directory, volumeDirectory(deps, target, aside));
     ctx.log(`${target.serviceName}: keeping what its volume ${volume} held as ${aside}`);
   } else {

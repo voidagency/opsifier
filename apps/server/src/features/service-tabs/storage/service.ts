@@ -15,6 +15,7 @@ import { childOf, ifStillThere, namesIn, shownPath } from "../../../core/paths";
 import { writeFileAtomic } from "../../../core/proxy";
 import { requireHostAccess, requireHostAccessFor } from "../../access/guard";
 import type { Access } from "../../access/rules";
+import { assertNotRegistry } from "../../registry/limits";
 import {
   bindMountRisk,
   DOCKER_SOCKET_PATHS,
@@ -120,6 +121,7 @@ export function addMount(
   assertHostPathAllowed(access, mount);
   const record = requireService(deps, target);
   requireHostAccessFor(access, record);
+  assertMountsAreTheirs(record);
   const { mounts } = record.spec;
   if (mounts.length >= MAX_MOUNTS) {
     throw badRequest("too_many_mounts", "This service has as many mounts as it can hold.");
@@ -128,8 +130,12 @@ export function addMount(
   return save(deps, target, [...mounts, withAcknowledgement(deps, mount)]);
 }
 
-/** The workspace is what makes a box a box: taken away, a redeploy would start from nothing. */
-function assertNotWorkspace(record: ServiceRecord, mount: MountSpec | undefined): void {
+/**
+ * The workspace is what makes a box a box: taken away, a redeploy would start from nothing. A registry
+ * only ever has the volume of its images, at the one place it looks for them.
+ */
+function assertMountsAreTheirs(record: ServiceRecord, mount?: MountSpec): void {
+  assertNotRegistry(record, "A registry keeps its images in one volume, which the panel sets up.");
   if (record.spec.box !== null && mount?.type === "volume" && mount.name === BOX_WORKSPACE_VOLUME) {
     throw conflict(
       "box_workspace_mount",
@@ -150,7 +156,7 @@ export function updateMount(
   if (index >= mounts.length) {
     throw notFound("This mount does not exist.");
   }
-  assertNotWorkspace(record, mounts[index]);
+  assertMountsAreTheirs(record, mounts[index]);
   assertHostPathAllowed(access, mount, mounts[index]);
   requireHostAccessFor(access, record);
   assertPathFree(mounts, mount.mountPath, index);
@@ -168,7 +174,7 @@ export function removeMount(deps: AppDeps, target: ServiceTarget, index: number)
   if (index >= mounts.length) {
     throw notFound("This mount does not exist.");
   }
-  assertNotWorkspace(record, mounts[index]);
+  assertMountsAreTheirs(record, mounts[index]);
   return save(
     deps,
     target,
@@ -176,11 +182,16 @@ export function removeMount(deps: AppDeps, target: ServiceTarget, index: number)
   );
 }
 
-/** Numbered by position, so a mount that moved or went away can leave a stale file behind. */
+/**
+ * Numbered by position, so a mount that moved or went away can leave a stale file behind. A folder there is
+ * not one of theirs: a registry's settings have one, which changes without a deployment.
+ */
 async function removeStaleFiles(directory: string, keep: ReadonlySet<string>): Promise<void> {
-  const entries = await readdir(directory).catch(() => []);
+  const entries = await readdir(directory, { withFileTypes: true }).catch(() => []);
   await Promise.all(
-    entries.filter((name) => !keep.has(name)).map((name) => rm(join(directory, name), { force: true })),
+    entries
+      .filter((entry) => !entry.isDirectory() && !keep.has(entry.name))
+      .map(({ name }) => rm(join(directory, name), { force: true })),
   );
 }
 

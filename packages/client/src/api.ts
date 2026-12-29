@@ -20,6 +20,7 @@ import type {
   CreatedInvitations,
   CreateInvitationsRequest,
   CreateProjectRequest,
+  CreateRegistryRequest,
   CreateServiceRequest,
   CreateWatchExceptionRequest,
   DatabaseCredentials,
@@ -153,6 +154,7 @@ export const ROUTES = {
   project: { method: "GET", path: "/api/v1/projects/{project}" },
   createService: { method: "POST", path: "/api/v1/projects/{project}/services" },
   createDatabase: { method: "POST", path: "/api/v1/projects/{project}/databases" },
+  createRegistry: { method: "POST", path: "/api/v1/projects/{project}/registries" },
   defineService: { method: "POST", path: "/api/v1/projects/{project}/services/definition" },
   deleteProject: { method: "DELETE", path: "/api/v1/projects/{project}" },
   duplicateProject: { method: "POST", path: "/api/v1/projects/{project}/duplicate" },
@@ -363,6 +365,13 @@ export function panelApi(client: PanelClient) {
         ROUTES.createDatabase,
         { project: target.project },
         { body: { name: target.service, engine, node } },
+      ),
+    /** One that keeps container images. */
+    createRegistry: (target: ServiceRef, node?: string) =>
+      call<ServiceDetail>(
+        ROUTES.createRegistry,
+        { project: target.project },
+        { body: { name: target.service, node } satisfies CreateRegistryRequest },
       ),
 
     source: (target: ServiceRef) => call<SourceSettings>(ROUTES.source, target),

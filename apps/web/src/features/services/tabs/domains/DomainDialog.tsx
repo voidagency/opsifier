@@ -1,4 +1,9 @@
-import { type DomainEntry, type SaveDomainRequest, saveDomainRequest } from "@opsifier/contract";
+import {
+  type DomainEntry,
+  REGISTRY_PORT,
+  type SaveDomainRequest,
+  saveDomainRequest,
+} from "@opsifier/contract";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, Plus, X } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -178,6 +183,8 @@ export interface DomainDialogProps {
   onPointed: (actionId: string) => void;
   /** For a Compose stack: the children a domain can reach. */
   composeServices?: readonly string[];
+  /** For an image registry: Docker looks for it at the root of a hostname, so there is only a name to pick. */
+  registry?: boolean;
   /** An exception of the service's basic auth names the domain being edited. */
   exempt?: boolean;
 }
@@ -192,14 +199,16 @@ function DomainForm({
   onSaved,
   onPointed,
   composeServices,
+  registry = false,
   exempt = false,
 }: Omit<DomainDialogProps, "open">) {
-  const { t } = useTranslation(["service-domains", "common", "compose"]);
+  const { t } = useTranslation(["service-domains", "common", "compose", "registry"]);
   const [tab, setTab] = useState<Name>("details");
   // Only for the DNS record's value: a member who can't read it still sees what has to be done.
   const { data: overview } = useQuery(domainTlsQuery);
   const node = useServiceNode(project, service);
-  const initialValues = domain === undefined ? blank : valuesFrom(domain);
+  const initialValues =
+    domain !== undefined ? valuesFrom(domain) : registry ? { ...blank, port: String(REGISTRY_PORT) } : blank;
   // Its destination isn't on the screen while a domain sends its visitors on: it stays what it was.
   const asked = (values: DomainFormValues): DomainFormValues =>
     values.redirectTo === null ? values : { ...values, ...destinationOf(initialValues) };
@@ -320,33 +329,44 @@ function DomainForm({
               checked={form.values.https}
               onCheckedChange={(checked) => form.set("https", checked)}
             />
-            <Field label={t("dialog.host")} error={errors.host} hint={t("dialog.hostHint")}>
+            {registry && !form.values.https && (
+              <FormBanner tone="warning">{t("registry:domains.httpOnly")}</FormBanner>
+            )}
+            <Field
+              label={t("dialog.host")}
+              error={errors.host}
+              hint={t(registry ? "registry:domains.hostHint" : "dialog.hostHint")}
+            >
               <Input
                 {...form.field("host")}
                 mono
-                placeholder="app.example.com"
+                placeholder={registry ? "registry.example.com" : "app.example.com"}
                 autoComplete="off"
                 spellCheck={false}
                 autoCapitalize="none"
               />
             </Field>
             {dropsException && <FormBanner tone="warning">{t("dialog.exceptionDropped")}</FormBanner>}
-            <Field label={t("dialog.path")} hint={t("dialog.pathHint")} error={errors.path}>
-              <Input
-                {...form.field("path")}
-                mono
-                autoComplete="off"
-                spellCheck={false}
-                autoCapitalize="none"
-              />
-            </Field>
-            <SendOnFields
-              value={form.values.redirectTo}
-              onChange={(value) => form.set("redirectTo", value)}
-              primary={domain?.primary === true}
-              error={errors.redirectTo}
-            />
-            {leadsHere && (
+            {!registry && (
+              <>
+                <Field label={t("dialog.path")} hint={t("dialog.pathHint")} error={errors.path}>
+                  <Input
+                    {...form.field("path")}
+                    mono
+                    autoComplete="off"
+                    spellCheck={false}
+                    autoCapitalize="none"
+                  />
+                </Field>
+                <SendOnFields
+                  value={form.values.redirectTo}
+                  onChange={(value) => form.set("redirectTo", value)}
+                  primary={domain?.primary === true}
+                  error={errors.redirectTo}
+                />
+              </>
+            )}
+            {leadsHere && !registry && (
               <Switch
                 label={t("dialog.stripPath")}
                 hint={t("dialog.stripPathHint")}
@@ -362,7 +382,7 @@ function DomainForm({
               node={node}
             />
             {pointHere.offer}
-            {leadsHere && (
+            {leadsHere && !registry && (
               <fieldset className="m-0 grid gap-4 border-0 p-0">
                 <legend className="eyebrow mb-1">{t("dialog.destination")}</legend>
                 {composeServices !== undefined && (
@@ -506,12 +526,14 @@ function DomainForm({
                 autoCapitalize="none"
               />
             </Field>
-            <Switch
-              label={t("dialog.wildcard")}
-              hint={t("dialog.wildcardHint")}
-              checked={form.values.wildcard}
-              onCheckedChange={(checked) => form.set("wildcard", checked)}
-            />
+            {!registry && (
+              <Switch
+                label={t("dialog.wildcard")}
+                hint={t("dialog.wildcardHint")}
+                checked={form.values.wildcard}
+                onCheckedChange={(checked) => form.set("wildcard", checked)}
+              />
+            )}
             {form.values.wildcard && form.values.https && (
               <FormBanner tone="warning">{t("dialog.wildcardUnverified")}</FormBanner>
             )}

@@ -131,6 +131,8 @@ export interface RouterMiddlewareOptions {
   withAuth?: boolean;
   /** Sends the domain's visitors on to another hostname, before anything else is asked of them. */
   sendOn?: string;
+  /** False where a program reads the answers: it gets the error itself, and never the panel's page for it. */
+  withPages?: boolean;
 }
 
 /** The middlewares one router of one domain gets, in order. */
@@ -141,11 +143,12 @@ export function routerMiddlewares(
   options: RouterMiddlewareOptions = {},
 ): string[] {
   const inMaintenance = middlewares.maintenance !== null;
+  const withPages = options.withPages !== false;
   return [
     ...(entry === "http" && domain.https ? [REDIRECT_HTTPS_MIDDLEWARE] : []),
     ...(options.sendOn === undefined ? [] : [options.sendOn]),
-    BAD_GATEWAY_MIDDLEWARE,
-    ...(options.stopped === true && !inMaintenance ? [STOPPED_MIDDLEWARE] : []),
+    ...(withPages ? [BAD_GATEWAY_MIDDLEWARE] : []),
+    ...(options.stopped === true && !inMaintenance && withPages ? [STOPPED_MIDDLEWARE] : []),
     ...(domain.middlewares ?? []),
     ...(options.withAuth === false
       ? middlewares.attached.filter((name) => name !== middlewares.auth)

@@ -8,6 +8,7 @@ Opsifier is an open-source, self-hosted control panel that deploys apps and data
 - [Run a server in production](PRODUCTION.md): what to set up first, what is told when something breaks, and what Opsifier doesn't do.
 - [Deploy your first app](FIRST-APP.md): a project, an app from an image or a repository, its domain, a database, and going back to an earlier version.
 - [Run a database](DATABASES.md): Postgres, MySQL, MariaDB, MongoDB and Redis, their credentials, a public port, web admin tools and new versions.
+- [Keep your own container images](REGISTRY.md): a registry on your server, who can download and send images, and a disk of its own for them.
 - [Domains and HTTPS](DOMAINS.md): default addresses, your own domains, where their DNS leads, certificates, paths, wildcards and destinations outside the panel.
 - [See who attacks your sites](ATTACK_WATCH.md): what CrowdSec would block on a server, whom it would block by mistake, and what it doesn't see.
 - [Back up databases and whole servers](BACKUPS.md): destinations, schedules, retention, downloads, restores, rebuilding a server from its backup, and bringing in databases and files made elsewhere.

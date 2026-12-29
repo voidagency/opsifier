@@ -144,6 +144,10 @@
         "name": "Compose",
         "hint": "Toute une pile depuis un fichier compose."
       },
+      "registry": {
+        "name": "Registre d'images",
+        "hint": "Garde vos images de conteneurs sur votre propre serveur."
+      },
       "wordpress": {
         "name": "WordPress",
         "hint": "Un site avec sa base de données."
@@ -209,7 +213,8 @@
     "mysql": "MySQL",
     "mariadb": "MariaDB",
     "mongo": "Mongo",
-    "redis": "Redis"
+    "redis": "Redis",
+    "registry": "Registre d'images"
   },
   "notice": {
     "stopped": {

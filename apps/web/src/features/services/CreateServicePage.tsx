@@ -7,6 +7,7 @@ import { Badge, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger, useDocumen
 import { CreateBoxDialog } from "../box/CreateBoxDialog";
 import { CreateComposeDialog } from "../compose/CreateComposeDialog";
 import { CreateDatabaseDialog } from "../databases/CreateDatabaseDialog";
+import { CreateRegistryDialog } from "../registry/CreateRegistryDialog";
 import { CustomTab } from "../templates/CustomTab";
 import { TemplatesTab } from "../templates/TemplatesTab";
 import { CreateServiceDialog } from "./CreateServiceDialog";
@@ -25,6 +26,7 @@ export const serviceTypeOptions = [
   "redis",
   "box",
   "compose",
+  "registry",
   "wordpress",
 ] as const;
 
@@ -33,11 +35,13 @@ function ServiceTypes({
   onChooseBox,
   onChooseCompose,
   onChooseDatabase,
+  onChooseRegistry,
 }: {
   onChooseApp: () => void;
   onChooseBox: () => void;
   onChooseCompose: () => void;
   onChooseDatabase: (engine: DatabaseEngine) => void;
+  onChooseRegistry: () => void;
 }) {
   const { t } = useTranslation("services");
   return (
@@ -50,9 +54,11 @@ function ServiceTypes({
               ? onChooseCompose
               : type === "box"
                 ? onChooseBox
-                : isDatabaseEngine(type)
-                  ? () => onChooseDatabase(type)
-                  : null;
+                : type === "registry"
+                  ? onChooseRegistry
+                  : isDatabaseEngine(type)
+                    ? () => onChooseDatabase(type)
+                    : null;
         return (
           <li key={type} className="border-r border-b">
             {choose !== null ? (
@@ -92,6 +98,7 @@ export function CreateServicePage() {
   const [creating, setCreating] = useState(false);
   const [creatingCompose, setCreatingCompose] = useState(false);
   const [creatingBox, setCreatingBox] = useState(false);
+  const [creatingRegistry, setCreatingRegistry] = useState(false);
   const [creatingDatabase, setCreatingDatabase] = useState<DatabaseEngine | null>(null);
   useDocumentTitle(t("create.pageTitle"));
 
@@ -118,6 +125,7 @@ export function CreateServicePage() {
             onChooseCompose={() => setCreatingCompose(true)}
             onChooseBox={() => setCreatingBox(true)}
             onChooseDatabase={setCreatingDatabase}
+            onChooseRegistry={() => setCreatingRegistry(true)}
           />
         </TabsContent>
         <TabsContent value="templates">
@@ -130,6 +138,7 @@ export function CreateServicePage() {
       <CreateServiceDialog project={project} open={creating} onOpenChange={setCreating} />
       <CreateComposeDialog project={project} open={creatingCompose} onOpenChange={setCreatingCompose} />
       <CreateBoxDialog project={project} open={creatingBox} onOpenChange={setCreatingBox} />
+      <CreateRegistryDialog project={project} open={creatingRegistry} onOpenChange={setCreatingRegistry} />
       {creatingDatabase !== null && (
         <CreateDatabaseDialog
           project={project}

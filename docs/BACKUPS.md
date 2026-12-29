@@ -156,6 +156,8 @@ A run fails when a database that runs could not be exported, and says which. Eve
 
 The files of volumes are copied while the apps run. That suits uploads and documents, not a database: one that runs inside a Compose stack may come back unusable. Prefer a [managed database](DATABASES.md), whose export is always whole, or have the stack write a dump of its own into a volume.
 
+The images of a [registry](REGISTRY.md) are not in it, for the room they take. Its settings and its accesses are: put back on another server, it starts empty, and lets the same people in.
+
 A destination on the server's own disk does not survive the loss of the server. Use it to go back in time, and an S3-compatible one to survive a disaster.
 
 ## Restore a whole server

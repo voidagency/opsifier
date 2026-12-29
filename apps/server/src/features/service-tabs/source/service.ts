@@ -26,6 +26,7 @@ import type { Access } from "../../access/rules";
 import { deleteRepositoryHook } from "../../github/hooks";
 import { isGithubConfigured } from "../../github/service";
 import { isHostKnown } from "../../known-hosts/service";
+import { assertNotRegistry } from "../../registry/limits";
 import { type RetiredValue, SECRET_VALUE, sealRetired } from "../../services/env-store";
 import { assertDockerfileAllowed, assertImageAllowed } from "../../services/foreign-images";
 import { type ServiceRecord, saveServiceSpec } from "../../services/repo";
@@ -313,11 +314,12 @@ async function dropStaleHook(
   return true;
 }
 
-/** A box's source is generated from its modules, so anything saved here would be overwritten. */
-function assertNotBox(record: ServiceRecord): void {
+/** A box's source is generated from its modules, so anything saved here would be overwritten. So is a registry's. */
+function assertSourceIsTheirs(record: ServiceRecord): void {
   if (record.spec.box !== null) {
     throw conflict("box_source_managed", "A box builds from its modules. Change them on its Modules tab.");
   }
+  assertNotRegistry(record, "A registry runs the image that comes with the panel, and is updated with it.");
 }
 
 export interface SourceAuthor {
@@ -347,7 +349,7 @@ export async function saveServiceSource(
       "A database's image is changed from its Advanced tab, where a new version is checked first.",
     );
   }
-  assertNotBox(record);
+  assertSourceIsTheirs(record);
   const previous = record.spec.source;
   let source: StoredSource;
   let keyed = record.spec.build;
@@ -565,7 +567,7 @@ export async function receiveUpload(
   const record = requireService(deps, target);
   // Before a byte is read: what the archive holds is what the service will run.
   requireHostAccessFor(access, record);
-  assertNotBox(record);
+  assertSourceIsTheirs(record);
   if (declaredBytes !== undefined && declaredBytes > maxBytes) {
     throw uploadTooLarge();
   }

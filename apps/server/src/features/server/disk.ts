@@ -31,10 +31,19 @@ export function formatSize(bytes: number): string {
   return `${unit === 0 ? value : value.toFixed(1)} ${units[unit]}`;
 }
 
-export async function directorySize(path: string, limit = { entries: 500_000 }): Promise<number> {
+/**
+ * What the files of a folder take together. One that has several names counts once, as it does on the disk.
+ * Stops at so many entries, or when it is told to, with what it had counted by then.
+ */
+export async function directorySize(
+  path: string,
+  limit = { entries: 500_000 },
+  signal?: AbortSignal,
+): Promise<number> {
   let total = 0;
+  const counted = new Set<string>();
   const pending = [path];
-  while (pending.length > 0 && limit.entries > 0) {
+  while (pending.length > 0 && limit.entries > 0 && signal?.aborted !== true) {
     const current = pending.pop() as string;
     let children: Dirent[];
     try {
@@ -49,6 +58,13 @@ export async function directorySize(path: string, limit = { entries: 500_000 }):
         pending.push(full);
       } else if (child.isFile()) {
         const info = await stat(full).catch(() => null);
+        if (info !== null && info.nlink > 1) {
+          const file = `${info.dev}:${info.ino}`;
+          if (counted.has(file)) {
+            continue;
+          }
+          counted.add(file);
+        }
         total += info?.size ?? 0;
       }
     }
@@ -92,10 +108,10 @@ export async function helperImage(deps: Pick<AppDeps, "config" | "docker">): Pro
   return image !== null && PINNED.test(image) ? image : null;
 }
 
-/** The disk the panel's data directory is on. */
-export async function readPanelDisk(deps: Pick<AppDeps, "config">): Promise<DiskReading | null> {
+/** The disk a folder is on, as this process sees it. */
+async function readDisk(path: string): Promise<DiskReading | null> {
   try {
-    const fs = await statfs(deps.config.dataDir);
+    const fs = await statfs(path);
     const usedBytes = Number(fs.blocks - fs.bfree) * fs.bsize;
     const freeBytes = Number(fs.bavail) * fs.bsize;
     return { usedBytes, freeBytes, totalBytes: usedBytes + freeBytes };
@@ -103,6 +119,10 @@ export async function readPanelDisk(deps: Pick<AppDeps, "config">): Promise<Disk
     return null;
   }
 }
+
+/** The disk the panel's data directory is on. */
+export const readPanelDisk = (deps: Pick<AppDeps, "config">): Promise<DiskReading | null> =>
+  readDisk(deps.config.dataDir);
 
 /** The last line of `df -kP`: filesystem, blocks, used, available, percentage and mount point. */
 function parseDiskFree(stdout: string): DiskReading | null {
@@ -116,6 +136,30 @@ function parseDiskFree(stdout: string): DiskReading | null {
   return { usedBytes, freeBytes, totalBytes: usedBytes + freeBytes };
 }
 
+/** The disk a folder is on, as the server itself sees it, from a helper container that is shown all of it. */
+async function readHostDisk(
+  deps: Pick<AppDeps, "config" | "docker">,
+  path: string,
+  signal: AbortSignal | undefined,
+): Promise<DiskReading | null> {
+  const timeout = AbortSignal.timeout(MEASURE_TIMEOUT_MS);
+  try {
+    const image = await helperImage(deps);
+    if (image === null) {
+      return null;
+    }
+    const { exitCode, stdout } = await deps.docker.runHelper({
+      image,
+      command: ["df", "-k", "-P", "--", `/host${path}`],
+      binds: ["/:/host:ro"],
+      signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
+    });
+    return exitCode === 0 ? parseDiskFree(stdout) : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The filesystem Docker writes images and containers to, which is often not the panel's own. The
  * panel only mounts its data directory, so this goes through a helper container that sees the host.
@@ -125,22 +169,20 @@ export async function readDockerDisk(
   deps: Pick<AppDeps, "config" | "docker">,
   signal?: AbortSignal,
 ): Promise<DockerDiskReading | null> {
-  const timeout = AbortSignal.timeout(MEASURE_TIMEOUT_MS);
-  try {
-    const { rootDir } = await deps.docker.engineInfo();
-    const image = await helperImage(deps);
-    if (rootDir === "" || image === null) {
-      return null;
-    }
-    const { exitCode, stdout } = await deps.docker.runHelper({
-      image,
-      command: ["df", "-k", "-P", "--", `/host${rootDir}`],
-      binds: ["/:/host:ro"],
-      signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
-    });
-    const reading = exitCode === 0 ? parseDiskFree(stdout) : null;
-    return reading === null ? null : { ...reading, path: rootDir };
-  } catch {
-    return null;
-  }
+  const rootDir = await deps.docker.engineInfo().then(
+    (engine) => engine.rootDir,
+    () => "",
+  );
+  const reading = rootDir === "" ? null : await readHostDisk(deps, rootDir, signal);
+  return reading === null ? null : { ...reading, path: rootDir };
 }
+
+/**
+ * The disk a folder of the data directory is on, which may be one of its own. The server is asked first: a
+ * disk that was mounted there since the panel started is not in what the panel sees.
+ */
+export const readFolderDisk = async (
+  deps: Pick<AppDeps, "config" | "docker">,
+  path: string,
+  signal?: AbortSignal,
+): Promise<DiskReading | null> => (await readHostDisk(deps, path, signal)) ?? readDisk(path);

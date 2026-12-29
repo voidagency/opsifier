@@ -37,6 +37,8 @@ const sectionFacts: Readonly<Record<string, { pictogram: PictogramName; words: r
   ide: { pictogram: "editor", words: ["editor", "éditeur", "code"] },
   dependencies: { pictogram: "dependency", words: ["dependencies", "packages", "composer", "npm"] },
   repository: { pictogram: "git", words: ["repository", "dépôt", "commit", "push", "branch"] },
+  images: { pictogram: "image", words: ["images", "tags", "digest", "docker"] },
+  accesses: { pictogram: "access", words: ["accesses", "accès", "password", "mot de passe", "docker login"] },
 };
 
 /** The underlined tab of the first line, with its pictogram. */
@@ -56,7 +58,7 @@ export interface SectionNavProps {
 
 /** What both lines draw: the first line's entries, what is open, and how each thing is called. */
 function useSections(type: string) {
-  const { t } = useTranslation(["services", "compose", "box", "databases"]);
+  const { t } = useTranslation(["services", "compose", "box", "databases", "registry"]);
   const current = useRouterState({ select: (state) => sectionOf(state.location.pathname) }) ?? "overview";
   return useMemo(() => {
     const { namespace, sections } = sectionsOf(type);
