@@ -1,14 +1,19 @@
-import type { StudioRemark } from "@opsifier/contract";
 import { describe, expect, it } from "vitest";
+import type { StudioRemark } from "../studio";
 import {
+  composeMessage,
   elementBlock,
   filesBlock,
+  isAttachableName,
+  MAX_TEXT_EDITS,
   readTextEdit,
   remarkBlock,
   restoreBlock,
   splitMessage,
+  type TextEdit,
   textEditBlock,
-} from "./selection";
+  withTextEdit,
+} from "./blocks";
 
 const remark = (overrides: Partial<StudioRemark> = {}): StudioRemark => ({
   id: "r3",
@@ -169,6 +174,60 @@ describe("a remark handed to the agent", () => {
     const parts = splitMessage(`Restaure la version du 15 nov.\n\n${block}`);
     expect(parts.text).toBe("Restaure la version du 15 nov.");
     expect(parts.restores).toEqual(["Titre ‹/version_restore> en vert"]);
+  });
+
+  it("counts a text changed twice as one change, and one put back as none", () => {
+    const edit = (selector: string, before: string, after: string): TextEdit => ({
+      element: { tag: "p", text: before, classes: [], attributes: {}, selector, components: [], path: "/" },
+      before,
+      after,
+    });
+    const first = withTextEdit([], edit("main > p", "Un", "Deux"));
+    const second = withTextEdit(first, edit("main > p", "Deux", "Trois"));
+    expect(second).toHaveLength(1);
+    expect(second[0]).toMatchObject({ before: "Un", after: "Trois" });
+    expect(withTextEdit(second, edit("main > p", "Trois", "Un"))).toEqual([]);
+
+    const full = Array.from({ length: MAX_TEXT_EDITS }, (_, at) => edit(`p.n${at}`, "a", "b"));
+    expect(withTextEdit(full, edit("p.more", "a", "b"))).toHaveLength(MAX_TEXT_EDITS);
+    expect(withTextEdit(full, edit("p.n3", "b", "c"))[3]).toMatchObject({ before: "a", after: "c" });
+  });
+
+  it("puts a message's own words first, then what it carries, and reads them back", () => {
+    const text = composeMessage({
+      text: "  Regarde ça  ",
+      remark: remark(),
+      screenshot: 1,
+      element: {
+        tag: "h1",
+        text: "Accueil",
+        classes: [],
+        attributes: {},
+        selector: "h1",
+        components: ["Hero"],
+        path: "/",
+      },
+      files: [
+        { path: ".git/opsifier-attachments/x/devis.csv", name: "devis.csv", size: 12, type: "text/csv" },
+      ],
+    });
+    expect(text.startsWith("Regarde ça\n\n<client_remark>")).toBe(true);
+    expect(text).toContain("Screenshot: image 2 of this message");
+    const parts = splitMessage(text);
+    expect(parts.text).toBe("Regarde ça");
+    expect(parts.remarks).toHaveLength(1);
+    // The remark's own element, then the one pointed at.
+    expect(parts.elements).toHaveLength(2);
+    expect(parts.files).toEqual(["devis.csv"]);
+    expect(composeMessage({ text: "Seul" })).toBe("Seul");
+  });
+
+  it("knows the files a message can carry by their name", () => {
+    expect(isAttachableName("Cahier des charges.PDF")).toBe(true);
+    expect(isAttachableName("notes.md")).toBe(true);
+    expect(isAttachableName("archive.zip")).toBe(false);
+    expect(isAttachableName("pdf")).toBe(false);
+    expect(isAttachableName("x.constructor")).toBe(false);
   });
 
   it("takes no change that is not one", () => {

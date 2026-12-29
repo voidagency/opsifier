@@ -125,6 +125,9 @@ import type {
 } from "@opsifier/contract";
 import { BOX_ROUTES, boxApi } from "./box-api";
 import type { PanelClient } from "./http";
+import { SERVER_ROUTES, serverApi } from "./server-api";
+import { SERVICE_ROUTES, serviceApi } from "./service-api";
+import { STUDIO_ROUTES, studioApi } from "./studio-api";
 
 export interface RouteRef {
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -255,6 +258,9 @@ export const ROUTES = {
   testRun: { method: "GET", path: `${SERVICE}/tests/runs/{run}` },
   testRunFile: { method: "GET", path: `${SERVICE}/tests/runs/{run}/files/{file}` },
   ...BOX_ROUTES,
+  ...STUDIO_ROUTES,
+  ...SERVICE_ROUTES,
+  ...SERVER_ROUTES,
   metrics: { method: "GET", path: `${SERVICE}/metrics` },
   releases: { method: "GET", path: `${SERVICE}/releases` },
   rollback: { method: "POST", path: `${SERVICE}/releases/{number}/rollback` },
@@ -299,6 +305,16 @@ export function panelApi(client: PanelClient) {
     params: Record<string, string> = {},
     options?: Parameters<PanelClient["request"]>[2],
   ) => client.request<T>(route.method, fillPath(route.path, params), options);
+
+  /** The same call, sent by the panel to another server it manages: administrators only. */
+  const callOn =
+    (node: string): typeof call =>
+    (route, params = {}, options) =>
+      call(
+        { method: route.method, path: route.path.replace("/api/v1/", "/api/v1/nodes/{node}/") },
+        { ...params, node },
+        options,
+      );
 
   const lifecycle = (route: RouteRef, target: ServiceRef) => call<ActionEntry>(route, target);
   const service = (target: ServiceRef) => call<ServiceDetail>(ROUTES.service, target);
@@ -619,6 +635,16 @@ export function panelApi(client: PanelClient) {
 
     /** Everything about a box: what it contains, its packages, its repository and its editor. */
     box: boxApi(call, service),
+
+    /** The Studio: its projects, their conversations with the agent, their preview and their remarks. */
+    studio: studioApi(call, (route, params, signal) =>
+      client.download(fillPath(route.path, params), { signal }),
+    ),
+
+    /** What a service's own pages show and change beside the calls above. */
+    pages: serviceApi(call),
+    /** The server as a whole: its figures, its backup, its watches, its updates. */
+    server: serverApi(call, callOn),
 
     metrics: (target: ServiceRef) => call<ServiceMetrics>(ROUTES.metrics, target),
     releases: (target: ServiceRef) => call<ReleaseList>(ROUTES.releases, target),

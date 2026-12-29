@@ -26,9 +26,15 @@ export default function ServerLayout() {
   return (
     <ServerProvider value={state.value}>
       <Stack screenOptions={options}>
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="(tabs)" options={{ headerShown: false, title: state.value.server.host }} />
         <Stack.Screen name="service/[project]/[service]/index" options={{ title: "" }} />
         <Stack.Screen name="service/[project]/[service]/logs" options={{ title: t("logs.title") }} />
+        <Stack.Screen name="service/[project]/[service]/[page]" options={{ title: "" }} />
+        <Stack.Screen name="project/[project]/index" options={{ title: "" }} />
+        <Stack.Screen name="project/[project]/[page]" options={{ title: "" }} />
+        <Stack.Screen name="create" options={{ title: "" }} />
+        <Stack.Screen name="panel/[page]" options={{ title: "" }} />
+        <Stack.Screen name="studio/[project]/[service]" options={{ title: "" }} />
         <Stack.Screen name="action/[id]" options={{ title: t("action.title") }} />
       </Stack>
     </ServerProvider>

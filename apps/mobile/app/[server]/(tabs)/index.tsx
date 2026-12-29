@@ -2,6 +2,8 @@ import type { SystemMetrics } from "@opsifier/contract";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { Fragment } from "react";
+import { PageRows } from "../../../src/features/server/PageRows";
+import { ServersGlance } from "../../../src/features/server/ServersGlance";
 import { actionLabel } from "../../../src/i18n/action-labels";
 import { useI18n } from "../../../src/i18n/I18nProvider";
 import { type AttentionItem, needsAttention, runningCount } from "../../../src/lib/attention";
@@ -9,6 +11,7 @@ import { formatBytes, formatPercent, formatRelative } from "../../../src/lib/for
 import { canCall } from "../../../src/lib/permissions";
 import { useServer, useThrottledInvalidate, useTopic } from "../../../src/state/ServerContext";
 import { useSystemInfo } from "../../../src/state/system-info";
+import { useServerQuery } from "../../../src/state/use-server-query";
 import {
   Banner,
   EmptyRow,
@@ -40,6 +43,8 @@ export default function Overview() {
     enabled: mayMonitor,
     refetchInterval: focused ? 15_000 : false,
   });
+  // One server is the common case: its three figures are then shown at length.
+  const nodes = useServerQuery(["nodes"], (one) => one.nodes(), { staleTime: 60_000 }).data?.nodes ?? [];
   const projects = useQuery({ queryKey: [server.id, "projects"], queryFn: () => api.projects() });
   const failures = useQuery({
     queryKey: [server.id, "actions", "recent-failures"],
@@ -117,7 +122,9 @@ export default function Overview() {
         </Section>
       )}
 
-      {mayMonitor && metrics.data !== undefined ? (
+      {mayMonitor && nodes.length > 0 ? (
+        <ServersGlance nodes={nodes} />
+      ) : mayMonitor && metrics.data !== undefined ? (
         <Section title={t("overview.resources")}>
           <Meter
             label={t("overview.cpu")}
@@ -146,6 +153,8 @@ export default function Overview() {
       {metrics.data?.docker.available === false ? (
         <Banner tone="bad" text={t("overview.dockerAway")} />
       ) : null}
+
+      <PageRows on="home" title={t("panel.watch")} />
 
       {failures.data === undefined ? null : (
         <Section title={t("overview.failures")}>

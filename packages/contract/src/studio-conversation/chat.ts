@@ -1,4 +1,4 @@
-import type { StudioEvent, StudioVersion } from "@opsifier/contract";
+import type { StudioEvent, StudioVersion } from "../studio";
 
 export type StudioMessageEvent = Extract<StudioEvent, { kind: "message" }>;
 export type StudioActionEvent = Extract<StudioEvent, { kind: "action" }>;

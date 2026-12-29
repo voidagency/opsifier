@@ -212,6 +212,17 @@ export type SetStudioMembersRequest = z.infer<typeof setStudioMembersRequest>;
  */
 export const studioPreviewStart = z.object({ started: z.boolean(), agentStarted: z.boolean() });
 
+/** POST .../studio/preview/open: the page of the preview to open, its first one when left out. */
+export const openStudioPreviewRequest = z.strictObject({ path: z.string().max(2_000).default("/") });
+export type OpenStudioPreviewRequest = z.input<typeof openStudioPreviewRequest>;
+
+/**
+ * Where to open a preview from a window that holds none of the panel's cookies, as the phone app's.
+ * `signedIn`: the address carries a code for the account that asked, good once and for a minute.
+ */
+export const studioPreviewOpening = z.object({ url: z.string(), signedIn: z.boolean() });
+export type StudioPreviewOpening = z.infer<typeof studioPreviewOpening>;
+
 /**
  * What bringing a project's folder up to date with its branch on GitHub found. `updated` brought
  * changes in. Nothing else changes the folder: `blocked`, when files made here and not saved yet are

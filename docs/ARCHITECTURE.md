@@ -23,8 +23,9 @@ This file is the contract every contributor builds against. Change it when a dec
 | -------------------- | ----------------------------------------------------------------- |
 | `apps/server`        | Hono API, Action engine, Docker and Traefik drivers               |
 | `apps/web`           | React single-page app                                             |
+| `apps/mobile`        | The phone app, built with Expo, see `apps/mobile/README.md`       |
 | `packages/contract`  | Zod schemas shared by the server, the web app and the API clients |
-| `packages/client`    | The HTTP client behind the CLI and the MCP server                 |
+| `packages/client`    | The HTTP client behind the CLI, the MCP server and the phone app  |
 | `packages/cli`       | `opsifier`, the command line, see `docs/CLI.md`                   |
 | `packages/mcp`       | `opsifier-mcp`, the MCP server, see `docs/MCP.md`                 |
 | `templates`          | Our own application catalogue                                     |
@@ -445,6 +446,8 @@ The command line and the MCP server are clients of `/api/v1`, nothing more: they
 Both are bundled into one file with no dependencies, use types from `packages/contract` at compile time, and have no runtime dependency on it. Their dedicated commands and tools ask for one API operation, or for a few in a row, all listed in `ROUTES` and checked against the OpenAPI document by a test, so a route that moves breaks the build rather than a client. Every command their guides give is run by a test too, up to its first request. Everything else goes through the catalogue, read from the panel's own OpenAPI document at runtime. `GET /api/v1/auth/identity` is what makes discovery honest: the server runs every route through the same check a real request goes through and returns what passes, so a client shows only what will work without carrying any rights logic of its own. A client can only ever ask; the panel decides, every time.
 
 Output is the API's own JSON whenever the client is not talking to a person, so a CLI action and its API equivalent are comparable byte for byte (`packages/cli/src/acceptance.test.ts` compares them). Whatever is destructive needs an explicit confirmation before anything is sent. That confirmation is a brake against a wrong call; the rights of the key are the security boundary. The public API's shape is recorded in `docs/api-surface.txt`, and `apps/server/src/api-surface.test.ts` holds the OpenAPI document to it, so any change to the surface comes with a diff and a row in `docs/API.md`.
+
+The phone app is a client as well, with the session of a person who approved it in a browser and nothing else: `packages/client` is its one way to the panel, and what it offers comes from the same `identity` answer. Three things keep it and the web app from telling two stories. How a Studio conversation reads, from the agent's raw events to messages, steps and versions, is in `packages/contract/src/studio-conversation`, and how a check of pages is read page by page in `packages/contract/src/found-pages.ts`: pure functions, with no React, that both apps call. The words for what the panel refuses are read by code from the web app's own dictionary (`apiErrors` in `apps/web/src/i18n/<lang>/common.json`), so a refusal with a new code gets its words there, once. The Studio's preview opens in a web view that keeps nothing between two openings and is given neither the session nor a cookie of the panel, only an address good once (`POST .../studio/preview/open`); it stays on the preview's own host, and any other link opens in the phone's browser.
 
 ### Monitoring
 

@@ -1,6 +1,6 @@
 # The public API, one fact per line. Generated: see apps/server/src/api-surface.test.ts.
 # Operation, then its inputs and each field of its answers (`!` means required).
-# documented-changes: 127
+# documented-changes: 128
 GET /api/v1/actions
   200 items![].actorEmail!: null|string
   200 items![].createdAt!: string
@@ -7609,6 +7609,17 @@ POST /api/v1/projects/{project}/services/{service}/studio/pause
   403
   404
   409
+  path project!: string
+  path service!: string
+POST /api/v1/projects/{project}/services/{service}/studio/preview/open
+  200 signedIn!: boolean
+  200 url!: string
+  400
+  401
+  403
+  404
+  409
+  body path: string
   path project!: string
   path service!: string
 POST /api/v1/projects/{project}/services/{service}/studio/preview/start

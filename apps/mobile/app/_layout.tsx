@@ -1,18 +1,25 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import { useEffect } from "react";
 import { I18nProvider, useT } from "../src/i18n/I18nProvider";
 import { LockGate } from "../src/lock/LockGate";
+import { forgetAllCopies } from "../src/state/copies";
 import { queryClient } from "../src/state/query";
+import { MenuHost } from "../src/ui/kit/menu";
+import { ToastHost } from "../src/ui/kit/toast";
 import { useStackOptions } from "../src/ui/navigation";
 
 export default function RootLayout() {
+  useEffect(forgetAllCopies, []);
   return (
     <QueryClientProvider client={queryClient}>
       <I18nProvider>
         <StatusBar style="auto" />
         <LockGate>
           <RootStack />
+          <MenuHost />
+          <ToastHost />
         </LockGate>
       </I18nProvider>
     </QueryClientProvider>

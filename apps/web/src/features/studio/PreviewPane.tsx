@@ -1,4 +1,11 @@
 import type { ServiceStatus, StudioAppDetail, StudioRemark, StudioViewing } from "@opsifier/contract";
+import {
+  type Device,
+  readSelected,
+  readTextEdit,
+  type SelectedElement,
+  type TextEdit,
+} from "@opsifier/contract/studio-conversation";
 import { useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import {
@@ -28,7 +35,6 @@ import { errorMessage } from "../../lib/forms";
 import { Button, buttonClass, Lamp, Tooltip, toast } from "../../ui";
 import { useCurrentUser } from "../auth/session";
 import { studioApi, studioAppQuery } from "./api";
-import { type Device, readSelected, readTextEdit, type SelectedElement, type TextEdit } from "./selection";
 import { type ProjectSync, useProjectSync } from "./useProjectSync";
 
 type LampState = "running" | "stopped" | "progress" | "failed" | "unknown";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { elapsed, formatBytes, formatDuration, formatPercent, formatRelative } from "./format";
+import { elapsed, formatBytes, formatDuration, formatMoment, formatPercent, formatRelative } from "./format";
 
 describe("figures as each language writes them", () => {
   it("writes sizes in powers of 1024, with French units in French", () => {
@@ -37,5 +37,21 @@ describe("figures as each language writes them", () => {
     expect(elapsed("2026-12-03T12:00:00Z", null, now)).toBe(10_000);
     expect(elapsed("2026-12-03T12:00:00Z", "2026-12-03T12:00:03Z", now)).toBe(3_000);
     expect(elapsed(null, null, now)).toBeNull();
+  });
+});
+
+describe("a day and its hour", () => {
+  const now = new Date(2026, 11, 29, 15, 0).getTime();
+
+  it("leaves the year out while it is this one", () => {
+    const text = formatMoment(new Date(2026, 11, 30, 2, 0).toISOString(), "en", now);
+    expect(text).toContain("30 Dec");
+    expect(text).toContain("02:00");
+    expect(text).not.toContain("2026");
+    expect(formatMoment(new Date(2027, 0, 2, 2, 0).toISOString(), "en", now)).toContain("2027");
+  });
+
+  it("gives back what is not a date", () => {
+    expect(formatMoment("soon", "fr", now)).toBe("soon");
   });
 });

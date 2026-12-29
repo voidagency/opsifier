@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import {
+  type AccessibilityState,
   ActivityIndicator,
   Pressable,
   RefreshControl,
@@ -95,15 +96,22 @@ export function Row({
   tone,
   chevron = onPress !== undefined,
   accessibilityLabel,
+  accessibilityState,
+  subtitleStyle,
+  action,
 }: {
   title: string;
   subtitle?: string | null;
   left?: ReactNode;
   right?: ReactNode;
+  /** A button of its own at the end of a row that opens something: beside it, or no screen reader finds it. */
+  action?: ReactNode;
   onPress?: () => void;
   tone?: "bad" | "accent";
   chevron?: boolean;
   accessibilityLabel?: string;
+  accessibilityState?: AccessibilityState;
+  subtitleStyle?: TextStyle;
 }) {
   const palette = usePalette();
   const color = tone === "bad" ? palette.bad : tone === "accent" ? palette.accent : palette.ink;
@@ -115,7 +123,7 @@ export function Row({
           {title}
         </Text>
         {subtitle === undefined || subtitle === null || subtitle === "" ? null : (
-          <Text style={[styles.rowSubtitle, { color: palette.muted }]}>{subtitle}</Text>
+          <Text style={[styles.rowSubtitle, { color: palette.muted }, subtitleStyle]}>{subtitle}</Text>
         )}
       </View>
       {right === undefined ? null : <View style={styles.rowRight}>{right}</View>}
@@ -125,15 +133,27 @@ export function Row({
   if (onPress === undefined) {
     return body;
   }
-  return (
+  const opens = (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      style={({ pressed }) => (pressed ? { backgroundColor: palette.wash } : undefined)}
+      accessibilityState={accessibilityState}
+      style={({ pressed }) => [
+        action === undefined ? null : styles.rowBody,
+        pressed ? { backgroundColor: palette.wash } : null,
+      ]}
     >
       {body}
     </Pressable>
+  );
+  return action === undefined ? (
+    opens
+  ) : (
+    <View style={styles.rowWithAction}>
+      {opens}
+      {action}
+    </View>
   );
 }
 
@@ -189,12 +209,15 @@ export function Button({
   variant = "primary",
   loading = false,
   disabled = false,
+  compact = false,
 }: {
   label: string;
   onPress: () => void;
   variant?: "primary" | "secondary" | "danger";
   loading?: boolean;
   disabled?: boolean;
+  /** Smaller, for the ones that sit on a line with others. */
+  compact?: boolean;
 }) {
   const palette = usePalette();
   const colors: Record<string, { bg: string; fg: string; border: string }> = {
@@ -214,15 +237,17 @@ export function Button({
       disabled={inactive}
       accessibilityRole="button"
       accessibilityState={{ disabled: inactive, busy: loading }}
+      hitSlop={compact ? 6 : 0}
       style={({ pressed }) => [
         styles.button,
+        compact && styles.compact,
         { backgroundColor: bg, borderColor: border, opacity: inactive ? 0.5 : pressed ? 0.8 : 1 },
       ]}
     >
       {loading ? (
         <ActivityIndicator color={fg} />
       ) : (
-        <Text style={[styles.buttonText, { color: fg }]}>{label}</Text>
+        <Text style={[styles.buttonText, compact && styles.compactText, { color: fg }]}>{label}</Text>
       )}
     </Pressable>
   );
@@ -292,6 +317,7 @@ const styles = StyleSheet.create({
     gap: space.md,
   },
   rowLeft: { alignItems: "center", justifyContent: "center" },
+  rowWithAction: { flexDirection: "row", alignItems: "center", paddingRight: space.sm },
   rowBody: { flex: 1, gap: 2 },
   rowTitle: { fontSize: 16, fontWeight: "500" },
   rowSubtitle: { fontSize: 13, lineHeight: 18 },
@@ -321,11 +347,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.lg,
   },
   buttonText: { fontSize: 16, fontWeight: "600" },
+  compact: { minHeight: 36, paddingHorizontal: space.md },
+  compactText: { fontSize: 14 },
   banner: {
     borderLeftWidth: 4,
     borderRadius: radius,
     padding: space.lg,
     borderWidth: StyleSheet.hairlineWidth,
+    gap: space.md,
   },
   bannerText: { fontSize: 15, lineHeight: 21 },
   muted: { fontSize: 15, lineHeight: 21 },

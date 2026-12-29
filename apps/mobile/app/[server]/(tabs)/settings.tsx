@@ -5,6 +5,7 @@ import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { Fragment, useState } from "react";
 import { Alert, Switch, Text } from "react-native";
+import { PageRows } from "../../../src/features/server/PageRows";
 import { useI18n } from "../../../src/i18n/I18nProvider";
 import { formatDate } from "../../../src/lib/format";
 import { links } from "../../../src/lib/links";
@@ -113,6 +114,8 @@ export default function Settings() {
           onPress={signingOut ? undefined : signOut}
         />
       </Section>
+
+      <PageRows on="settings" title={t("panel.manage")} />
 
       <Section title={t("settings.servers")}>
         <Row title={t("settings.switch")} onPress={() => router.push("/servers")} />

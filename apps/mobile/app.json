@@ -4,7 +4,7 @@
     "slug": "opsifier",
     "owner": "voidagency",
     "scheme": "opsifier",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -16,7 +16,8 @@
         "usesNonExemptEncryption": false
       },
       "infoPlist": {
-        "CFBundleAllowMixedLocalizations": true
+        "CFBundleAllowMixedLocalizations": true,
+        "NSPhotoLibraryAddUsageDescription": "Opsifier saves a picture of a page you preview to your photos when you ask it to."
       }
     },
     "android": {
@@ -46,6 +47,14 @@
         "expo-local-authentication",
         {
           "faceIDPermission": "Opsifier uses Face ID to unlock the app when you turn the lock on."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Opsifier reads the pictures you choose, for the Studio's agent or for a page you preview.",
+          "cameraPermission": "Opsifier uses the camera when you take a picture, for the Studio's agent or for a page you preview.",
+          "microphonePermission": "Opsifier uses the microphone when you film a video for a page you preview."
         }
       ],
       [

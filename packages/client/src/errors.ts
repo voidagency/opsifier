@@ -11,6 +11,8 @@ export class ClientError extends Error {
     /** The HTTP status when the panel answered. Absent when nothing got that far. */
     readonly status?: number,
     readonly fields?: Record<string, string>,
+    /** What the refusal is about, by name, for whoever says it in other words than `message`. */
+    readonly params?: Readonly<Record<string, string | number>>,
   ) {
     super(message);
   }

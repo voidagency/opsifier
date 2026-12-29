@@ -81,6 +81,25 @@ export function formatDate(iso: string, language: Language): string {
   }
 }
 
+/** A day and its hour, short enough for a line: « 30 Dec, 02:00 ». The year only when it isn't this one. */
+export function formatMoment(iso: string, language: Language, now: number = Date.now()): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) {
+    return iso;
+  }
+  try {
+    return at.toLocaleString(language === "fr" ? "fr-FR" : "en-GB", {
+      day: "numeric",
+      month: "short",
+      year: at.getFullYear() === new Date(now).getFullYear() ? undefined : "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return iso.slice(0, 16).replace("T", " ");
+  }
+}
+
 /** 14:03:27, in the phone's own time zone: where a log line or an event falls in the day. */
 export function formatClock(iso: string | null): string {
   if (iso === null) {

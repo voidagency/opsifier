@@ -9,6 +9,27 @@ import {
   type StudioRemark,
   type StudioVersion,
 } from "@opsifier/contract";
+import {
+  agentStopOf,
+  type ChatItem,
+  changedFiles,
+  composeMessage,
+  deviceOfWidth,
+  elementLabel,
+  isAttachableName,
+  MAX_MESSAGE_FILES,
+  MAX_MESSAGE_IMAGES,
+  type RemarkTag,
+  restoreBlock,
+  type SelectedElement,
+  type StudioActionEvent,
+  splitMessage,
+  type TextEdit,
+  toChatItems,
+  userMessageCount,
+  versionsByAnswer,
+  withTextEdit,
+} from "@opsifier/contract/studio-conversation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import {
@@ -78,45 +99,14 @@ import {
   studioRemarksQuery,
   studioVersionsQuery,
 } from "./api";
-import {
-  agentStopOf,
-  type ChatItem,
-  changedFiles,
-  type StudioActionEvent,
-  toChatItems,
-  userMessageCount,
-  versionsByAnswer,
-} from "./chat";
 import { ChatResizer, useChatPanel } from "./chatPanel";
 import { GuestLinksDialog } from "./GuestLinksDialog";
 import { imageToDataUrl } from "./images";
 import { PreviewPane, type RemarkFocus } from "./PreviewPane";
 import { RemarksPanel } from "./RemarksPanel";
 import { ShareDialog } from "./ShareDialog";
-import {
-  deviceOfWidth,
-  elementBlock,
-  elementLabel,
-  filesBlock,
-  type RemarkTag,
-  remarkBlock,
-  restoreBlock,
-  type SelectedElement,
-  splitMessage,
-  type TextEdit,
-  textEditBlock,
-} from "./selection";
 import { useConversation } from "./useConversation";
 
-const MAX_IMAGES = 4;
-/** Files besides images a message carries at most. */
-const MAX_FILES = 5;
-/** Texts changed in the preview that a message carries at most. */
-const MAX_TEXT_EDITS = 20;
-const extensionOf = (name: string) => name.slice(name.lastIndexOf(".") + 1).toLowerCase();
-/** A file a message carries besides images, by the ending of its name. */
-const isAttachable = (file: File) =>
-  file.name.includes(".") && Object.hasOwn(STUDIO_ATTACHMENT_TYPES, extensionOf(file.name));
 /** What the file picker offers: images, and the files a message carries besides. */
 const ACCEPTED_FILES = [
   "image/*",
@@ -226,19 +216,7 @@ export function WorkspacePage() {
   };
   const onTextEdited = useCallback(
     (edit: TextEdit) => {
-      setEdits((current) => {
-        // The same text changed again: what it said first, and what it says last.
-        const same = current.findIndex(
-          (one) => one.element.selector === edit.element.selector && one.element.path === edit.element.path,
-        );
-        if (same === -1) {
-          return current.length >= MAX_TEXT_EDITS ? current : [...current, edit];
-        }
-        const merged = { ...edit, before: current[same]?.before ?? edit.before };
-        return merged.after === merged.before
-          ? current.filter((_, at) => at !== same)
-          : current.map((one, at) => (at === same ? merged : one));
-      });
+      setEdits((current) => withTextEdit(current, edit));
       setTab("conversation");
       showChat(false);
     },
@@ -663,15 +641,9 @@ function ConversationPane({
         uploaded.current.set(file, kept);
         attached.push(kept);
       }
-      const full = [
-        text.trim(),
-        alone || remark === null ? null : remarkBlock(remark, screenshot === -1 ? null : screenshot + 1),
-        alone || element === null ? null : elementBlock(element),
-        ...(alone ? [] : edits.map(textEditBlock)),
-        attached.length === 0 ? null : filesBlock(attached),
-      ]
-        .filter((part) => part !== null && part !== "")
-        .join("\n\n");
+      const full = composeMessage(
+        alone ? { text, files: attached } : { text, remark, screenshot, element, edits, files: attached },
+      );
       setPending({
         conversationId: into,
         text: full,
@@ -1731,8 +1703,8 @@ function Composer({
     if (images.includes(handedScreenshot)) {
       return;
     }
-    if (images.length >= MAX_IMAGES) {
-      toast.error(t("composer.tooManyImages", { count: MAX_IMAGES }));
+    if (images.length >= MAX_MESSAGE_IMAGES) {
+      toast.error(t("composer.tooManyImages", { count: MAX_MESSAGE_IMAGES }));
       return;
     }
     setImages([...images, handedScreenshot]);
@@ -1782,15 +1754,15 @@ function Composer({
   }, [fit]);
 
   const addImages = async (files: readonly File[]) => {
-    const room = MAX_IMAGES - images.length;
+    const room = MAX_MESSAGE_IMAGES - images.length;
     const chosen = files.filter((file) => file.type.startsWith("image/")).slice(0, Math.max(0, room));
     if (files.length > room) {
-      toast.error(t("composer.tooManyImages", { count: MAX_IMAGES }));
+      toast.error(t("composer.tooManyImages", { count: MAX_MESSAGE_IMAGES }));
     }
     for (const file of chosen) {
       try {
         const url = await imageToDataUrl(file);
-        setImages((current) => (current.length < MAX_IMAGES ? [...current, url] : current));
+        setImages((current) => (current.length < MAX_MESSAGE_IMAGES ? [...current, url] : current));
       } catch (reason) {
         toast.error(reason instanceof Error ? reason.message : t("composer.imageFailed"));
       }
@@ -1805,7 +1777,7 @@ function Composer({
     }
     const kept: File[] = [];
     for (const file of chosen.filter((one) => !one.type.startsWith("image/"))) {
-      if (!isAttachable(file)) {
+      if (!isAttachableName(file.name)) {
         toast.error(t("composer.fileType", { name: file.name }));
       } else if (file.size > MAX_STUDIO_ATTACHMENT_BYTES) {
         toast.error(t("composer.fileTooLarge", { name: file.name }));
@@ -1815,9 +1787,9 @@ function Composer({
         kept.push(file);
       }
     }
-    const room = MAX_FILES - files.length;
+    const room = MAX_MESSAGE_FILES - files.length;
     if (kept.length > room) {
-      toast.error(t("composer.tooManyFiles", { count: MAX_FILES }));
+      toast.error(t("composer.tooManyFiles", { count: MAX_MESSAGE_FILES }));
     }
     if (kept.length > 0 && room > 0) {
       setFiles([...files, ...kept.slice(0, room)]);

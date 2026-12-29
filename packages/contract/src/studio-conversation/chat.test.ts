@@ -1,5 +1,5 @@
-import type { StudioEvent, StudioVersion } from "@opsifier/contract";
 import { describe, expect, it } from "vitest";
+import type { StudioEvent, StudioVersion } from "../studio";
 import { agentStopOf, eventTime, toChatItems, versionsByAnswer } from "./chat";
 
 const said = (id: string, role: "user" | "agent", timestamp: string): StudioEvent => ({

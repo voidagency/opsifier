@@ -150,11 +150,18 @@ describe("what comes back", () => {
     expect(received).toEqual([{ auth: `Bearer ${KEY}`, type: "application/json", body: '{"a":1}' }]);
   });
 
-  it("keeps the panel's own code, message and fields", async () => {
+  it("keeps the panel's own code, message, fields and what they are about", async () => {
     const panel = await listen((_request, response) => {
       response.statusCode = 400;
       response.end(
-        JSON.stringify({ error: { code: "validation_failed", message: "No.", fields: { a: "Required" } } }),
+        JSON.stringify({
+          error: {
+            code: "validation_failed",
+            message: "No.",
+            fields: { a: "Required" },
+            params: { node: "front", free: 3 },
+          },
+        }),
       );
     });
 
@@ -165,6 +172,7 @@ describe("what comes back", () => {
       message: "No.",
       status: 400,
       fields: { a: "Required" },
+      params: { node: "front", free: 3 },
     });
   });
 

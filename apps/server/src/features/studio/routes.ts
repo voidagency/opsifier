@@ -12,6 +12,7 @@ import {
   deleteStudioGuestLinkQuery,
   destroyRequest,
   linkStudioAppRequest,
+  openStudioPreviewRequest,
   replaceStudioGithubKeyRequest,
   saveStudioModelRequest,
   servicePath,
@@ -41,6 +42,7 @@ import {
   studioModelSettingList,
   studioModels,
   studioOverview,
+  studioPreviewOpening,
   studioPreviewStart,
   studioRemark,
   studioRemarkList,
@@ -58,9 +60,11 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { toActionEntry } from "../../core/actions";
 import { requirePrincipal, requireSessionPrincipal } from "../../core/auth";
 import type { AppDeps, Feature } from "../../core/context";
+import { conflict } from "../../core/errors";
 import { errorResponse, jsonBody, jsonResponse } from "../../core/openapi";
 import { requestAccess } from "../access/guard";
 import { getPanelDomainSettings } from "../server/settings";
+import { primaryUrl } from "../service-tabs/domains/service";
 import { needsTwoFactorSetup } from "../two-factor-policy/service";
 import { GIT_RELAY_PREFIX, startIdleAgentSweeper } from "./agents";
 import {
@@ -105,6 +109,7 @@ import {
   getStudioOverview,
   getStudioSettings,
   linkStudioApp,
+  requireLinked,
   saveStudioSettings,
   sendStudioMessage,
   setStudioMembers,
@@ -118,6 +123,7 @@ import {
   PREVIEW_COOKIE,
   PreviewSignIn,
   previewAppOfHost,
+  previewOpening,
   previewPage,
   SIGNIN_CHECK_PATH,
   SIGNIN_RETURN_PATH,
@@ -464,6 +470,25 @@ const startPreviewRoute = createRoute({
     401: denied,
     404: missing,
     409: blocked,
+  },
+});
+
+const openPreviewRoute = createRoute({
+  method: "post",
+  path: `${APP}/preview/open`,
+  tags,
+  description:
+    "An address that opens the project's preview for the person who asks, from a window that holds none of " +
+    "the panel's cookies, as the phone app's. With the previews behind the panel's sign-in, it carries a code " +
+    "for that account and this preview alone, good once and for a minute. For a person, never an API key.",
+  request: { params: servicePath, body: jsonBody(openStudioPreviewRequest) },
+  responses: {
+    200: jsonResponse(studioPreviewOpening, "Where to open it."),
+    400: invalid,
+    401: denied,
+    403: errorResponse("An API key asked: only a person signed in opens a preview."),
+    404: missing,
+    409: errorResponse("The preview has no address yet."),
   },
 });
 
@@ -1160,6 +1185,24 @@ export const feature: Feature = {
       // The preview installs its packages from the folder as it starts: from what is on GitHub.
       await syncBeforeStart(deps, preview, actor);
       return c.json(await startStudioPreview(deps, preview, actor), 200);
+    });
+
+    app.openapi(openPreviewRoute, (c) => {
+      const principal = requireSessionPrincipal(c);
+      const preview = target(c.req.valid("param"));
+      requireLinked(deps, preview);
+      const url = primaryUrl(deps.db, preview);
+      if (url === null) {
+        throw conflict(
+          "studio_preview_no_address",
+          "The preview has no address: give its service a domain, then open it.",
+        );
+      }
+      c.header("Cache-Control", "no-store");
+      return c.json(
+        previewOpening(deps.db, signIn, { ...preview, url }, principal.user.id, c.req.valid("json").path),
+        200,
+      );
     });
 
     app.openapi(syncRoute, async (c) =>

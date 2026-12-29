@@ -18,6 +18,7 @@ export * from "./dns";
 export * from "./domains-overview";
 export * from "./env";
 export * from "./file-sources";
+export * from "./found-pages";
 export * from "./github";
 export * from "./invitations";
 export * from "./known-hosts";

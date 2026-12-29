@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import type { StudioPreviewOpening } from "@opsifier/contract";
 import { and, eq } from "drizzle-orm";
 import type { Db, DbHandle } from "../../core/db";
 import { domains, services, studioApps, studioMembers, users } from "../../core/db/schema";
@@ -221,6 +222,35 @@ export class PreviewSignIn {
     this.decisions.set(cookie, { allowed, until: now + DECISION_TTL_MS });
     return allowed;
   }
+}
+
+/**
+ * Where an account opens a preview from a window without the panel's cookie, as the phone app's: the
+ * preview's own address, by way of the return from the panel's sign-in when the preview is behind it.
+ * The caller has checked that the account may open it, and the code says so once, for this host alone.
+ */
+export function previewOpening(
+  db: Db,
+  signIn: PreviewSignIn,
+  preview: { projectName: string; serviceName: string; url: string },
+  userId: string,
+  path: string,
+): StudioPreviewOpening {
+  const home = new URL(preview.url);
+  const to = path === "/" ? home.pathname : safeReturnPath(path);
+  const linked = previewAppOfHost(db, home.hostname);
+  const behindSignIn =
+    signInOnFor(db, preview.projectName, preview.serviceName) &&
+    linked?.projectName === preview.projectName &&
+    linked.serviceName === preview.serviceName;
+  if (!behindSignIn) {
+    return { url: `${home.origin}${to}`, signedIn: false };
+  }
+  const code = signIn.issueCode(userId, home.hostname);
+  return {
+    url: `${home.origin}${SIGNIN_RETURN_PATH}?${new URLSearchParams({ code, to })}`,
+    signedIn: true,
+  };
 }
 
 interface Router {

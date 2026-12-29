@@ -203,8 +203,16 @@ const en = {
       {
         title: "What the app sends, and where",
         body: [
-          "The app talks only to the panel addresses you add. It sends them what you ask for, such as a list of services, logs or a deployment, over HTTPS and with the session the panel gave it.",
+          "The app talks only to the panels you add, and to your own projects' addresses when you open one in the Studio's preview. It sends a panel what you ask for, such as a list of services, logs, a deployment or a message to the Studio's agent, over HTTPS and with the session that panel gave it. The preview never gets that session.",
           "Nothing goes to VOID, who publishes the app, or to anyone else: no analytics, no advertising, no crash reporting service.",
+          "The Studio's agent runs on your server, with the model your panel's administrator chose. When an outside provider runs that model, your panel sends it the conversation and what you join to it: the app shows the model and the provider's address above each conversation, and asks you before your first message to that provider.",
+        ],
+      },
+      {
+        title: "Photos, camera and files",
+        body: [
+          "You choose the pictures and files you join to a message, or take a picture on the spot. The app never looks through your photos. It sends your panel a smaller copy of each picture, without the place where it was taken, and each file as it is.",
+          "A page of your own project, open in the preview, can also ask you for a picture or a file, as it would in a browser. The microphone is only for a video you film for such a page.",
         ],
       },
       {
@@ -212,6 +220,7 @@ const en = {
         body: [
           "The address of each panel, the email of your account on it, your language and whether the lock is on.",
           "Each panel's session is kept in the phone's secure storage, the Keychain on iPhone and the Keystore on Android. It opens only while the phone is unlocked and is never part of a backup.",
+          "The pictures and files you join to a message pass through the app's cache. They leave it once they are sent, or at the latest when the app next starts. The preview keeps nothing from one opening to the next.",
         ],
       },
       {
@@ -246,7 +255,7 @@ const en = {
       },
     ],
     contact: "Ask a question",
-    updated: "Last updated on 3 December 2026.",
+    updated: "Last updated on 29 December 2026.",
     back: "Back to the home page",
   },
   support: {
@@ -577,8 +586,16 @@ const fr: Content = {
       {
         title: "Ce que l'app envoie, et où",
         body: [
-          "L'app ne parle qu'aux adresses de panneaux que vous ajoutez. Elle leur envoie ce que vous demandez, par exemple une liste de services, des logs ou un déploiement, en HTTPS et avec la session que le panneau lui a donnée.",
+          "L'app ne parle qu'aux panneaux que vous ajoutez, et aux adresses de vos propres projets quand vous en ouvrez un dans l'aperçu du Studio. Elle envoie à un panneau ce que vous demandez, par exemple une liste de services, des logs, un déploiement ou un message à l'agent du Studio, en HTTPS et avec la session que ce panneau lui a donnée. L'aperçu ne reçoit jamais cette session.",
           "Rien ne part chez VOID, qui publie l'app, ni chez personne d'autre : ni mesure d'audience, ni publicité, ni service de rapports de plantage.",
+          "L'agent du Studio tourne sur votre serveur, avec le modèle choisi par l'administrateur de votre panneau. Quand un fournisseur extérieur fait tourner ce modèle, votre panneau lui envoie la conversation et ce que vous y joignez : l'app affiche le modèle et l'adresse du fournisseur au-dessus de chaque conversation, et vous demande votre accord avant votre premier message à ce fournisseur.",
+        ],
+      },
+      {
+        title: "Photos, appareil photo et fichiers",
+        body: [
+          "Vous choisissez les images et les fichiers que vous joignez à un message, ou prenez une photo sur le moment. L'app ne parcourt jamais vos photos. Elle envoie à votre panneau une copie réduite de chaque image, sans le lieu où elle a été prise, et chaque fichier tel quel.",
+          "Une page de votre propre projet, ouverte dans l'aperçu, peut aussi vous demander une image ou un fichier, comme dans un navigateur. Le micro ne sert qu'à une vidéo que vous filmez pour une telle page.",
         ],
       },
       {
@@ -586,6 +603,7 @@ const fr: Content = {
         body: [
           "L'adresse de chaque panneau, l'e-mail de votre compte sur celui-ci, votre langue et l'état du verrou.",
           "La session de chaque panneau est gardée dans le stockage sécurisé du téléphone : le trousseau sur iPhone, le Keystore sur Android. Elle ne s'ouvre que téléphone déverrouillé et n'entre jamais dans une sauvegarde.",
+          "Les images et les fichiers que vous joignez à un message passent par le cache de l'app. Ils en sortent une fois envoyés, ou au plus tard au prochain démarrage de l'app. L'aperçu ne garde rien d'une ouverture à l'autre.",
         ],
       },
       {
@@ -620,7 +638,7 @@ const fr: Content = {
       },
     ],
     contact: "Poser une question",
-    updated: "Dernière mise à jour le 3 décembre 2026.",
+    updated: "Dernière mise à jour le 29 décembre 2026.",
     back: "Retour à l'accueil",
   },
   support: {

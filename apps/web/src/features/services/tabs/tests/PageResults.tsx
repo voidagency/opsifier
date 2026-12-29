@@ -1,58 +1,15 @@
-import type { PageProblem, TestEntry, TestRunDetail } from "@opsifier/contract";
+import {
+  type FoundPage,
+  foundPages,
+  problemKey,
+  type SeenProblem,
+  type TestRunDetail,
+} from "@opsifier/contract";
 import { ExternalLink } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Lamp } from "../../../../ui";
 import { useOpenSite } from "../../../server-purpose/open-site";
 import { Picture } from "./Picture";
-
-/** The same problem on both screens is one problem. */
-interface SeenProblem extends PageProblem {
-  screens: string[];
-}
-
-interface FoundPage {
-  path: string;
-  /** The page on each screen: a computer's, then a phone's. */
-  views: TestEntry[];
-  problems: SeenProblem[];
-  failed: boolean;
-}
-
-const keyOf = ({ level, code, detail, url, status }: PageProblem) =>
-  JSON.stringify([level, code, detail, url, status]);
-
-function pagesOf(tests: readonly TestEntry[]): FoundPage[] {
-  const pages = new Map<string, TestEntry[]>();
-  for (const test of tests) {
-    pages.set(test.title, [...(pages.get(test.title) ?? []), test]);
-  }
-  const found = [...pages].map(([path, views]): FoundPage => {
-    const problems = new Map<string, SeenProblem>();
-    for (const view of views) {
-      for (const problem of view.problems) {
-        const known = problems.get(keyOf(problem));
-        problems.set(keyOf(problem), {
-          ...problem,
-          count: Math.max(problem.count, known?.count ?? 0),
-          screens: [...(known?.screens ?? []), view.project],
-        });
-      }
-    }
-    const all = [...problems.values()];
-    return {
-      path,
-      views,
-      problems: [
-        ...all.filter(({ level }) => level === "error"),
-        ...all.filter(({ level }) => level !== "error"),
-      ],
-      failed: views.some(({ status }) => status === "failed"),
-    };
-  });
-  // What has to be dealt with comes first, and pages keep their order otherwise.
-  const rank = (page: FoundPage) => (page.failed ? 0 : page.problems.length > 0 ? 1 : 2);
-  return found.sort((one, other) => rank(one) - rank(other));
-}
 
 /** The page's own address, when the path stays on the site it was opened on. */
 function addressOf(site: string, path: string): string | null {
@@ -158,7 +115,7 @@ function PageCard({ run, page, node }: { run: TestRunDetail; page: FoundPage; no
       ) : (
         <ul aria-label={t("page.problems", { path: page.path })} className="grid gap-2">
           {page.problems.map((problem) => (
-            <ProblemLine key={keyOf(problem)} problem={problem} screens={page.views.length} />
+            <ProblemLine key={problemKey(problem)} problem={problem} screens={page.views.length} />
           ))}
         </ul>
       )}
@@ -171,7 +128,7 @@ export function PageResults({ run, node }: { run: TestRunDetail; node: string | 
   const { t } = useTranslation("service-tests");
   return (
     <ul aria-label={t("results.pages")} className="grid gap-4 lg:grid-cols-2">
-      {pagesOf(run.tests).map((page) => (
+      {foundPages(run.tests).map((page) => (
         <PageCard key={page.path} run={run} page={page} node={node} />
       ))}
     </ul>

@@ -11,6 +11,8 @@ export interface ServerRecord {
   expiresAt: string;
   addedAt: string;
   lastUsedAt: string;
+  /** The outside AI providers the person agreed to send messages to, from this server's Studio. */
+  providers?: string[];
 }
 
 /** The phone's ordinary storage, for what is not secret: AsyncStorage. */
@@ -70,7 +72,10 @@ export function createServerStore(storage: KeyValueStore, secrets: SecretStore, 
     },
 
     /** Adds the server, or signs it in again, with the session the panel just handed over. */
-    async save(server: Omit<ServerRecord, "addedAt" | "lastUsedAt">, token: string): Promise<ServerRecord> {
+    async save(
+      server: Omit<ServerRecord, "addedAt" | "lastUsedAt" | "providers">,
+      token: string,
+    ): Promise<ServerRecord> {
       const records = await read();
       const stamp = new Date(now()).toISOString();
       const previous = records.find((record) => record.id === server.id);
@@ -89,6 +94,22 @@ export function createServerStore(storage: KeyValueStore, secrets: SecretStore, 
       const records = await read();
       const stamp = new Date(now()).toISOString();
       await write(records.map((record) => (record.id === id ? { ...record, lastUsedAt: stamp } : record)));
+    },
+
+    async agreedTo(id: string, provider: string): Promise<boolean> {
+      return (await read()).find((record) => record.id === id)?.providers?.includes(provider) === true;
+    },
+
+    /** Kept with the server: signing out of it forgets this too. */
+    async agreeTo(id: string, provider: string): Promise<void> {
+      const records = await read();
+      await write(
+        records.map((record) =>
+          record.id === id
+            ? { ...record, providers: [...new Set([...(record.providers ?? []), provider])] }
+            : record,
+        ),
+      );
     },
 
     /** Forgets the session the panel no longer accepts, and keeps the server to sign in again. */

@@ -1,7 +1,31 @@
+import * as create from "../features/create/messages";
+import * as metrics from "../features/metrics/messages";
+import * as move from "../features/move/messages";
+import * as nodes from "../features/nodes/messages";
+import * as project from "../features/project/messages";
+import * as server from "../features/server/messages";
+import * as pages from "../features/service/messages";
+import * as work from "../features/service/work-messages";
+import * as studio from "../features/studio/messages";
+import * as refusals from "./refusals";
 import type { Shape } from "./translate";
 
 export const en = {
+  create: create.en,
+  metrics: metrics.en,
+  move: move.en,
+  nodes: nodes.en,
+  panel: server.en,
+  refusals: refusals.en,
+  project: project.en,
+  pages: pages.en,
+  studio: studio.en,
+  work: work.en,
   common: {
+    nameRule: {
+      project: "Lowercase letters, digits and dashes.",
+      service: "Lowercase letters, digits, dashes and underscores.",
+    },
     retry: "Try again",
     cancel: "Cancel",
     close: "Close",
@@ -9,12 +33,30 @@ export const en = {
     loading: "Loading…",
     unknownError: "Something went wrong.",
     by: "by {{email}}",
+    copy: "Copy",
+    copied: "Copied",
+    save: "Save",
+    saved: "Saved",
+    add: "Add",
+    edit: "Edit",
+    delete: "Delete",
+    more: "More",
+    show: "Show",
+    hide: "Hide",
+    on: "On",
+    off: "Off",
+    none: "None",
+    optional: "Optional",
+    typeName: "Type {{name}} to confirm",
   },
   errors: {
     unreachable: "Could not reach the panel. Check your connection and that the panel is up.",
     timeout: "The panel took too long to answer.",
     forbidden: "Your role does not allow this.",
     not_found: "It no longer exists, or your account cannot reach it.",
+    github_token_missing: "Connect GitHub to the panel first: in the web interface, under Settings.",
+    host_admin_required:
+      "Only the owner, or an administrator they gave access to the server, can see or change this.",
     redirect_refused: "The panel answered with a redirect, which the app never follows.",
     not_json: "Something other than an Opsifier panel answered.",
     session: "Your session on this server has ended.",
@@ -100,6 +142,7 @@ export const en = {
     seeAll: "See all activity",
   },
   projects: {
+    add: "Add a service or a project",
     search: "Search projects and services",
     empty: "No project yet. Create one in the panel.",
     noMatch: "Nothing matches “{{query}}”.",
@@ -249,7 +292,21 @@ export const en = {
 };
 
 export const fr: Shape<typeof en> = {
+  create: create.fr,
+  metrics: metrics.fr,
+  move: move.fr,
+  nodes: nodes.fr,
+  panel: server.fr,
+  refusals: refusals.fr,
+  project: project.fr,
+  pages: pages.fr,
+  studio: studio.fr,
+  work: work.fr,
   common: {
+    nameRule: {
+      project: "Lettres minuscules, chiffres et tirets.",
+      service: "Lettres minuscules, chiffres, tirets et tirets bas.",
+    },
     retry: "Réessayer",
     cancel: "Annuler",
     close: "Fermer",
@@ -257,12 +314,30 @@ export const fr: Shape<typeof en> = {
     loading: "Chargement…",
     unknownError: "Quelque chose s'est mal passé.",
     by: "par {{email}}",
+    copy: "Copier",
+    copied: "Copié",
+    save: "Enregistrer",
+    saved: "Enregistré",
+    add: "Ajouter",
+    edit: "Modifier",
+    delete: "Supprimer",
+    more: "Plus",
+    show: "Afficher",
+    hide: "Masquer",
+    on: "Activé",
+    off: "Désactivé",
+    none: "Aucun",
+    optional: "Facultatif",
+    typeName: "Saisissez {{name}} pour confirmer",
   },
   errors: {
     unreachable: "Impossible de joindre le panneau. Vérifiez votre connexion et que le panneau tourne.",
     timeout: "Le panneau a mis trop de temps à répondre.",
     forbidden: "Votre rôle ne le permet pas.",
     not_found: "Cela n'existe plus, ou votre compte n'y a pas accès.",
+    github_token_missing: "Reliez d'abord GitHub au panneau : sur le web, dans les réglages.",
+    host_admin_required:
+      "Seul le propriétaire, ou un administrateur à qui il a donné l'accès au serveur, peut voir ou changer cela.",
     redirect_refused: "Le panneau a répondu par une redirection, que l'app ne suit jamais.",
     not_json: "Autre chose qu'un panneau Opsifier a répondu.",
     session: "Votre session sur ce serveur a pris fin.",
@@ -299,7 +374,7 @@ export const fr: Shape<typeof en> = {
     expired: "Personne n'a approuvé la demande à temps. Recommencez.",
   },
   tabs: {
-    overview: "Vue d'ensemble",
+    overview: "Accueil",
     projects: "Projets",
     activity: "Activité",
     settings: "Réglages",
@@ -349,6 +424,7 @@ export const fr: Shape<typeof en> = {
     seeAll: "Voir toute l'activité",
   },
   projects: {
+    add: "Ajouter un service ou un projet",
     search: "Chercher un projet ou un service",
     empty: "Aucun projet pour l'instant. Créez-en un dans le panneau.",
     noMatch: "Rien ne correspond à « {{query}} ».",

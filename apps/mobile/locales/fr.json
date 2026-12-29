@@ -1,6 +1,10 @@
 {
   "ios": {
     "CFBundleDisplayName": "Opsifier",
-    "NSFaceIDUsageDescription": "Opsifier utilise Face ID pour déverrouiller l'app quand vous activez le verrou."
+    "NSFaceIDUsageDescription": "Opsifier utilise Face ID pour déverrouiller l'app quand vous activez le verrou.",
+    "NSPhotoLibraryUsageDescription": "Opsifier lit les images que vous choisissez, pour l'agent du Studio ou pour une page de l'aperçu.",
+    "NSPhotoLibraryAddUsageDescription": "Opsifier enregistre dans vos photos une image d'une page de l'aperçu quand vous le demandez.",
+    "NSCameraUsageDescription": "Opsifier utilise l'appareil photo quand vous prenez une photo, pour l'agent du Studio ou pour une page de l'aperçu.",
+    "NSMicrophoneUsageDescription": "Opsifier utilise le micro quand vous filmez une vidéo pour une page de l'aperçu."
   }
 }

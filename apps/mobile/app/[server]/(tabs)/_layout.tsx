@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Tabs } from "expo-router";
 import type { ComponentProps } from "react";
 import type { ColorValue } from "react-native";
+import { useHasStudio } from "../../../src/features/studio/queries";
 import { useT } from "../../../src/i18n/I18nProvider";
 import { useServer } from "../../../src/state/ServerContext";
 import { usePalette } from "../../../src/ui/theme";
@@ -19,6 +20,7 @@ export default function ServerTabs() {
   const t = useT();
   const palette = usePalette();
   const { server } = useServer();
+  const hasStudio = useHasStudio();
   return (
     <Tabs
       screenOptions={{
@@ -43,6 +45,15 @@ export default function ServerTabs() {
       <Tabs.Screen
         name="projects"
         options={{ title: t("tabs.projects"), tabBarIcon: icon("layers-outline") }}
+      />
+      <Tabs.Screen
+        name="studio"
+        options={{
+          title: t("studio.title"),
+          tabBarIcon: icon("color-wand-outline"),
+          // Only for whoever has a project there, or can add one.
+          href: hasStudio ? undefined : null,
+        }}
       />
       <Tabs.Screen
         name="activity"

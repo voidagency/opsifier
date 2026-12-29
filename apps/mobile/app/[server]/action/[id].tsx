@@ -88,6 +88,8 @@ export default function ActionScreen() {
 
   const action = detail.data;
   const label = actionLabel(action, language);
+  // The service it removed is no longer there to be opened.
+  const gone = action.type === "service.destroy" && action.status === "succeeded";
   const mayCancel =
     running && canCall(identity, "POST", "/api/v1/actions/{id}/cancel", action.projectName ?? undefined);
   const took = elapsed(action.startedAt, action.finishedAt);
@@ -131,7 +133,7 @@ export default function ActionScreen() {
 
       {action.error === null ? null : <Banner tone="bad" text={action.error} />}
 
-      {action.projectName !== null && action.serviceName !== null ? (
+      {action.projectName !== null && action.serviceName !== null && !gone ? (
         <Section>
           <Row
             title={t("action.service", { service: action.serviceName })}

@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./profile-files": "./src/profile-files.ts"
+    "./profile-files": "./src/profile-files.ts",
+    "./studio-conversation": "./src/studio-conversation/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p ."

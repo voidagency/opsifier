@@ -719,6 +719,73 @@ describe("a Studio preview behind the panel's sign-in", () => {
     expect((await askedByTraefik(`${back.pathname}${back.search}`)).status).toBe(403);
   });
 
+  it("gives an account an address of its own to open the preview from a window without the panel's cookie", async () => {
+    const { designer, stranger } = await prepare();
+    const domains = await api<{ domains: { id: string; host: string }[] }>(`${PREVIEW}/domains`);
+    const own = domains.body.domains.find((domain) => domain.host === HOST)?.id;
+    expect((await api(`${PREVIEW}/domains/${own}/primary`, "POST")).status).toBe(200);
+    const open = (as: string | undefined, path?: string) =>
+      api<{ url: string; signedIn: boolean }>(
+        `${PREVIEW}/studio/preview/open`,
+        "POST",
+        path === undefined ? {} : { path },
+        as,
+      );
+
+    const answer = await open(designer, "/page?tab=2");
+    expect(answer.status).toBe(200);
+    expect(answer.body.signedIn).toBe(true);
+    const address = new URL(answer.body.url);
+    expect(address.host).toBe(HOST);
+    expect(address.pathname).toBe("/__opsifier/studio-signin");
+
+    const landed = await askedByTraefik(`${address.pathname}${address.search}`);
+    expect(landed.headers.get("location")).toBe(`https://${HOST}/page?tab=2`);
+    expect((await askedByTraefik("/page?tab=2", landed.cookie)).status).toBe(200);
+    // Once, and for a minute.
+    expect((await askedByTraefik(`${address.pathname}${address.search}`)).status).toBe(403);
+    const later = new URL((await open(designer)).body.url);
+    context.advance(61_000);
+    expect((await askedByTraefik(`${later.pathname}${later.search}`)).status).toBe(403);
+
+    // Nobody else, and nowhere else.
+    expect((await open(stranger)).status).toBe(404);
+    const elsewhere = new URL((await open(designer, "//elsewhere.example.com/")).body.url);
+    expect(elsewhere.host).toBe(HOST);
+    expect(elsewhere.searchParams.get("to")).toBe("/");
+
+    // Without the sign-in, the preview's own address, and no code.
+    await api("/settings/studio", "PUT", { enabled: true, agent: AGENT, previewSignIn: false });
+    expect((await open(designer, "/fr")).body).toEqual({ url: `https://${HOST}/fr`, signedIn: false });
+    expect((await open(designer)).body).toEqual({ url: `https://${HOST}/`, signedIn: false });
+  });
+
+  it("opens no preview for an API key, nor one without an address", async () => {
+    await prepare();
+    const key = await api<{ token: string }>("/me/api-keys", "POST", {
+      name: "phone",
+      level: "write",
+      projects: null,
+      expiresInDays: 30,
+    });
+    expect(key.status).toBe(201);
+    const asked = await call(context.app, `/api/v1${PREVIEW}/studio/preview/open`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${key.body.token}` },
+      body: {},
+    });
+    expect(asked.status).toBe(403);
+    expect(apiErrorOf(asked).code).toBe("session_required");
+
+    const domains = await api<{ domains: { id: string }[] }>(`${PREVIEW}/domains`);
+    for (const domain of domains.body.domains) {
+      await api(`${PREVIEW}/domains/${domain.id}`, "DELETE");
+    }
+    const nowhere = await api(`${PREVIEW}/studio/preview/open`, "POST", {});
+    expect(nowhere.status).toBe(409);
+    expect(apiErrorOf(nowhere).code).toBe("studio_preview_no_address");
+  });
+
   it("sends someone signed out to the panel's page that signs them in", async () => {
     await prepare();
 

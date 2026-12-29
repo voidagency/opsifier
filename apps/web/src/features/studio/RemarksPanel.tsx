@@ -1,4 +1,5 @@
 import type { StudioAppDetail, StudioRemark } from "@opsifier/contract";
+import { deviceOfWidth, elementLabel } from "@opsifier/contract/studio-conversation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Bot,
@@ -19,7 +20,6 @@ import { errorMessage } from "../../lib/forms";
 import { useSeen } from "../../lib/useSeen";
 import { Button, ConfirmDialog, Dialog, ErrorState, Segmented, Skeleton, Tooltip, toast } from "../../ui";
 import { studioApi, studioKey, studioRemarkScreenshotQuery } from "./api";
-import { deviceOfWidth, elementLabel } from "./selection";
 
 const DEVICE_ICONS = { desktop: Monitor, tablet: Tablet, mobile: Smartphone } as const;
 

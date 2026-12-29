@@ -171,13 +171,21 @@ export class PanelClient {
 
   private refusalOf(response: Response, document: unknown): ClientError {
     const refusal = (
-      document as { error?: { code?: string; message?: string; fields?: Record<string, string> } }
+      document as {
+        error?: {
+          code?: string;
+          message?: string;
+          fields?: Record<string, string>;
+          params?: Record<string, string | number>;
+        };
+      }
     )?.error;
     return new ClientError(
       refusal?.code ?? `http_${response.status}`,
       refusal?.message ?? `The panel answered HTTP ${response.status}.`,
       response.status,
       refusal?.fields,
+      refusal?.params,
     );
   }
 
