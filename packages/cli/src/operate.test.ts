@@ -61,39 +61,56 @@ async function run(argv: string[], overrides: Partial<CliRuntime> = {}): Promise
   return { code, stdout, stderr };
 }
 
-describe("following a detached action", () => {
-  it("accepts the same ID when retrieving a detached site test", async () => {
-    const id = "-h" + "a".repeat(19);
+describe("an id that starts with a dash, as one in 64 does", () => {
+  const ids = [`-h${"A".repeat(19)}`, `--${"b1".repeat(9)}b`, `-${"_c".repeat(10)}`] as const;
+
+  /** Runs a command against a panel that gives the same answer to everything, and says what it was asked. */
+  async function ask(argv: string[], answer: unknown = {}) {
     const calls: string[] = [];
-    const request: typeof fetch = async (url) => {
-      calls.push(new URL(String(url)).pathname);
-      return Response.json({ id });
-    };
-    const result = await run(["tests", "shop/web", "--run", id, "--json"], { fetch: request });
-    expect(result.code).toBe(0);
-    expect(JSON.parse(result.stdout)).toEqual({ id });
-    expect(calls.at(-1)).toBe(WEB + "/tests/runs/" + id);
-    expect((await run(["tests", "shop/web", "--run", "--typo"], { fetch: request })).code).toBe(2);
-    expect(calls).toHaveLength(1);
+    const result = await run([...argv, "--json"], {
+      fetch: async (url, init) => {
+        const { pathname, search } = new URL(String(url));
+        calls.push(`${init?.method ?? "GET"} ${pathname}${search}`);
+        return Response.json(answer);
+      },
+    });
+    return { ...result, calls };
+  }
+
+  it.each(ids)("is taken as a word of its own: %s", async (id) => {
+    expect((await ask(["action", id])).calls).toEqual([`GET /api/v1/actions/${id}`]);
+    expect((await ask(["cancel", id])).calls[0]).toBe(`POST /api/v1/actions/${id}/cancel`);
+    const line = await ask(["files", "line", "shop/web", id], {
+      items: [
+        { id: "another", host: "198.51.100.7" },
+        { id, host: "198.51.100.7", authorizedKey: "the line" },
+      ],
+    });
+    expect(line.code, line.stderr).toBe(0);
+    expect(JSON.parse(line.stdout)).toEqual({ authorizedKey: "the line" });
   });
-  it.each(["action", "cancel"])("accepts a Nano ID beginning with a dash for %s", async (command) => {
-    const calls: string[] = [];
-    const request: typeof fetch = async (url, init) => {
-      calls.push((init?.method ?? "GET") + " " + new URL(String(url)).pathname);
-      return Response.json({ status: "succeeded" });
-    };
-    for (const id of ["-h" + "a".repeat(19), "--" + "b".repeat(19), "-" + "c".repeat(20)]) {
-      const result = await run([command, id, "--json"], { fetch: request });
-      expect(result.code).toBe(0);
-      expect(JSON.parse(result.stdout)).toMatchObject({ status: "succeeded" });
-      expect(calls.at(-1)).toBe(
-        command === "action" ? "GET /api/v1/actions/" + id : "POST /api/v1/actions/" + id + "/cancel",
-      );
+
+  it("is taken as the value of an option", async () => {
+    expect((await ask(["tests", "shop/web", "--run", ids[0]])).calls).toEqual([
+      `GET ${WEB}/tests/runs/${ids[0]}`,
+    ]);
+    const [asked = ""] = (await ask(["scan", "diff", "shop/web", "--from", ids[1], "--to", ids[2]])).calls;
+    const { pathname, searchParams } = new URL(asked.replace("GET ", ""), panel.url);
+    expect(pathname).toBe(`${WEB}/vulnerabilities/diff`);
+    expect([searchParams.get("from"), searchParams.get("to")]).toEqual([ids[1], ids[2]]);
+  });
+
+  it("isn't mistaken for a mistyped option, even one as long", async () => {
+    for (const typo of ["--typo", "---", "--no-safety-backupsss"]) {
+      for (const argv of [
+        ["action", typo],
+        ["cancel", ids[0], typo],
+        ["tests", "shop/web", "--run", typo],
+      ]) {
+        const { code, calls } = await ask(argv);
+        expect([argv, code, calls]).toEqual([argv, 2, []]);
+      }
     }
-    expect((await run([command, "--typo"], { fetch: request })).code).toBe(2);
-    expect((await run([command, "-" + "a".repeat(20), "--typo"], { fetch: request })).code).toBe(2);
-    expect((await run([command, "---", "--json"], { fetch: request })).code).toBe(2);
-    expect(calls).toHaveLength(3);
   });
 });
 

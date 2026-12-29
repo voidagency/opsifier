@@ -4,8 +4,11 @@ const HEADER_BYTES = 8;
 const STREAMS: Record<number, LogLine["stream"]> = { 0: "stdout", 1: "stdout", 2: "stderr" };
 const TIMESTAMP = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})) (.*)$/s;
 const NO_BYTES = Buffer.alloc(0);
+/** The date Docker puts before each piece it sends, with the space after it, and the most they take. */
+const DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}) /;
+const MAX_DATE_BYTES = 36;
 
-/** A line that never ends is passed on in pieces of this size instead of being held in memory. */
+/** A line that never ends is passed on in pieces of this size, or the one asked for, instead of being held. */
 export const MAX_PARTIAL_LINE_CHARS = 64 * 1024;
 
 const isHighSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff;
@@ -16,12 +19,15 @@ const isHighSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff;
  * pieces are only joined when a line is complete.
  */
 class LineSplitter {
-  private readonly partial: Record<LogLine["stream"], { pieces: string[]; length: number }> = {
-    stdout: { pieces: [], length: 0 },
-    stderr: { pieces: [], length: 0 },
+  private readonly partial: Record<LogLine["stream"], { pieces: string[]; length: number; cut: boolean }> = {
+    stdout: { pieces: [], length: 0, cut: false },
+    stderr: { pieces: [], length: 0, cut: false },
   };
 
-  constructor(private readonly timestamps: boolean) {}
+  constructor(
+    private readonly timestamps: boolean,
+    private readonly maxChars: number,
+  ) {}
 
   push(stream: LogLine["stream"], text: string, out: LogLine[]): void {
     let start = 0;
@@ -33,13 +39,19 @@ class LineSplitter {
         return;
       }
       out.push(this.takeLine(stream));
+      this.partial[stream].cut = false;
       start = newline + 1;
     }
   }
 
+  /** Whether a line has begun there that hasn't ended. */
+  isOpen(stream: LogLine["stream"]): boolean {
+    return this.partial[stream].length > 0;
+  }
+
   flush(out: LogLine[]): void {
     for (const stream of ["stdout", "stderr"] as const) {
-      if (this.partial[stream].length > 0) {
+      if (this.isOpen(stream)) {
         out.push(this.takeLine(stream));
       }
     }
@@ -49,8 +61,8 @@ class LineSplitter {
   private hold(stream: LogLine["stream"], text: string, out: LogLine[]): void {
     const partial = this.partial[stream];
     let rest = text;
-    while (partial.length + rest.length > MAX_PARTIAL_LINE_CHARS) {
-      let cut = MAX_PARTIAL_LINE_CHARS - partial.length;
+    while (partial.length + rest.length > this.maxChars) {
+      let cut = this.maxChars - partial.length;
       // Never between the two halves of one character. Taking nothing is fine: the partial line
       // is emitted below, which empties it, so the next pass has a full line's worth of room.
       if (isHighSurrogate(rest.charCodeAt(cut - 1))) {
@@ -59,6 +71,7 @@ class LineSplitter {
       partial.pieces.push(rest.slice(0, cut));
       partial.length += cut;
       out.push(this.takeLine(stream));
+      partial.cut = true;
       rest = rest.slice(cut);
     }
     if (rest !== "") {
@@ -77,7 +90,8 @@ class LineSplitter {
 
   private toLine(stream: LogLine["stream"], raw: string): LogLine {
     const text = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
-    if (this.timestamps) {
+    // What follows a cut is still the line's own text. A date there is one that somebody wrote.
+    if (this.timestamps && !this.partial[stream].cut) {
       const match = TIMESTAMP.exec(text);
       if (match) {
         return { stream, line: match[2] ?? "", timestamp: match[1] };
@@ -90,8 +104,8 @@ class LineSplitter {
 /**
  * Turns Docker's log stream into lines. Without a TTY, Docker frames output with an 8-byte
  * header (stream id, three zero bytes, big-endian length). With a TTY the stream is raw.
- * Only a header can be left waiting between chunks: a payload is passed on as it arrives,
- * however large its frame claims to be.
+ * Only a header, or the date before a piece of a line, can be left waiting between chunks: a
+ * payload is passed on as it arrives, however large its frame claims to be.
  */
 export class DockerLogParser {
   private readonly splitter: LineSplitter;
@@ -99,9 +113,16 @@ export class DockerLogParser {
   private header: Buffer = NO_BYTES;
   private frame: { stream: LogLine["stream"]; remaining: number } | null = null;
   private framed: boolean | null = null;
+  private readonly timestamps: boolean;
+  /**
+   * The first bytes of a frame that goes on with a line, until its date can be told. Docker keeps a line of
+   * more than 16 KB in several pieces and dates each, which would leave dates in the middle of the line.
+   */
+  private dated: Buffer | null = null;
 
-  constructor(options: { timestamps?: boolean } = {}) {
-    this.splitter = new LineSplitter(options.timestamps === true);
+  constructor(options: { timestamps?: boolean; maxLineChars?: number } = {}) {
+    this.timestamps = options.timestamps === true;
+    this.splitter = new LineSplitter(this.timestamps, options.maxLineChars ?? MAX_PARTIAL_LINE_CHARS);
   }
 
   push(chunk: Buffer): LogLine[] {
@@ -130,10 +151,12 @@ export class DockerLogParser {
         continue;
       }
       const length = Math.min(this.frame.remaining, data.length - offset);
-      this.decodeInto(this.frame.stream, data.subarray(offset, offset + length), out);
-      offset += length;
+      const { stream } = this.frame;
       this.frame.remaining -= length;
-      if (this.frame.remaining === 0) {
+      const ended = this.frame.remaining === 0;
+      this.decodeInto(stream, this.withoutDate(data.subarray(offset, offset + length), ended), out);
+      offset += length;
+      if (ended) {
         this.frame = null;
       }
     }
@@ -146,6 +169,9 @@ export class DockerLogParser {
       this.decodeInto("stdout", this.header, out);
     }
     this.header = NO_BYTES;
+    if (this.frame !== null) {
+      this.decodeInto(this.frame.stream, this.withoutDate(NO_BYTES, true), out);
+    }
     this.frame = null;
     for (const stream of ["stdout", "stderr"] as const) {
       this.splitter.push(stream, this.decoders[stream].decode(), out);
@@ -161,11 +187,28 @@ export class DockerLogParser {
     if (this.header.length === HEADER_BYTES) {
       const remaining = this.header.readUInt32BE(4);
       if (remaining > 0) {
-        this.frame = { stream: STREAMS[this.header[0] ?? 1] ?? "stdout", remaining };
+        const stream = STREAMS[this.header[0] ?? 1] ?? "stdout";
+        this.frame = { stream, remaining };
+        this.dated = this.timestamps && this.splitter.isOpen(stream) ? NO_BYTES : null;
       }
       this.header = NO_BYTES;
     }
     return taken.length;
+  }
+
+  /** What a frame says, but for the date of one that goes on with a line. Holds it back while it can't tell. */
+  private withoutDate(bytes: Buffer, ended: boolean): Buffer {
+    if (this.dated === null) {
+      return bytes;
+    }
+    const start = Buffer.concat([this.dated, bytes]);
+    if (start.length < MAX_DATE_BYTES && !ended) {
+      this.dated = start;
+      return NO_BYTES;
+    }
+    this.dated = null;
+    const [date = ""] = DATE.exec(start.toString("latin1", 0, MAX_DATE_BYTES)) ?? [];
+    return start.subarray(date.length);
   }
 
   private decodeInto(stream: LogLine["stream"], bytes: Buffer, out: LogLine[]): void {

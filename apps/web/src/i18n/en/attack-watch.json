@@ -42,6 +42,11 @@
       "what": "The sites are not affected. This is the last thing it said:"
     }
   },
+  "forged": {
+    "title": "An address in this list may be somebody else's",
+    "what": "The proxy writes its log as text, where a visitor can have another person's address noted down, or keep their own visit out of it. Once restarted it writes JSON, where nobody can. If this message stays, TRAEFIK_ACCESSLOG_FORMAT in the proxy's variables asks for text.",
+    "link": "Restart it from General"
+  },
   "period": {
     "label": "Period",
     "1": "24 hours",

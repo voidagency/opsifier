@@ -6,6 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { PROXY_CONTAINER } from "../../bootstrap/proxy-container";
 import { nearestClient } from "../../core/auth";
 import type { AppDeps } from "../../core/context";
+import { inOnePiece, readVisitLine, visitAsText, writesVisitsAsJson } from "../../core/proxy/access-log";
 import { visitsFolder } from "./engine";
 import { VISITS_FILE } from "./names";
 
@@ -13,7 +14,14 @@ import { VISITS_FILE } from "./names";
 const MAX_FILE_BYTES = 32 * 1024 * 1024;
 /** Rules look at how an address begins. The rest of one that never ends is only a way to fill a disk. */
 const MAX_PATH_CHARS = 2_048;
+/** The same for what else a visitor writes. */
+const MAX_WORD_CHARS = 1_024;
 const MAX_LINE_CHARS = 8_192;
+/**
+ * How long a line of the proxy's log may be and still be read whole. It takes a megabyte from a visitor, and
+ * JSON can write one character of that as six: any less, and sending more would be a way out of sight.
+ */
+const MAX_WRITTEN_CHARS = 8 * 1024 * 1024;
 /**
  * How far back the proxy's log is read again after a time nobody followed it, such as a restart of the panel.
  * CrowdSec goes by when it reads a visit, so hours of them at once would make everybody look hurried.
@@ -22,28 +30,64 @@ const MAX_CATCH_UP_MS = 2 * 60_000;
 const MAX_CATCH_UP_LINES = 20_000;
 const RETRY_AFTER_MS = 5_000;
 
-/** `client - account [date] "GET /path HTTP/2.0" 200 …`, which is how the proxy writes a visit down. */
-const VISIT = /^(.+?) - .*? (\[[^\]]+\] "\S+ )(\S+)( \S+" \d{3} .*)$/;
+/** `[date] "GET /path HTTP/2.0" 200 …`: a visit in a proxy's text, after `client - account `. */
+const ASKED = /^(\[[^\]]+\] "\S+ )(\S+)( \S+" \d{3} .*)$/;
 /** How each one ends: where the proxy sent it, and how long that took. */
 const SENT_TO = /"[^"]*" (\d+ms)$/;
 
+/** Reads one line of the proxy's log as CrowdSec gets it. Null when it isn't a visit. */
+type VisitReader = (line: string, trusted: BlockList) => string | null;
+
+/** How a value begins, once written down. */
+function beginning(value: string, maxChars: number): string {
+  const kept = inOnePiece(value.slice(0, maxChars));
+  // Nor does it end in the middle of a code: `%E` is none.
+  return kept.length <= maxChars ? kept : kept.slice(0, maxChars).replace(/%[0-9A-F]?$/, "");
+}
+
 /**
- * One line of the proxy's log as CrowdSec gets it, or null when it isn't a visit. The proxy writes the whole
- * chain of addresses a request came through, and the first is whatever its sender says it is: only the
- * nearest one that is no proxy of ours is kept. So is nothing of who signed in.
+ * The proxy writes the whole chain of addresses a request came through, and the first is whatever its sender
+ * says it is: only the nearest one that is no proxy of ours is kept. So is nothing of who signed in.
  *
  * Nor of where it was sent inside: CrowdSec leaves out a visit whole when that isn't the name of a host to it,
  * and the name of a service never is, for the `_` in it.
  */
-export function readVisit(line: string, trusted: BlockList): string | null {
-  const [, chain, before, path, after] = VISIT.exec(line) ?? [];
-  if (chain === undefined || path === undefined || after === undefined) {
+export const readVisit: VisitReader = (line, trusted) => {
+  const visit = readVisitLine(line);
+  const client = visit === null ? null : nearestClient(visit.chain, trusted);
+  if (visit === null || client === null) {
     return null;
   }
-  const client = nearestClient(chain, trusted);
+  return visitAsText({
+    ...visit,
+    chain: client,
+    account: null,
+    method: beginning(visit.method, MAX_WORD_CHARS),
+    path: beginning(visit.path, MAX_PATH_CHARS),
+    referrer: visit.referrer?.slice(0, MAX_WORD_CHARS) ?? null,
+    browser: visit.browser?.slice(0, MAX_WORD_CHARS) ?? null,
+    sentTo: null,
+  });
+};
+
+/**
+ * The same from a proxy that writes text: one not started again since an earlier version, or whose owner
+ * wants it so. What a visitor sent can pass for a line of its own there, so never use it on one that writes
+ * JSON, whose log also holds the proxy's other messages as text.
+ *
+ * It is looked for from the end of the line, where what the proxy says stands. From its start, a name made of
+ * the right characters has it looked for in so many ways that the whole panel waits, for hours if need be.
+ */
+export const readTextVisit: VisitReader = (line, trusted) => {
+  const date = line.lastIndexOf(" [", line.lastIndexOf('] "'));
+  const [, before, path, after] = ASKED.exec(line.slice(date + 1)) ?? [];
+  if (path === undefined || after === undefined) {
+    return null;
+  }
+  const client = nearestClient(line.slice(0, Math.max(0, line.indexOf(" - "))), trusted);
   const visit = `${client} - - ${before}${path.slice(0, MAX_PATH_CHARS)}${after.replace(SENT_TO, '"-" $1')}`;
   return client === null || visit.length > MAX_LINE_CHARS ? null : visit;
-}
+};
 
 /** Hands the visits the proxy writes down to CrowdSec, as they come, for as long as it is started. */
 export class VisitLog {
@@ -51,6 +95,8 @@ export class VisitLog {
   lastVisitAt: number | null = null;
   /** What keeps the proxy's log from being read, since that began. */
   failure: { since: number; message: string } | null = null;
+  /** Whether the proxy writes text, where a visitor can have any address written down. */
+  canBeForged = false;
 
   private stopped: AbortController | null = null;
   private running: Promise<void> = Promise.resolve();
@@ -61,6 +107,7 @@ export class VisitLog {
     private readonly deps: Pick<AppDeps, "config" | "docker" | "now">,
     private readonly trusted: () => BlockList,
     private readonly maxFileBytes = MAX_FILE_BYTES,
+    private readonly retryAfterMs = RETRY_AFTER_MS,
   ) {}
 
   start(): void {
@@ -77,6 +124,7 @@ export class VisitLog {
     this.stopped = null;
     await this.running;
     this.failure = null;
+    this.canBeForged = false;
     this.lastVisitAt = null;
     this.readUpTo = null;
   }
@@ -96,7 +144,7 @@ export class VisitLog {
         }
       }
       // The proxy's container is replaced now and then, and its log ends with it.
-      await sleep(RETRY_AFTER_MS, undefined, { signal, ref: false }).catch(() => undefined);
+      await sleep(this.retryAfterMs, undefined, { signal, ref: false }).catch(() => undefined);
     }
   }
 
@@ -113,9 +161,14 @@ export class VisitLog {
       const last = before === null ? this.lastVisitAt : Date.parse(before);
       const from = last === null ? null : Math.max(last, this.deps.now() - MAX_CATCH_UP_MS);
       const trusted = this.trusted();
-      const lines = this.deps.docker.containerLogs(PROXY_CONTAINER, {
+      const proxy = await this.deps.docker.inspectPlainContainer(PROXY_CONTAINER);
+      this.canBeForged = proxy !== null && !writesVisitsAsJson(proxy.env);
+      const read = this.canBeForged ? readTextVisit : readVisit;
+      // By its id: the one that takes its place may write otherwise.
+      const lines = this.deps.docker.containerLogs(proxy?.id ?? PROXY_CONTAINER, {
         follow: true,
         timestamps: true,
+        maxLineChars: MAX_WRITTEN_CHARS,
         signal,
         ...(from === null ? { tail: 0 } : { tail: MAX_CATCH_UP_LINES, since: Math.floor(from / 1000) }),
       });
@@ -128,7 +181,7 @@ export class VisitLog {
           }
           this.readUpTo = timestamp;
         }
-        const visit = readVisit(line, trusted);
+        const visit = read(line, trusted);
         if (visit === null) {
           continue;
         }

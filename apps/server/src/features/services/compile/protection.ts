@@ -611,8 +611,8 @@ function isGated(
 
 const TWIN_TOKENS = new RegExp(`${GATE_COOKIE}=\\(\\?:([0-9a-f|]+)\\)`);
 
-/** The route a twin or an exemption was made from, by its name. */
-function siblingName(name: string): string | null {
+/** The route a twin or an exemption was made from, by its name. Null for any other route. */
+export function siblingName(name: string): string | null {
   if (name.startsWith(PASS_BASIC_ROUTER_PREFIX)) {
     return name.slice(PASS_BASIC_ROUTER_PREFIX.length);
   }

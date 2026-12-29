@@ -355,6 +355,8 @@ export interface LogOptions {
   /** Seconds since the epoch. */
   since?: number;
   timestamps?: boolean;
+  /** How long a line may get before it comes in pieces. Defaults to 64 Ki characters. */
+  maxLineChars?: number;
   signal?: AbortSignal;
 }
 

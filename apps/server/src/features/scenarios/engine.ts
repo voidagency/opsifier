@@ -345,6 +345,9 @@ async function advance(d: AppDeps, run: ScenarioRun, driver: Driver) {
     } finally {
       locked.delete(d);
     }
+    // The panel stops without waiting for this one past its time, so what goes wrong by then may well go wrong
+    // for that. The step stays under way, as if the process had died: the next start looks how far it got.
+    if (d.actions.isStopping() && (result.state === "failed" || result.state === "review")) return;
   }
   if (result.actionId) s.actionId = result.actionId;
   Object.assign(s.evidence, result.evidence);

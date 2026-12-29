@@ -123,9 +123,17 @@ afterEach(async () => {
     }
     await finished;
   }
-  // A process that was just killed may still be writing its last state: removal tries again a moment later.
-  rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-});
+  // A process that was just killed may still be writing its last state. Node 22 gives up on a folder that gets
+  // a file while it is being emptied, whatever `maxRetries` says, so the whole of it is asked for again.
+  await until(() => {
+    try {
+      rmSync(root, { recursive: true, force: true });
+      return true;
+    } catch {
+      return false;
+    }
+  }, "the folder to go");
+}, 20_000);
 
 describe("the supervisor", () => {
   it("starts a process that crashes again, with its name on what it prints", async () => {

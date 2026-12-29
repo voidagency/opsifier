@@ -23,6 +23,9 @@ const OPENAPI_PATH = `${API_PREFIX}/openapi.json`;
 const HEALTH_PATH = `${API_PREFIX}/health`;
 const MAX_BODY_BYTES = 1024 * 1024;
 
+/** Each feature with its name in `features/index.ts`, in the order of those names. */
+export const namedFeatures: ReadonlyArray<readonly [name: string, feature: Feature]> =
+  Object.entries(featureModules);
 export const features: Feature[] = Object.values(featureModules);
 
 function logRequests(deps: Pick<AppDeps, "logger">): MiddlewareHandler<AppEnv> {

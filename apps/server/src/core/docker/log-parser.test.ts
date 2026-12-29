@@ -4,7 +4,7 @@ import { DockerLogParser, MAX_PARTIAL_LINE_CHARS } from "./log-parser";
 
 const LIMIT = MAX_PARTIAL_LINE_CHARS;
 
-function frame(stream: number, text: string): Buffer {
+function frame(stream: number, text: string | Buffer): Buffer {
   const payload = Buffer.from(text);
   const header = Buffer.alloc(8);
   header[0] = stream;
@@ -33,6 +33,12 @@ describe("a line that never ends", () => {
       lines.push(...parser.push(frame(1, "y".repeat(1024))));
     }
     expect(lines.map((entry) => entry.line.length)).toEqual([LIMIT, LIMIT, LIMIT]);
+  });
+
+  it("is kept whole for whoever asked for longer ones", () => {
+    const parser = new DockerLogParser({ maxLineChars: LIMIT * 3 });
+    const lines = parser.push(frame(1, `${"x".repeat(LIMIT * 3)}\n${"y".repeat(LIMIT * 3 + 1)}\n`));
+    expect(lines.map((entry) => entry.line.length)).toEqual([LIMIT * 3, LIMIT * 3, 1]);
   });
 
   it("does the same on a TTY stream", () => {
@@ -78,6 +84,87 @@ describe("a line that never ends", () => {
 
     expect(first?.timestamp).toBe("2026-01-02T03:04:05Z");
     expect(second?.timestamp).toBeUndefined();
+  });
+
+  it("takes no date from the text that follows a cut", () => {
+    const parser = new DockerLogParser({ timestamps: true });
+    const date = "2026-01-02T03:04:05Z ";
+    const written = "9999-12-31T23:59:59Z and more";
+    const lines = parser.push(frame(1, `${date}${"x".repeat(LIMIT - date.length)}${written}\n${date}next\n`));
+
+    expect(lines.slice(1)).toEqual([
+      { stream: "stdout", line: written },
+      { stream: "stdout", line: "next", timestamp: "2026-01-02T03:04:05Z" },
+    ]);
+  });
+});
+
+describe("a line that Docker keeps in several pieces, with a date for each", () => {
+  const date = "2026-01-02T03:04:05.123456789Z";
+  const dated = (stream: number, text: string | Buffer) =>
+    frame(stream, Buffer.concat([Buffer.from(`${date} `), Buffer.from(text)]));
+
+  it("is one line with one date, wherever the chunks are cut", () => {
+    const sent = Buffer.concat([
+      dated(1, "first "),
+      dated(1, "second "),
+      dated(1, "third\n"),
+      dated(1, "next\n"),
+    ]);
+    for (let cut = 0; cut <= sent.length; cut += 1) {
+      const parser = new DockerLogParser({ timestamps: true });
+      const lines = [
+        ...parser.push(sent.subarray(0, cut)),
+        ...parser.push(sent.subarray(cut)),
+        ...parser.flush(),
+      ];
+      expect(lines, `cut at ${cut}`).toEqual([
+        { stream: "stdout", line: "first second third", timestamp: date },
+        { stream: "stdout", line: "next", timestamp: date },
+      ]);
+    }
+  });
+
+  it("keeps a character whole that falls on both sides of a cut", () => {
+    const parser = new DockerLogParser({ timestamps: true });
+    const [before, after] = [
+      Buffer.from("h\u00e9llo\n").subarray(0, 2),
+      Buffer.from("h\u00e9llo\n").subarray(2),
+    ];
+    expect(parser.push(Buffer.concat([dated(1, before), dated(1, after)]))).toEqual([
+      { stream: "stdout", line: "h\u00e9llo", timestamp: date },
+    ]);
+  });
+
+  it("isn't mixed up with what the other stream says meanwhile", () => {
+    const parser = new DockerLogParser({ timestamps: true });
+    const sent = [dated(1, "one "), dated(2, "an error\n"), dated(1, "line\n")];
+    expect(parser.push(Buffer.concat(sent))).toEqual([
+      { stream: "stderr", line: "an error", timestamp: date },
+      { stream: "stdout", line: "one line", timestamp: date },
+    ]);
+  });
+
+  it("only loses the date that Docker put there", () => {
+    const parser = new DockerLogParser({ timestamps: true });
+    const sent = [
+      dated(1, "at "),
+      dated(1, `${date} it said\n`),
+      dated(1, "no "),
+      frame(1, "date"),
+      frame(1, "\n"),
+    ];
+    expect(parser.push(Buffer.concat(sent)).map(({ line }) => line)).toEqual([
+      `at ${date} it said`,
+      "no date",
+    ]);
+  });
+
+  it("keeps every word of a program's own when no date was asked for", () => {
+    const parser = new DockerLogParser();
+    expect(parser.push(Buffer.concat([frame(1, "at "), dated(1, "it said\n")]))).toEqual([
+      { stream: "stdout", line: `at ${date} it said` },
+    ]);
   });
 });
 

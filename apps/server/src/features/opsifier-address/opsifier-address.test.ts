@@ -1177,6 +1177,14 @@ describe("the proxy's environment", () => {
     expect(env.some((line) => line.includes("OPSIFIER_ACME"))).toBe(false);
   });
 
+  it("has visits written down as JSON, unless the owner wants them otherwise", () => {
+    expect(renderProxyEnv({ ...base, userEnv: "" })).toContain("TRAEFIK_ACCESSLOG_FORMAT=json");
+
+    const env = renderProxyEnv({ ...base, userEnv: "TRAEFIK_ACCESSLOG_FORMAT=common\n" });
+    expect(env).toContain("TRAEFIK_ACCESSLOG_FORMAT=common");
+    expect(env.join("\n")).not.toContain("TRAEFIK_ACCESSLOG_FIELDS");
+  });
+
   it("can't be overridden by what the owner set", () => {
     const env = renderProxyEnv({
       ...base,

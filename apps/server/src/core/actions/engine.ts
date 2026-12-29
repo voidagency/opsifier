@@ -640,6 +640,9 @@ export class ActionEngine {
       }),
     ]);
     clearTimeout(timer);
+    for (const { id, type } of this.running.values()) {
+      this.logger.warn({ actionId: id, type }, "An action did not end in time: going on without it");
+    }
     // A last chance. Anything left is read as uncertain at the next boot.
     this.recordHeldOutcomes();
   }

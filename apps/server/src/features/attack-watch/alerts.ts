@@ -1,6 +1,7 @@
 import type { AttackKind } from "@opsifier/contract";
 import { z } from "zod";
 import { exceptionOrigin } from "../../core/proxy";
+import { siblingName } from "../services/compile/protection";
 
 /** One time an address set a rule off, as this server keeps it. */
 export interface SeenAlert {
@@ -83,7 +84,8 @@ const ROUTE = /^https?-(.+)-\d+$/;
 /** The service a route of the proxy leads to, by its qualified name. Null for one that leads to no site. */
 export function siteOf(router: string): string | null {
   const name = router.replace(/@[a-z]+$/, "");
-  const route = (exceptionOrigin(name) ?? name).replace(RELAYED, "");
+  const plain = siblingName(name) ?? name;
+  const route = (exceptionOrigin(plain) ?? plain).replace(RELAYED, "");
   if (route.startsWith("opsifier-panel")) {
     return PANEL_SITE;
   }

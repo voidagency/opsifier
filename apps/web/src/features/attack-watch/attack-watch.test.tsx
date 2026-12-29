@@ -23,6 +23,7 @@ const OFF: AttackWatch = {
   engineVersion: "1.8.3",
   since: null,
   lastVisitAt: null,
+  addressesCanBeForged: false,
   days: 7,
   attacks: 0,
   addresses: 0,
@@ -100,6 +101,21 @@ describe("the attacks page", () => {
     expect(await screen.findByText(/^CrowdSec and its rules are being fetched/)).toBeTruthy();
     expect(server.calls.find(({ method }) => method === "PUT")?.body).toEqual({ enabled: true });
     expect(screen.queryByText("No attack seen")).toBeNull();
+  });
+
+  it("says when an address can be somebody else's, and where to put an end to that", async () => {
+    show({ ...ON, addressesCanBeForged: true });
+    expect(await screen.findByText(/^An address in this list may be somebody else's/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Restart it from General" }).getAttribute("href")).toBe(
+      "/settings/server/general",
+    );
+    expect(screen.getByText("203.0.113.7")).toBeTruthy();
+  });
+
+  it("says nothing of it once the proxy has been restarted", async () => {
+    show(ON);
+    expect(await screen.findByText("203.0.113.7")).toBeTruthy();
+    expect(screen.queryByText(/somebody else's/)).toBeNull();
   });
 
   it("says why it could not be asked for", async () => {

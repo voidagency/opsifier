@@ -5,7 +5,7 @@ import { type ActionEntry, type ActionStreamEvent, actionsTopic, deployActionTyp
 import Database from "better-sqlite3";
 import { eq } from "drizzle-orm";
 import pino from "pino";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { openDatabase, StorageHealth } from "../db";
 import { actions } from "../db/schema";
 import { AppError } from "../errors";
@@ -1410,7 +1410,9 @@ describe("shutdown", () => {
     );
   });
 
-  it("gives up waiting after the timeout", async () => {
+  it("gives up waiting after the timeout, and says for which", async () => {
+    const warned = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    onTestFinished(() => warned.mockRestore());
     const entered = deferred();
     const row = engine.enqueue({
       ...service,
@@ -1424,5 +1426,6 @@ describe("shutdown", () => {
 
     await engine.stop(5);
     expect(statusOf(row.id)?.status).toBe("running");
+    expect(warned.mock.calls).toEqual([[{ actionId: row.id, type: "deploy" }, expect.any(String)]]);
   });
 });

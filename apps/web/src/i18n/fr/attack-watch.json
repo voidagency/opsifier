@@ -42,6 +42,11 @@
       "what": "Les sites ne sont pas touchés. Voici ce qu'il a dit en dernier :"
     }
   },
+  "forged": {
+    "title": "Une adresse de cette liste peut être celle de quelqu'un d'autre",
+    "what": "Le proxy écrit son journal en texte : un visiteur peut y faire noter l'adresse d'une autre personne, ou empêcher que sa propre visite soit lue. Une fois redémarré, il l'écrit en JSON, où ce n'est plus possible. Si ce message reste, c'est que TRAEFIK_ACCESSLOG_FORMAT, dans les variables du proxy, demande du texte.",
+    "link": "Le redémarrer depuis Général"
+  },
   "period": {
     "label": "Période",
     "1": "24 heures",

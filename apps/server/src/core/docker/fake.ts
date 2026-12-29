@@ -335,6 +335,11 @@ export class FakeDriver implements DockerDriver {
     this.appendLog(this.containerLogSource(id), stream, line);
   }
 
+  /** Whether somebody waits for what this container prints next. */
+  isFollowed(idOrName: string): boolean {
+    return this.containerLogSource(idOrName).listeners.size > 0;
+  }
+
   /** Ends what a service runs as its program would by itself, without an error. Swarm then goes by its rule. */
   endTasks(name: string): void {
     const service = this.requireService(name);

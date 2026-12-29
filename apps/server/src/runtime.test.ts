@@ -2,7 +2,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pino from "pino";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { namedFeatures } from "./app";
 import { RETAINED_ACTIONS } from "./core/actions";
 import { hashPassword } from "./core/auth";
 import { type Config, ConfigError, loadConfig } from "./core/config";
@@ -78,6 +79,35 @@ describe("the data directory", () => {
 
     expect(() => createRuntime(config, { docker: new FakeDriver() })).toThrow();
     expect(() => createRuntime(config, { docker: new FakeDriver() })).not.toThrow(ConfigError);
+  });
+});
+
+describe("stopping", () => {
+  it("tells every feature while the rest of the panel still works, and names one that hangs", async () => {
+    const runtime = await boot();
+    const { actions, db } = runtime.deps;
+    const stopping = namedFeatures.filter(([, feature]) => feature.shutdown !== undefined);
+    const told: string[] = [];
+    for (const [name, feature] of stopping) {
+      const own = feature.shutdown?.bind(feature);
+      const spy = vi.spyOn(feature, "shutdown").mockImplementation(async (deps) => {
+        expect(actions.isStopping()).toBe(false);
+        expect(db.select().from(users).all()).toEqual([]);
+        told.push(name);
+        await own?.(deps);
+        if (told.length === 1) {
+          await new Promise(() => {});
+        }
+      });
+      onTestFinished(() => spy.mockRestore());
+    }
+
+    await shutDown(runtime);
+
+    expect(told).toEqual(stopping.map(([name]) => name));
+    expect(actions.isStopping()).toBe(true);
+    const warned = lines.map((line) => JSON.parse(line)).filter(({ feature }) => feature !== undefined);
+    expect(warned).toMatchObject([{ level: 40, feature: told[0] }]);
   });
 });
 

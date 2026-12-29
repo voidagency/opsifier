@@ -1,5 +1,6 @@
 import type { Attacker, AttackWatch, AttackWatchState } from "@opsifier/contract";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { ChevronRight, ShieldAlert } from "lucide-react";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -316,6 +317,14 @@ function ServerAttacks({ node }: { node: string | null }) {
                   {watch.problem.detail}
                 </p>
               )}
+            </FormBanner>
+          )}
+          {watch.addressesCanBeForged && (
+            <FormBanner tone="warning" title={t("forged.title")} className="max-w-[80ch]">
+              {t("forged.what")}{" "}
+              <Link to="/settings/server/general" className="underline underline-offset-2 hover:text-ink">
+                {t("forged.link")}
+              </Link>
             </FormBanner>
           )}
           {isOn && <Attacks watch={watch} period={period} onPeriod={setPeriod} />}

@@ -17,6 +17,7 @@ import type { SwarmServiceSpec } from "../../core/docker";
 import { DockerDriverError } from "../../core/docker";
 import { badRequest, conflict } from "../../core/errors";
 import { PANEL_ROUTER_PRIORITY, RELAYED_ADDRESS, RELAYED_ENTRY_POINT } from "../../core/proxy";
+import { visitLogEnv } from "../../core/proxy/access-log";
 import {
   type AddressChallenge,
   addressChallengeEnv,
@@ -232,6 +233,7 @@ export function renderProxyEnv(input: {
   /** On a node, whose panel passes on the visitors of sites whose names lead to the panel's server. */
   node?: boolean;
 }): string[] {
+  const own = parseEnvText(input.userEnv);
   const env: Record<string, string> = {
     TRAEFIK_PROVIDERS_FILE_DIRECTORY: `${input.directory}/dynamic`,
     TRAEFIK_PROVIDERS_FILE_WATCH: "true",
@@ -243,7 +245,7 @@ export function renderProxyEnv(input: {
     TRAEFIK_API: "true",
     TRAEFIK_API_DASHBOARD: "true",
     TRAEFIK_PING: "true",
-    TRAEFIK_ACCESSLOG: "true",
+    ...visitLogEnv(own.map(({ key }) => key)),
     TRAEFIK_LOG_LEVEL: "INFO",
     TRAEFIK_CERTIFICATESRESOLVERS_LETSENCRYPT_ACME_STORAGE: `${input.directory}/acme.json`,
     TRAEFIK_CERTIFICATESRESOLVERS_LETSENCRYPT_ACME_HTTPCHALLENGE_ENTRYPOINT: "web",
@@ -264,7 +266,7 @@ export function renderProxyEnv(input: {
   if (input.node === true) {
     Object.assign(env, relayedEnv());
   }
-  for (const entry of parseEnvText(input.userEnv)) {
+  for (const entry of own) {
     env[entry.key] = entry.value;
   }
   if (input.addressChallenge !== undefined && input.addressChallenge !== null) {

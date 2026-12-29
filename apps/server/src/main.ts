@@ -1,3 +1,4 @@
+import type { Server } from "node:http";
 import { serve } from "@hono/node-server";
 import type { Logger } from "pino";
 import { runCommand } from "./bootstrap/cli";
@@ -8,16 +9,19 @@ import { createLogger } from "./core/logger";
 import { SecretsError } from "./core/secrets";
 import { endStreams } from "./features/nodes/engine";
 import { createRuntime, type Runtime } from "./runtime";
+import { OpenConnections } from "./shutdown";
 
-const FORCED_EXIT_MS = 15_000;
+/**
+ * What a request under way gets to end. The way in closes first, and stays closed until another process
+ * opens it, so each second here is one more without a panel.
+ */
+const REQUESTS_MS = 3_000;
+/** Only there for what nobody thought of: everything a stop waits for has a limit of its own. Docker gives it 20 seconds. */
+const FORCED_EXIT_MS = 18_000;
 /** The proxy, on the network it shares with this process. */
 const PROXY = { host: PROXY_CONTAINER, port: 443 };
 
-type HttpServer = ReturnType<typeof serve>;
-
-const closed = (server: HttpServer): Promise<void> => new Promise((resolve) => server.close(() => resolve()));
-
-function closeOnSignal(servers: readonly HttpServer[], runtime: Runtime, logger: Logger): void {
+function closeOnSignal(open: readonly OpenConnections[], runtime: Runtime, logger: Logger): void {
   let closing = false;
   const shutdown = (signal: NodeJS.Signals) => {
     if (closing) {
@@ -25,19 +29,38 @@ function closeOnSignal(servers: readonly HttpServer[], runtime: Runtime, logger:
     }
     closing = true;
     logger.info({ signal }, "Shutting down");
+    const startedAt = performance.now();
 
-    const forced = setTimeout(() => process.exit(1), FORCED_EXIT_MS);
+    const forced = setTimeout(() => {
+      logger.error("Stopping took too long, so it ends here");
+      process.exit(1);
+    }, FORCED_EXIT_MS);
     forced.unref();
 
-    // Open WebSockets count as connections: close() would otherwise wait for them forever. So does what
-    // a node tells its panel for as long as that one listens.
+    // Open WebSockets count as connections, and so does what a node tells its panel for as long as that one
+    // listens: both are told first, so that they leave by themselves.
     runtime.deps.realtime.close();
     endStreams(runtime.deps);
-    const all = servers.map(closed);
-    servers.forEach(endPassages);
-    Promise.all(all)
-      .then(() => runtime.close())
-      .then(() => process.exit(0))
+    const closed = open.map((connections) => connections.close(REQUESTS_MS));
+    for (const { server } of open) {
+      endPassages(server);
+    }
+    Promise.all(closed)
+      .then((cut) => {
+        const silent = cut.reduce((total, one) => total + one.silent, 0);
+        const late = cut.reduce((total, one) => total + one.late, 0);
+        const ms = Math.round(performance.now() - startedAt);
+        if (late > 0) {
+          logger.warn({ late, silent, ms }, "Cut what was still connected");
+        } else {
+          logger.info({ silent, ms }, "Nobody is connected any more");
+        }
+        return runtime.close();
+      })
+      .then(() => {
+        logger.info({ ms: Math.round(performance.now() - startedAt) }, "Stopped");
+        process.exit(0);
+      })
       .catch((error: unknown) => {
         logger.error({ err: error }, "Shutdown failed");
         process.exit(1);
@@ -66,24 +89,22 @@ async function main(): Promise<void> {
       },
       "Opsifier is listening",
     );
-  });
+  }) as Server;
+  const open = [new OpenConnections(server)];
   server.on("error", (error) => {
     logger.fatal({ err: error }, "The server could not start");
     process.exit(1);
   });
 
-  if ("requestTimeout" in server) {
-    server.requestTimeout = REQUEST_TIMEOUT_MS;
-  }
+  server.requestTimeout = REQUEST_TIMEOUT_MS;
 
-  const servers: HttpServer[] = [server];
   if (config.link === null) {
     runtime.deps.realtime.attach(server);
   } else {
-    servers.push(await listenOnLink(runtime, config.link.socket, PROXY));
+    open.push(new OpenConnections(await listenOnLink(runtime, config.link.socket, PROXY)));
     logger.info({ socket: config.link.socket }, "This server is a node: its panel reaches it here");
   }
-  closeOnSignal(servers, runtime, logger);
+  closeOnSignal(open, runtime, logger);
 }
 
 const [command, ...args] = process.argv.slice(2);

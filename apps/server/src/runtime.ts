@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { buildpacksBuilders } from "@opsifier/contract";
 import type { Logger } from "pino";
-import { createApp, features } from "./app";
+import { createApp, features, namedFeatures } from "./app";
 import { ActionEngine } from "./core/actions";
 import { type AuthLimits, defaultAuthLimits, purgeExpiredSessions, RateLimiter } from "./core/auth";
 import { type Config, ConfigError } from "./core/config";
@@ -34,6 +34,10 @@ import { sealStoredVariables } from "./features/services/env-store";
 import { actionRedactor } from "./features/services/masking";
 import { relayedRoutesGuard } from "./features/site-relay/node-routes";
 import { SIGNIN_CHECK_PATH, studioSignInGuard } from "./features/studio/signin";
+import { stopParts } from "./shutdown";
+
+/** What the features get to stop. Most take no time, and one that waits for something has to be cut short. */
+const FEATURES_STOP = { eachMs: 2_000, allMs: 4_000 };
 
 export interface RuntimeOverrides {
   docker?: DockerDriver;
@@ -53,7 +57,10 @@ export interface Runtime {
   app: ApiApp;
   /** Finishes startup. Throws if the panel cannot run, in which case it must not serve. */
   boot(): Promise<void>;
-  /** Stops the work in progress and releases every resource, in dependency order. */
+  /**
+   * Stops the work in progress and releases every resource, in dependency order. Takes 14 seconds at most:
+   * what the features get, then what the Actions under way do.
+   */
   close(): Promise<void>;
 }
 
@@ -183,9 +190,12 @@ function assembleRuntime(
 
     async close() {
       stopDemo();
-      for (const feature of features) {
-        await feature.shutdown?.(deps);
-      }
+      await stopParts(
+        namedFeatures.map(([name, feature]) => ({ name, stop: () => feature.shutdown?.(deps) })),
+        FEATURES_STOP,
+        (feature) =>
+          logger.warn({ feature }, "This part of the panel took too long to stop: going on without it"),
+      );
       await deps.actions.stop();
       realtime.close();
       await deps.docker.dispose();

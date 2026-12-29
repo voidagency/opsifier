@@ -1,6 +1,6 @@
 # The public API, one fact per line. Generated: see apps/server/src/api-surface.test.ts.
 # Operation, then its inputs and each field of its answers (`!` means required).
-# documented-changes: 125
+# documented-changes: 127
 GET /api/v1/actions
   200 items![].actorEmail!: null|string
   200 items![].createdAt!: string
@@ -76,6 +76,7 @@ POST /api/v1/actions/{id}/cancel
   path id!: string
 GET /api/v1/attack-watch
   200 addresses!: integer
+  200 addressesCanBeForged: boolean
   200 attackers![].address!: string
   200 attackers![].attacks!: integer
   200 attackers![].country!: null|string

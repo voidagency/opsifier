@@ -4,6 +4,7 @@ import {
   type ActionDetail,
   type ActionEntry,
   type ActionPage,
+  type ActionStreamEvent,
   actionTopic,
   type ConsoleInfo,
   dockerEventsTopic,
@@ -171,10 +172,21 @@ describe("listening to what happens on a node", () => {
   });
 
   it("brings what an Action prints there as it runs", async () => {
+    // It waits until somebody listens: on a busy machine it could be over before that, with nothing left to say.
+    const { docker } = engine.context;
+    const update = docker.updateService.bind(docker);
+    let goOn = () => {};
+    const heard = new Promise<void>((resolve) => {
+      goOn = resolve;
+    });
+    docker.updateService = (...args) => heard.then(() => update(...args));
+
     const { body } = await send<ActionEntry>("POST", `${FRONT}/restart`);
     const page = await listen([actionTopic(body.id)]);
+    await soon(() => watching(actionTopic(body.id)) === 1);
+    goOn();
     await finished(body.id);
-    await soon(() => page.of(actionTopic(body.id)).length > 0);
+    await soon(() => page.of<ActionStreamEvent>(actionTopic(body.id)).some(({ kind }) => kind === "log"));
   });
 
   it("goes on by itself once a lost link is back, from a fresh start", async () => {

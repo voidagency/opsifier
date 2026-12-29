@@ -94,6 +94,12 @@ export const attackWatch = z.object({
   since: z.iso.datetime().nullable(),
   /** The last visit it was handed, whoever it was from. Null until there is one. */
   lastVisitAt: z.iso.datetime().nullable(),
+  /**
+   * Whether an address below may be one that a visitor made up. It may for as long as the proxy writes its
+   * log as text, as it did before 0.45.2: from then on it writes JSON, once it has been restarted. A node of
+   * an earlier version doesn't say, and nothing can be done about it before its update.
+   */
+  addressesCanBeForged: z.boolean().default(false),
   /** The days the figures below are about. */
   days: z.number().int().positive(),
   attacks: z.number().int().nonnegative(),

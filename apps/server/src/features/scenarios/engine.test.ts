@@ -272,6 +272,44 @@ describe("durable maintenance", () => {
     },
   );
 
+  it.each(["failed", "review"] as const)(
+    "looks again at a step that ends as %s while the panel is stopping",
+    async (state) => {
+      await advance(1, async () => {
+        await c.deps.actions.stop();
+        if (state === "review") throw new Error("The panel is shutting down.");
+        return { state };
+      });
+      expect(read().state).toBe("running");
+      expect(read().steps[0]).toMatchObject({ status: "running", attempts: 1 });
+      const next = await c.restart();
+      await feature.shutdown?.(next.deps);
+      const recovered: boolean[] = [];
+      await tick(next.deps, async (_d, _r, _s, recovering) => {
+        recovered.push(recovering);
+        return { state: "done" };
+      });
+      expect(recovered).toEqual([true]);
+      expect(getRun(next.deps, "shop", run.id).steps[0]).toMatchObject({ status: "succeeded", attempts: 1 });
+    },
+  );
+
+  it("tries one again that only asks for that while the panel is stopping", async () => {
+    await advance(1, async () => {
+      await c.deps.actions.stop();
+      return { state: "retry" };
+    });
+    expect(read().steps[0]).toMatchObject({ status: "pending", attempts: 1 });
+  });
+
+  it("keeps what a step did in time while the panel is stopping", async () => {
+    await advance(1, async () => {
+      await c.deps.actions.stop();
+      return { state: "done" };
+    });
+    expect(read().steps[0]).toMatchObject({ status: "succeeded" });
+  });
+
   it("never retries an ordinary survey failure", async () => {
     const failed = c.deps.actions.record({
       type: "survey",

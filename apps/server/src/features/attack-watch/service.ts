@@ -90,6 +90,7 @@ export function readAttackWatch(deps: AppDeps, days: number): AttackWatchView {
     engineVersion: ENGINE_VERSION,
     since: watchedSince(deps.db)?.toISOString() ?? null,
     lastVisitAt: lastVisitAt === null ? null : new Date(lastVisitAt).toISOString(),
+    addressesCanBeForged: watch.visits.canBeForged,
     days,
     attacks: alerts.length,
     addresses: attackers.length,

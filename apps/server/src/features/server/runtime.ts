@@ -9,6 +9,7 @@ import {
   type ServiceInfo,
   type TaskInfo,
 } from "../../core/docker";
+import { readVisitLine, visitAsText, writesOurFields } from "../../core/proxy/access-log";
 import type { TopicChannel, TopicFeed, TopicProvider } from "../../core/realtime";
 import { PROXY_SERVICE } from "../projects/network";
 import { LogFeed } from "../service-runtime/logs";
@@ -74,9 +75,17 @@ const SYSTEM_SERVICES: Record<string, string> = {
   [systemLogsTopic("proxy")]: PROXY_SERVICE,
 };
 
+/** What the proxy says, with the visits it writes as JSON turned into the text people read. */
 async function* proxyLogs(docker: DockerDriver, name: string, options: LogOptions): AsyncGenerator<LogLine> {
   const container = await docker.inspectPlainContainer(PROXY_CONTAINER);
-  yield* container === null ? docker.serviceLogs(name, options) : docker.containerLogs(container.id, options);
+  const lines =
+    container === null ? docker.serviceLogs(name, options) : docker.containerLogs(container.id, options);
+  // An owner who chose what the proxy writes sees that, as it is.
+  const isOurs = container !== null && writesOurFields(container.env);
+  for await (const said of lines) {
+    const visit = isOurs ? readVisitLine(said.line) : null;
+    yield visit === null ? said : { ...said, line: visitAsText(visit) };
+  }
 }
 
 /**

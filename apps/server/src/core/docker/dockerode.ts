@@ -764,7 +764,7 @@ export class DockerodeDriver implements DockerDriver {
     open: (request: Dockerode.ContainerLogsOptions) => Promise<unknown>,
   ): AsyncGenerator<LogLine> {
     const timestamps = options.timestamps === true;
-    const parser = new DockerLogParser({ timestamps });
+    const parser = new DockerLogParser({ timestamps, maxLineChars: options.maxLineChars });
 
     let source: unknown;
     try {

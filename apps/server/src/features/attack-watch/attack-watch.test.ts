@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { ActionEntry, AttackWatch as View } from "@opsifier/contract";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { PROXY_CONTAINER } from "../../bootstrap/proxy-container";
 import { sessions } from "../../core/db/schema";
 import {
@@ -17,7 +17,7 @@ import { listOf } from "./addresses";
 import { kindOf, readAlerts, siteOf } from "./alerts";
 import { NO_RULES } from "./engine";
 import { ENGINE_CONTAINER, ENGINE_IMAGE } from "./names";
-import { readVisit, VisitLog } from "./visits";
+import { readTextVisit, readVisit, VisitLog } from "./visits";
 import { attackWatchOf } from "./watch";
 
 const DAY_MS = 86_400_000;
@@ -26,6 +26,24 @@ const visit = (client: string, path: string, { account = "-", sentTo = "http://s
   `${client} - ${account} [27/Dec/2026:14:54:51 +0000] "GET ${path} HTTP/2.0" 404 19 "-" "-" 7 "https-shop_web-0@file" "${sentTo}" 3ms`;
 /** The same as CrowdSec gets it. */
 const handedOver = (client: string, path: string) => visit(client, path, { sentTo: "-" });
+/** The same from a proxy that writes JSON. */
+const jsonVisit = (client: string, path: string, { account = "-", sentTo = "http://shop_web:80/" } = {}) =>
+  JSON.stringify({
+    ClientHost: client,
+    ClientUsername: account,
+    DownstreamContentSize: 19,
+    DownstreamStatus: 404,
+    Duration: 3_000_000,
+    RequestCount: 7,
+    RequestMethod: "GET",
+    RequestPath: path,
+    RequestProtocol: "HTTP/2.0",
+    RouterName: "https-shop_web-0@file",
+    ServiceURL: sentTo,
+    StartUTC: "2026-12-27T14:54:51.721865707Z",
+    level: "info",
+    msg: "",
+  });
 
 const alert = (over: Record<string, unknown> = {}, paths: string[] = ["/.env?token=hunter2"]) => ({
   id: 1,
@@ -42,41 +60,95 @@ const alert = (over: Record<string, unknown> = {}, paths: string[] = ["/.env?tok
   ...over,
 });
 
-describe("a line of the proxy's log", () => {
+describe.each([
+  { format: "JSON", written: jsonVisit, read: readVisit },
+  { format: "text", written: visit, read: readTextVisit },
+])("a line of the proxy's log, in $format", ({ written, read }) => {
   const none = listOf([]);
 
   it("keeps the visit, and nothing of who signed in", () => {
-    expect(readVisit(visit("203.0.113.7", "/a", { account: "ada" }), none)).toBe(
+    expect(read(written("203.0.113.7", "/a", { account: "ada" }), none)).toBe(
       handedOver("203.0.113.7", "/a"),
     );
   });
 
   it("leaves out where it was sent inside, which CrowdSec would refuse the whole visit for", () => {
     for (const sentTo of ["http://shop_web:80/", "http://10.0.1.5:80", "-"]) {
-      expect(readVisit(visit("203.0.113.7", "/a", { sentTo }), none)).toMatch(
+      expect(read(written("203.0.113.7", "/a", { sentTo }), none)).toMatch(
         / 7 "https-shop_web-0@file" "-" 3ms$/,
       );
     }
   });
 
   it("leaves out what is no visit", () => {
-    expect(readVisit('time="2026-12-27T14:54:51Z" level=error msg="no route"', none)).toBeNull();
-    expect(readVisit(visit("not an address", "/a"), none)).toBeNull();
+    expect(read('time="2026-12-27T14:54:51Z" level=error msg="no route"', none)).toBeNull();
+    expect(read(written("not an address", "/a"), none)).toBeNull();
   });
 
   it("takes the nearest address no proxy of ours has, never the one a visitor claims", () => {
     const chain = "198.51.100.1, 203.0.113.7, 192.0.2.10";
-    expect(readVisit(visit(chain, "/a"), listOf(["192.0.2.0/24"]))).toBe(handedOver("203.0.113.7", "/a"));
-    expect(readVisit(visit(chain, "/a"), none)).toBe(handedOver("192.0.2.10", "/a"));
-    expect(readVisit(visit("192.0.2.11, 192.0.2.10", "/a"), listOf(["192.0.2.0/24"]))).toBe(
+    expect(read(written(chain, "/a"), listOf(["192.0.2.0/24"]))).toBe(handedOver("203.0.113.7", "/a"));
+    expect(read(written(chain, "/a"), none)).toBe(handedOver("192.0.2.10", "/a"));
+    expect(read(written("192.0.2.11, 192.0.2.10", "/a"), listOf(["192.0.2.0/24"]))).toBe(
       handedOver("192.0.2.11", "/a"),
     );
   });
 
   it("cuts an address that never ends", () => {
-    const kept = readVisit(visit("203.0.113.7", `/${"a".repeat(100_000)}`), none);
+    const kept = read(written("203.0.113.7", `/${"a".repeat(100_000)}`), none);
     expect(kept?.length).toBeLessThan(2_300);
     expect(kept).toMatch(/ HTTP\/2\.0" 404 19 /);
+  });
+
+  it("sees a visitor whose name never ends, or holds a visit of its own", () => {
+    for (const account of ["n".repeat(1_000_000), visit("198.51.100.9", "/b")]) {
+      expect(read(written("203.0.113.7", "/a", { account }), none)).toBe(handedOver("203.0.113.7", "/a"));
+    }
+  });
+
+  it("takes no time over a name made to be slow to read", () => {
+    const account = " - [".repeat(1_250);
+    const startedAt = performance.now();
+    // In text, a name with a line break in it leaves a line that ends there.
+    for (const line of [written("203.0.113.7", "/a", { account }), `203.0.113.7 - ${account}`]) {
+      read(line, none);
+    }
+    expect(performance.now() - startedAt).toBeLessThan(500);
+  });
+});
+
+describe("a visitor who writes as much as the proxy takes", () => {
+  it.each([
+    [
+      "an address of characters that take nine once written",
+      { RequestPath: `/.env?${"\u2028".repeat(3_000)}` },
+    ],
+    ["a method that never ends", { RequestMethod: "X".repeat(20_000) }],
+    ["a browser that never ends", { "request_User-Agent": "\u0001".repeat(20_000) }],
+  ])("doesn't get out of sight with %s", (_what, over) => {
+    const visited = JSON.parse(jsonVisit("203.0.113.7", "/.env")) as Record<string, unknown>;
+    const kept = readVisit(JSON.stringify({ ...visited, ...over }), listOf([]));
+    expect(kept).toMatch(
+      /^203\.0\.113\.7 - - \[.+\] "\S+ \/\.env(\?(%E2%80%A8)+(%E2)?(%80)?)? HTTP\/2\.0" 404 19 /,
+    );
+    expect(kept?.length).toBeLessThan(10_000);
+  });
+});
+
+describe("a visitor who signs in with a visit for a name", () => {
+  const victim = "198.51.100.9";
+  const account = `x [27/Dec/2026:14:54:51 +0000] "GET / HTTP/1.1" 200 1 "-" "-" 1 "-" "-" 1ms\n${visit(victim, "/.env")}`;
+
+  it("is the only one blamed, for the page that was really asked for", () => {
+    expect(readVisit(jsonVisit("203.0.113.7", "/a", { account }), listOf([]))).toBe(
+      handedOver("203.0.113.7", "/a"),
+    );
+  });
+
+  it("could have anybody blamed for that page while the proxy wrote text", () => {
+    const [, forged = ""] = visit("203.0.113.7", "/a", { account }).split("\n");
+    expect(readTextVisit(forged, listOf([]))).toBe(handedOver(victim, "/a"));
+    expect(readVisit(forged, listOf([]))).toBeNull();
   });
 });
 
@@ -120,6 +192,10 @@ describe("what CrowdSec answers", () => {
     ["relayed-https-shop_web-0@file", "shop_web"],
     ["opsifier-except-https-shop_web-0@file", "shop_web"],
     ["opsifier-except-relayed-https-shop_web-0@file", "shop_web"],
+    ["opsifier-protect-pass-https-shop_web-0@file", "shop_web"],
+    ["opsifier-protect-passbasic-relayed-https-shop_web-0@file", "shop_web"],
+    ["opsifier-protect-exempt-https-shop_web-0-2@file", "shop_web"],
+    ["opsifier-protect-exempt-opsifier-except-http-shop_web-1-0@file", "shop_web"],
     ["opsifier-panel@file", "_panel"],
     ["opsifier-not-found-https@file", null],
     ["-", null],
@@ -161,21 +237,25 @@ describe("watching for attacks", () => {
         ? { output: "", exitCode: 1 }
         : { output: `${JSON.stringify(listed, null, 1)}\n\nopsifier-ok\n`, exitCode: 0 };
     };
-    await context.docker.startContainer(
-      await context.docker.createPlainContainer({
-        name: PROXY_CONTAINER,
-        image: "traefik:3",
-        env: [],
-        labels: {},
-        binds: [],
-        ports: [],
-        networks: [],
-        stopTimeoutSeconds: 1,
-      }),
-    );
+    await startProxy(["TRAEFIK_ACCESSLOG_FORMAT=json"]);
   });
 
   afterEach(() => context.close());
+
+  async function startProxy(env: string[]): Promise<string> {
+    const id = await context.docker.createPlainContainer({
+      name: PROXY_CONTAINER,
+      image: "traefik:3",
+      env,
+      labels: {},
+      binds: [],
+      ports: [],
+      networks: [],
+      stopTimeoutSeconds: 1,
+    });
+    await context.docker.startContainer(id);
+    return id;
+  }
 
   const api = <T = unknown>(path: string, method = "GET", body?: unknown, as = cookie) =>
     call<T>(context.app, `/api/v1${path}`, { method, body, cookie: as, origin: TEST_ORIGIN });
@@ -210,9 +290,12 @@ describe("watching for attacks", () => {
   }
 
   /** Once the proxy's log is being read. */
-  async function followed(): Promise<void> {
-    await until(() => existsSync(visits()));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+  const followed = () => until(() => context.docker.isFollowed(PROXY_CONTAINER));
+
+  async function replaceProxy(env: string[]): Promise<string> {
+    await context.docker.stopContainer(PROXY_CONTAINER);
+    await context.docker.removeContainer(PROXY_CONTAINER);
+    return startProxy(env);
   }
 
   it("is off until somebody turns it on", async () => {
@@ -247,9 +330,9 @@ describe("watching for attacks", () => {
     await turn(true);
     await followed();
     const { id = "" } = (await context.docker.inspectPlainContainer(PROXY_CONTAINER)) ?? {};
-    context.docker.writeContainerLog(id, visit("203.0.113.7", "/.env"));
+    context.docker.writeContainerLog(id, jsonVisit("203.0.113.7", "/.env"));
     context.docker.writeContainerLog(id, "not a visit");
-    context.docker.writeContainerLog(id, visit("203.0.113.8", "/"));
+    context.docker.writeContainerLog(id, jsonVisit("203.0.113.8", "/"));
     await until(() => readFileSync(visits(), "utf8").split("\n").length === 3);
     expect(readFileSync(visits(), "utf8")).toBe(
       `${handedOver("203.0.113.7", "/.env")}\n${handedOver("203.0.113.8", "/")}\n`,
@@ -264,7 +347,7 @@ describe("watching for attacks", () => {
     await followed();
     const { id = "" } = (await context.docker.inspectPlainContainer(PROXY_CONTAINER)) ?? {};
     for (let index = 0; index < 7; index += 1) {
-      context.docker.writeContainerLog(id, visit("203.0.113.7", `/${index}`));
+      context.docker.writeContainerLog(id, jsonVisit("203.0.113.7", `/${index}`));
     }
     await until(() => existsSync(visits()) && readFileSync(visits(), "utf8").includes("/6 "));
     await log.stop();
@@ -272,19 +355,52 @@ describe("watching for attacks", () => {
     expect(readFileSync(`${visits()}.1`, "utf8")).toContain("/3 ");
   });
 
+  it("says that addresses can be made up for as long as the proxy writes text, and reads it all the same", async () => {
+    const old = await replaceProxy(["TRAEFIK_ACCESSLOG=true"]);
+    await turn(true);
+    await followed();
+    context.docker.writeContainerLog(old, visit("203.0.113.7", "/.env"));
+    await until(() => readFileSync(visits(), "utf8").endsWith(`${handedOver("203.0.113.7", "/.env")}\n`));
+    expect((await read()).addressesCanBeForged).toBe(true);
+
+    const current = await replaceProxy(["TRAEFIK_ACCESSLOG_FORMAT=json"]);
+    const { deps } = await context.restart();
+    context.docker.writeContainerLog(current, visit("203.0.113.8", "/forged"));
+    context.docker.writeContainerLog(current, jsonVisit("203.0.113.9", "/true"));
+    await until(() => readFileSync(visits(), "utf8").endsWith(`${handedOver("203.0.113.9", "/true")}\n`));
+    expect(readFileSync(visits(), "utf8")).not.toContain("/forged");
+    expect(attackWatchOf(deps).visits.canBeForged).toBe(false);
+  });
+
+  it("reads as the proxy writes, whichever takes its place meanwhile", async () => {
+    await replaceProxy(["TRAEFIK_ACCESSLOG=true"]);
+    const log = new VisitLog(context.deps, () => listOf([]), undefined, 1);
+    log.start();
+    onTestFinished(() => log.stop());
+    await followed();
+    expect(log.canBeForged).toBe(true);
+
+    const current = await replaceProxy(["TRAEFIK_ACCESSLOG_FORMAT=json"]);
+    await followed();
+    expect(log.canBeForged).toBe(false);
+    context.docker.writeContainerLog(current, visit("203.0.113.8", "/forged"));
+    context.docker.writeContainerLog(current, jsonVisit("203.0.113.9", "/true"));
+    await until(() => readFileSync(visits(), "utf8") === `${handedOver("203.0.113.9", "/true")}\n`);
+  });
+
   it("only goes a little way back in the proxy's log once it is followed again", async () => {
     await turn(true);
     await followed();
     const { id = "" } = (await context.docker.inspectPlainContainer(PROXY_CONTAINER)) ?? {};
-    context.docker.writeContainerLog(id, visit("203.0.113.7", "/before"));
+    context.docker.writeContainerLog(id, jsonVisit("203.0.113.7", "/before"));
     await until(() => readFileSync(visits(), "utf8").includes("/before"));
     const asked: Array<{ since?: number; tail?: number }> = [];
     const read = context.docker.containerLogs.bind(context.docker);
-    context.docker.containerLogs = (name, options = {}) => {
-      if (name === PROXY_CONTAINER) {
+    context.docker.containerLogs = (container, options = {}) => {
+      if (container === id) {
         asked.push(options);
       }
-      return read(name, options);
+      return read(container, options);
     };
     context.advance(DAY_MS);
     const log = new VisitLog(context.deps, () => listOf([]));
@@ -412,7 +528,7 @@ describe("watching for attacks", () => {
     await turn(true);
     await followed();
     const { id = "" } = (await context.docker.inspectPlainContainer(PROXY_CONTAINER)) ?? {};
-    context.docker.writeContainerLog(id, visit("203.0.113.7", "/.env"));
+    context.docker.writeContainerLog(id, jsonVisit("203.0.113.7", "/.env"));
     await until(() => watch().visits.lastVisitAt !== null);
     expect((await read()).attacks).toBe(1);
     expect((await turn(false)).status).toBe("succeeded");

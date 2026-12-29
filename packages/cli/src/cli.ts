@@ -108,26 +108,22 @@ function commandHelp(command: Command, t: Translate): string {
   ].join("\n");
 }
 
+/**
+ * An id the server made that starts with a dash, as one in 64 does. Next to all of them have a capital, a
+ * digit or an underscore, which none of our options has: a mistyped option is still refused.
+ */
+const DASHED_ID = /^-(?=.*[A-Z\d_])[\w-]{20}$/;
+
+/** What keeps the parser from taking such an id for an option. No argument can have this character. */
+const ID_MARK = "\0";
+const unmarked = <T>(word: T) => (typeof word === "string" ? word.replace(ID_MARK, "") : word);
+
 /** Fails loudly on a mistyped flag: an agent or a script needs to find out at once, not silently. */
 function parseCommandArgs(command: Command, args: string[], t: Translate) {
   const options = { ...command.options, ...GLOBAL_OPTIONS };
-  // The server generates 21-character Nano IDs. Keep option parsing strict for everything else.
-  const dashedId = /^-[A-Za-z0-9_-]{20}$/;
-  let parsedArgs = args;
-  if ((command.name === "action" || command.name === "cancel") && !args.includes("--")) {
-    const index = args.findIndex((value) => dashedId.test(value));
-    const id = args[index];
-    if (id !== undefined) parsedArgs = [...args.slice(0, index), ...args.slice(index + 1), "--", id];
-  } else if (command.name === "tests") {
-    const index = args.indexOf("--run");
-    const id = args[index + 1];
-    if (index >= 0 && id !== undefined && dashedId.test(id) && !args.slice(0, index).includes("--")) {
-      parsedArgs = [...args.slice(0, index), "--run=" + id, ...args.slice(index + 2)];
-    }
-  }
   try {
-    return parseArgs({
-      args: parsedArgs,
+    const { values, positionals } = parseArgs({
+      args: args.map((word) => (DASHED_ID.test(word) ? ID_MARK + word : word)),
       allowPositionals: true,
       strict: true,
       options: Object.fromEntries(
@@ -137,6 +133,15 @@ function parseCommandArgs(command: Command, args: string[], t: Translate) {
         ]),
       ),
     });
+    return {
+      positionals: positionals.map(unmarked),
+      values: Object.fromEntries(
+        Object.entries(values).map(([name, value]) => [
+          name,
+          Array.isArray(value) ? value.map(unmarked) : unmarked(value),
+        ]),
+      ),
+    };
   } catch (error) {
     const message = (error as Error).message.split(". ")[0] ?? "";
     if (/--(api-?key|key|token|secret)\b/i.test(message)) {

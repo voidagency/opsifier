@@ -25,6 +25,8 @@ It takes about 700 MB of disk, up to 150 MB more for what it reads and keeps, an
 
 Attacks are kept for 30 days. A new one shows within about a minute.
 
+**"An address in this list may be somebody else's"** shows on a server whose proxy still writes its log as text, as it did before 0.45.2. A visitor can then have another person's address noted down for what they do themselves, or keep their own visit from being read. Restart the proxy under **Settings, General**: every site of the server is unreachable meanwhile, a few seconds, or half a minute with many projects running. It then writes JSON, where nobody can do either. What was seen before stays in the list for its 30 days, and is worth no more than it was.
+
 ## What leaves the server
 
 There is no CrowdSec account, and CrowdSec is told nothing of what it sees here. The server reaches:
@@ -42,7 +44,7 @@ CrowdSec reads what strangers write, so it runs shut in: no privileges, a file s
 - **Block anybody.** To keep visitors out today, use the server's password or a firewall.
 - **Stop a flood.** Many machines asking at once is for your host or a service in front of your server to stop.
 - **Know visitors by their browser.** The proxy doesn't write it down, so the rules about it never match.
-- **See everything.** Passwords tried on a form are only seen when the site answers with an error code, and what happens inside an app isn't seen at all. Visits made during its daily restart, which takes less than a minute, aren't looked at, nor those of a stop of the panel but for the last two minutes.
+- **See everything.** Passwords tried on a form are only seen when the site answers with an error code, and what happens inside an app isn't seen at all. Visits made during its daily restart, which takes less than a minute, aren't looked at, nor those of a stop of the panel but for the last two minutes. A proxy that writes its visits to a file of yours, with `TRAEFIK_ACCESSLOG_FILEPATH`, shows none here.
 - **Keep every attack of a storm.** Beyond 500 in a minute, some may be missing from the count.
 
 With [several servers](NODES.md), each one watches its own visitors. A site whose visitors go through the panel's server is seen from both. A node doesn't know who is signed in to the panel, so it can't mark those addresses.
