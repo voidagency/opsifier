@@ -189,7 +189,7 @@ export function Composer({
           }
         },
       },
-      canTakePictures
+      canTakePictures()
         ? {
             label: t("studio.composer.camera"),
             icon: "camera-outline",

@@ -1,12 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const phone = vi.hoisted(() => ({ files: new Set<string>(), locked: false }));
+const phone = vi.hoisted(() => ({ files: new Set<string>(), locked: false, cache: "" }));
 
 vi.mock("expo-file-system", () => {
   class Entry {
     readonly uri: string;
     constructor(...parts: (string | { uri: string })[]) {
       this.uri = parts.map((part) => (typeof part === "string" ? part : part.uri)).join("/");
+    }
+    get name(): string {
+      return this.uri.split("/").at(-1) ?? "";
     }
     private held(): string[] {
       return [...phone.files].filter((file) => file === this.uri || file.startsWith(`${this.uri}/`));
@@ -23,18 +26,43 @@ vi.mock("expo-file-system", () => {
       }
     }
   }
-  return { File: Entry, Directory: Entry, Paths: { cache: { uri: IOS } } };
+  class File extends Entry {}
+  class Directory extends Entry {
+    list(): Entry[] {
+      const inside = [...phone.files]
+        .filter((file) => file.startsWith(`${this.uri}/`))
+        .map((file) => file.slice(this.uri.length + 1).split("/"));
+      if (inside.length === 0) {
+        throw new Error("There is no such folder.");
+      }
+      const names = new Map(inside.map(([name = "", ...rest]) => [name, rest.length > 0]));
+      return [...names].map(([name, folder]) =>
+        folder ? new Directory(this.uri, name) : new File(this.uri, name),
+      );
+    }
+  }
+  return {
+    File,
+    Directory,
+    Paths: {
+      get cache() {
+        return { uri: phone.cache };
+      },
+    },
+  };
 });
 
-const IOS = "file:///var/mobile/Containers/Data/Application/A1/Library/Caches";
+const HOME = "file:///var/mobile/Containers/Data/Application/A1";
+const IOS = `${HOME}/Library/Caches`;
 const ANDROID = "file:///data/user/0/com.example.app/cache";
 
-const { forgetAllCopies, forgetCopies } = await import("./copies");
+const { forgetAllCopies, forgetCopies, forgetReceivedFiles } = await import("./copies");
 
 describe("the copies of what was joined to a message", () => {
   beforeEach(() => {
     phone.files.clear();
     phone.locked = false;
+    phone.cache = IOS;
   });
 
   it("go once read, on both systems, and leave the others", () => {
@@ -77,5 +105,30 @@ describe("the copies of what was joined to a message", () => {
     }
     forgetAllCopies();
     expect([...phone.files]).toEqual([kept]);
+  });
+
+  it("that iOS makes on the way go with them, and nothing else of its temporary folder", () => {
+    const [chosen, form, other] = [
+      `${IOS}/DocumentPicker/2/plan.pdf`,
+      `${HOME}/tmp/WKFileUploadPanel-0jtC/photo.jpeg`,
+      `${HOME}/tmp/com.apple.WebKit.GPU/1`,
+    ];
+    for (const file of [chosen, form, other, `${HOME}/tmp/com.example.app-Inbox/plan.pdf`]) {
+      phone.files.add(file);
+    }
+    // A file has just been chosen: the page that is open may still send its own.
+    forgetReceivedFiles();
+    expect([...phone.files]).toEqual([chosen, form, other]);
+    forgetAllCopies();
+    expect([...phone.files]).toEqual([other]);
+  });
+
+  it("are looked for in no other folder on Android, which makes none", () => {
+    phone.cache = ANDROID;
+    const file = "file:///data/user/0/com.example.app/tmp/com.example.app-Inbox/plan.pdf";
+    phone.files.add(file);
+    forgetReceivedFiles();
+    forgetAllCopies();
+    expect([...phone.files]).toEqual([file]);
   });
 });

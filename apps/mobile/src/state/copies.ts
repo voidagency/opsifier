@@ -14,10 +14,46 @@ export function forgetCopies(uris: readonly string[]): void {
   }
 }
 
+/**
+ * iOS makes one more copy of a file on its way from the phone's files to this app, in the app's temporary
+ * folder, and leaves it there. It goes as soon as the app has its own.
+ */
+export function forgetReceivedFiles(): void {
+  for (const folder of temporaryFolders(/-Inbox$/)) {
+    // What is inside, not the folder: the system puts the next file there.
+    for (const copy of list(folder)) {
+      discard(() => copy);
+    }
+  }
+}
+
 /** When the app starts: the copies of a message left unsent, or that the app was closed on. */
 export function forgetAllCopies(): void {
   for (const folder of ["ImagePicker", "DocumentPicker", "ImageManipulator"]) {
     discard(() => new Directory(Paths.cache, folder));
+  }
+  forgetReceivedFiles();
+  // What a preview's own form was given: no page is open yet.
+  for (const folder of temporaryFolders(/^WKFileUploadPanel-/)) {
+    discard(() => folder);
+  }
+}
+
+/** The folders of iOS's temporary folder whose name says what they are for. None on Android. */
+function temporaryFolders(name: RegExp): Directory[] {
+  const home = /^(.*)\/Library\/Caches\/?$/.exec(Paths.cache.uri)?.[1];
+  return home === undefined
+    ? []
+    : list(new Directory(home, "tmp")).filter(
+        (entry): entry is Directory => entry instanceof Directory && name.test(entry.name),
+      );
+}
+
+function list(folder: Directory): (File | Directory)[] {
+  try {
+    return folder.exists ? folder.list() : [];
+  } catch {
+    return [];
   }
 }
 

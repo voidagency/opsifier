@@ -1,9 +1,11 @@
 import { STUDIO_ATTACHMENT_TYPES } from "@opsifier/contract";
+import * as Device from "expo-device";
 import * as DocumentPicker from "expo-document-picker";
 import { File } from "expo-file-system";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 import { Platform } from "react-native";
+import { forgetReceivedFiles } from "../../state/copies";
 
 /** The longest side of an image sent to the agent. The model reads a screenshot as well at this size. */
 const MAX_SIDE = 1600;
@@ -54,8 +56,16 @@ export async function choosePictures(most: number): Promise<string[]> {
   return chosen.canceled ? [] : chosen.assets.map((asset) => asset.uri);
 }
 
-/** Before Android 10 a picture is taken only by an app that may write anywhere on the phone, which this one never asks. */
-export const canTakePictures = Platform.OS === "ios" || Number(Platform.Version) >= 29;
+/**
+ * Before Android 10 a picture is taken only by an app that may write anywhere on the phone, which this one
+ * never asks. iOS closes an app that opens a camera that is not there: a simulator has none, and a Mac that
+ * runs this app may have none.
+ */
+export function canTakePictures(): boolean {
+  return Platform.OS === "ios"
+    ? Device.isDevice && Device.deviceType !== Device.DeviceType.DESKTOP
+    : Number(Platform.Version) >= 29;
+}
 
 /** A picture taken now: a sketch on paper, a screen across the desk. The system asks for the camera once. */
 export async function takePicture(): Promise<{ uris: string[]; refusedBefore: boolean }> {
@@ -79,6 +89,7 @@ export async function chooseFiles(): Promise<(PhoneFile & { picture: boolean })[
   if (chosen.canceled) {
     return [];
   }
+  forgetReceivedFiles();
   return chosen.assets.map((asset) => ({
     uri: asset.uri,
     name: asset.name,

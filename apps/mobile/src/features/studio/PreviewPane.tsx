@@ -19,6 +19,7 @@ import { useServer } from "../../state/ServerContext";
 import { useRefresh } from "../../state/use-server-query";
 import { Button, Muted, StatusDot } from "../../ui/components";
 import { describeError } from "../../ui/describe-error";
+import { useKeyboardShown } from "../../ui/kit/AboveKeyboard";
 import { IconButton } from "../../ui/kit/controls";
 import { showMenu } from "../../ui/kit/menu";
 import { showToast } from "../../ui/kit/toast";
@@ -110,6 +111,7 @@ export function PreviewPane({
   const { t, language } = useI18n();
   const palette = usePalette();
   const insets = useSafeAreaInsets();
+  const keyboard = useKeyboardShown();
   const refresh = useRefresh();
   const web = useRef<WebView<object>>(null);
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
@@ -479,8 +481,6 @@ export function PreviewPane({
         onError={(event) => setPhase({ kind: "failed", reason: event.nativeEvent.description })}
         onContentProcessDidTerminate={() => web.current?.reload()}
         onRenderProcessGone={() => open(path).catch(() => undefined)}
-        // Someone who touches a text to change it gets the keyboard with it.
-        keyboardDisplayRequiresUserAction={false}
         allowsInlineMediaPlayback
         webviewDebuggingEnabled={__DEV__}
         renderLoading={() => <State busy title={t("studio.preview.opening")} />}
@@ -569,10 +569,11 @@ export function PreviewPane({
           />
         </Strip>
       )}
-      {notice === null ? null : (
+      {/* The page keeps the room while someone points at it or writes in it. */}
+      {notice === null || mode !== null ? null : (
         <Strip text={notice} onClose={() => setNoticeHidden(true)} closeLabel={t("common.close")} />
       )}
-      <View style={[styles.fill, { marginBottom: insets.bottom }]}>{body}</View>
+      <View style={[styles.fill, { marginBottom: keyboard ? 0 : insets.bottom }]}>{body}</View>
     </View>
   );
 }

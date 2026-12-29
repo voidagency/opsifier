@@ -5,13 +5,37 @@ const camera = {
   requestCameraPermissionsAsync: vi.fn(),
   launchCameraAsync: vi.fn(),
 };
+const phone = vi.hoisted(() => ({
+  Platform: { OS: "ios", Version: "26.5" as string | number },
+  Device: { isDevice: true, deviceType: 1, DeviceType: { PHONE: 1, DESKTOP: 3 } },
+}));
 vi.mock("expo-image-picker", () => camera);
+vi.mock("expo-device", () => phone.Device);
 vi.mock("expo-document-picker", () => ({}));
 vi.mock("expo-file-system", () => ({ File: class {} }));
 vi.mock("expo-image-manipulator", () => ({ ImageManipulator: {}, SaveFormat: {} }));
-vi.mock("react-native", () => ({ Platform: { OS: "ios", Version: "26.5" } }));
+vi.mock("react-native", () => ({ Platform: phone.Platform }));
 
 const { canTakePictures, takePicture } = await import("./attachments");
+
+describe("taking a picture", () => {
+  const offered = (platform: object, device: object = {}): boolean => {
+    Object.assign(phone.Platform, platform);
+    Object.assign(phone.Device, { isDevice: true, deviceType: 1 }, device);
+    return canTakePictures();
+  };
+
+  it("is offered on a phone", () => {
+    expect(offered({ OS: "ios", Version: "26.5" })).toBe(true);
+    expect(offered({ OS: "android", Version: 29 })).toBe(true);
+  });
+
+  it("is not offered where it would close the app, or ask for the whole phone", () => {
+    expect(offered({ OS: "ios", Version: "26.5" }, { isDevice: false })).toBe(false);
+    expect(offered({ OS: "ios", Version: "26.5" }, { deviceType: 3 })).toBe(false);
+    expect(offered({ OS: "android", Version: 28 })).toBe(false);
+  });
+});
 
 describe("a picture taken for the agent", () => {
   beforeEach(() => {
@@ -24,7 +48,6 @@ describe("a picture taken for the agent", () => {
     camera.getCameraPermissionsAsync.mockResolvedValue({ granted: false, canAskAgain: true });
     camera.requestCameraPermissionsAsync.mockResolvedValue({ granted: true });
     camera.launchCameraAsync.mockResolvedValue({ canceled: false, assets: [{ uri: "file:///now.jpg" }] });
-    expect(canTakePictures).toBe(true);
     expect(await takePicture()).toEqual({ uris: ["file:///now.jpg"], refusedBefore: false });
     expect(camera.launchCameraAsync).toHaveBeenCalledWith({ mediaTypes: ["images"], exif: false });
   });
