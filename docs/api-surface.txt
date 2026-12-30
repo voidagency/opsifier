@@ -1,6 +1,6 @@
 # The public API, one fact per line. Generated: see apps/server/src/api-surface.test.ts.
 # Operation, then its inputs and each field of its answers (`!` means required).
-# documented-changes: 142
+# documented-changes: 144
 GET /api/v1/actions
   200 items![].actorEmail!: null|string
   200 items![].createdAt!: string
@@ -74,6 +74,253 @@ POST /api/v1/actions/{id}/cancel
   404
   409
   path id!: string
+GET /api/v1/approvals
+  200 approvals![].address!: null|string
+  200 approvals![].answeredAt!: null|string
+  200 approvals![].answeredBy!: null|string
+  200 approvals![].apiKey!: null|string
+  200 approvals![].askedAt!: string
+  200 approvals![].askedBy!: string
+  200 approvals![].calls![].body: any
+  200 approvals![].calls![].method!: string
+  200 approvals![].calls![].outcome!.answer: any
+  200 approvals![].calls![].outcome!.status!: integer
+  200 approvals![].calls![].path!: string
+  200 approvals![].calls![].what!.action!: enum(exemption_ip|exemption_method|exemption_path|exemption_removed|proxy_restart|site_direct|site_panel|visitors_direct|visitors_panel)
+  200 approvals![].calls![].what!.addresses![]: string
+  200 approvals![].calls![].what!.project!: null|string
+  200 approvals![].calls![].what!.server!: null|string
+  200 approvals![].calls![].what!.service!: null|string
+  200 approvals![].calls![].what!.title!: string
+  200 approvals![].calls![].what!.values!: object
+  200 approvals![].canAnswer!: boolean
+  200 approvals![].comment!: null|string
+  200 approvals![].expiresAt!: string
+  200 approvals![].id!: string
+  200 approvals![].page!: string
+  200 approvals![].reason!: string
+  200 approvals![].refusedBefore!.at!: string
+  200 approvals![].refusedBefore!.by!: string
+  200 approvals![].refusedBefore!.comment!: null|string
+  200 approvals![].revision!: string
+  200 approvals![].status!: enum(done|expired|failed|refused|running|waiting|withdrawn)
+  200 waiting!: integer
+  400
+  401
+  query waiting: enum(false|true)
+POST /api/v1/approvals
+  200 address!: null|string
+  200 answeredAt!: null|string
+  200 answeredBy!: null|string
+  200 apiKey!: null|string
+  200 askedAt!: string
+  200 askedBy!: string
+  200 calls![].body: any
+  200 calls![].method!: string
+  200 calls![].outcome!.answer: any
+  200 calls![].outcome!.status!: integer
+  200 calls![].path!: string
+  200 calls![].what!.action!: enum(exemption_ip|exemption_method|exemption_path|exemption_removed|proxy_restart|site_direct|site_panel|visitors_direct|visitors_panel)
+  200 calls![].what!.addresses![]: string
+  200 calls![].what!.project!: null|string
+  200 calls![].what!.server!: null|string
+  200 calls![].what!.service!: null|string
+  200 calls![].what!.title!: string
+  200 calls![].what!.values!: object
+  200 canAnswer!: boolean
+  200 comment!: null|string
+  200 expiresAt!: string
+  200 id!: string
+  200 page!: string
+  200 reason!: string
+  200 refusedBefore!.at!: string
+  200 refusedBefore!.by!: string
+  200 refusedBefore!.comment!: null|string
+  200 revision!: string
+  200 status!: enum(done|expired|failed|refused|running|waiting|withdrawn)
+  201 address!: null|string
+  201 answeredAt!: null|string
+  201 answeredBy!: null|string
+  201 apiKey!: null|string
+  201 askedAt!: string
+  201 askedBy!: string
+  201 calls![].body: any
+  201 calls![].method!: string
+  201 calls![].outcome!.answer: any
+  201 calls![].outcome!.status!: integer
+  201 calls![].path!: string
+  201 calls![].what!.action!: enum(exemption_ip|exemption_method|exemption_path|exemption_removed|proxy_restart|site_direct|site_panel|visitors_direct|visitors_panel)
+  201 calls![].what!.addresses![]: string
+  201 calls![].what!.project!: null|string
+  201 calls![].what!.server!: null|string
+  201 calls![].what!.service!: null|string
+  201 calls![].what!.title!: string
+  201 calls![].what!.values!: object
+  201 canAnswer!: boolean
+  201 comment!: null|string
+  201 expiresAt!: string
+  201 id!: string
+  201 page!: string
+  201 reason!: string
+  201 refusedBefore!.at!: string
+  201 refusedBefore!.by!: string
+  201 refusedBefore!.comment!: null|string
+  201 revision!: string
+  201 status!: enum(done|expired|failed|refused|running|waiting|withdrawn)
+  400
+  401
+  403
+  404
+  409
+  429
+  body calls![].body: any
+  body calls![].method!: enum(DELETE|PATCH|POST|PUT)
+  body calls![].path!: string
+  body reason!: string
+DELETE /api/v1/approvals/{approval}
+  200 address!: null|string
+  200 answeredAt!: null|string
+  200 answeredBy!: null|string
+  200 apiKey!: null|string
+  200 askedAt!: string
+  200 askedBy!: string
+  200 calls![].body: any
+  200 calls![].method!: string
+  200 calls![].outcome!.answer: any
+  200 calls![].outcome!.status!: integer
+  200 calls![].path!: string
+  200 calls![].what!.action!: enum(exemption_ip|exemption_method|exemption_path|exemption_removed|proxy_restart|site_direct|site_panel|visitors_direct|visitors_panel)
+  200 calls![].what!.addresses![]: string
+  200 calls![].what!.project!: null|string
+  200 calls![].what!.server!: null|string
+  200 calls![].what!.service!: null|string
+  200 calls![].what!.title!: string
+  200 calls![].what!.values!: object
+  200 canAnswer!: boolean
+  200 comment!: null|string
+  200 expiresAt!: string
+  200 id!: string
+  200 page!: string
+  200 reason!: string
+  200 refusedBefore!.at!: string
+  200 refusedBefore!.by!: string
+  200 refusedBefore!.comment!: null|string
+  200 revision!: string
+  200 status!: enum(done|expired|failed|refused|running|waiting|withdrawn)
+  400
+  401
+  403
+  404
+  409
+  path approval!: string
+GET /api/v1/approvals/{approval}
+  200 address!: null|string
+  200 answeredAt!: null|string
+  200 answeredBy!: null|string
+  200 apiKey!: null|string
+  200 askedAt!: string
+  200 askedBy!: string
+  200 calls![].body: any
+  200 calls![].method!: string
+  200 calls![].outcome!.answer: any
+  200 calls![].outcome!.status!: integer
+  200 calls![].path!: string
+  200 calls![].what!.action!: enum(exemption_ip|exemption_method|exemption_path|exemption_removed|proxy_restart|site_direct|site_panel|visitors_direct|visitors_panel)
+  200 calls![].what!.addresses![]: string
+  200 calls![].what!.project!: null|string
+  200 calls![].what!.server!: null|string
+  200 calls![].what!.service!: null|string
+  200 calls![].what!.title!: string
+  200 calls![].what!.values!: object
+  200 canAnswer!: boolean
+  200 comment!: null|string
+  200 expiresAt!: string
+  200 id!: string
+  200 page!: string
+  200 reason!: string
+  200 refusedBefore!.at!: string
+  200 refusedBefore!.by!: string
+  200 refusedBefore!.comment!: null|string
+  200 revision!: string
+  200 status!: enum(done|expired|failed|refused|running|waiting|withdrawn)
+  400
+  401
+  404
+  path approval!: string
+POST /api/v1/approvals/{approval}/approve
+  200 address!: null|string
+  200 answeredAt!: null|string
+  200 answeredBy!: null|string
+  200 apiKey!: null|string
+  200 askedAt!: string
+  200 askedBy!: string
+  200 calls![].body: any
+  200 calls![].method!: string
+  200 calls![].outcome!.answer: any
+  200 calls![].outcome!.status!: integer
+  200 calls![].path!: string
+  200 calls![].what!.action!: enum(exemption_ip|exemption_method|exemption_path|exemption_removed|proxy_restart|site_direct|site_panel|visitors_direct|visitors_panel)
+  200 calls![].what!.addresses![]: string
+  200 calls![].what!.project!: null|string
+  200 calls![].what!.server!: null|string
+  200 calls![].what!.service!: null|string
+  200 calls![].what!.title!: string
+  200 calls![].what!.values!: object
+  200 canAnswer!: boolean
+  200 comment!: null|string
+  200 expiresAt!: string
+  200 id!: string
+  200 page!: string
+  200 reason!: string
+  200 refusedBefore!.at!: string
+  200 refusedBefore!.by!: string
+  200 refusedBefore!.comment!: null|string
+  200 revision!: string
+  200 status!: enum(done|expired|failed|refused|running|waiting|withdrawn)
+  400
+  401
+  403
+  404
+  409
+  body revision!: string
+  path approval!: string
+POST /api/v1/approvals/{approval}/refuse
+  200 address!: null|string
+  200 answeredAt!: null|string
+  200 answeredBy!: null|string
+  200 apiKey!: null|string
+  200 askedAt!: string
+  200 askedBy!: string
+  200 calls![].body: any
+  200 calls![].method!: string
+  200 calls![].outcome!.answer: any
+  200 calls![].outcome!.status!: integer
+  200 calls![].path!: string
+  200 calls![].what!.action!: enum(exemption_ip|exemption_method|exemption_path|exemption_removed|proxy_restart|site_direct|site_panel|visitors_direct|visitors_panel)
+  200 calls![].what!.addresses![]: string
+  200 calls![].what!.project!: null|string
+  200 calls![].what!.server!: null|string
+  200 calls![].what!.service!: null|string
+  200 calls![].what!.title!: string
+  200 calls![].what!.values!: object
+  200 canAnswer!: boolean
+  200 comment!: null|string
+  200 expiresAt!: string
+  200 id!: string
+  200 page!: string
+  200 reason!: string
+  200 refusedBefore!.at!: string
+  200 refusedBefore!.by!: string
+  200 refusedBefore!.comment!: null|string
+  200 revision!: string
+  200 status!: enum(done|expired|failed|refused|running|waiting|withdrawn)
+  400
+  401
+  403
+  404
+  409
+  body comment: string
+  path approval!: string
 GET /api/v1/attack-watch
   200 addresses!: integer
   200 addressesCanBeForged: boolean
@@ -2047,6 +2294,7 @@ GET /api/v1/notifications/channels
   200 canChangeSettings!: boolean
   200 channels![].config!: object
   200 channels![].createdAt!: string
+  200 channels![].events!.approvalAsked: boolean
   200 channels![].events!.backup!: boolean
   200 channels![].events!.certificateExpiring: boolean
   200 channels![].events!.deploy!: boolean
@@ -2079,6 +2327,7 @@ GET /api/v1/notifications/channels
 POST /api/v1/notifications/channels
   201 config!: object
   201 createdAt!: string
+  201 events!.approvalAsked: boolean
   201 events!.backup!: boolean
   201 events!.certificateExpiring: boolean
   201 events!.deploy!: boolean
@@ -2124,6 +2373,7 @@ POST /api/v1/notifications/channels
   body config!.url: string
   body config!.username: string
   body config!.webhookUrl: string
+  body events!.approvalAsked: boolean
   body events!.backup!: boolean
   body events!.certificateExpiring: boolean
   body events!.deploy!: boolean
@@ -2154,6 +2404,7 @@ DELETE /api/v1/notifications/channels/{channel}
 PUT /api/v1/notifications/channels/{channel}
   200 config!: object
   200 createdAt!: string
+  200 events!.approvalAsked: boolean
   200 events!.backup!: boolean
   200 events!.certificateExpiring: boolean
   200 events!.deploy!: boolean
@@ -2200,6 +2451,7 @@ PUT /api/v1/notifications/channels/{channel}
   body config!.url: string
   body config!.username: string
   body config!.webhookUrl: string
+  body events!.approvalAsked: boolean
   body events!.backup!: boolean
   body events!.certificateExpiring: boolean
   body events!.deploy!: boolean

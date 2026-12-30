@@ -14,7 +14,7 @@ import {
   normalizeApiPath,
   ROUTES,
 } from "@opsifier/client";
-import type { ActionDetail, CallerIdentity } from "@opsifier/contract";
+import type { ActionDetail, AskApprovalRequest, CallerIdentity } from "@opsifier/contract";
 
 export type Arguments = Record<string, unknown>;
 
@@ -46,12 +46,19 @@ export interface Tool {
   idempotent: boolean;
   /** The API operation behind the tool: it is listed only for a key allowed to call this. */
   operation?: RouteRef;
+  /** One that a key also has to be allowed, for the tool to be of any use to it. */
+  alongside?: RouteRef;
   inputSchema: JsonSchema;
   /** For a destructive tool: what `confirm` has to say for it to go ahead. */
   confirmation?: (args: Arguments) => string;
   run(args: Arguments, context: ToolContext): Promise<unknown>;
 }
 
+const PATH_ARGUMENT = {
+  type: "string",
+  description:
+    "The operation's path with each placeholder filled in, under /api/v1, as listed by api_operations.",
+};
 const PROJECT = { type: "string", description: "The project's name." };
 const SERVICE = { type: "string", description: "The service's name, within the project." };
 const SERVICE_ARGUMENTS = { project: PROJECT, service: SERVICE };
@@ -320,13 +327,52 @@ const TOOLS: readonly Tool[] = [
     inputSchema: object({ id: { type: "string", description: "The Action's id." } }, ["id"]),
     run: (args, { api }) => api.cancelAction(String(args.id)),
   },
+  {
+    name: "ask_person",
+    title: "Ask a person to approve a call",
+    description:
+      "Ask a person for what this key can't do on its own: a call refused with `session_required` whose hint names this tool, such as letting a path of a site through its server's password. It changes nothing. Show the person the link it answers with, and let them decide: they approve or refuse it in their browser, and the panel then makes those calls. Never open that link yourself. `refusedBefore` in the answer means that somebody said no to the same: tell the person, and don't insist. What came of it is read with api_get, at /api/v1/approvals/ and its id.",
+    kind: "change",
+    risk: "low",
+    idempotent: true,
+    operation: ROUTES.askApproval,
+    // Whatever can be asked for takes the rights that reading this does.
+    alongside: ROUTES.exemptions,
+    inputSchema: object(
+      {
+        reason: { type: "string", description: "Why it is needed, for the person who reads the request." },
+        calls: {
+          type: "array",
+          description:
+            "The calls to make once it is approved, ten at most: what one decision covers goes in one request.",
+          items: {
+            type: "object",
+            properties: {
+              method: { type: "string", enum: ["POST", "PUT", "PATCH", "DELETE"] },
+              path: PATH_ARGUMENT,
+              body: { type: "object", description: "The JSON body, if the operation takes one." },
+            },
+            required: ["method", "path"],
+          },
+        },
+      },
+      ["reason", "calls"],
+    ),
+    async run(args, { api, client }) {
+      const asked = await api.askApproval(args as AskApprovalRequest);
+      const { id, status, calls, expiresAt, page, refusedBefore } = asked;
+      return {
+        id,
+        status,
+        link: new URL(page, client.panelOrigin).toString(),
+        changes: calls.map(({ what }) => what.title),
+        // Somebody said no to the same: the agent then has a reason to stop, or to ask for something else.
+        ...(refusedBefore === null ? {} : { refusedBefore }),
+        expiresAt,
+      };
+    },
+  },
 ];
-
-const PATH_ARGUMENT = {
-  type: "string",
-  description:
-    "The operation's path with each placeholder filled in, under /api/v1, as listed by api_operations.",
-};
 
 /** The long tail. Everything else the API offers, without a tool per operation. */
 const GENERIC_TOOLS: readonly Tool[] = [
@@ -450,7 +496,7 @@ export function toolsFor(identity: CallerIdentity, allowDestructive = true): Too
       return false;
     }
     if (tool.operation !== undefined) {
-      return permitted(tool.operation);
+      return permitted(tool.operation) && (tool.alongside === undefined || permitted(tool.alongside));
     }
     return tool.name !== "api_change" || canChangeSomething;
   });
@@ -473,6 +519,8 @@ export function describeTool(tool: Tool) {
     _meta: { "dev.opsifier/access": tool.kind, "dev.opsifier/risk": tool.risk },
   };
 }
+
+const NOUNS: Record<string, string> = { integer: "an integer", object: "an object", array: "a list" };
 
 /** Arguments a model supplies are checked before anything is sent, so a mistake gets a usable answer. */
 export function checkedArguments(tool: Tool, input: unknown): Arguments {
@@ -502,10 +550,10 @@ export function checkedArguments(tool: Tool, input: unknown): Arguments {
       (type === "string" && typeof value === "string") ||
       (type === "boolean" && typeof value === "boolean") ||
       (type === "integer" && Number.isInteger(value)) ||
+      (type === "array" && Array.isArray(value)) ||
       (type === "object" && typeof value === "object" && !Array.isArray(value));
     if (!correct) {
-      fields[name] =
-        `Must be ${type === "integer" ? "an integer" : type === "object" ? "an object" : `a ${type}`}`;
+      fields[name] = `Must be ${NOUNS[type] ?? `a ${type}`}`;
     } else if (Array.isArray(schema.enum) && !schema.enum.includes(value)) {
       fields[name] = `Must be one of: ${(schema.enum as string[]).join(", ")}`;
     }

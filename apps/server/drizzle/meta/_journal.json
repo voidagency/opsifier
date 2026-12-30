@@ -428,6 +428,13 @@
       "when": 1798603200000,
       "tag": "0060_checked_deploys",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "6",
+      "when": 1798657200000,
+      "tag": "0061_approvals",
+      "breakpoints": true
     }
   ]
 }

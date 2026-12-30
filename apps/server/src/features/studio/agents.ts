@@ -17,6 +17,7 @@ import { indexActiveActions } from "../services/status";
 import { callAgent } from "./agent";
 import { catchUpCopies } from "./conversation-copy";
 import { toStudioStatus } from "./events";
+import { isBuiltFromEarlierTemplate } from "./preview";
 import * as repo from "./repo";
 import { readStudioSettings } from "./settings";
 
@@ -528,8 +529,15 @@ const targetOf = (record: ServiceRecord): ServiceTarget => ({
   serviceName: record.name,
 });
 
+const deployFailed = (record: ServiceRecord) =>
+  conflict(
+    "studio_deploy_failed",
+    `${record.projectName}/${record.name} could not be deployed: an administrator looks at its last deployment, then deploys it again.`,
+  );
+
 /**
- * Brings a Studio service up: its first deployment when it never had one, a start when it is stopped.
+ * Brings a Studio service up: its first deployment when it never had one, a start when it is stopped,
+ * and a deployment again for a stopped preview whose template the panel has changed since its image.
  * True when something was asked for, or is under way already: a deployment, start or stop of it that
  * has not finished is waited for, never asked for twice.
  */
@@ -543,16 +551,22 @@ export async function wakeService(
   }
   if (record.deployed === null) {
     if (repo.lastDeployFailed(deps.db, record.projectName, record.name)) {
-      throw conflict(
-        "studio_deploy_failed",
-        `${record.projectName}/${record.name} could not be deployed: an administrator looks at its last deployment, then deploys it again.`,
-      );
+      throw deployFailed(record);
     }
     enqueueDeploy(deps, targetOf(record), actorEmail);
     return true;
   }
   if (!record.spec.stopped) {
     return false;
+  }
+  // A start would bring back the old image, without what the template has put right since then.
+  if (isBuiltFromEarlierTemplate(deps, record)) {
+    // A failure from before its settings were last saved says nothing of them as they are now.
+    if (repo.lastDeployFailed(deps.db, record.projectName, record.name, record.updatedAt)) {
+      throw deployFailed(record);
+    }
+    enqueueDeploy(deps, targetOf(record), actorEmail);
+    return true;
   }
   try {
     await enqueueStart(deps, targetOf(record), actorEmail);

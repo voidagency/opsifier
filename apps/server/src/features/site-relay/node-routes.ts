@@ -8,6 +8,7 @@ import {
   RELAYED_ENTRY_POINT,
 } from "../../core/proxy";
 import { routeRule } from "../services/compile/domains";
+import { ruleWithoutAddresses } from "../services/compile/exceptions";
 import { getSetting } from "../system/repo";
 
 /** On a node: what its panel last said of the visitors it passes on. */
@@ -34,7 +35,8 @@ function relayedName(name: string): string {
 /**
  * On a node: a service's routes, with a twin of each for the visitors its panel's proxy passes on. The
  * panel's proxy holds the certificate of those names, so this one asks for none unless they lead here as
- * well. Nothing else changes for them: the service's own rules are applied here, to every visitor.
+ * well. Nothing else changes for them: the service's own rules are applied here, to every visitor. All but
+ * the exceptions it makes for an address, since no visitor's own is seen here.
  */
 export function withRelayedRoutes(config: unknown, hosts: LinkRelay["hosts"]): unknown {
   const { http } = (config ?? {}) as { http?: { routers?: Record<string, Router> } };
@@ -53,7 +55,10 @@ export function withRelayedRoutes(config: unknown, hosts: LinkRelay["hosts"]): u
     }
     const { tls, ...twin } = router;
     added[name] = tls === undefined || host.direct ? router : { ...twin, tls: {} };
-    added[relayedName(name)] = { ...twin, entryPoints: [RELAYED_ENTRY_POINT] };
+    const rule = exceptionOrigin(name) === null ? router.rule : ruleWithoutAddresses(router.rule);
+    if (rule !== null) {
+      added[relayedName(name)] = { ...twin, rule, entryPoints: [RELAYED_ENTRY_POINT] };
+    }
   }
   return { ...(config as object), http: { ...http, routers: added } };
 }

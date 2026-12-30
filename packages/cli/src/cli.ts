@@ -239,7 +239,7 @@ async function cliHint(
   client: PanelClient | undefined,
   t: Translate,
 ): Promise<string | undefined> {
-  const key = CLI_HINTS[error.code];
+  const key = error.params?.askable === "yes" ? "hint.askable" : CLI_HINTS[error.code];
   if (key !== undefined) {
     return t(key);
   }

@@ -10,7 +10,13 @@ import {
 } from "../../../core/proxy";
 import { appServiceSpec } from "../spec";
 import { type CompiledDomains, compileDomains, type DomainInput, wildcardPriority } from "./domains";
-import { exceptionConditions, exemptDomainIds, isRequestCondition, requestCondition } from "./exceptions";
+import {
+  exceptionConditions,
+  exemptDomainIds,
+  isRequestCondition,
+  requestCondition,
+  ruleWithoutAddresses,
+} from "./exceptions";
 import { compileService } from "./index";
 import { compileMiddlewares, REDIRECT_HTTPS_MIDDLEWARE } from "./middlewares";
 
@@ -49,9 +55,20 @@ const compile = (
 const twins = (compiled: CompiledDomains) =>
   Object.keys(compiled.routers).filter((name) => exceptionOrigin(name) !== null);
 
+/** What an encoded percent sign may not be followed by, for a site that undoes an address twice. */
+const UNDONE_AGAIN = [
+  "(?:[01]|%3[01])",
+  "(?:2|%32)(?:[5ef]|%35|%[46][56])",
+  "(?:3|%33)(?:b|%[46]2)",
+  "(?:5|%35)(?:c|%[46]3)",
+  "(?:7|%37)(?:f|%[46]6)",
+  "(?:[0-9a-f]|%3[0-9]|%[46][1-6])?%25",
+  "u[0-9a-f]{4}",
+].join("|");
+const WAY_OUT = String.raw`(?i)/\.\.|;|\\|[[:cntrl:]]|%(?:[01]|2[ef]|3b|5c|7f|25(?:${UNDONE_AGAIN}))`;
+
 /** Everything under a folder, but an address the site could read as one outside it. */
-const under = (folder: string) =>
-  `(PathPrefix(\`${folder}\`) && !PathRegexp(\`${String.raw`(?i)/\.\.|;|\\|[[:cntrl:]]|%(?:[01]|2[5ef]|3b|5c|7f)`}\`))`;
+const under = (folder: string) => `(PathPrefix(\`${folder}\`) && !PathRegexp(\`${WAY_OUT}\`))`;
 const POST_WEBFORM = `(Method(\`POST\`) && ${under("/webform/")})`;
 
 describe("the condition an exception adds", () => {
@@ -135,6 +152,12 @@ describe("a folder an exception opens", () => {
     "/files/%C3%A9t%C3%A9.jpg",
     "/files/a%2Bb%40c%3D.png",
     "/files/.well-known/thing",
+    // Names that hold a percent sign: a discount, and files saved under the address they came from.
+    "/files/20%25.jpg",
+    "/files/20%25%20off.png",
+    "/files/100%25%C3%A9t%C3%A9.jpg",
+    "/files/LOGO%2520-%2520SHOP%201_0.png",
+    "/files/L%25E2%2580%2599atelier.pdf",
   ])("lets %s through", (address) => {
     expect(opens(address)).toBe(true);
     expect(opens(compared(address))).toBe(true);
@@ -148,6 +171,20 @@ describe("a folder an exception opens", () => {
     "/files/..%5crobots.txt",
     "/files/..\\robots.txt",
     "/files/%252e%252e%252frobots.txt",
+    "/files/%252E%252E/robots.txt",
+    "/files/%25252e%25252e%25252frobots.txt",
+    "/files/%25%32%65%25%32%65%25%32%66robots.txt",
+    "/files/%252%65%252%65/robots.txt",
+    "/files/%25%32e%25%32e/robots.txt",
+    "/files/..%255crobots.txt",
+    "/files/..%25%35%63robots.txt",
+    "/files/..%253b/robots.txt",
+    "/files/%2500/robots.txt",
+    "/files/.%25%30%39./robots.txt",
+    "/files/.%257f./robots.txt",
+    "/files/%25%2532e%25%2532e/robots.txt",
+    "/files/%252%2565%252%2565/robots.txt",
+    "/files/%25u002e%25u002e/robots.txt",
     "/files/..;/robots.txt",
     "/files/..%3b/robots.txt",
     "/files/a;/..%3Bx/robots.txt",
@@ -158,6 +195,58 @@ describe("a folder an exception opens", () => {
   ])("still asks for the password at %s", (address) => {
     expect(opens(address)).toBe(false);
     expect(opens(compared(address))).toBe(false);
+  });
+
+  it("holds back every address that leaves the folder once undone, however many times", () => {
+    const undo = (address: string) =>
+      address.replace(/%([0-9a-f]{2})/gi, (_, code: string) =>
+        String.fromCharCode(Number.parseInt(code, 16)),
+      );
+    const leaves = (address: string) => {
+      const rest = address.slice("/files".length);
+      return (
+        [...rest].some((char) => char < " " || char === "\u007f" || char === "\\" || char === ";") ||
+        rest.includes("/..") ||
+        rest.includes("../")
+      );
+    };
+    const leavesOnceUndone = (address: string) => {
+      let read = address;
+      for (let times = 0; times < 6; times += 1) {
+        if (leaves(read)) {
+          return true;
+        }
+        read = undo(read);
+      }
+      return false;
+    };
+    const pieces = [
+      "%25",
+      "%32",
+      "%33",
+      "%35",
+      "%65",
+      "%66",
+      "%62",
+      "%30",
+      "2",
+      "3",
+      "5",
+      "e",
+      "f",
+      "b",
+      "0",
+    ];
+    const after = (left: number): string[] =>
+      left === 0 ? [""] : ["", ...pieces.flatMap((piece) => after(left - 1).map((rest) => piece + rest))];
+
+    // Twice, so that a dot makes the two of a segment.
+    const addresses = [...new Set(after(4))].map((rest) => `/files/%25${rest}%25${rest}/robots.txt`);
+    const leaving = addresses.filter(leavesOnceUndone);
+    expect(leaving.length).toBeGreaterThan(5000);
+    expect(leaving.filter((address) => opens(address) || opens(compared(address)))).toEqual([]);
+    // The rule is not simply to hold back every one of them.
+    expect(addresses.filter((address) => opens(address)).length).toBeGreaterThan(5000);
   });
 });
 
@@ -207,6 +296,21 @@ describe("the routes an exception adds", () => {
       priority: rule.length + 1,
       middlewares: [BAD_GATEWAY_MIDDLEWARE],
     });
+  });
+
+  it.each([
+    [["ClientIP(`127.0.0.1`)"], null],
+    [["ClientIP(`127.0.0.1`)", "ClientIP(`2001:db8::/32`)"], null],
+    [["ClientIP(`127.0.0.1`)", POST_WEBFORM], [POST_WEBFORM]],
+    [
+      [POST_WEBFORM, "ClientIP(`127.0.0.1`)", "ClientIP(`::1`)", under("/api/")],
+      [POST_WEBFORM, under("/api/")],
+    ],
+    [["Path(`/a`)"], ["Path(`/a`)"]],
+  ])("keeps all but the addresses of %j for visitors another server passes on", (conditions, kept) => {
+    const ruleOf = (some: readonly string[]) =>
+      compile([plain()], some).routers["opsifier-except-http-shop_web-0"]?.rule ?? "";
+    expect(ruleWithoutAddresses(ruleOf(conditions))).toBe(kept === null ? null : ruleOf(kept));
   });
 
   it("takes the method override headers off a twin that lets a method through", () => {

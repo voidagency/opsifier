@@ -322,6 +322,27 @@ describe("a site of a node whose name leads to the panel's server", () => {
     expect(isGated(await here("shop__site.yaml"), "websecure")).toBe(false);
   });
 
+  it("is opened by an address only to who comes straight to it", async () => {
+    dns["shop.example.com"] = [HERE];
+    await addDomain("site", "shop.example.com");
+    await send("PUT", "/nodes/front/server-purpose", { purpose: "staging" });
+    await settled();
+    // Every visitor passed on comes from the node's own loopback, whoever they are.
+    for (const value of ["127.0.0.1", "203.0.113.0/24"]) {
+      const exempted = { project: "shop", service: "site", kind: "ip", value };
+      expect((await send("POST", "/nodes/front/server-purpose/allowlist", exempted)).status).toBe(201);
+    }
+
+    const routers = Object.values((await there("shop__site.yaml"))?.http?.routers ?? {});
+    const opened = (entry: string) =>
+      routers
+        .filter(({ rule, entryPoints }) => entryPoints.includes(entry) && rule.includes("ClientIP("))
+        .map(({ rule }) => /ClientIP\(`(.*?)`\)/.exec(rule)?.[1]);
+    expect(opened("websecure")).toEqual(expect.arrayContaining(["127.0.0.1", "203.0.113.0/24"]));
+    expect(opened("relayed")).toEqual([]);
+    expect(routers.some(({ entryPoints }) => entryPoints.includes("relayed"))).toBe(true);
+  });
+
   describe("and that has users of its own", () => {
     const SITE = "/projects/shop/services/site";
     const ROUTE = "https-shop_site-0";
@@ -407,8 +428,15 @@ describe("a site of a node whose name leads to the panel's server", () => {
       const twin = http?.routers?.[`opsifier-except-${ROUTE}`]?.rule ?? "";
       expect(twin).toContain("Path(`/hook`)");
       expect(twin).toContain("Method(`POST`)");
-      // The node only ever sees the address of this server there, so it would ask all the same.
+      // The node only ever sees an address of its own there, so it asks all the same.
       expect(twin).not.toContain("ClientIP");
+      const spares = Object.entries((await there("shop__site.yaml"))?.http?.routers ?? {}).filter(
+        ([name, { rule }]) => name.startsWith("opsifier-except-") && rule.includes("shop.example.com"),
+      );
+      const ruleAt = (entry: string) =>
+        spares.find(([, { entryPoints }]) => entryPoints.includes(entry))?.[1].rule ?? "";
+      expect(ruleAt("websecure")).toContain("ClientIP(`198.51.100.7`)");
+      expect(ruleAt("relayed")).toBe(twin);
       const either = { users: [shared, "client"], removeHeader: true };
       expect(await gateOf(`opsifier-except-${ROUTE}`)).toMatchObject(either);
       expect(await gateOf("https-shop_site-1")).toMatchObject(either);

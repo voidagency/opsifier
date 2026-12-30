@@ -462,7 +462,8 @@ const startPreviewRoute = createRoute({
   path: `${APP}/preview/start`,
   tags,
   description:
-    "Starts the project's preview, for anyone the project is shared with. A preview that runs already is left as it is.",
+    "Starts the project's preview, for anyone the project is shared with. One whose template the panel has changed " +
+    "since its image was built is deployed instead. A preview that runs already is left as it is.",
   request: { params: servicePath },
   responses: {
     200: jsonResponse(studioPreviewStart, "Whether a start was asked for."),

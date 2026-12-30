@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { PassThrough } from "node:stream";
 import { classifyOperation, PanelClient } from "@opsifier/client";
-import type { ActionEntry, ActionPage, ServiceDetail } from "@opsifier/contract";
+import type { ActionEntry, ActionPage, Approval, ServiceDetail } from "@opsifier/contract";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { apiErrorOf } from "../../../apps/server/src/testing/harness";
 import { type LivePanel, startLivePanel } from "../../../apps/server/src/testing/live-panel";
@@ -98,6 +98,7 @@ const CHANGING_TOOLS = [
   "destroy_service",
   "delete_project",
   "cancel_action",
+  "ask_person",
   "api_change",
 ];
 
@@ -189,6 +190,7 @@ describe("discovery", () => {
     expect(names).not.toContain("list_deployments");
     expect(names).not.toContain("deploy_service");
     expect(names).not.toContain("cancel_action");
+    expect(names).not.toContain("ask_person");
     expect(names).not.toContain("api_change");
   });
 
@@ -389,6 +391,49 @@ describe("useful errors", () => {
     expect(answer.isError).toBe(true);
     expect(errorIn(answer)).toMatchObject({ code: "validation_failed", status: 400 });
     expect(errorIn(answer).fields?.name).toBeDefined();
+  });
+
+  it("asks a person for what no key can do, with a link to show them", async () => {
+    await panel.session("PUT", "/api/v1/server-purpose", { purpose: "staging" });
+    await panel.session("POST", `${WEB}/domains`, { host: "shop.example.test", port: 80 });
+    const open = {
+      method: "POST",
+      path: "/api/v1/server-purpose/allowlist",
+      body: { project: "shop", service: "web", kind: "path", value: "/files/*" },
+    };
+    const refused = errorIn(await callTool(full, "api_change", open));
+    expect(refused).toMatchObject({ code: "session_required", status: 403 });
+    expect(refused.hint).toContain("ask_person");
+
+    const reason = "The pictures don't show";
+    const { document: asked } = await callTool(full, "ask_person", { reason, calls: [open] });
+
+    const page = `/api/v1/approvals/${asked.id}`;
+    expect(asked).toMatchObject({
+      status: "waiting",
+      link: `${panel.url}/approvals/${asked.id}`,
+      changes: ["Open /files/* on shop/web without the server's password"],
+    });
+    const { revision } = (await panel.session<Approval>("GET", page)).body;
+    const approval = { method: "POST", path: `${page}/approve`, body: { revision } };
+    expect(errorIn(await callTool(full, "api_change", approval)).status).toBe(403);
+    await panel.session("POST", `${page}/approve`, { revision });
+    expect((await callTool(full, "api_get", { path: page })).document.status).toBe("done");
+
+    // What was refused comes with the answer to whoever asks for the same again.
+    const icons = { ...open, body: { ...open.body, value: "/icons/*" } };
+    const { document: first } = await callTool(full, "ask_person", { reason, calls: [icons] });
+    expect(first.refusedBefore).toBeUndefined();
+    await panel.session("POST", `/api/v1/approvals/${first.id}/refuse`, { comment: "Not these" });
+    expect((await callTool(full, "ask_person", { reason, calls: [icons] })).document).toMatchObject({
+      refusedBefore: { by: "admin@example.com", comment: "Not these" },
+    });
+
+    // One narrowed to a project could never be granted any of it.
+    expect(await namesOf(full)).toContain("ask_person");
+    expect(await namesOf(scoped)).not.toContain("ask_person");
+    const wrong = await callTool(full, "ask_person", { reason, calls: "all of them" });
+    expect(errorIn(wrong).fields).toEqual({ calls: "Must be a list" });
   });
 
   it("says what to do about a conflict", async () => {

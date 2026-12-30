@@ -107,6 +107,10 @@
     "title": "Exemptions",
     "description": "Paths, address ranges or methods on a path of one service that may skip the password, for callbacks, health checks and forms sent from another site.",
     "warning": "Each exemption is a way around the password. Keep them few and narrow.",
+    "risks": {
+      "internal": "This address is internal. If another proxy, a tunnel or a virtual machine takes in the visitors before this server, they all seem to come from it: the site would then be open to everybody.",
+      "script": "This path goes through a script. Many sites answer with any of their pages behind theirs, such as index.php: it can open the whole site."
+    },
     "empty": "No exemptions.",
     "added": "Exemption added",
     "add": "Add an exemption",

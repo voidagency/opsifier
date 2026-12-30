@@ -34,6 +34,8 @@ export const notificationEvents = z.strictObject({
   certificateExpiring: z.boolean().default(true),
   /** An image that nobody started by hand could not be built, or its repository can no longer be read. */
   imageBuildFailed: z.boolean().default(true),
+  /** A program asks a person to approve something it can't do itself, and waits for the answer. */
+  approvalAsked: z.boolean().default(true),
   diskUsage: z.strictObject({
     enabled: z.boolean(),
     minPercent: z.number().int().min(1, "At least 1").max(100, "At most 100"),
@@ -68,6 +70,7 @@ export const defaultNotificationEvents: NotificationEvents = {
   serverUnreachable: true,
   certificateExpiring: true,
   imageBuildFailed: true,
+  approvalAsked: true,
   diskUsage: { enabled: true, minPercent: 80, cron: "0 2 * * *" },
 };
 

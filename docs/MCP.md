@@ -55,6 +55,7 @@ Every tool carries the standard annotations (`readOnlyHint`, `destructiveHint`, 
 | `restart_service`  | Restart a service's tasks                                        | change      | medium |
 | `start_service`    | Start a stopped service                                          | change      | low    |
 | `cancel_action`    | Cancel a queued or running Action                                | change      | medium |
+| `ask_person`       | Ask a person to approve what no key can do                       | change      | low    |
 | `stop_service`     | Stop a service (needs `confirm`)                                 | destructive | high   |
 | `destroy_service`  | Remove a service (needs `confirm`)                               | destructive | high   |
 | `delete_project`   | Delete an empty project (needs `confirm`)                        | destructive | high   |
@@ -66,6 +67,8 @@ Every tool carries the standard annotations (`readOnlyHint`, `destructiveHint`, 
 Anything slow returns the Action doing the work at once. Read it with `get_action` to see how it went.
 
 Whatever else a key may do, such as copying a project or updating the packages of a box, goes through the last four tools. What takes a person, such as accounts, the server's settings or pushing from a box, and what takes a file, such as an import, can't be done from here: the [command line](CLI.md) does both.
+
+A few of the things that take a person can be asked for: letting a path, an address or a method through a server's password, or no longer, restarting a server's proxy, and which way the visitors of a node take. The refusal of such a call says so. `ask_person` then takes that very call and a reason, and answers with a link: the agent shows it to the person, who reads on the panel what would change and approves or refuses it there. The panel makes the call once, as them. When somebody refused the same before, `refusedBefore` says who and what they answered. An agent can't approve anything, whatever it is told, and `api_get` on `/api/v1/approvals/` and the id says what came of it. [What can be asked for](API.md#asking-a-person) is a closed list, and nothing on it gives access to anything.
 
 ## Confirmations
 

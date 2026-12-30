@@ -512,6 +512,20 @@ describe("exemptions", () => {
     ).toBe(`(${rule}) && ClientIP(\`203.0.113.0/24\`)`);
   });
 
+  it("adds none for an address where the panel's proxy passes visitors on: it sees no address of theirs", () => {
+    const passedOn = {
+      http: { routers: { "relayed-site": { rule, service: "shop_web", entryPoints: ["relayed"] } } },
+    };
+    const exemptions = [
+      { kind: "ip" as const, value: "127.0.0.1" },
+      { kind: "path" as const, value: "/healthz" },
+    ];
+    const { http } = protect(passedOn, { ...on, exemptions });
+
+    const added = Object.entries(http.routers).filter(([name]) => name.startsWith(EXEMPT_ROUTER_PREFIX));
+    expect(added.map(([, router]) => router.rule)).toEqual([`(${rule}) && Path(\`/healthz\`)`]);
+  });
+
   it("adds a route for a method on its path, without the method override headers", () => {
     expect(
       withExemption("method", "POST", "/webform/*").http.routers[`${EXEMPT_ROUTER_PREFIX}https-shop_web-0-0`],

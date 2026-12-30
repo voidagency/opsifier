@@ -1,6 +1,6 @@
 import { ClientError } from "@opsifier/client";
 import type { ActionDetail, ActionEntry } from "@opsifier/contract";
-import type { Translate } from "./messages";
+import type { MessageKey, Translate } from "./messages";
 import type { CommandContext, CommandResult } from "./shared";
 
 export const sleep = (ms: number, signal: AbortSignal) =>
@@ -87,6 +87,9 @@ const passing = (error: unknown) =>
 /** The first pause between two questions. It doubles up to a second: plenty of work is over before that. */
 const FIRST_POLL_MS = 200;
 
+/** What is said when the waiting ends before what was waited for. */
+const ACTION_WORDS = { detached: "wait.detached", gaveUp: "wait.gaveUp" } as const;
+
 /**
  * Asks every second until `finished` says so, handing each answer to `seen`. A panel out of reach or
  * failing on its side is asked again for five minutes, then the command ends with exit code 7; any
@@ -98,13 +101,14 @@ export async function pollUntil<T>(
   read: (signal: AbortSignal) => Promise<T>,
   finished: (value: T) => boolean,
   seen: (value: T) => void,
+  words: { detached: MessageKey; gaveUp: MessageKey } = ACTION_WORDS,
 ): Promise<T> {
   const { t } = context;
   let failingSince: number | undefined;
   let pause = FIRST_POLL_MS;
   for (;;) {
     if (context.signal.aborted) {
-      throw new ClientError("cancelled", t("wait.detached", { action }));
+      throw new ClientError("cancelled", t(words.detached, { action }));
     }
     try {
       const value = await read(context.signal);
@@ -115,7 +119,7 @@ export async function pollUntil<T>(
       }
     } catch (error) {
       if (context.signal.aborted) {
-        throw new ClientError("cancelled", t("wait.detached", { action }));
+        throw new ClientError("cancelled", t(words.detached, { action }));
       }
       if (!passing(error)) {
         throw error;
@@ -124,7 +128,7 @@ export async function pollUntil<T>(
         failingSince = Date.now();
         context.warn(t("warn.pollFailed", { reason: (error as Error).message }));
       } else if (Date.now() - failingSince > OUT_OF_REACH_MS) {
-        throw new ClientError("unreachable", t("wait.gaveUp", { action }));
+        throw new ClientError("unreachable", t(words.gaveUp, { action }));
       }
     }
     await sleep(pause, context.signal);

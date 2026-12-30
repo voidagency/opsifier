@@ -195,10 +195,18 @@ export function appsSharedWith(db: DbHandle, userId: string): Set<string> {
   );
 }
 
-/** Whether the service's last deployment failed: the Studio does not ask for another by itself. */
-export function lastDeployFailed(db: DbHandle, projectName: string, serviceName: string): boolean {
+/**
+ * Whether the service's last deployment failed, no earlier than `since` when it is given: the Studio
+ * does not ask for another by itself.
+ */
+export function lastDeployFailed(
+  db: DbHandle,
+  projectName: string,
+  serviceName: string,
+  since: Date | null = null,
+): boolean {
   const last = db
-    .select({ status: actions.status })
+    .select({ status: actions.status, finishedAt: actions.finishedAt })
     .from(actions)
     .where(
       and(
@@ -210,5 +218,8 @@ export function lastDeployFailed(db: DbHandle, projectName: string, serviceName:
     )
     .orderBy(desc(actions.seq))
     .get();
-  return last?.status === "failed";
+  if (last?.status !== "failed") {
+    return false;
+  }
+  return since === null || last.finishedAt === null || last.finishedAt >= since;
 }

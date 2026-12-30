@@ -187,9 +187,14 @@ export class McpServer {
         error instanceof ClientError
           ? error
           : new ClientError("internal_error", "Something went wrong in the MCP server.");
+      const document = errorDocument(known);
+      if (known.params?.askable === "yes") {
+        document.error.hint =
+          "A person can approve it: ask_person with this very call answers with the link to show them.";
+      }
       // A result, not a protocol error, so that the model can read why and do something about it.
       return {
-        content: [{ type: "text", text: JSON.stringify(errorDocument(known), null, 2) }],
+        content: [{ type: "text", text: JSON.stringify(document, null, 2) }],
         isError: true,
       };
     }

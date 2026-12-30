@@ -338,6 +338,7 @@ function ChannelDialog({
               "depsCheckFailed",
               "scriptFailed",
               "imageBuildFailed",
+              "approvalAsked",
               "scheduleMissed",
             ] as const
           ).map((key) => (

@@ -3,6 +3,9 @@ import type {
   ActionDetail,
   ActionEntry,
   ActionPage,
+  Approval,
+  ApprovalList,
+  AskApprovalRequest,
   BackupsDocument,
   BranchAudit,
   CallerIdentity,
@@ -157,6 +160,10 @@ export const ROUTES = {
   pointDnsName: { method: "POST", path: "/api/v1/dns/names/{name}/point" },
   dnsChanges: { method: "GET", path: "/api/v1/dns/changes" },
   undoDnsChange: { method: "POST", path: "/api/v1/dns/changes/{id}/undo" },
+  approvals: { method: "GET", path: "/api/v1/approvals" },
+  askApproval: { method: "POST", path: "/api/v1/approvals" },
+  approval: { method: "GET", path: "/api/v1/approvals/{approval}" },
+  withdrawApproval: { method: "DELETE", path: "/api/v1/approvals/{approval}" },
   nodes: { method: "GET", path: "/api/v1/nodes" },
   node: { method: "GET", path: "/api/v1/nodes/{node}" },
   project: { method: "GET", path: "/api/v1/projects/{project}" },
@@ -360,6 +367,13 @@ export function panelApi(client: PanelClient) {
       call<ActionEntry>(ROUTES.pointDnsName, { name }, { body: request }),
     dnsChanges: () => call<DnsChangeList>(ROUTES.dnsChanges),
     undoDnsChange: (id: string) => call<ActionEntry>(ROUTES.undoDnsChange, { id }),
+    /** What a person was asked to approve, by this key or by anybody whose request they can answer. */
+    approvals: () => call<ApprovalList>(ROUTES.approvals),
+    /** Asks a person for calls a key can't make. Nothing is done until one of them approves. */
+    askApproval: (request: AskApprovalRequest) => call<Approval>(ROUTES.askApproval, {}, { body: request }),
+    approval: (approval: string, signal?: AbortSignal) =>
+      call<Approval>(ROUTES.approval, { approval }, { signal }),
+    withdrawApproval: (approval: string) => call<Approval>(ROUTES.withdrawApproval, { approval }),
     nodes: () => call<ManagedNodeList>(ROUTES.nodes),
     node: (node: string) => call<ManagedNode>(ROUTES.node, { node }),
     /** What is created goes on the panel's own server, unless `node` names another. */

@@ -49,6 +49,7 @@ export function installFakeServer(routes: FakeRoute): FakeServer {
         "GET /system/info": { version: "0.0.0-test", serverIp: "203.0.113.10", simulated: false },
         "GET /actions": { items: [], nextCursor: null },
         "GET /nodes": { nodes: [] },
+        "GET /approvals": { approvals: [], waiting: 0 },
       };
       const key = `${method} ${path}`;
       const route = table.has(key) ? table.get(key) : defaults[key];

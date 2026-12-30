@@ -509,8 +509,11 @@ export function protectServiceConfig(input: unknown, plan: ProtectionPlan): Rout
 
     plan.exemptions.forEach((exemption, index) => {
       const matcher = exemptionMatcher(exemption);
+      // Visitors the panel's proxy passes on all come from this server's own loopback: an address says
+      // nothing of them, and one that holds the loopback would let every one of them in.
+      const isSeen = exemption.kind !== "ip" || !isRelayed(router);
       // A rule that can't be read for sure gets no exemption: in parentheses, it could end up wider.
-      if (matcher !== null && isSoundRule(router.rule)) {
+      if (matcher !== null && isSeen && isSoundRule(router.rule)) {
         routers[`${EXEMPT_ROUTER_PREFIX}${name}-${index}`] = {
           ...router,
           rule: `(${router.rule}) && ${matcher}`,

@@ -15,7 +15,7 @@ import { isPanelHostAllowed, isPanelOwnName } from "../server/panel-host";
 import { anyTaskReachesServer, reachesServer, taskReachesServer } from "../services/reach";
 import { findService, type ServiceRecord } from "../services/repo";
 import { needsTwoFactorSetup } from "../two-factor-policy/service";
-import { type ProjectLevel, type Requirement, requirementFor } from "./policy";
+import { askable, type ProjectLevel, type Requirement, requirementFor } from "./policy";
 import { isStudioMember } from "./repo";
 import {
   type Access,
@@ -207,15 +207,43 @@ function enforce(access: Access, method: string, requirement: Requirement, db?: 
   }
 }
 
+/** The refusal of a key, with the way out when a person can be asked for it. */
+function sayWhoCan(error: unknown, method: string, path: string): unknown {
+  return error instanceof AppError && error.code === "session_required" && askable(method, path) !== null
+    ? new AppError(
+        403,
+        "session_required",
+        "Only a person can do this. An API key can ask one to approve it: POST /api/v1/approvals.",
+        undefined,
+        undefined,
+        { askable: "yes" },
+      )
+    : error;
+}
+
 /** Every API route passes through here: rights live in one table, and are denied by default. */
 export function authorizeRequests(deps: Pick<AppDeps, "db">): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const principal = c.get("principal");
     if (principal !== null) {
-      enforce(accessOf(deps.db, principal), c.req.method, requirementFor(c.req.method, c.req.path), deps.db);
+      const { method, path } = c.req;
+      try {
+        enforce(accessOf(deps.db, principal), method, requirementFor(method, path), deps.db);
+      } catch (error) {
+        throw sayWhoCan(error, method, path);
+      }
     }
     return next();
   };
+}
+
+/**
+ * What a caller needs to ask a person for a call: every right the table wants for it, but being that
+ * person. So asking never reaches further than the account behind the key.
+ */
+export function requireAllButPerson(access: Access, method: string, path: string): void {
+  const requirement = requirementFor(method, path);
+  enforce(access, method, "session" in requirement ? { ...requirement, session: false } : requirement);
 }
 
 /** Whether the table would let this caller through, for clients asking what they may do. */

@@ -104,7 +104,7 @@ Filmed on a demo server with sample apps. The voice is generated with AI.
 
 ### Work with it
 
-- A command line that takes a folder to a running app with `opsifier push`, and an MCP server, both held to the same rights as the API. [A skill](skills/opsifier-cli/SKILL.md) teaches the command line to AI agents.
+- A command line that takes a folder to a running app with `opsifier push`, and an MCP server, both held to the same rights as the API. [A skill](skills/opsifier-cli/SKILL.md) teaches the command line to AI agents. What is kept for a person, a script or an agent can [ask for](docs/CLI.md#ask-a-person): you read on the panel what would change, on your phone if you like, and approve or refuse it.
 - Boxes to develop in: a web server, PHP, Node.js, Python or Ruby, with a browser IDE, package updates, a Git repository, and a database in the same step.
 - Scheduled scripts with a run history.
 - Updates from the panel itself, from the published releases, with a way back to the previous version.

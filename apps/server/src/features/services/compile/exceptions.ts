@@ -11,12 +11,34 @@ import type { ProxyRouter } from "./domains";
  * What an address holds when the site behind may read it as one outside the folder it seems to be in.
  * Traefik settles a plain `..` itself, but compares an encoded slash, percent sign or semicolon as it
  * came, and passes the address on as it came: many servers then read `/files/..%2fadmin` as `/admin`.
- * So here is every form servers are known to undo: a segment that starts with two dots; a dot, a slash,
- * a backslash or a percent sign that is encoded, the last to be undone twice; a backslash; a semicolon,
- * since some take what follows it off a segment before they read its dots; and a control character,
- * where some end the address. Encoded or not: how much of it Traefik decodes first is up to its version.
+ * So here is every form servers are known to undo: a segment that starts with two dots; a dot, a slash or
+ * a backslash that is encoded; a backslash; a semicolon, since some take what follows it off a segment
+ * before they read its dots; a control character, where some end the address; and an encoded percent sign
+ * that makes one of these once undone. Encoded or not: how much of it Traefik decodes first is up to its
+ * version.
  */
-const WAY_OUT = String.raw`(?i)/\.\.|;|\\|[[:cntrl:]]|%(?:[01]|2[5ef]|3b|5c|7f)`;
+const WAY_OUT = String.raw`(?i)/\.\.|;|\\|[[:cntrl:]]|%(?:[01]|2[ef]|3b|5c|7f|25${undoneAgain()})`;
+
+/**
+ * What may not follow an encoded percent sign, for a server that undoes an address twice: the rest of a
+ * character of the list above, or of another percent sign, each of its two digits encoded in turn or not;
+ * the same with a percent sign in the place of a digit, which takes a third time; and the four digits
+ * some scripts write a character with. Anything else is a percent sign in a file's name: `20% off.png`, or
+ * `a%20b.png` as it was saved, whose address says `a%2520b.png`.
+ */
+function undoneAgain(): string {
+  const either = (digit: string, encoded: string) => `(?:${digit}|%${encoded})`;
+  const anyDigit = either("[0-9a-f]", "3[0-9]|%[46][1-6]");
+  return `(?:${[
+    either("[01]", "3[01]"),
+    either("2", "32") + either("[5ef]", "35|%[46][56]"),
+    either("3", "33") + either("b", "[46]2"),
+    either("5", "35") + either("c", "[46]3"),
+    either("7", "37") + either("f", "[46]6"),
+    `${anyDigit}?%25`,
+    "u[0-9a-f]{4}",
+  ].join("|")})`;
+}
 
 /** Exactly one path, or everything under a path that ends in `/*`, for an address that stays there. */
 function pathCondition(value: string): string | null {
@@ -68,6 +90,20 @@ export function isRequestCondition(condition: string): boolean {
   const [, method, onPath] = /^\(Method\(`([A-Z]+)`\) && (.*)\)$/.exec(condition) ?? [];
   const path = readPath(onPath ?? condition);
   return path !== null && (method === undefined || requestCondition("method", method, path) === condition);
+}
+
+const ADDRESS = String.raw`ClientIP\(\`[^\`]*\`\)`;
+const ONE_MORE_ADDRESS = new RegExp(String.raw` \|\| ${ADDRESS}`, "g");
+const FIRST_ADDRESS = new RegExp(String.raw`\(${ADDRESS} \|\| `);
+
+/**
+ * The rule of an {@link exceptionRouters} route, for visitors another server passes on. They all reach this
+ * proxy from the server's own loopback, so an address says nothing of them, and one that holds the loopback
+ * would let every one of them in. Null when the exceptions name nothing but addresses.
+ */
+export function ruleWithoutAddresses(rule: string): string | null {
+  const kept = rule.replace(ONE_MORE_ADDRESS, "").replace(FIRST_ADDRESS, "(");
+  return kept.includes("ClientIP(") ? null : kept;
 }
 
 /** Whether a condition lets a method through, which then needs the method override headers taken off. */

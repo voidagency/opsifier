@@ -107,6 +107,10 @@
     "title": "Exemptions",
     "description": "Chemins, plages d'adresses ou méthodes sur un chemin d'un service qui peuvent se passer du mot de passe, pour les rappels, les sondes et les formulaires envoyés depuis un autre site.",
     "warning": "Chaque exemption contourne le mot de passe. Gardez-les rares et étroites.",
+    "risks": {
+      "internal": "Cette adresse est interne. Si un autre proxy, un tunnel ou une machine virtuelle reçoit les visiteurs avant ce serveur, ils semblent tous en venir : le site serait alors ouvert à tout le monde.",
+      "script": "Ce chemin passe par un script. Beaucoup de sites répondent avec n'importe laquelle de leurs pages derrière le leur, comme index.php : il peut donc ouvrir tout le site."
+    },
     "empty": "Aucune exemption.",
     "added": "Exemption ajoutée",
     "add": "Ajouter une exemption",

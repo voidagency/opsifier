@@ -94,9 +94,15 @@ const HINTS: Record<string, Record<Locale, string>> = {
   },
 };
 
+/** Of the calls kept for a person, those a key can ask one to approve: the panel says which. */
+const CAN_BE_ASKED: Record<Locale, string> = {
+  en: "A person can approve it: ask with POST /api/v1/approvals, then give them the link it answers.",
+  fr: "Une personne peut l'accepter : demandez-le avec POST /api/v1/approvals, puis donnez-lui le lien reçu.",
+};
+
 /** What to do about an error, for people and agents alike. Undefined when there is nothing to add. */
 export function hintFor(error: ClientError, locale: Locale = "en"): string | undefined {
-  return HINTS[error.code]?.[locale];
+  return (error.params?.askable === "yes" ? CAN_BE_ASKED : HINTS[error.code])?.[locale];
 }
 
 /** How a client reports an error when it speaks JSON: the API's own shape, plus what to do about it. */

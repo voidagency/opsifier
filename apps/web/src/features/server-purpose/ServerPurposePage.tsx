@@ -4,6 +4,7 @@ import {
   allowlistKinds,
   createAllowlistEntryRequest,
   createProtectionUserRequest,
+  exemptionRisk,
   exemptMethods,
   type ProtectedDomain,
   type ProtectionUser,
@@ -553,6 +554,7 @@ function AllowlistForm({ services }: { services: ReadonlyArray<{ project: string
       toast.success(t("allowlist.added"));
     },
   });
+  const risk = exemptionRisk(request(form.values));
 
   return (
     <form onSubmit={form.handleSubmit} noValidate className="grid gap-3">
@@ -612,6 +614,7 @@ function AllowlistForm({ services }: { services: ReadonlyArray<{ project: string
           />
         </Field>
       )}
+      {risk !== null && <FormBanner tone="warning">{t(`allowlist.risks.${risk}`)}</FormBanner>}
       <div>
         <Button type="submit" pending={form.pending} icon={<Plus aria-hidden="true" className="size-4" />}>
           {t("allowlist.add")}

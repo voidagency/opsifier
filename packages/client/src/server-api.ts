@@ -1,5 +1,6 @@
 import type {
   ActionEntry,
+  AllowlistState,
   ApplyPanelUpdateRequest,
   AttackWatch,
   AttackWatchRequest,
@@ -45,6 +46,7 @@ export const SERVER_ROUTES = {
   storageReport: { method: "GET", path: "/api/v1/monitor/storage" },
   serverOverview: { method: "GET", path: "/api/v1/server/overview" },
   serverPurpose: { method: "GET", path: "/api/v1/server-purpose" },
+  exemptions: { method: "GET", path: "/api/v1/server-purpose/allowlist" },
   serverBackup: { method: "GET", path: "/api/v1/server/backup" },
   runServerBackup: { method: "POST", path: "/api/v1/server/backup/run" },
   serverBackupCopies: { method: "GET", path: "/api/v1/server/backup/snapshots" },
@@ -88,6 +90,8 @@ function oneServerApi(ask: Call) {
     storage: () => ask<StorageReport>(SERVER_ROUTES.storageReport),
     overview: () => ask<ServerOverview>(SERVER_ROUTES.serverOverview),
     purpose: () => ask<ServerPurposeState>(SERVER_ROUTES.serverPurpose),
+    /** What is open without its password. */
+    exemptions: () => ask<AllowlistState>(SERVER_ROUTES.exemptions),
     backup: {
       state: () => ask<ServerBackupState>(SERVER_ROUTES.serverBackup),
       run: () => ask<ActionEntry>(SERVER_ROUTES.runServerBackup),

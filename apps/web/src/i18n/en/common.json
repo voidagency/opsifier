@@ -27,6 +27,12 @@
   "apiErrors": {
     "attack_watch_busy": "This is already being changed. Wait until it is done, then try again.",
     "attack_watch_unchanged": "It is already so. Reload the page to see it.",
+    "approval_not_waiting": "This request no longer waits for an answer.",
+    "approval_interrupted": "The panel stopped while it was doing this. The activity log says how far it got.",
+    "approval_changed": "What this request would change is no longer the same. Read it again before you approve it.",
+    "approval_outdated": "This would no longer change what was approved, so it was not done. It has to be asked for again.",
+    "allowlist_entry_exists": "This exemption is already in the list.",
+    "allowlist_full": "This service already has as many exemptions as it can.",
     "exception_end_past": "That day has passed: pick a day after today.",
     "exception_too_long": "An exception lasts a year at most: pick an earlier day.",
     "results_out_of_order": "Compare an older result with a newer one, of the same kind.",

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { AppDeps } from "../../core/context";
-import { findService, saveServiceSpec } from "../services/repo";
+import { deployedDockerfile } from "../services/applied";
+import { findService, type ServiceRecord, saveServiceSpec } from "../services/repo";
 import { listLinkedApps } from "./repo";
 
 /**
@@ -175,6 +176,22 @@ export function refreshPreviewDockerfiles(deps: Pick<AppDeps, "db" | "logger" | 
     deps.logger.info({ refreshed }, "Brought Studio previews' Dockerfiles to the current template");
   }
   return refreshed;
+}
+
+/**
+ * Whether the panel has written a preview's Dockerfile again since its image was built, or nothing says
+ * what that image was built from. One that someone changed by hand is theirs to deploy.
+ */
+export function isBuiltFromEarlierTemplate(
+  deps: Pick<AppDeps, "secrets" | "logger">,
+  record: ServiceRecord,
+): boolean {
+  const { source } = record.spec;
+  if (source?.type !== "dockerfile" || source.dockerfile !== currentFor(source.dockerfile)) {
+    return false;
+  }
+  const target = { projectName: record.projectName, serviceName: record.name };
+  return deployedDockerfile(deps, target, record) !== source.dockerfile;
 }
 
 /** The port the preview's development server listens on, in its container. */

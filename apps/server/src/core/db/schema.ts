@@ -1,4 +1,6 @@
 import type {
+  ApprovalCall,
+  ApprovalStatus,
   BranchAudit,
   BranchException,
   BranchSpec,
@@ -10,6 +12,7 @@ import type {
   DependencyUpdate,
   DeploymentRecord,
   DnsZone,
+  EarlierRefusal,
   EventSubscription,
   FileComparison,
   FileCopy,
@@ -193,6 +196,38 @@ export const apiTokens = sqliteTable(
     expiresAt: millis("expires_at"),
   },
   (table) => [index("api_tokens_user_id_idx").on(table.userId)],
+);
+
+/**
+ * What programs asked a person for, with the calls to make once somebody approves and what came of them.
+ * The key is kept by its id and its name: a request ends with it, and still says who made it.
+ */
+export const approvals = sqliteTable(
+  "approvals",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Null when it was asked from a session. */
+    tokenId: text("token_id"),
+    tokenName: text("token_name"),
+    /** Where it was asked from. */
+    address: text("address"),
+    reason: text("reason").notNull(),
+    calls: text("calls", { mode: "json" }).$type<ApprovalCall[]>().notNull(),
+    /** One past its date is still `waiting` here: it is read as expired. */
+    status: text("status").$type<ApprovalStatus>().notNull(),
+    askedAt: millis("asked_at").notNull(),
+    expiresAt: millis("expires_at").notNull(),
+    /** The e-mail of whoever approved, refused or withdrew it. */
+    answeredBy: text("answered_by"),
+    answeredAt: millis("answered_at"),
+    comment: text("comment"),
+    /** The last time this account asked for the same and was refused. */
+    refusedBefore: text("refused_before", { mode: "json" }).$type<EarlierRefusal>(),
+  },
+  (table) => [index("approvals_status_idx").on(table.status, table.askedAt)],
 );
 
 /** Who may do what inside a project. Administrators reach everything without a row here. */

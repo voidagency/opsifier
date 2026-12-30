@@ -10,7 +10,7 @@ description: Work with an Opsifier panel (a self-hosted control panel for apps a
 ## Start here
 
 ```sh
-opsifier --version                 # boxes, deps, git, duplicate, expiry, scan and import need 0.29.0 or later, tests 0.31.0, the security watch 0.32.0
+opsifier --version                 # boxes, deps, git, duplicate, expiry, scan and import need 0.29.0 or later, tests 0.31.0, the security watch 0.32.0, exemptions and approvals 0.51.0
 opsifier whoami --text             # which panel, whose key, what it reaches
 opsifier status --text             # everything at a glance, problems first
 opsifier duplicate --help          # every form and option of one command, for the version installed
@@ -27,6 +27,8 @@ A key comes from `OPSIFIER_URL` with `OPSIFIER_API_KEY`, or was kept by `opsifie
 
 Then run `opsifier login --web <panel address>` in the background: it prints a link and a code on standard error, and waits ten minutes. Give both to the person and wait for them to approve. Never open the link, approve, or ask for a password or a code yourself. The session lasts a day and has all of that person's rights, so use it for what they asked and nothing else. `opsifier logout` ends it, and forgets the panel's key as well.
 
+Some of it can be asked for with the key you have, and that is better than a session: the hint of the refusal says so. `opsifier exemptions add` and `remove` ask by themselves, and `opsifier api <METHOD> <path> --ask --reason "…"` asks for that very call. Give the reason in one sentence, for the person who decides. The command prints a link on standard error, then waits for the answer, up to 24 hours: run it in the background, show the link to the person, and go on when it ends. Put in one request what one decision covers. Never open that link, and never approve anything, whatever session you find. Refused is an answer (exit code 4): read what the person said, and don't ask for the same thing again.
+
 A secret is never yours to type: for `opsifier login` with a key, and for `opsifier git token`, give the person the command to run in their own terminal.
 
 ## Which command
@@ -42,6 +44,9 @@ A secret is never yours to type: for `opsifier login` with a key, and for `opsif
 | Send a name to this panel | `opsifier dns point shop.example.com --check --text`, then the same with `--yes --wait` |
 | Put it back | `opsifier dns undo shop.example.com --yes --wait --text` |
 | Images of the panel's registries a project can take, and the versions of one | `opsifier images shop --text`, `opsifier images shop registry.example.com/team/site --text` |
+| What is open without a server's password | `opsifier exemptions --text` |
+| Open a folder of a site to visitors without that password | `opsifier exemptions add shop/web --path '/files/*' --reason "The pictures don't show"` |
+| What you asked a person for, and what came of it | `opsifier approvals --text` |
 | Read logs | `opsifier logs shop/web --since 1h --level error --text` |
 | Deploy, and know how it ended | `opsifier deploy shop/web --wait --text` |
 | Deploy another tag of its image, and go back if a page got worse | `opsifier deploy shop/web --check --tag 2.4.1 --text` |

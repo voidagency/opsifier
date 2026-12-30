@@ -85,12 +85,55 @@ function ipv6Bytes(address: string): number[] | null {
   return groupBytes([...head, ...Array<string>(8 - written.length).fill("0"), ...tail]);
 }
 
-function hostBitsAreZero(bytes: readonly number[], prefix: number): boolean {
-  return bytes.every((byte, index) => {
-    const networkBits = Math.max(0, Math.min(8, prefix - index * 8));
-    return (byte & (0xff >> networkBits)) === 0;
-  });
+/** The bits of one byte that come after a prefix. */
+const bitsAfter = (prefix: number, index: number): number =>
+  0xff >> Math.max(0, Math.min(8, prefix - index * 8));
+
+const hostBitsAreZero = (bytes: readonly number[], prefix: number): boolean =>
+  bytes.every((byte, index) => (byte & bitsAfter(prefix, index)) === 0);
+
+interface IpRange {
+  bytes: readonly number[];
+  prefix: number;
 }
+
+/** Whether two ranges share an address: one of them then holds the other. */
+const overlap = (one: IpRange, other: IpRange): boolean =>
+  one.bytes.length === other.bytes.length &&
+  one.bytes.every(
+    (byte, index) =>
+      ((byte ^ (other.bytes[index] ?? 0)) & ~bitsAfter(Math.min(one.prefix, other.prefix), index)) === 0,
+  );
+
+/** An address or a range as it is written. */
+function readRange(value: string): IpRange | null {
+  const [address = "", prefix] = value.split("/");
+  const bytes = ipv4Bytes(address) ?? ipv6Bytes(address);
+  return bytes === null ? null : { bytes, prefix: prefix === undefined ? bytes.length * 8 : Number(prefix) };
+}
+
+const rangesOf = (...values: string[]): IpRange[] => values.flatMap((value) => readRange(value) ?? []);
+
+/**
+ * Where IPv6 writes the IPv4 addresses. A proxy reads one of them as the IPv4 address it stands for, and a
+ * range of them as a range of those: the whole of it is every IPv4 address there is.
+ */
+const IPV4_IN_IPV6 = rangesOf("::ffff:0:0/96");
+
+/** Where no visitor comes from over the Internet: a server's own addresses, and those of private networks. */
+const INTERNAL = rangesOf(
+  "127.0.0.0/8",
+  "10.0.0.0/8",
+  "172.16.0.0/12",
+  "192.168.0.0/16",
+  "169.254.0.0/16",
+  // Providers' own networks, and what virtual machines on a Mac are given.
+  "100.64.0.0/10",
+  "198.18.0.0/15",
+  "::1",
+  "fc00::/7",
+  "fe80::/10",
+);
 
 /**
  * Why a single address or CIDR range can't be exempted, or null when it can. A network address has
@@ -115,15 +158,16 @@ export function allowlistIpProblem(value: string): string | null {
   }
   const family = ipv4 !== null ? 4 : 6;
   const bits = family === 4 ? 32 : 128;
-  if (prefixText === undefined) {
-    return null;
-  }
-  const prefix = DIGITS.test(prefixText) && !/^0\d/.test(prefixText) ? Number(prefixText) : Number.NaN;
+  const written = prefixText ?? String(bits);
+  const prefix = DIGITS.test(written) && !/^0\d/.test(written) ? Number(written) : Number.NaN;
   if (Number.isNaN(prefix) || prefix > bits) {
     return invalid;
   }
   if (prefix < MIN_PREFIX[family]) {
     return `This range is too broad: use /${MIN_PREFIX[family]} or narrower`;
+  }
+  if (IPV4_IN_IPV6.some((range) => overlap(range, { bytes, prefix }))) {
+    return "Write an IPv4 address the usual way, such as 203.0.113.0/24";
   }
   return hostBitsAreZero(bytes, prefix) ? null : "Use the first address of the range";
 }
@@ -160,6 +204,32 @@ export type ExemptMethod = z.infer<typeof exemptMethod>;
 
 export const isExemptMethod = (value: string): value is ExemptMethod =>
   (exemptMethods as readonly string[]).includes(value);
+
+/** A file that a web server runs, whatever comes after its name. */
+const SCRIPT = /\.(?:php\d?|phtml|aspx?|jsp|cgi|fcgi|pl|cfm)$/i;
+
+/**
+ * How an exemption can open more than it says. An address inside the server's own network can be the one
+ * every visitor seems to come from, when a proxy, a tunnel or a virtual machine takes them in first. And
+ * behind the script that answers for a whole site, such as `/index.php/*`, any page can be asked for.
+ */
+export function exemptionRisk({
+  kind,
+  value,
+  path = "",
+}: {
+  kind: AllowlistKind;
+  value: string;
+  path?: string;
+}): "internal" | "script" | null {
+  const opened = (kind === "method" ? path : value).trim();
+  if (kind !== "ip") {
+    return opened.split("/").some((segment) => SCRIPT.test(segment)) ? "script" : null;
+  }
+  // Not of one still being typed: `203.0.113.0/2` holds private networks on its way to `/24`.
+  const range = allowlistIpProblem(opened) === null ? readRange(opened) : null;
+  return range !== null && INTERNAL.some((one) => overlap(one, range)) ? "internal" : null;
+}
 
 /** bcrypt ignores whatever comes after its 72nd byte, so a longer password is refused instead. */
 function utf8Length(value: string): number {

@@ -38,6 +38,8 @@ export type Principal =
       user: UserRow;
       /** On a node: its panel asked this person who they are for this very request. */
       proved?: boolean;
+      /** What asked for this, when the person only approved it. The activity log says both. */
+      askedBy?: string;
     }
   | {
       kind: "token";
@@ -333,7 +335,13 @@ export function toLinkActor(principal: Principal | null): LinkActor {
     return { kind: "none" };
   }
   return principal.kind === "session"
-    ? { kind: "session", user: principal.user.id, session: principal.sessionId, proved: principal.proved }
+    ? {
+        kind: "session",
+        user: principal.user.id,
+        session: principal.sessionId,
+        proved: principal.proved,
+        askedBy: principal.askedBy,
+      }
     : {
         kind: "token",
         user: principal.user.id,
@@ -364,7 +372,13 @@ export function findLinkPrincipal(db: DbHandle, actor: LinkActor | null): Princi
     throw unauthorized("unknown_actor", "This server does not know the account behind this request.");
   }
   return actor.kind === "session"
-    ? { kind: "session", sessionId: actor.session, user, proved: actor.proved === true }
+    ? {
+        kind: "session",
+        sessionId: actor.session,
+        user,
+        proved: actor.proved === true,
+        askedBy: actor.askedBy,
+      }
     : {
         kind: "token",
         tokenId: actor.token,

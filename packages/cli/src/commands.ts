@@ -29,6 +29,7 @@ import type {
   SetProjectExpiryRequest,
 } from "@opsifier/contract";
 import { asPerson, endKeptSession, loginWithBrowser, usersCommand } from "./accounts";
+import { APPROVALS_COMMAND, type AskedCall, askOptions, askPerson } from "./approvals";
 import { BOX_COMMAND, boxRequest } from "./box";
 import { assertPlainDeploy, checkedDeployments, checkOptions, deployChecked, undoChecked } from "./checked";
 import { CHECKS_COMMAND } from "./checks";
@@ -41,6 +42,7 @@ import { ENV_NAME, readEnv, setEnv, unsetEnv } from "./env";
 import { EPHEMERAL_COMMANDS, expiryFlag, expiryOptions, expiryText } from "./ephemeral";
 import { EVENTS_COMMAND } from "./events";
 import { APPROVE_COMMAND, EXECUTIONS_COMMAND } from "./executions";
+import { EXEMPTIONS_COMMAND } from "./exemptions";
 import { FILES_COMMAND } from "./files";
 import { bySeverity, formatTime, renderFields, renderTable, sizeText, WAKE_MARK } from "./format";
 import { IMAGES_COMMAND } from "./images";
@@ -289,6 +291,30 @@ function queryFrom(context: CommandContext): Record<string, string> {
 }
 
 /** The long tail: anything the API offers, with exactly the rights of the key. */
+/** `--reason` and `--detach` mean something to whoever is asked only, and nobody is asked for a query. */
+function assertAskFlags({ flags, t }: CommandContext): void {
+  const isAsked = flags.ask === true;
+  const stray = (isAsked ? ["query", "person"] : ["reason", "detach"]).find(
+    (name) => flags[name] !== undefined,
+  );
+  if (stray !== undefined) {
+    throw usage(t(isAsked ? "usage.notWithAsk" : "usage.withAsk", { flag: `--${stray}` }));
+  }
+}
+
+/** The answer of the call once it was made, as if it had been made here. */
+async function askForCall(
+  context: CommandContext,
+  { method, ...call }: Omit<AskedCall, "method"> & { method: string },
+): Promise<CommandResult> {
+  if (method === "GET") {
+    throw usage(context.t("usage.askRead"));
+  }
+  const approval = await askPerson(context, [{ ...call, method: method as AskedCall["method"] }]);
+  const data = approval.status === "done" ? (approval.calls[0]?.outcome?.answer ?? null) : approval;
+  return { data, text: () => JSON.stringify(data, null, 2) };
+}
+
 async function callApi(context: CommandContext): Promise<CommandResult> {
   const method = argument(context, 0, "<METHOD>").toUpperCase();
   if (!API_METHODS.has(method)) {
@@ -296,8 +322,13 @@ async function callApi(context: CommandContext): Promise<CommandResult> {
   }
   const path = normalizeApiPath(argument(context, 1, "<path>"));
   noMoreArguments(context, 2);
+  assertAskFlags(context);
   const data = context.flags.data as string | undefined;
   const body = data === undefined ? undefined : await bodyFrom(context, data);
+  if (context.flags.ask === true) {
+    // The person who is asked decides: there is nothing left to confirm here.
+    return askForCall(context, { method, path, body });
+  }
   if (classifyOperation(method, path).kind === "destructive") {
     requireYes(context, context.t("confirm.api"));
   }
@@ -522,6 +553,8 @@ export const COMMANDS: readonly Command[] = [
   NODES_COMMAND,
   ...SERVERS_COMMANDS,
   DNS_COMMAND,
+  EXEMPTIONS_COMMAND,
+  APPROVALS_COMMAND,
   IMAGES_COMMAND,
   {
     name: "status",
@@ -917,6 +950,8 @@ export const COMMANDS: readonly Command[] = [
       data: { type: "string", short: "d", description: "flag.data" },
       person: { type: "boolean", description: "flag.person" },
       yes: { type: "boolean", short: "y", description: "flag.yes" },
+      ask: { type: "boolean", description: "flag.ask" },
+      ...askOptions,
     },
     async run(context) {
       const caller = context.flags.person === true ? { ...context, ...(await asPerson(context)) } : context;

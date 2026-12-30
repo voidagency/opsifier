@@ -12,6 +12,7 @@ import {
 } from "@tanstack/react-router";
 import type { ComponentType } from "react";
 import { ActivityPage } from "../features/activity/ActivityPage";
+import { createApprovalsRoutes } from "../features/approvals/routes";
 import { CliLoginPage } from "../features/auth/CliLoginPage";
 import { InvitationPage } from "../features/auth/InvitationPage";
 import { LoginPage } from "../features/auth/LoginPage";
@@ -396,6 +397,7 @@ const routeTree = rootRoute.addChildren([
     overviewRoute,
     userAuthenticationRoute,
     activityRoute,
+    createApprovalsRoutes(() => appRoute),
     monitorRoute,
     serversRoute,
     securityRoute,

@@ -277,6 +277,52 @@ const SERVER_SECTIONS = new Set([
   "backup",
 ]);
 
+/** What a key can ask a person for, instead of only being refused it. */
+export type Askable = "exemption" | "exemption-removal" | "proxy-restart" | "direct-server" | "direct-site";
+
+export interface AskableCall {
+  kind: Askable;
+  /** The node whose page it is. Null for the panel's own server. */
+  server: string | null;
+  /** The parts of its path that name something, in their order. */
+  names: string[];
+}
+
+/**
+ * Among what only a person can do, what a program can ask one for. A closed list, of what the panel can put
+ * into plain words for them. Nothing that gives access belongs here, now or later: not an account, a key, a
+ * password, a certificate or a credential, nor anything that is answered with a secret.
+ */
+export function askable(method: string, path: string): AskableCall | null {
+  const prefix = "/api/v1/";
+  if (!path.startsWith(prefix)) {
+    return null;
+  }
+  const segments = path.slice(prefix.length).split("/");
+  const [root, second = "", third = "", fourth = ""] = segments;
+  if (root === "nodes") {
+    const page = segments.slice(2);
+    const own = second !== "" && isServerPage(page) ? askable(method, `${prefix}${page.join("/")}`) : null;
+    return own === null ? null : { ...own, server: second };
+  }
+  const call = (kind: Askable, ...names: string[]): AskableCall | null =>
+    names.includes("") ? null : { kind, server: null, names };
+  switch (`${method} ${root}/${segments.length}`) {
+    case "POST server-purpose/2":
+      return second === "allowlist" ? call("exemption") : null;
+    case "DELETE server-purpose/3":
+      return second === "allowlist" ? call("exemption-removal", third) : null;
+    case "POST server/3":
+      return second === "proxy" && third === "restart" ? call("proxy-restart") : null;
+    case "PUT direct-visitors/2":
+      return call("direct-server", second);
+    case "PUT direct-visitors/4":
+      return third === "names" ? call("direct-site", second, fourth) : null;
+    default:
+      return null;
+  }
+}
+
 /** The routes about one server, which a panel also has for each of its nodes, under `nodes/{node}/`. */
 export function isServerPage([root, section]: readonly string[]): boolean {
   switch (root) {
@@ -354,6 +400,9 @@ export function requirementFor(method: string, path: string): Requirement {
       return SESSION;
     case "actions":
       return OPEN;
+    case "approvals":
+      // Who may ask for a call, and who may answer, is what this table says of that call: its routes look.
+      return OPEN;
     case "templates":
       // The catalogue is public knowledge: installing one is what needs rights, inside a project.
       return OPEN;
@@ -362,7 +411,12 @@ export function requirementFor(method: string, path: string): Requirement {
       return second === "reboot" || second === "disk" || second === "backup" ? HOST_ADMIN : SERVER_ADMIN;
     case "server-purpose":
       // The hop that opens a site answers signed out too, and checks who may pass its gate itself.
-      return (second === undefined || second === "open") && isSafeMethod(method) ? OPEN : SERVER_ADMIN;
+      if ((second === undefined || second === "open") && isSafeMethod(method)) {
+        return OPEN;
+      }
+      // What is open without the password says nothing a key could use, and one that asks a person to open
+      // or close something has to know.
+      return second === "allowlist" && isSafeMethod(method) ? ADMIN : SERVER_ADMIN;
     case "system":
       // Updating or rolling back the panel is server administration, as much as its settings are.
       return (second === "info" || second === "storage" || second === "about") && isSafeMethod(method)

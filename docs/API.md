@@ -19,6 +19,8 @@ A key can do at most what its owner can, at the moment each request is made, nar
 
 Accounts, API keys, server settings, panel updates, custom domains, deployment triggers, the registries and servers that images are built with, linking a box to its Git repository, pushing from a box, giving out the accesses of an image registry, opening it to projects, making a copy of it, putting one in its place and deciding which of its versions are deleted are out of reach of every key, including an administrator's. Those take a person signed in at a browser. Changing an account's rights, email or password revokes its keys.
 
+A few of them can be [asked for](#asking-a-person), such as letting a path through a server's password. The refusal then says so: `session_required`, with `askable: yes` in its `params`.
+
 `GET /api/v1/auth/identity` answers who a credential speaks for and what it may do: its owner, its level and projects, the role it holds in each, any role in every project that will also reach the projects to come, and every operation it may call right now, judged by the same rules every route applies. It is how a client shows only what will work. It grants nothing: every request is still checked when it is made.
 
 The [command line](CLI.md) and the [MCP server](MCP.md) are clients of this API and nothing else, using these keys and subject to exactly these rights.
@@ -70,6 +72,46 @@ Some errors also carry `params`, values a client's own wording of `code` can use
 | 409    | Conflicts with the current state, including a confirmation that does not match              |
 | 429    | Too many attempts. `Retry-After` gives the seconds left before another one                  |
 | 503    | The panel cannot take changes just now, such as `storage_failing` while it can't save state |
+
+## Asking a person
+
+A program that needs a call only a person can make asks one for that very call:
+
+```sh
+curl https://your-panel/api/v1/approvals \
+  -H "Authorization: Bearer $OPSIFIER_API_KEY" -H "Content-Type: application/json" \
+  -d '{
+    "reason": "The pictures of the shop do not show",
+    "calls": [{
+      "method": "POST",
+      "path": "/api/v1/server-purpose/allowlist",
+      "body": { "project": "shop", "service": "web", "kind": "path", "value": "/files/*" }
+    }]
+  }'
+```
+
+This changes nothing. It answers with a request that waits, and `page` is where to answer it, from the panel's address: show it to the person. They read there what would change, in the panel's own words, and approve or refuse it. Once it is approved, the panel makes those calls once, in their order, as the person who approved: their rights decide, and the activity log says that they did it and which key asked. `GET /api/v1/approvals/{approval}` then has the `status`, and the answer of each call in its `outcome`. The first call that fails ends it. One whose change was made by somebody else in the meantime counts as done.
+
+What was read is what is done. A request has a `revision`, which the page sends back as the person approves, and the panel first reads the calls again. When they would now change something else, because another service took that name say, nothing is done: `409 approval_changed`, and the request waits to be read again. Each call is read once more just before it is made, and ends with `approval_outdated` if it no longer says what was approved.
+
+What can be asked for is a closed list, for the panel's own server and, under `/api/v1/nodes/{node}`, for a node:
+
+| Call                                                                                       | What it is                                                                                    |
+| ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| `POST /api/v1/server-purpose/allowlist`, `DELETE /api/v1/server-purpose/allowlist/{entry}` | Letting a path, an address or a method of a service through a server's password, or no longer |
+| `POST /api/v1/server/proxy/restart`                                                        | Restarting a server's proxy                                                                   |
+| `PUT /api/v1/direct-visitors/{node}`, `PUT /api/v1/direct-visitors/{node}/names/{name}`    | Which way the visitors of a node take, or those of one of its sites                           |
+
+Nothing that gives access to anything is on it: no account, key, password or credential. Any other call is refused with `400 not_askable`.
+
+- Whoever asks needs every right the calls take, but for being a person: an administrator's key with the `write` level, not narrowed to some projects.
+- Only a person signed in at a browser answers. No key does, nor a session of the command line, which a program can use too: `403 browser_required`.
+- A request waits for 24 hours, and ends with the key, the account or the rights it was made with. `DELETE /api/v1/approvals/{approval}` takes it back.
+- Asking again for the same calls while they wait answers with the same request, and `200`. It holds ten calls at most, an account can have ten that wait, and it can ask 30 times an hour.
+- What was refused can be asked for again, and `refusedBefore` then says who refused the same, when, and what they answered: show it rather than insist.
+- A panel that stops in the middle of one never starts it again. The call it was at ends with the status `0` and `approval_interrupted`: nobody knows how far it got.
+- People hear of it on the panel, and through the notification channels that send this event. That message says what the panel wrote, and leaves out the reason, which is the program's. It goes out ten times an hour at most for one account, and never within a day of the same thing being refused or taken back: such a request only shows on the panel.
+- An answered request can be read for 90 days, among the newest 500. The activity log keeps what came of it.
 
 ## Long operations
 
@@ -378,3 +420,4 @@ The contract under `/api/v1` is stable: fields are added, and a change that woul
 | 2026-12-30 | A checked deployment says in the list too which pages still did not hold once the version from before was back: `stillWorse`, as `service path`, in each of the `items` of `GET /api/v1/projects/{project}/services/{service}/checked-deploys`, and empty when they all do. Only the answer about one of them had it. A page that was there before, and that nobody could see again, is among them now.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | 2026-12-30 | An app without a domain can be deployed with a check when another app or a Compose stack that runs in its project has one on the same server, whose pages then decide. `address` is null for it. Each of the `sites` in the answer of `GET /api/v1/projects/{project}/services/{service}/checked-deploys` says whether it runs (`running`), and whether its pages are among those a deployment looks at today (`used`): those chosen as `fronts` in `settings`, or, for such an app and for as long as none of these runs, the project's other sites that do, five at most, without its boxes. `no_domain` is only answered when there is no such site. The way back of one that was kept looks at the sites it was compared with, whatever was chosen since.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | 2026-12-30 | A checked deployment can end as `interrupted` while the panel goes on: somebody changed the addresses, the redirects, the password or the maintenance page of the sites it looks at meanwhile, and no other page is left to compare. The version stays, `detail` says why, and it can be undone. It ends as `stuck` when the service, back at the version from before, answers on none of the ports it answered on. When the pages of other services count, the project's other apps and stacks are held until it ends: other work on them waits for its turn, or is refused.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 2026-12-30 | A program can ask a person for some of the calls that take one. `POST /api/v1/approvals` takes a `reason` and up to ten `calls`, and changes nothing. `GET /api/v1/approvals` lists the requests the caller made or could answer, and `GET /api/v1/approvals/{approval}` reads one, with the `outcome` of each of its calls. A person at a browser answers it with `POST .../approve`, which takes the `revision` they read, or `POST .../refuse`, and `DELETE` takes it back. `askable: yes` in the `params` of a `session_required` says that a call can be asked for: an exemption, the end of one, the restart of a server's proxy, and which way the visitors of a node or of one of its sites take. Answers 400 `not_askable`, 403 `browser_required`, and 409 `approvals_full`, `approval_not_waiting` or `approval_changed`. An administrator's key that isn't narrowed to some projects can now read `GET /api/v1/server-purpose/allowlist`, for a node too. New notification event: `approvalAsked`. An exemption or an exception for an IPv4 address written as IPv6, such as `::ffff:0:0/96`, is now refused                                                                                                                                                                                                                                                                                                                                 |

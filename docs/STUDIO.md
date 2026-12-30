@@ -173,7 +173,7 @@ export const studioInspector = () => ({
 });
 ```
 
-The panel writes each preview it made from its current template when it starts, so a project whose preview came from an earlier version builds the new one at its next deployment.
+The panel writes each preview it made from its current template when it starts, so a project whose preview came from an earlier version builds the new one at its next deployment. Opening a project whose preview is stopped deploys it for that: started as it was, it would come back from its old image, without what the template has put right since. A preview that is running keeps its image until it is deployed, and so does one started from its service's page.
 
 The page and the Studio talk with `postMessage`. The Studio sends `{ source: "opsifier-studio", type: "ping" }`, `{ type: "inspect", on }` and `{ type: "edit", on }`; the page answers `{ source: "opsifier-studio-preview", type: "ready", path }`, then `location`, `selected` with the element, `inspect-ended`, `text-edited` with the element and the text before and after, and `edit-ended`. The page listens to its parent frame only, and the Studio to its preview's address only.
 

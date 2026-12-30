@@ -27,6 +27,12 @@
   "apiErrors": {
     "attack_watch_busy": "Un changement est déjà en cours. Attendez qu'il se termine, puis réessayez.",
     "attack_watch_unchanged": "C'est déjà le cas. Rechargez la page pour le voir.",
+    "approval_not_waiting": "Cette demande n'attend plus de réponse.",
+    "approval_interrupted": "Le panneau s'est arrêté pendant qu'il le faisait. Le journal d'activité dit jusqu'où il est allé.",
+    "approval_changed": "Ce que cette demande changerait n'est plus pareil. Relisez-la avant d'accepter.",
+    "approval_outdated": "Cela ne changerait plus ce qui a été accepté : le panneau ne l'a donc pas fait. Il faut le redemander.",
+    "allowlist_entry_exists": "Cette exemption figure déjà dans la liste.",
+    "allowlist_full": "Ce service a déjà autant d'exemptions que possible.",
     "exception_end_past": "Ce jour est passé : choisissez un jour après aujourd'hui.",
     "exception_too_long": "Une exception dure au plus un an : choisissez un jour plus proche.",
     "results_out_of_order": "Comparez un résultat plus ancien avec un plus récent, de la même sorte.",

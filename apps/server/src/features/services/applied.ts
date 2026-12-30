@@ -169,6 +169,19 @@ export function hasPendingChanges(
   return pendingChangesOf(deps, target, record).changes.length > 0;
 }
 
+/** The Dockerfile the deployed image was built from, or null when nobody recorded it. */
+export function deployedDockerfile(
+  deps: Pick<AppDeps, "secrets" | "logger">,
+  target: ServiceTarget,
+  record: ServiceRecord,
+): string | null {
+  const applied = readApplied(deps, target, record) as
+    | { build?: { source?: { dockerfile?: unknown } } | null }
+    | undefined;
+  const dockerfile = applied?.build?.source?.dockerfile;
+  return typeof dockerfile === "string" ? dockerfile : null;
+}
+
 export interface DeployedVolume {
   name: string;
   /** Where the container sees it. */

@@ -4,6 +4,7 @@ import {
   basicAuthExceptionKinds,
   createBasicAuthExceptionRequest,
   type DomainEntry,
+  exemptionRisk,
   exemptMethods,
 } from "@opsifier/contract";
 import { useQuery } from "@tanstack/react-query";
@@ -88,7 +89,7 @@ function ExceptionForm({
   domains: readonly DomainEntry[];
   onSaved: () => Promise<unknown>;
 }) {
-  const { t } = useTranslation(["service-security", "common"]);
+  const { t } = useTranslation(["service-security", "server-purpose", "common"]);
   const form = useForm({
     t,
     initialValues: INITIAL,
@@ -105,6 +106,7 @@ function ExceptionForm({
     },
   });
   const kind = form.values.kind;
+  const risk = kind === "domain" ? null : exemptionRisk({ ...form.values, kind });
 
   const valueControl = () => {
     if (kind === "method") {
@@ -169,6 +171,7 @@ function ExceptionForm({
           />
         </Field>
       )}
+      {risk !== null && <FormBanner tone="warning">{t(`server-purpose:allowlist.risks.${risk}`)}</FormBanner>}
       <div>
         <Button type="submit" pending={form.pending} icon={<Plus aria-hidden="true" className="size-4" />}>
           {t("exceptions.add")}

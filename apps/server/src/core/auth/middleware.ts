@@ -104,7 +104,7 @@ function sourceOf(principal: Principal | null): ActionSource {
   if (principal?.kind === "token") {
     return { origin: "api_key", actorEmail: principal.user.email, detail: principal.tokenName };
   }
-  return { origin: "session", actorEmail: principal?.user.email };
+  return { origin: "session", actorEmail: principal?.user.email, detail: principal?.askedBy };
 }
 
 /**
@@ -120,6 +120,12 @@ export function authenticate(
   readsOwnBearer: (path: string) => boolean = () => false,
 ): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
+    // The panel calling itself, for somebody it has already recognised. A test's request has no bindings.
+    const onBehalfOf = (c.env as AppEnv["Bindings"] | undefined)?.onBehalfOf;
+    if (onBehalfOf !== undefined) {
+      c.set("principal", onBehalfOf);
+      return runAs(sourceOf(onBehalfOf), next);
+    }
     if (cameOverLink(c)) {
       const known = findLinkPrincipal(deps.db, readActor(c.req.header(ACTOR_HEADER)));
       c.set("principal", known);

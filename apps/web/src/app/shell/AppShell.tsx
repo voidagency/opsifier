@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Outlet, useRouter, useRouterState } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { ApprovalNotice } from "../../features/approvals/ApprovalNotice";
 import { sessionQuery } from "../../features/auth/session";
 import { useServerInAddress } from "../../features/nodes/chosen";
 import { TourHost } from "../../features/onboarding/TourHost";
@@ -67,6 +68,7 @@ export function AppShell() {
       <TopBar />
       <StorageBanner />
       <SimulationNotice />
+      {studioOnly === false && <ApprovalNotice />}
       <main
         ref={main}
         id="main"

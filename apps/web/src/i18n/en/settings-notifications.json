@@ -65,6 +65,7 @@
     "depsCheckFailed": "Package checks of a box that failed",
     "scriptFailed": "Scheduled scripts that failed",
     "imageBuildFailed": "Images whose automatic build failed",
+    "approvalAsked": "Programs that ask for a person's approval",
     "scheduleMissed": "Surveys and schedules that did not run",
     "diskUsage": "Disk usage",
     "minPercent": "Above (%)",

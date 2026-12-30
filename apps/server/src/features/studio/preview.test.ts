@@ -2,8 +2,17 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import type { ActionEntry, ActionPage } from "@opsifier/contract";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { call, createTestContext, setupAdmin, TEST_ORIGIN, type TestContext } from "../../testing/harness";
+import type { FakeTools } from "../../core/tools";
+import {
+  apiErrorOf,
+  call,
+  createTestContext,
+  setupAdmin,
+  TEST_ORIGIN,
+  type TestContext,
+} from "../../testing/harness";
 import { findService } from "../services/repo";
 import { INSPECTOR_PATH, previewDockerfile, refreshPreviewDockerfiles, SNAPSHOT_PATH } from "./preview";
 import { saveApp } from "./repo";
@@ -65,6 +74,104 @@ describe("the panel's start", () => {
       expect(refreshPreviewDockerfiles(context.deps)).toBe(0);
     },
   );
+});
+
+describe("opening a project whose preview is stopped", () => {
+  const PREVIEW = "/api/v1/projects/studio-site/services/preview";
+  const current = previewDockerfile({ uid: 10001, gid: 10001 });
+  const earlier = readFileSync(join(import.meta.dirname, "fixtures", "preview-0.49.0.Dockerfile"), "utf8");
+
+  /** The latest Action, once none is queued or running. */
+  async function latest(): Promise<ActionEntry | undefined> {
+    for (let attempt = 0; attempt < 2000; attempt += 1) {
+      const page = await call<ActionPage>(context.app, "/api/v1/actions?limit=100", { cookie });
+      if (page.body.items.every(({ status }) => status !== "queued" && status !== "running")) {
+        return page.body.items[0];
+      }
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    throw new Error("The Actions did not finish");
+  }
+
+  async function ask(what: "deploy" | "stop"): Promise<ActionEntry | undefined> {
+    expect((await api(`${PREVIEW}/${what}`, "POST")).status).toBe(202);
+    return latest();
+  }
+
+  /** A linked preview, deployed from this Dockerfile, then stopped. */
+  async function stoppedPreview(dockerfile: string): Promise<void> {
+    await preview("preview", dockerfile, true);
+    expect((await ask("deploy"))?.status).toBe("succeeded");
+    expect((await ask("stop"))?.status).toBe("succeeded");
+  }
+
+  const open = () => api(`${PREVIEW}/studio/preview/start`, "POST");
+  const isStopped = () => findService(context.deps.db, "studio-site", "preview")?.spec.stopped;
+  const failBuilds = (failing: boolean) => {
+    (context.deps.tools as FakeTools).handler = failing
+      ? ({ command }) => (command === "docker" ? { exitCode: 1, tail: ["boom"] } : undefined)
+      : undefined;
+  };
+
+  it("builds it again when the panel has changed its template since, then starts it as it is", async () => {
+    await stoppedPreview(earlier);
+    expect(refreshPreviewDockerfiles(context.deps)).toBe(1);
+
+    expect((await open()).body).toMatchObject({ started: true });
+
+    expect(await latest()).toMatchObject({ type: "service.deploy", status: "succeeded" });
+    expect(isStopped()).toBe(false);
+
+    await ask("stop");
+    expect((await open()).body).toMatchObject({ started: true });
+    expect(await latest()).toMatchObject({ type: "service.start", status: "succeeded" });
+  });
+
+  it("deploys nothing that someone changed by hand and has not deployed", async () => {
+    await stoppedPreview(current);
+    const dockerfile = current.replace("WORKDIR /app", "RUN apt-get install -y make\nWORKDIR /app");
+    expect((await api(`${PREVIEW}/source`, "PUT", { type: "dockerfile", dockerfile })).status).toBe(200);
+
+    expect((await open()).body).toMatchObject({ started: true });
+
+    expect(await latest()).toMatchObject({ type: "service.start", status: "succeeded" });
+  });
+
+  it("asks for no other build by itself once one has failed, until something is saved again", async () => {
+    await stoppedPreview(earlier);
+    context.advance(1000);
+    refreshPreviewDockerfiles(context.deps);
+    failBuilds(true);
+    expect((await open()).body).toMatchObject({ started: true });
+    expect(await latest()).toMatchObject({ type: "service.deploy", status: "failed" });
+
+    const again = await open();
+
+    expect(again.status).toBe(409);
+    expect(apiErrorOf(again).code).toBe("studio_deploy_failed");
+    expect(isStopped()).toBe(true);
+
+    failBuilds(false);
+    context.advance(1000);
+    expect((await api(`${PREVIEW}/source`, "PUT", { type: "dockerfile", dockerfile: current })).status).toBe(
+      200,
+    );
+    expect((await open()).body).toMatchObject({ started: true });
+    expect(await latest()).toMatchObject({ type: "service.deploy", status: "succeeded" });
+  });
+
+  it("builds it again after a deployment that failed before the template changed", async () => {
+    await stoppedPreview(earlier);
+    failBuilds(true);
+    expect((await ask("deploy"))?.status).toBe("failed");
+    failBuilds(false);
+    context.advance(1000);
+    refreshPreviewDockerfiles(context.deps);
+
+    expect((await open()).body).toMatchObject({ started: true });
+
+    expect(await latest()).toMatchObject({ type: "service.deploy", status: "succeeded" });
+  });
 });
 
 describe("the inspector", () => {

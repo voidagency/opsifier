@@ -23,6 +23,8 @@ const linkActor = z.discriminatedUnion("kind", [
     session: z.string().min(1),
     /** The person has just proved again to the panel who they are: a node has nothing to check that with. */
     proved: z.boolean().optional(),
+    /** What asked for it, when the person only approved it. */
+    askedBy: z.string().optional(),
   }),
   z.object({
     kind: z.literal("token"),

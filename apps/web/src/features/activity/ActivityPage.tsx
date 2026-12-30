@@ -10,6 +10,7 @@ import { errorMessage } from "../../lib/forms";
 import { useTopic } from "../../lib/realtime";
 import {
   Button,
+  buttonClass,
   countStates,
   EmptyState,
   ErrorState,
@@ -240,6 +241,11 @@ export function ActivityPage() {
               className="-ml-1.5"
             />
           ) : undefined
+        }
+        actions={
+          <Link to="/approvals" className={buttonClass("ghost")}>
+            {t("approvals")}
+          </Link>
         }
       />
       <div className="px-4 py-6 md:px-6 lg:px-8">

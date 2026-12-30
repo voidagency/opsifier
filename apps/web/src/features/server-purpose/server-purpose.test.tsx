@@ -354,6 +354,25 @@ describe("the settings page", () => {
     expect(server.calls.filter((call) => call.method === "POST")).toHaveLength(0);
   });
 
+  it("warns of an exemption that can open more than it says, as it is typed", async () => {
+    await open({ "GET /server-purpose": state() });
+    const type = (label: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const warned = () => screen.queryAllByText(/open the whole site|open to everybody/).length;
+
+    await screen.findByLabelText("Path");
+    type("Path", "/index.php/*");
+    expect(screen.getByText(/^This path goes through a script/)).toBeTruthy();
+    type("Path", "/files/*");
+    expect(warned()).toBe(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "IP range" }));
+    type("IP range", "192.168.1.0/24");
+    expect(screen.getByText(/^This address is internal/)).toBeTruthy();
+    type("IP range", "203.0.113.0/24");
+    expect(warned()).toBe(0);
+  });
+
   it("offers the methods from a list, starting on POST, and sends one with the path it is limited to", async () => {
     const { server } = await open({
       "GET /server-purpose": state(),

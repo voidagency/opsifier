@@ -3,6 +3,7 @@ import {
   allowlistIpProblem,
   createAllowlistEntryRequest,
   createProtectionUserRequest,
+  exemptionRisk,
   isAllowlistIp,
   isAllowlistPath,
   isProtectedPurpose,
@@ -65,6 +66,10 @@ describe("allowlist addresses", () => {
     "2001:db8::1",
     "2001:db8::/32",
     "fd00::/8".replace("/8", "/48"),
+    "::1",
+    // Next to where IPv6 writes the IPv4 addresses, not in it.
+    "::fffe:0:0/96",
+    "::1:ffff:0:0/96",
   ])("accepts %s", (value) => {
     expect(isAllowlistIp(value)).toBe(true);
   });
@@ -77,6 +82,12 @@ describe("allowlist addresses", () => {
     ["2001:db8::1/64", "Use the first address of the range"],
     ["1.0.0.0/7", "This range is too broad: use /8 or narrower"],
     ["2001::/20", "This range is too broad: use /28 or narrower"],
+    // Every IPv4 address there is, in the way IPv6 writes them, and one of them.
+    ["::ffff:0:0/96", "Write an IPv4 address the usual way, such as 203.0.113.0/24"],
+    ["0:0:0:0:0:FFFF:0:0/96", "Write an IPv4 address the usual way, such as 203.0.113.0/24"],
+    ["::ffff:cb00:7100/120", "Write an IPv4 address the usual way, such as 203.0.113.0/24"],
+    ["::ffff:7f00:1", "Write an IPv4 address the usual way, such as 203.0.113.0/24"],
+    ["::8000:0:0/81", "Write an IPv4 address the usual way, such as 203.0.113.0/24"],
   ])("refuses %s, saying why", (value, message) => {
     expect(allowlistIpProblem(value)).toBe(message);
   });
@@ -101,6 +112,58 @@ describe("allowlist addresses", () => {
   ])("refuses %s as invalid", (value) => {
     expect(isAllowlistIp(value)).toBe(false);
   });
+});
+
+describe("how an exemption can open more than it says", () => {
+  it.each([
+    "127.0.0.1",
+    "10.0.0.0/8",
+    "10.4.0.0/16",
+    "172.18.0.1",
+    // Wider than the network it holds.
+    "172.0.0.0/8",
+    "192.168.1.0/24",
+    "100.64.0.7",
+    "198.19.249.0/24",
+    "::1",
+    "fd00:1::/48",
+    "fe80::1",
+    " 10.0.0.7 ",
+  ])("warns of %s, where every visitor can seem to come from", (value) => {
+    expect(exemptionRisk({ kind: "ip", value })).toBe("internal");
+  });
+
+  it.each([
+    "203.0.113.7",
+    "172.32.0.0/16",
+    "11.0.0.0/8",
+    "2001:db8::/32",
+    // On the way to something else.
+    "203.0.113.0/",
+    "203.0.113.0/2",
+    "not-an-ip",
+    "",
+  ])("says nothing of %j", (value) => {
+    expect(exemptionRisk({ kind: "ip", value })).toBeNull();
+  });
+
+  it.each([
+    "/index.php/*",
+    "/index.php",
+    "/app/INDEX.PHP/*",
+    "/simplesaml/module.php/saml/*",
+    "/cgi/run.cgi",
+  ])("warns of %s, behind which a site can answer with any page", (value) => {
+    expect(exemptionRisk({ kind: "path", value })).toBe("script");
+    expect(exemptionRisk({ kind: "method", value: "POST", path: value })).toBe("script");
+  });
+
+  it.each(["/files/*", "/php/*", "/index.php.bak/*", "/sites/default/files/*", "/a.phpx"])(
+    "says nothing of the path %s",
+    (value) => {
+      expect(exemptionRisk({ kind: "path", value })).toBeNull();
+    },
+  );
 });
 
 describe("allowlist requests", () => {

@@ -33,8 +33,12 @@ export interface AppDeps {
 }
 
 export type AppEnv = {
-  /** `link` marks what reached the engine of a node from the panel that manages it. */
-  Bindings: HttpBindings & { link?: boolean };
+  Bindings: HttpBindings & {
+    /** Marks what reached the engine of a node from the panel that manages it. */
+    link?: boolean;
+    /** Whom the panel makes a call to itself for. Nothing that arrives from outside can set it. */
+    onBehalfOf?: Principal;
+  };
   Variables: {
     /** Null when the request carries no valid credential. Set by the authentication middleware. */
     principal: Principal | null;

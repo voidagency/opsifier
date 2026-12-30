@@ -894,6 +894,19 @@ describe("the security tab's exceptions", () => {
     expect(server.calls.some((entry) => entry.method === "POST")).toBe(false);
   });
 
+  it("warn of one that can open more than it says, as it is typed", async () => {
+    installFakeServer(base({ ...withUser, [EXCEPTIONS]: { exceptions: [] } }));
+    renderApp("/projects/shop/app/web/security");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Path" }));
+    fireEvent.change(screen.getByLabelText("Path"), { target: { value: "/index.php/*" } });
+    expect(screen.getByText(/^This path goes through a script/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "IP range" }));
+    expect(screen.queryByText(/^This path goes through a script/)).toBeNull();
+    fireEvent.change(screen.getByLabelText("IP range"), { target: { value: "10.0.0.0/8" } });
+    expect(screen.getByText(/^This address is internal/)).toBeTruthy();
+  });
+
   it("ask before removing one, then remove it", async () => {
     const server = installFakeServer(
       base({
