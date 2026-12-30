@@ -16,7 +16,7 @@ import type { AppDeps } from "../../core/context";
 import type { SwarmServiceSpec } from "../../core/docker";
 import { DockerDriverError } from "../../core/docker";
 import { badRequest, conflict } from "../../core/errors";
-import { PANEL_ROUTER_PRIORITY, RELAYED_ADDRESS, RELAYED_ENTRY_POINT } from "../../core/proxy";
+import { CUSTOM_FILE, PANEL_ROUTER_PRIORITY, RELAYED_ADDRESS, RELAYED_ENTRY_POINT } from "../../core/proxy";
 import { visitLogEnv } from "../../core/proxy/access-log";
 import {
   type AddressChallenge,
@@ -29,7 +29,6 @@ import { getSetting, putSetting } from "../system/repo";
 import { generatedServiceBase, getLetsEncryptEmail } from "./settings";
 
 const PROXY_SETTINGS_KEY = "proxy_settings";
-const CUSTOM_CONFIG_FILE = "_custom.yaml";
 const DASHBOARD_FILE = "_dashboard.yaml";
 const ENV_CONTEXT = "proxy-environment";
 const DASHBOARD_USER = "admin";
@@ -183,9 +182,9 @@ export async function saveCustomConfig(
 async function writeCustomFile(deps: AppDeps): Promise<void> {
   const { customConfig } = readSettings(deps);
   if (customConfig.trim() === "") {
-    await deps.proxy.removeOwnFile(CUSTOM_CONFIG_FILE);
+    await deps.proxy.removeOwnFile(CUSTOM_FILE);
   } else {
-    await deps.proxy.writeOwnFile(CUSTOM_CONFIG_FILE, customConfig);
+    await deps.proxy.writeOwnFile(CUSTOM_FILE, customConfig);
   }
 }
 

@@ -6,9 +6,11 @@ import type { AppDeps } from "../../core/context";
 import type { DbHandle } from "../../core/db";
 import type { ServiceRoute } from "../../core/db/schema";
 import {
+  ASKED_THERE_PREFIX,
   BAD_GATEWAY_MIDDLEWARE,
   DEFAULT_PANEL_UPSTREAM_URL,
   REDIRECT_HTTPS_MIDDLEWARE,
+  SERVICE_AUTH_PREFIX,
   serviceFileName,
 } from "../../core/proxy";
 import { dnsAccountsOf } from "../dns/accounts";
@@ -20,10 +22,18 @@ import { movingOn } from "../project-move/repo";
 import { isReservedForPanel } from "../server/panel-host";
 import { localRoutes, routesOverlap, sameRoute } from "../service-tabs/domains/repo";
 import { qualifiedName } from "../services/compile";
-import { CERT_RESOLVER, routeRule, sendOnMiddleware, wildcardPriority } from "../services/compile/domains";
+import {
+  CERT_RESOLVER,
+  type ProxyRouter,
+  routeRule,
+  sendOnMiddleware,
+  wildcardPriority,
+} from "../services/compile/domains";
+import { exceptionConditions, exceptionRouters } from "../services/compile/exceptions";
 import { REGISTRY_ROOT, registryRouteName, registryRule } from "../services/compile/registry";
 import { findService } from "../services/repo";
 import { getSystemInfo } from "../system/service";
+import { soundUsers } from "./basic-auth";
 import { type Resolve, resolveHost } from "./dns";
 import { LINK_DOOR_PORT, LinkDoor } from "./door";
 import { relayIdentity, relayName } from "./identity";
@@ -96,7 +106,9 @@ interface Entry {
 
 /**
  * The routes of one service of a node, on this server: its visitors go on to the node's own proxy. Those
- * of a name that sends them on to another are sent there from here, before this server's password.
+ * of a name that sends them on to another are sent there from here, before this server's password. The
+ * service's own password is asked there. What is said of it here is for this server's gate, which would
+ * otherwise only know its own: whom to let through, and which requests need no password of the service's.
  */
 export function relayConfig(
   service: RelayedService,
@@ -104,11 +116,12 @@ export function relayConfig(
   { url, way }: Entry,
 ): object {
   const name = qualifiedName(service.project, service.service);
-  const routers: Record<string, unknown> = {};
+  const routers: Record<string, ProxyRouter> = {};
   const middlewares: Record<string, unknown> = {};
   relays.forEach((relay, index) => {
     const { host, path, wildcard, https } = relay;
-    const { redirectTo = null } = service.routes.find((own) => routeKey(own) === routeKey(relay)) ?? {};
+    const { redirectTo = null, basicAuth = null } =
+      service.routes.find((own) => routeKey(own) === routeKey(relay)) ?? {};
     const sendOn =
       redirectTo !== null && isValidHostname(redirectTo)
         ? sendOnMiddleware(`${name}-${index}`, redirectTo, service.routes)
@@ -127,13 +140,27 @@ export function relayConfig(
       service: name,
       ...(wildcard ? { priority: wildcardPriority(path) } : {}),
     };
-    routers[`http-${routeName}`] = {
+    // A registry asks for accesses of its own, which this server's gate leaves to it.
+    const users = service.isRegistry ? [] : soundUsers(basicAuth);
+    const spared = basicAuth?.spared === true;
+    const conditions = users.length === 0 || spared ? [] : exceptionConditions(basicAuth?.exceptions ?? []);
+    if (users.length > 0 && (spared || conditions.length > 0)) {
+      middlewares[`${SERVICE_AUTH_PREFIX}${name}`] = { basicAuth: { users } };
+    }
+    const add = (routerName: string, router: ProxyRouter) => {
+      routers[routerName] = router;
+      if (users.length > 0 && !spared) {
+        middlewares[`${ASKED_THERE_PREFIX}${routerName}`] = { basicAuth: { users } };
+        Object.assign(routers, exceptionRouters(routerName, router, router.middlewares ?? [], conditions));
+      }
+    };
+    add(`http-${routeName}`, {
       ...route,
       entryPoints: ["web"],
       middlewares: [...(https ? [REDIRECT_HTTPS_MIDDLEWARE] : []), ...chain],
-    };
+    });
     if (https) {
-      routers[`https-${routeName}`] = {
+      add(`https-${routeName}`, {
         ...route,
         entryPoints: ["websecure"],
         middlewares: chain,
@@ -141,7 +168,7 @@ export function relayConfig(
           certResolver: relay.certificateResolver ?? CERT_RESOLVER,
           domains: [{ main: wildcard ? `*.${host}` : host }],
         },
-      };
+      });
     }
   });
   return {
@@ -554,8 +581,12 @@ export class SiteRelays {
         continue;
       }
       taken.push({ ...route, project: service.project });
+      const { host, path, wildcard, https } = route;
       chosen.push({
-        ...route,
+        host,
+        path,
+        wildcard,
+        https,
         serviceId: service.serviceId,
         certificateResolver: row?.certificateResolver ?? null,
         moved: row?.moved ?? false,

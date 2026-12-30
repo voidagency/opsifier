@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { BASE_FILE, NO_METHOD_OVERRIDE_MIDDLEWARE, renderBaseConfig } from "../../../core/proxy";
+import {
+  ASKED_THERE_PREFIX,
+  BASE_FILE,
+  NO_METHOD_OVERRIDE_MIDDLEWARE,
+  renderBaseConfig,
+} from "../../../core/proxy";
 import { compileDomains } from "./domains";
 import { requestCondition } from "./exceptions";
 import { compileMiddlewares } from "./middlewares";
@@ -699,6 +704,87 @@ describe("a service's own exceptions behind the gate", () => {
       file: "shop__web.yaml",
       protected: false,
     });
+  });
+});
+
+describe("a site passed on to its node, which asks for its own users there", () => {
+  const CLIENT = `client:$2b$10$${"s".repeat(53)}`;
+  const ROUTE = "https-shop_web-0";
+  const GATE = `${GATE_MIDDLEWARE}-${ROUTE}`;
+  const TOKEN = "d".repeat(64);
+  const remembering: ProtectionPlan = {
+    ...on,
+    remember: { address: "http://opsifier:3000/api/proxy-pages/gate", tokensFor: () => [TOKEN] },
+  };
+  const passedOn = () => {
+    const { http } = appConfig();
+    const asked = { basicAuth: { users: [CLIENT] } };
+    const middlewares = Object.fromEntries(
+      Object.keys(http.routers).map((name) => [`${ASKED_THERE_PREFIX}${name}`, asked]),
+    );
+    return { http: { ...http, middlewares } };
+  };
+
+  it("lets those in and nobody else, with their password still on for the node", () => {
+    const { http } = protect(passedOn(), remembering);
+
+    expect(http.routers[ROUTE]?.middlewares).toEqual([
+      NOINDEX_MIDDLEWARE,
+      GATE,
+      "opsifier-error-bad-gateway",
+    ]);
+    expect(http.middlewares?.[GATE]).toEqual({ basicAuth: { users: [CLIENT], removeHeader: false } });
+    // The cookie stands in for the server's password, which is not the one asked for here.
+    expect(Object.keys(http.routers).filter((name) => name.startsWith(PASS_ROUTER_PREFIX))).toEqual([]);
+    expect(Object.keys(http.routers).filter((name) => name.startsWith(PASS_BASIC_ROUTER_PREFIX))).toEqual([]);
+  });
+
+  it("does so before anybody was given the server's password", () => {
+    const { http } = protect(passedOn(), { ...on, users: [] });
+
+    expect(http.middlewares?.[GATE]).toEqual({ basicAuth: { users: [CLIENT], removeHeader: false } });
+  });
+
+  it("asks for the server's password on its other routes", () => {
+    const config = passedOn();
+    delete config.http.middlewares[`${ASKED_THERE_PREFIX}${ROUTE}`];
+
+    expect(protect(config, remembering).http.routers[ROUTE]?.middlewares).toEqual([
+      NOINDEX_MIDDLEWARE,
+      GATE_CHECK_MIDDLEWARE,
+      GATE_STRIP_MIDDLEWARE,
+      "opsifier-error-bad-gateway",
+    ]);
+  });
+
+  it("still leaves the node's password to a request that an exemption lets past this server's gate", () => {
+    const { http } = protect(passedOn(), { ...on, exemptions: [{ kind: "path", value: "/hook" }] });
+
+    expect(http.routers[`${EXEMPT_ROUTER_PREFIX}${ROUTE}-0`]?.middlewares).toEqual([
+      NOINDEX_MIDDLEWARE,
+      "opsifier-error-bad-gateway",
+    ]);
+  });
+
+  it("strips back to what the panel wrote, changes nothing twice, and nothing at all in production", () => {
+    const once = protect(passedOn());
+
+    expect(protect(once)).toEqual(once);
+    expect(stripProtection(once)).toEqual(passedOn());
+    expect(protect(once, production)).toEqual(passedOn());
+  });
+
+  it("is protected in the audit, and open once its gate is gone", () => {
+    const base = { file: BASE_FILE, config: protectBaseConfig({ http: { routers: {} } }, on) };
+    const config = protect(passedOn());
+    const audited = () => auditRoutingFiles([base, { file: "shop__web.yaml", config }], true).domains;
+    expect(audited()).toMatchObject([{ host: HOST, protected: true }]);
+
+    const route = config.http.routers[ROUTE];
+    if (route !== undefined) {
+      route.middlewares = [NOINDEX_MIDDLEWARE, "opsifier-error-bad-gateway"];
+    }
+    expect(audited()).toMatchObject([{ host: HOST, protected: false }]);
   });
 });
 

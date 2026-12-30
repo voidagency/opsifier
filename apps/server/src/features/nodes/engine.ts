@@ -43,6 +43,7 @@ import { routesByService } from "../service-tabs/domains/repo";
 import { reachesServer } from "../services/reach";
 import { listServiceRecords } from "../services/repo";
 import { indexActiveActions, readLiveState, summarize } from "../services/status";
+import { withBasicAuth } from "../site-relay/basic-auth";
 import { relayIdentity } from "../site-relay/identity";
 import { getSystemInfo } from "../system/service";
 import { handBackCredentials } from "./credentials";
@@ -91,7 +92,7 @@ export async function listLinkServices(deps: AppDeps): Promise<LinkService[]> {
             deployTokenHash: record.spec.build.deployToken?.hash ?? null,
             webhookId: record.spec.build.webhook?.id ?? null,
             reachesServer: reachesServer(record),
-            routes: routes.get(`${record.projectName}/${record.name}`) ?? [],
+            routes: withBasicAuth(deps, record, routes.get(`${record.projectName}/${record.name}`) ?? []),
             endpoint: endpointOf(deps.db, record),
           },
         ],

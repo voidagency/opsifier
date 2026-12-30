@@ -1,12 +1,13 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { DomainsOverview } from "@opsifier/contract";
+import type { BasicAuthEntry, DomainsOverview, SetServerPurposeResult } from "@opsifier/contract";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { RELAY_FILE } from "../../core/proxy";
 import { apiErrorOf, call, setupAdmin, type TestContext } from "../../testing/harness";
-import { as, joinNode, startPanel, type TestEngine, until } from "../../testing/nodes";
+import { as, impersonate, joinNode, startPanel, type TestEngine, until } from "../../testing/nodes";
 import { makeCertificate } from "../certificates/testing";
+import { listLinkServices } from "../nodes/engine";
 import { nodesOf } from "../nodes/manager";
 import { seedProtection } from "../server-purpose/repo";
 import { putSetting } from "../system/repo";
@@ -53,6 +54,7 @@ interface Routing {
       { loadBalancer: { servers: Array<{ url: string }>; serversTransport?: string } }
     >;
     serversTransports?: Record<string, { serverName: string }>;
+    middlewares?: Record<string, { basicAuth?: { users: string[]; removeHeader?: boolean } }>;
   };
   tcp?: unknown;
 }
@@ -318,5 +320,173 @@ describe("a site of a node whose name leads to the panel's server", () => {
       (gated) => gated,
     );
     expect(isGated(await here("shop__site.yaml"), "websecure")).toBe(false);
+  });
+
+  describe("and that has users of its own", () => {
+    const SITE = "/projects/shop/services/site";
+    const ROUTE = "https-shop_site-0";
+    /** The gate of one route here: whom it lets through, and whether it takes their password off. */
+    const gateOf = async (route = ROUTE, file = "shop__site.yaml") => {
+      const { http } = (await here(file)) ?? {};
+      const own = http?.middlewares?.[`opsifier-protect-gate-${route}`]?.basicAuth;
+      return {
+        chain: http?.routers?.[route]?.middlewares ?? [],
+        users: own?.users.map((user) => user.split(":")[0]),
+        removeHeader: own?.removeHeader,
+      };
+    };
+    const hashOf = async () =>
+      (await there("shop__site.yaml"))?.http?.middlewares?.["opsifier-auth-shop_site"]?.basicAuth?.users;
+    let shared: string;
+
+    beforeEach(async () => {
+      dns["shop.example.com"] = [HERE];
+      await addDomain("site", "shop.example.com");
+      seedProtection(engine.context.deps.db, "staging", new Date());
+      const chosen = await send<SetServerPurposeResult>("PUT", "/server-purpose", { purpose: "staging" });
+      shared = chosen.body.credentials?.username ?? "";
+      expect(shared).not.toBe("");
+    });
+
+    const addUser = async (username = "client") => {
+      const added = await send<BasicAuthEntry>("POST", `${SITE}/basic-auth`, {
+        username,
+        password: "one-of-its-own",
+      });
+      expect(added.status).toBe(201);
+      await settled();
+      return added.body.id;
+    };
+
+    it("lets them through to it, and it asks them itself", async () => {
+      const id = await addUser();
+
+      expect(await gateOf()).toEqual({
+        chain: ["opsifier-protect-noindex", `opsifier-protect-gate-${ROUTE}`, "opsifier-error-bad-gateway"],
+        users: ["client"],
+        removeHeader: false,
+      });
+      const { http } = (await there("shop__site.yaml")) ?? {};
+      const passedOn = Object.values(http?.routers ?? {}).filter(({ entryPoints }) =>
+        entryPoints.includes("relayed"),
+      );
+      expect(passedOn).toHaveLength(1);
+      const asked = passedOn[0]?.middlewares ?? [];
+      expect(asked).toContain("opsifier-auth-shop_site");
+      expect(asked.filter((name) => name.startsWith("opsifier-protect-gate"))).toEqual([]);
+      expect(await hashOf()).toEqual(
+        (await here("shop__site.yaml"))?.http?.middlewares?.[`opsifier-protect-gate-${ROUTE}`]?.basicAuth
+          ?.users,
+      );
+
+      // Without any, the server's own password is the one again.
+      expect((await send("DELETE", `${SITE}/basic-auth/${id}`)).status).toBe(200);
+      await settled();
+      const after = await gateOf();
+      expect(after.users).toBeUndefined();
+      expect(after.chain).toContain("opsifier-protect-remember-check");
+      expect(JSON.stringify(await here("shop__site.yaml"))).not.toContain("asked-there");
+    });
+
+    it("takes either password where it asks for none", async () => {
+      dns["open.example.com"] = [HERE];
+      const spared = (await addDomain("site", "open.example.com")).body as { id: string };
+      await addUser();
+      const refusals = await Promise.all(
+        [
+          { kind: "path", value: "/hook" },
+          { kind: "method", value: "POST", path: "/form/*" },
+          { kind: "ip", value: "198.51.100.7" },
+          { kind: "domain", value: spared.id },
+        ].map((exception) => send("POST", `${SITE}/basic-auth-exceptions`, exception)),
+      );
+      expect(refusals.map(({ status }) => status)).toEqual([201, 201, 201, 201]);
+      await settled();
+
+      const { http } = (await here("shop__site.yaml")) ?? {};
+      const twin = http?.routers?.[`opsifier-except-${ROUTE}`]?.rule ?? "";
+      expect(twin).toContain("Path(`/hook`)");
+      expect(twin).toContain("Method(`POST`)");
+      // The node only ever sees the address of this server there, so it would ask all the same.
+      expect(twin).not.toContain("ClientIP");
+      const either = { users: [shared, "client"], removeHeader: true };
+      expect(await gateOf(`opsifier-except-${ROUTE}`)).toMatchObject(either);
+      expect(await gateOf("https-shop_site-1")).toMatchObject(either);
+      expect(await gateOf()).toMatchObject({ users: ["client"], removeHeader: false });
+    });
+
+    it("tells nobody else who they are", async () => {
+      await addUser();
+      const [hash = ""] = (await hashOf()) ?? [];
+      expect(hash).toMatch(/^client:\$2/);
+
+      for (const path of ["/domains", "/nodes", "/projects", "/projects/shop", SITE, "/server-purpose"]) {
+        const answer = await send("GET", path);
+        expect(answer.status).toBe(200);
+        expect(JSON.stringify(answer.body)).not.toContain(hash.split(":")[1]);
+      }
+    });
+
+    it("opens the web tools of a node's databases too", async () => {
+      const made = await send("POST", "/projects/shop/databases", {
+        name: "db",
+        engine: "postgres",
+        node: "front",
+      });
+      expect(made.status).toBe(201);
+      await until(
+        async () => (await send<{ status: string }>("GET", "/projects/shop/services/db")).body.status,
+        (status) => status === "running",
+      );
+      expect((await send("POST", "/projects/shop/services/db/companions/pgweb")).status).toBe(202);
+      const host = await until(
+        async () => {
+          const { body } = await send<{ companions: Array<{ tool: string; url: string | null }> }>(
+            "GET",
+            "/projects/shop/services/db/companions",
+          );
+          return body.companions.find(({ tool }) => tool === "pgweb")?.url ?? "";
+        },
+        (url) => url !== "",
+      );
+      dns[new URL(host).hostname] = [HERE];
+      await settled();
+
+      expect(await gateOf("https-shop_db-0", "shop__db.yaml")).toMatchObject({
+        users: ["opsifier"],
+        removeHeader: false,
+      });
+    });
+
+    it("believes nothing it can't read of what a node says", async () => {
+      await addUser();
+      const [own] = await listLinkServices(engine.context.deps);
+      const route = own?.routes.find(({ host }) => host === "shop.example.com");
+      const sound = `$2b$10$${"a".repeat(53)}`;
+      let basicAuth: unknown;
+      impersonate(engine, (path) =>
+        path.endsWith("/link/services")
+          ? Response.json({ services: [{ ...own, routes: [{ ...route, basicAuth }] }] })
+          : undefined,
+      );
+      const said = async (value: unknown) => {
+        basicAuth = value;
+        await settled();
+        return gateOf();
+      };
+
+      // One that would keep this server busy for hours, one that is no hash, and one cut in two.
+      const wrong = [`slow:$2b$31$${"a".repeat(53)}`, "plain:text", `two words:${sound}`, "alone"];
+      expect((await said({ users: [...wrong, `client:${sound}`] })).users).toEqual(["client"]);
+      for (const nothing of [{ users: wrong }, { users: "client" }, "client", 7, null]) {
+        const { users, chain } = await said(nothing);
+        expect(users).toBeUndefined();
+        expect(chain).toContain("opsifier-protect-remember-check");
+      }
+      const unknown = { kind: "phase-of-the-moon", value: "full" };
+      await said({ users: [`client:${sound}`], exceptions: [unknown, { kind: "path", value: "/`) || (`" }] });
+      expect((await gateOf()).users).toEqual(["client"]);
+      expect(JSON.stringify(await here("shop__site.yaml"))).not.toContain("opsifier-except-");
+    });
   });
 });

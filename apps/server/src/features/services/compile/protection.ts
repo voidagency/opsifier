@@ -1,5 +1,6 @@
 import { isValidHostname } from "@opsifier/contract";
 import {
+  ASKED_THERE_PREFIX,
   BASE_FILE,
   exceptionOrigin,
   hostMatcher,
@@ -396,11 +397,15 @@ const serviceUsers = (definitions: Record<string, unknown>): string[] =>
  * spares the service's own password lets the service's users past the gate all the same, as every
  * other route of the service does: they keep getting in with what they were given. There the gate
  * takes the password off itself, since no layer comes after it to do so.
+ *
+ * A site passed on to its node asks for its own users there. This gate only lets those in, with their
+ * password still on: the node checks it again, and the server's own would get nobody any further.
  */
 function gateFor(
   name: string,
   router: Router,
   own: readonly string[],
+  there: readonly string[],
   service: readonly string[],
   plan: ProtectionPlan,
   added: Record<string, unknown>,
@@ -408,11 +413,15 @@ function gateFor(
   if (signsIn(router)) {
     return null;
   }
+  const gate = `${GATE_MIDDLEWARE}-${name}`;
+  if (there.length > 0) {
+    added[gate] = { basicAuth: { users: [...there], removeHeader: false } };
+    return gate;
+  }
   const accepted = own.length > 0 ? own : service;
   if (accepted.length === 0) {
     return GATE_MIDDLEWARE;
   }
-  const gate = `${GATE_MIDDLEWARE}-${name}`;
   added[gate] = {
     basicAuth: { users: [...gateUsers(plan), ...accepted], realm: REALM, removeHeader: own.length === 0 },
   };
@@ -445,13 +454,15 @@ export function protectServiceConfig(input: unknown, plan: ProtectionPlan): Rout
     }
     const chain = router.middlewares ?? [];
     const own = ownUsers(chain, definitions);
-    const gate = gateFor(name, router, own, users, plan, added);
+    const there = definedUsers(definitions[`${ASKED_THERE_PREFIX}${name}`]);
+    const gate = gateFor(name, router, own, there, users, plan, added);
     // The server's own gate remembers a browser: the panel checks the password once, and the route's
     // twins let the browser's cookie through, for what a page asks without the password, such as a
     // service worker's requests. One twin passes the request on as it came, a token of the site's own
     // included; the other takes off the gate's password, which a browser keeps sending once typed.
     // The cookie stands in for the server's password only: a route asking for its own gets no twin.
-    const tokens = gate !== null && own.length === 0 ? rememberedTokens(router, remember) : [];
+    const asksOwn = own.length + there.length > 0;
+    const tokens = gate !== null && !asksOwn ? rememberedTokens(router, remember) : [];
     if (tokens.length > 0) {
       routers[name] = {
         ...router,
@@ -596,7 +607,7 @@ function routeShape(rule: string): Pick<AuditedDomain, "host" | "path" | "wildca
   };
 }
 
-const definedUsers = (definition: unknown): readonly unknown[] =>
+const definedUsers = (definition: unknown): readonly string[] =>
   isBasicAuth(definition) ? (definition.basicAuth.users ?? []) : [];
 
 function isGated(router: Router, shared: Record<string, unknown>, own: Record<string, unknown>): boolean {

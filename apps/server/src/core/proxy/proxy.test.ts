@@ -8,6 +8,7 @@ import {
   BACKEND_TLS_TRANSPORT,
   BAD_GATEWAY_MIDDLEWARE,
   BASE_FILE,
+  CUSTOM_FILE,
   InvalidProxyInputError,
   PANEL_ROUTER_PRIORITY,
   ProxyFiles,
@@ -290,6 +291,55 @@ describe("the atomic writer", () => {
       expect(await files.reconcile((_file, before) => before as object)).toEqual([]);
 
       expect(asTraefikReads("_ask-again.yaml").http.middlewares.m.x).toBe("2026-12-24T23:08:18.397Z");
+    });
+  });
+
+  describe("a text that Go's template engine would run", () => {
+    /** Traefik runs that engine on each file, then reads what comes of it. */
+    const secret = 'https://example.test/{{"SECRET"|env}}';
+    const config = {
+      http: {
+        middlewares: {
+          "to {{ there": {
+            redirectRegex: { regex: "^.*$", replacement: secret, notes: `${"far ".repeat(40)}{{{{ x }}` },
+          },
+        },
+        routers: { r: { rule: "a: \"{{\" '{{' \\{{", lines: "one\n{{two\n" } },
+      },
+    };
+    const textOf = (name: string) => readFileSync(join(dynamicDir, name), "utf8");
+
+    it("stays the text it is, and nothing there is left to run", async () => {
+      await files.writeService("shop", "web", config);
+      await files.writeOwnFile("_own.yaml", config);
+      await files.rewriteAll(() => ({
+        render: (_file, before) => ({ ...(before as object), added: "{{" }),
+        commit: () => undefined,
+        revert: () => undefined,
+        protecting: false,
+      }));
+
+      for (const name of ["shop__web.yaml", "_own.yaml"]) {
+        expect(textOf(name)).not.toContain("{{");
+        expect(read(name)).toEqual({ ...config, added: "{{" });
+      }
+    });
+
+    it("is put right at start in a file from before", async () => {
+      mkdirSync(dynamicDir, { recursive: true });
+      writeFileSync(join(dynamicDir, "shop__web.yaml"), `http:\n  m:\n    replacement: '${secret}'\n`);
+
+      expect(await files.reconcile((_file, before) => before as object)).toEqual([]);
+
+      expect(textOf("shop__web.yaml")).not.toContain("{{");
+      expect(read("shop__web.yaml")).toEqual({ http: { m: { replacement: secret } } });
+    });
+
+    it("still runs in what an administrator writes for the proxy itself", async () => {
+      await files.writeOwnFile(CUSTOM_FILE, `http:\n  m:\n    replacement: '${secret}'\n`);
+      await files.reconcile((_file, before) => before as object);
+
+      expect(textOf(CUSTOM_FILE)).toContain(secret);
     });
   });
 

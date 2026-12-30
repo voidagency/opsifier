@@ -284,6 +284,37 @@ export const linkState = z.object({
 });
 export type LinkState = z.infer<typeof linkState>;
 
+/** How many users of its own an address can have, which is more than a node has room to say. */
+const MAX_LINK_USERS = 1000;
+/** How many exceptions to asking for them. */
+const MAX_LINK_EXCEPTIONS = 32;
+
+const linkException = z.object({
+  kind: z.enum(["path", "method"]),
+  value: z.string().max(256),
+  path: z.string().max(256).optional(),
+});
+
+/**
+ * The basic auth a service has of its own on an address. A browser sends one password, so the server its
+ * visitors come through has to know whom the service lets in. What can't be read here isn't let through
+ * there: that server asks as if it hadn't been told.
+ */
+const linkBasicAuth = z.object({
+  /** `name:hash`, never a password. */
+  users: z.array(text(256)).transform((users) => users.slice(0, MAX_LINK_USERS)),
+  spared: z.boolean().optional(),
+  exceptions: z
+    .array(z.unknown())
+    .transform((items) =>
+      items.slice(0, MAX_LINK_EXCEPTIONS).flatMap((item) => {
+        const parsed = linkException.safeParse(item);
+        return parsed.success ? [parsed.data] : [];
+      }),
+    )
+    .optional(),
+});
+
 /** An address a service answers on. */
 const linkRoute = z.object({
   host: text(253),
@@ -292,6 +323,8 @@ const linkRoute = z.object({
   https: z.boolean(),
   /** The hostname its visitors are sent on to. An engine from before 0.42 never says so. */
   redirectTo: text(253).nullish(),
+  /** An engine from before 0.49.2 never says so. */
+  basicAuth: linkBasicAuth.nullish().catch(null),
 });
 
 /** How many addresses of one service a panel takes in. */

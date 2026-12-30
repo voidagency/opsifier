@@ -502,6 +502,15 @@ describe.skipIf(!enabled)("routing on real Traefik", () => {
       expect((failure as PanelRefusal).status).toBe(400);
       expect((failure as PanelRefusal).body).toContain("redirect_loop");
 
+      // Traefik runs Go templates in its files, and they can read its environment. This is only ever text.
+      const typed = '{{"HOME"|env}}';
+      await api(`${url}/redirects`, "POST", {
+        regex: "^(https://[^/]+)/typed$",
+        replacement: `$1/${typed}`,
+      });
+      const sentOn = await settles(host, "/typed", (reply) => reply.status === 302, "https");
+      expect(decodeURI(sentOn.location ?? "")).toBe(`https://${host}/${typed}`);
+
       await removeDomain(OWNER, "one", route.id);
     },
     SLOW,

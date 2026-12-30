@@ -65,6 +65,7 @@ Point the service's domain at the node, whose IP address the **Domains** page gi
 
 - The name that leads to the node itself is the shorter way, and doesn't depend on the panel's server. With your DNS account connected, [the panel sees to it](#send-visitors-straight-to-a-node).
 - A site passed on asks for the password of the panel's server, or of its node when the panel's server is in production, and never for both. It still sees each visitor's own IP address.
+- A site passed on that has users of its own, under **Security**, asks for their password and no other, as it does anywhere else. Its exceptions work too, except those for an IP range: they only count for visitors who go straight to the node.
 - A domain behind a service such as a CDN isn't recognised, since its name leads there. Point the CDN at the node.
 - A domain on the panel's server can only be used by one project, wherever that project runs.
 

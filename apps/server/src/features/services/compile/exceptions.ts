@@ -77,7 +77,9 @@ export const isMethodCondition = (condition: string): boolean => condition.start
  * One condition per exception that names requests rather than a whole domain, each once. A value
  * that can't be read gives none, so a damaged entry asks for the password rather than opening more.
  */
-export function exceptionConditions(exceptions: readonly StoredBasicAuthException[]): string[] {
+export function exceptionConditions(
+  exceptions: ReadonlyArray<Pick<StoredBasicAuthException, "kind" | "value" | "path">>,
+): string[] {
   const conditions = exceptions.flatMap((exception) => {
     if (exception.kind === "domain") {
       return [];

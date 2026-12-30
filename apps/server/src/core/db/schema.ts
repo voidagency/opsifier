@@ -1790,6 +1790,16 @@ export const nodeProjects = sqliteTable(
   (table) => [primaryKey({ columns: [table.nodeId, table.projectName] })],
 );
 
+/** What a service asks for on one of its addresses before it lets anyone in: its own basic auth. */
+export interface RouteBasicAuth {
+  /** `name:hash`, as the proxy of its own server has them. */
+  users: string[];
+  /** This address asks for nothing. Those users get past the server's password there all the same. */
+  spared?: boolean | undefined;
+  /** The requests that go through without it. */
+  exceptions?: Array<{ kind: "path" | "method"; value: string; path?: string | undefined }> | undefined;
+}
+
 /** One address a service answers on, whichever server it is on. */
 export interface ServiceRoute {
   host: string;
@@ -1799,6 +1809,8 @@ export interface ServiceRoute {
   https: boolean;
   /** The hostname its visitors are sent on to. Left out for one that leads to the service. */
   redirectTo?: string | null | undefined;
+  /** Only said by a node to its panel, and never shown to anyone. Left out for one without users. */
+  basicAuth?: RouteBasicAuth | null | undefined;
 }
 
 /**

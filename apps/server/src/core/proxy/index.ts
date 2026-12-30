@@ -4,7 +4,7 @@ import { basename, dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { isValidHostname, resourceName } from "@opsifier/contract";
 import { parse } from "yaml";
-import { toYaml } from "../yaml";
+import { toYaml, toYamlWithoutTemplates } from "../yaml";
 
 export const BASE_FILE = "_base.yaml";
 const DEFAULT_PANEL_UPSTREAM = "http://opsifier:3000";
@@ -40,6 +40,12 @@ export const STUDIO_GUEST_ROUTER_PREFIX = "opsifier-studio-guest-";
 export const DEFAULT_PANEL_UPSTREAM_URL = DEFAULT_PANEL_UPSTREAM;
 /** A service's own basic auth, under its Security tab: the middleware is this, then the service's name. */
 export const SERVICE_AUTH_PREFIX = "opsifier-auth-";
+/**
+ * On a panel, for a site of a node whose visitors it passes on: the users that one of its routes asks for
+ * there. This, then the route's name. No route goes through it: the node asks, and this server's gate reads
+ * here whom to let through to it.
+ */
+export const ASKED_THERE_PREFIX = "opsifier-asked-there-";
 /**
  * A route's twin for the requests the service's exceptions let through without its own basic auth:
  * one twin per route, whatever the number of exceptions. Named after the route it was made from.
@@ -308,6 +314,13 @@ export async function writeFileAtomic(
   await syncDirectory(dirname(path));
 }
 
+/** What an administrator writes for the proxy itself: the one file where Traefik's templates still work. */
+export const CUSTOM_FILE = "_custom.yaml";
+
+/** A routing file's text. Whatever people typed in it, such as where a redirect leads, is only ever text. */
+const routingText = (file: string, config: object): string =>
+  file === CUSTOM_FILE ? toYaml(config) : toYamlWithoutTemplates(config);
+
 /** Decides what each routing file may contain. Every file reaches the disk through it. */
 export interface ProxyGuard {
   /** What may be written for one routing file. Throwing refuses the write. */
@@ -439,7 +452,7 @@ export class ProxyFiles {
         const path = join(this.dynamicDir, file);
         try {
           const before = await readFile(path, "utf8");
-          const after = toYaml(render(file, parse(before)));
+          const after = routingText(file, render(file, parse(before)));
           if (after !== before) {
             await this.replace(path, after);
           }
@@ -483,7 +496,7 @@ export class ProxyFiles {
       for (const file of await this.routingFiles()) {
         const path = join(this.dynamicDir, file);
         const before = await readFile(path, "utf8");
-        const after = toYaml(plan.render(file, parse(before)));
+        const after = routingText(file, plan.render(file, parse(before)));
         if (after !== before) {
           staged.push({ file, before, temporary: await writeTemporary(path, after) });
         }
@@ -549,7 +562,7 @@ export class ProxyFiles {
   private enqueue(name: string, contents: string, { evenSame = false } = {}): Promise<void> {
     return this.serialize(async () => {
       const path = join(this.dynamicDir, name);
-      const guarded = toYaml(this.guard.apply(name, parse(contents)));
+      const guarded = routingText(name, this.guard.apply(name, parse(contents)));
       const before = await readFile(path, "utf8").catch(() => null);
       if (!evenSame && guarded === before) {
         return;

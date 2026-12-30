@@ -164,7 +164,7 @@ export function compileCompanion(input: CompanionCompileInput): CompiledCompanio
         },
       },
       middlewares: {
-        [auth]: { basicAuth: { removeHeader: true, users: [`${username}:${sha1Secret(token)}`] } },
+        [auth]: { basicAuth: { removeHeader: true, users: [companionUser(username, token)] } },
       },
     },
   };
@@ -172,7 +172,9 @@ export function compileCompanion(input: CompanionCompileInput): CompiledCompanio
   return { routeName: `${service}-${tool}`, swarmSpec, proxyConfig };
 }
 
-/** `{SHA}` is one of the formats Traefik understands. The token is long and random, so it is enough. */
-function sha1Secret(token: string): string {
-  return `{SHA}${createHash("sha1").update(token).digest("base64")}`;
-}
+/**
+ * Whom a tool lets in, as the proxy reads it. `{SHA}` is one of the formats Traefik understands. The token is
+ * long and random, so it is enough.
+ */
+export const companionUser = (username: string, token: string): string =>
+  `${username}:{SHA}${createHash("sha1").update(token).digest("base64")}`;
