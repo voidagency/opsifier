@@ -22,6 +22,8 @@ export interface PagesCheck {
   paths: readonly string[];
   /** How long the first of these pages gets to answer, for a site that was just deployed. */
   settleMs: number;
+  /** Other addresses that share that time, whole or as paths of the site: its pages count on what is there. */
+  awaited?: readonly string[];
 }
 
 /**
@@ -33,7 +35,7 @@ export async function checkPages(
   ctx: ActionContext,
   target: ServiceTarget,
   record: ServiceRecord,
-  { site, paths, settleMs }: PagesCheck,
+  { site, paths, settleMs, awaited = [] }: PagesCheck,
   folder: TestFolder,
 ): Promise<{ outcome: Outcome; playwright: string; startedAt: number }> {
   const playwright = newestTestImage(await deps.docker.listImages())?.version ?? DEFAULT_PLAYWRIGHT_VERSION;
@@ -59,6 +61,7 @@ export async function checkPages(
       cookies: gateCookies(deps, site),
       credentials: password === "unknown" ? null : password,
       settleMs,
+      awaited,
       budgetMs: BUDGET_MS,
     },
     network: route.network,

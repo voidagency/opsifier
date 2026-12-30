@@ -15,7 +15,6 @@ import type {
   ScriptRunPage,
 } from "@opsifier/contract";
 import { defaultSiteTestSettings } from "@opsifier/contract";
-import { nanoid } from "nanoid";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DockerDriverError, type ExecOptions, FakeDriver, type ServiceInfo } from "../../../core/docker";
 import type { FakeTools, ToolRequest } from "../../../core/tools";
@@ -28,11 +27,12 @@ import {
   TEST_ORIGIN,
   type TestContext,
 } from "../../../testing/harness";
-import { insertRestore, listRestores } from "../../backups/repo";
+import { listRestores } from "../../backups/repo";
 import { type FakeEngine, type FakeEngineOptions, fakeEngine, noteRestore } from "../../backups/testing";
 import { scriptExec } from "../../databases/testing";
 import { surveyProject } from "../../project-move/source";
 import { PROXY_SERVICE } from "../../projects/network";
+import { seedProtection } from "../../server-purpose/repo";
 import { findService, type ServiceRecord, saveServiceSpec } from "../../services/repo";
 import { insertRun } from "../scripts/repo";
 import { testLane, urgentLane } from "../site-tests/container";
@@ -162,33 +162,110 @@ interface Shown {
   problems?: Partial<PageProblem>[];
 }
 
+interface Asked {
+  origin: string;
+  paths: string[];
+  settleMs: number;
+  awaited: string[];
+}
+
 /** What the browser was given for the look under way. */
-const askedOf = (request: ToolRequest): { paths: string[]; settleMs: number } =>
+const askedOf = (request: ToolRequest): Asked =>
   JSON.parse(readFileSync(join(folderOf(request, "/input"), "input.json"), "utf8"));
+const askedNow = (): Asked => askedOf(tools().calls.filter(isLook).at(-1) as ToolRequest);
+
+/**
+ * Asks the proxy whether something listens there. Counted from the first look on: before it, all is well. `null`
+ * is a proxy that can't tell. What a service answers itself, when it is asked for a page, is what `answers` says.
+ */
+async function proxyThatSays(
+  listens: (asked: number, host: string, port: number) => boolean | null,
+  answers: (host: string, path: string) => number = () => 200,
+): Promise<void> {
+  await context.docker.createService({
+    Name: PROXY_SERVICE,
+    TaskTemplate: { ContainerSpec: { Image: "traefik:3" } },
+  });
+  let asked = 0;
+  scriptExec(context, ({ options: { env = [] } }) => {
+    const told = (name: string) => env.find((one) => one.startsWith(`${name}=`))?.slice(name.length + 1);
+    const host = told("PROBE_HOST") ?? "";
+    const path = told("PROBE_PATH");
+    if (path !== undefined) {
+      return { exitCode: 0, output: `HTTP/1.1 ${answers(host, path)}\nopsifier-ok\n` };
+    }
+    asked += looks() === 0 ? 0 : 1;
+    const answer = asked === 0 ? true : listens(asked, host, Number(told("PROBE_PORT")));
+    return { exitCode: 0, output: answer === null ? "" : answer ? "opsifier-ok\n" : "opsifier-silent\n" };
+  });
+}
+
+/** How many times something was put in place of what the service ran, from now on: 1 once the new version is. */
+function putInPlace(): () => number {
+  const update = context.docker.updateService.bind(context.docker);
+  let updates = 0;
+  vi.spyOn(context.docker, "updateService").mockImplementation(async (name, spec, options) => {
+    updates += name === "shop_web" ? 1 : 0;
+    return update(name, spec, options);
+  });
+  return () => updates;
+}
+
+/**
+ * Tells of the tasks that run now what Docker tells of one that ended by itself, while that is so. `lastOne` is
+ * when another did so already.
+ */
+function tasksEnd(when: () => boolean, lastOne?: () => string): void {
+  const list = context.docker.listTasks.bind(context.docker);
+  vi.spyOn(context.docker, "listTasks").mockImplementation(async (filter) => {
+    const tasks = await list(filter);
+    const own = tasks.find(({ serviceName }) => serviceName === "shop_web");
+    const ended = { state: "failed", desiredState: "shutdown", error: "task: non-zero exit (1)" } as const;
+    return [
+      ...tasks.map((task) =>
+        task.serviceName === "shop_web" && task.state === "running" && when() ? { ...task, ...ended } : task,
+      ),
+      ...(own === undefined || lastOne === undefined
+        ? []
+        : [{ ...own, ...ended, id: "ended before", updatedAt: lastOne() }]),
+    ];
+  });
+}
+
+/** Lets minutes go by, for what is only given so many. */
+function clockAhead(): (ms: number) => void {
+  const now = performance.now.bind(performance);
+  let ahead = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => now() + ahead);
+  return (ms) => {
+    ahead += ms;
+  };
+}
 
 /** What the browser finds at its nth look, from 1. Whatever is left out is the simulation's own. */
-function show(answer: (look: number) => Shown[] | Promise<void> | undefined): void {
+function show(answer: (look: number) => Shown[] | Promise<unknown> | undefined): void {
   tools().handler = async (request) => {
     if (!isLook(request)) {
       return simulated?.(request);
     }
     const pages = await answer(looks());
-    if (pages !== undefined) {
-      const found = pages.flatMap(({ path = "/", status = 200, words = 200, url, problems = [] }) =>
-        ["desktop", "phone"].map((device) => ({
-          path,
-          device,
-          url: url ?? `https://shop.example${path}`,
-          title: "Shop",
-          httpStatus: status,
-          words,
-          durationMs: 400,
-          problems: [
-            ...(status < 400 ? [] : [{ level: "error", code: "http-status", status }]),
-            ...problems,
-          ].map((one) => ({ detail: null, url: null, status: null, count: 1, ...one })),
-          screenshot: null,
-        })),
+    if (Array.isArray(pages)) {
+      const found = (pages as Shown[]).flatMap(
+        ({ path = "/", status = 200, words = 200, url, problems = [] }) =>
+          ["desktop", "phone"].map((device) => ({
+            path,
+            device,
+            url: url ?? `https://shop.example${path}`,
+            title: "Shop",
+            httpStatus: status,
+            words,
+            durationMs: 400,
+            problems: [
+              ...(status < 400 ? [] : [{ level: "error", code: "http-status", status }]),
+              ...problems,
+            ].map((one) => ({ detail: null, url: null, status: null, count: 1, ...one })),
+            screenshot: null,
+          })),
       );
       writeFileSync(
         join(folderOf(request, "/output"), "results.json"),
@@ -229,6 +306,9 @@ afterEach(async () => {
   vi.restoreAllMocks();
   await context.close();
 });
+
+/** The browser waits for a site this long at most, give or take what the panel asked before it opened. */
+const MOST = expect.closeTo(45_000, -3.5);
 
 describe("a checked deployment", () => {
   it("keeps a version whose pages hold, and saves the tag it was asked for", async () => {
@@ -374,7 +454,7 @@ describe("a checked deployment", () => {
     const failing = {
       code: "request-status",
       level: "warning",
-      status: 502,
+      status: 500,
       url: `${address}/api/cart`,
     } as const;
     show((look) => (look === 1 || look > 3 ? [{}] : [{ problems: [failing] }]));
@@ -390,16 +470,164 @@ describe("a checked deployment", () => {
     expect((await api(`${WEB}/tests/settings`, "PUT", own)).status).toBe(200);
     const asked: { paths: string[]; settleMs: number }[] = [];
     show((look) => {
-      asked.push(askedOf(tools().calls.filter(isLook).at(-1) as ToolRequest));
+      asked.push(askedNow());
       return [{ path: "/gone", status: 404 }, { status: look === 1 ? 200 : 500 }];
     });
     await check({ tag: "1.27" });
     expect(asked).toEqual([
       expect.objectContaining({ paths: ["/gone", "/"], settleMs: 0 }),
-      expect.objectContaining({ paths: ["/", "/gone"], settleMs: 180_000 }),
-      expect.objectContaining({ paths: ["/"], settleMs: 45_000 }),
-      expect.objectContaining({ paths: ["/", "/gone"], settleMs: 180_000 }),
+      expect.objectContaining({ paths: ["/", "/gone"], settleMs: MOST, awaited: [] }),
+      expect.objectContaining({ paths: ["/"], settleMs: MOST, awaited: [] }),
+      // Once more, now that the version from before is back.
+      expect.objectContaining({ paths: ["/", "/gone"], settleMs: MOST, awaited: [] }),
+      expect.objectContaining({ paths: ["/"], settleMs: MOST, awaited: [] }),
     ]);
+  });
+
+  describe("when a proxy answers for what is behind it", () => {
+    const failing = (url: string, status: number) =>
+      ({ code: "request-status", level: "warning", status, url }) as const;
+
+    it("waits for it to be ready before it looks again, and leaves others the browser in between", async () => {
+      await deploy();
+      const own = { ...defaultSiteTestSettings, paths: ["/", "/about", "/cart"] };
+      expect((await api(`${WEB}/tests/settings`, "PUT", own)).status).toBe(200);
+      const { address } = await state();
+      const asked: Asked[] = [];
+      show((look) => {
+        asked.push(askedNow());
+        return [
+          { problems: look === 2 ? [failing(`${address}/api/news`, 502)] : [] },
+          { path: "/about" },
+          { path: "/cart", status: look === 2 || look === 3 ? 503 : 200 },
+        ];
+      });
+      const action = await check({ tag: "1.27" });
+      expect(action.status).toBe("succeeded");
+      expect(asked.slice(2)).toMatchObject([
+        { paths: ["/", "/cart"], awaited: [`${address}/api/news`, "/cart"], settleMs: MOST },
+        { paths: ["/cart"], awaited: ["/cart"], settleMs: MOST },
+      ]);
+      expect(action.log).toContain("Something behind /cart is still not ready: looking again");
+      expect((await detailOf(action.id)).pages).toEqual({ compared: 3, worse: 0 });
+    });
+
+    it("waits for one that takes visits and leaves them without an answer", async () => {
+      await deploy();
+      const asked: Asked[] = [];
+      show((look) => {
+        asked.push(askedNow());
+        const silent = { words: null, problems: [{ code: "timeout", level: "error" } as const] };
+        return look === 2 || look === 3 ? [silent] : [{}];
+      });
+      expect((await check({ tag: "1.27" })).status).toBe("succeeded");
+      expect(asked.slice(2)).toMatchObject([{ awaited: ["/"] }, { awaited: ["/"] }]);
+    });
+
+    it("undoes it once its three minutes are over, or when it looked often enough", async () => {
+      await deploy();
+      const { address } = await state();
+      const starting = [{ problems: [failing(`${address}/api/news`, 504)] }];
+      const wait = clockAhead();
+      show((look) => {
+        wait(60_000);
+        return look === 1 || look > 4 ? [{}] : starting;
+      });
+      expect((await check({ tag: "1.27" })).error).toBe("1 of 1 page got worse: /. Version 1 runs again.");
+      expect(looks()).toBe(5);
+
+      // What the page asks for may answer the panel, and not the page: this goes on no more than so many times.
+      show((look) => (look === 6 || look > 11 ? [{}] : starting));
+      expect((await check({ tag: "1.27" })).error).toBe("1 of 1 page got worse: /. Version 3 runs again.");
+      expect(looks()).toBe(12);
+    });
+
+    it("waits no longer for what fails in any other way, or failed before", async () => {
+      await deploy();
+      const { address } = await state();
+      const known = failing(`${address}/api/old`, 502);
+      const asked: Asked[] = [];
+      show((look) => {
+        asked.push(askedNow());
+        return look === 1 || look > 3
+          ? [{ problems: [known] }]
+          : [{ problems: [known, failing(`${address}/api/news`, 500)] }];
+      });
+      expect((await check({ tag: "1.27" })).error).toBe("1 of 1 page got worse: /. Version 1 runs again.");
+      expect(asked[2]).toMatchObject({ awaited: [], settleMs: MOST });
+    });
+
+    it("does the same for the version from before, and says nothing of pages that only needed it", async () => {
+      await deploy();
+      const { address } = await state();
+      show((look) => {
+        const status = look === 4 ? 502 : 500;
+        return look === 1 || look === 5 ? [{}] : [{ problems: [failing(`${address}/api/news`, status)] }];
+      });
+      const action = await check({ tag: "1.27" });
+      expect(action.error).toBe("1 of 1 page got worse: /. Version 1 runs again.");
+      expect(looks()).toBe(5);
+      expect((await detailOf(action.id)).stillWorse).toEqual([]);
+    });
+  });
+
+  describe("when somebody changes a site meanwhile", () => {
+    const close = async (path: string) =>
+      expect((await api(`${path}/maintenance`, "PUT", { enabled: true, title: "Back soon" })).status).toBe(
+        200,
+      );
+
+    it("leaves the version in place and says that nobody checked it, and it can be undone", async () => {
+      await deploy();
+      show(async (look) => {
+        await (look === 2 ? close(WEB) : undefined);
+        return [{ status: look === 1 ? 200 : 503 }];
+      });
+      const action = await check({ tag: "1.27" });
+      const why = "The settings of web changed meanwhile, so the pages can't be compared.";
+      expect(action).toMatchObject({ status: "failed", error: `${why} What runs now was not checked.` });
+      // Nothing is worth waiting for behind a page that somebody closed.
+      expect(looks()).toBe(2);
+      const ended = await newest();
+      expect(ended).toMatchObject({ status: "interrupted", reason: null, detail: why, canRevert: true });
+      expect(ended.pages.worse).toBe(0);
+      expect(await runs(NEW)).toBe(true);
+      expect(savedImage()).toBe(NEW);
+
+      show(() => [{ status: 503 }]);
+      expect((await waitFor((await revert(action.id)).body.id)).status).toBe("succeeded");
+      expect(await runs(OLD)).toBe(true);
+      expect(savedImage()).toBe(OLD);
+    });
+
+    it("goes by the sites nobody touched, when there are any", async () => {
+      const FRONT = "/projects/shop/services/front";
+      await deploy();
+      await api("/projects/shop/services", "POST", { name: "front" });
+      await api(`${FRONT}/source`, "PUT", { image: OLD });
+      await run(`${FRONT}/deploy`);
+      await settings({ databases: null, fronts: ["front"] });
+      // The service's own site, then its front, at each look.
+      let round = 0;
+      show(async (look) => {
+        await (look - round === 3 ? close(FRONT) : undefined);
+        return [{ status: look - round === 4 ? 503 : 200 }];
+      });
+      const kept = await check({ tag: "1.27" });
+      expect(kept.status).toBe("succeeded");
+      expect(kept.log).toContain("The settings of front changed meanwhile: these pages say nothing");
+      expect((await detailOf(kept.id)).pages).toEqual({ compared: 1, worse: 0 });
+
+      expect((await api(`${FRONT}/maintenance`, "PUT", { enabled: false })).status).toBe(200);
+      round = looks();
+      show(async (look) => {
+        await (look - round === 3 ? close(FRONT) : undefined);
+        return [{ status: look - round <= 2 ? 200 : 503 }];
+      });
+      expect((await check({ tag: "1.28" })).error).toContain(
+        "1 of 2 pages got worse: /. Version 2 runs again.",
+      );
+    });
   });
 
   it("waits for no other test once the new version is in place", async () => {
@@ -424,19 +652,6 @@ describe("a checked deployment", () => {
   });
 
   describe("while the new version has not started", () => {
-    /** Asks the proxy whether something listens, once the pages were seen for the first time. */
-    async function proxyThatSays(listens: (asked: number) => boolean): Promise<void> {
-      await context.docker.createService({
-        Name: PROXY_SERVICE,
-        TaskTemplate: { ContainerSpec: { Image: "traefik:3" } },
-      });
-      let asked = 0;
-      scriptExec(context, () => {
-        asked += looks() === 1 ? 1 : 0;
-        return { exitCode: 0, output: asked === 0 || listens(asked) ? "opsifier-ok\n" : "opsifier-silent\n" };
-      });
-    }
-
     it("takes no browser, so that the pages of others can be looked at", async () => {
       await deploy();
       const seen: string[] = [];
@@ -465,19 +680,17 @@ describe("a checked deployment", () => {
       await deploy();
       const asked: number[] = [];
       show((look) => {
-        asked.push(askedOf(tools().calls.filter(isLook).at(-1) as ToolRequest).settleMs);
+        asked.push(askedNow().settleMs);
         return look === 1 || look > 3 ? [{}] : [{ status: 502 }];
       });
-      const now = performance.now.bind(performance);
-      let ahead = 0;
-      vi.spyOn(performance, "now").mockImplementation(() => now() + ahead);
+      const wait = clockAhead();
       await proxyThatSays((times) => {
-        ahead += times > 1 ? 100_000 : 0;
-        return false;
+        wait(times > 1 && looks() === 1 ? 100_000 : 0);
+        return looks() > 1;
       });
       const action = await check({ tag: "1.27" });
       expect(action.error).toBe("1 of 1 page got worse: /. Version 1 runs again.");
-      expect(asked.slice(0, 2)).toEqual([0, 0]);
+      expect(asked.slice(0, 3)).toEqual([0, 0, MOST]);
     });
   });
 
@@ -542,6 +755,7 @@ describe("a checked deployment", () => {
 
     expect(action.error).toBe("1 of 1 page got worse: /. Version 1 runs again. Still not as before: /.");
     expect((await detailOf(action.id)).stillWorse).toEqual(["web /"]);
+    expect(await newest()).toMatchObject({ status: "reverted", stillWorse: ["web /"] });
   });
 
   it("goes back when the new version does not start", async () => {
@@ -987,6 +1201,16 @@ describe("the databases of a checked deployment", () => {
     const [copy, ...others] = await kept("Before a checked deployment");
     expect(others).toEqual([]);
     expect((await detailOf(id)).databases).toMatchObject([{ backupId: copy?.id }]);
+  });
+
+  it("keep their copies too when nobody could look at the pages again", async () => {
+    show((look) => (look === 1 ? [{}] : look < 4 ? [{ status: 500 }] : []));
+    const action = await check({ tag: "1.27" });
+    expect(action.log).toContain("Its pages could not be opened again");
+    // Nobody saw them since, so none is said to be back.
+    expect(action.error).toContain("Still not as before: /.");
+    expect(await newest()).toMatchObject({ status: "reverted", stillWorse: ["web /"] });
+    expect(await kept("Before a checked deployment")).toHaveLength(1);
   });
 
   it("change nothing to how it ends when what earlier ones kept can't be cleared", async () => {
@@ -2234,7 +2458,7 @@ describe("what a checked deployment looks after", () => {
     await run(`${FRONT}/deploy`);
     await settings({ ...nothing, fronts: ["front"] });
     // The service's own site, then its front, at each look.
-    show((look) => (look === 4 || look === 5 ? [{ status: 502 }] : [{}]));
+    show((look) => (look === 4 || look === 5 ? [{ status: 500 }] : [{}]));
     const action = await check({ tag: "1.27" });
     expect(action.error).toBe("1 of 2 pages got worse: front /. Version 1 runs again.");
   });
@@ -2313,6 +2537,495 @@ describe("what a checked deployment looks after", () => {
     // It had not touched anything yet: there is nothing to look at.
     expect(before).toMatchObject({ id: "before the switch", status: "failed", detail, canRevert: false });
     expect(after?.finishedAt).not.toBeNull();
+  });
+});
+
+describe("a service without a domain", () => {
+  const SITE = "/projects/shop/services/site";
+  const nothing = { databases: null, fronts: [] };
+
+  const closeDomains = async (path: string) => {
+    const { domains } = (await api<DomainList>(`${path}/domains`)).body;
+    for (const { id } of domains) {
+      expect((await api(`${path}/domains/${id}`, "DELETE")).status).toBeLessThan(300);
+    }
+  };
+  /** Another service of the project, with a site of its own. */
+  const addSite = async (name: string) => {
+    await api("/projects/shop/services", "POST", { name });
+    await api(`/projects/shop/services/${name}/source`, "PUT", { image: OLD });
+    expect((await run(`/projects/shop/services/${name}/deploy`)).status).toBe("succeeded");
+  };
+  const pagesOf = async (id: string) => [
+    ...new Set((await detailOf(id)).views.map(({ service, path }) => `${service} ${path}`)),
+  ];
+  /** Those whose pages decide as things are. */
+  const deciding = async () => (await state()).sites.filter(({ used }) => used).map(({ service }) => service);
+  const isUp = (one: string) => (host: string) => host !== `shop_${one}`;
+
+  beforeEach(async () => {
+    await closeDomains(WEB);
+    await deploy();
+  });
+
+  it("is judged by the pages of the project's other sites", async () => {
+    await addSite("site");
+    const own = { ...defaultSiteTestSettings, paths: ["/", "/news"] };
+    expect((await api(`${SITE}/tests/settings`, "PUT", own)).status).toBe(200);
+    expect(await state()).toMatchObject({
+      unavailable: null,
+      address: null,
+      // Nobody chose anything, and nothing says otherwise.
+      settings: nothing,
+      sites: [{ service: "site", running: true, used: true }],
+    });
+    const action = await check({ tag: "1.27" });
+    expect(action.status).toBe("succeeded");
+    expect(action.log).toContain("web has no address of its own to open: the pages of site decide");
+    expect(await pagesOf(action.id)).toEqual(["site /", "site /news"]);
+    expect(await runs(NEW)).toBe(true);
+    expect(await newest()).toMatchObject({ status: "kept", pages: { compared: 2, worse: 0 } });
+    // A site that comes later is looked at too.
+    await addSite("other");
+    expect(await deciding()).toEqual(["other", "site"]);
+  });
+
+  describe("and was just deployed", () => {
+    it("gets the time to answer where it did before, since what it is seen through never stopped", async () => {
+      await addSite("site");
+      const order: string[] = [];
+      show((look) => {
+        order.push(`look ${look}`);
+        return [{}];
+      });
+      await proxyThatSays((_, host) => {
+        if (isUp("web")(host)) {
+          return true;
+        }
+        order.push("asked");
+        return order.filter((one) => one === "asked").length >= 4;
+      });
+      const action = await check({ tag: "1.27" });
+      expect(action.status).toBe("succeeded");
+      expect(action.log).toContain("Nothing listens on port 80 of web yet. It has 180 s to start.");
+      expect(order.lastIndexOf("asked")).toBeLessThan(order.indexOf("look 2"));
+      expect(order.filter((one) => one === "asked").length).toBeGreaterThanOrEqual(4);
+      expect(rowOf(action.id).record.internal.ports).toEqual([80]);
+    });
+
+    it("goes back when it answers nowhere any more, whatever its pages still show", async () => {
+      await addSite("site");
+      const wait = clockAhead();
+      const update = context.docker.updateService.bind(context.docker);
+      let updates = 0;
+      vi.spyOn(context.docker, "updateService").mockImplementation(async (name, spec, options) => {
+        updates += name === "shop_web" ? 1 : 0;
+        return update(name, spec, options);
+      });
+      show(() => [{}]);
+      await proxyThatSays((_, host) => {
+        const isGone = !isUp("web")(host) && updates === 1;
+        wait(isGone ? 100_000 : 0);
+        return !isGone;
+      });
+      const action = await check({ tag: "1.27" });
+      expect(action.error).toBe(
+        "web answered on port 80 before, and does not any more. Version 1 runs again.",
+      );
+      expect(await newest()).toMatchObject({ status: "reverted", reason: "deploy-failed", stillWorse: [] });
+      expect(await runs(OLD)).toBe(true);
+      // Before, then once the version from before is back: nothing was worth opening in between.
+      expect(looks()).toBe(2);
+    });
+
+    it("may listen elsewhere than before: its pages say whether those who ask it know", async () => {
+      await addSite("site");
+      const updates = putInPlace();
+      vi.spyOn(context.docker, "imageExposedPorts").mockImplementation(async () =>
+        updates() === 1 ? [8080] : [80],
+      );
+      show((look) => (look === 1 || updates() > 1 ? [{}] : [{ status: look < 6 ? 200 : 500 }]));
+      await proxyThatSays((_, host, port) => isUp("web")(host) || (updates() === 1) === (port === 8080));
+      const kept = await check({ tag: "1.27" });
+      expect(kept.status).toBe("succeeded");
+      expect(kept.log).not.toContain("Nothing listens");
+      expect(rowOf(kept.id).record.internal.ports).toEqual([80]);
+    });
+
+    it("is not gone because the proxy could not tell once", async () => {
+      await addSite("site");
+      show(() => [{}]);
+      const said: (boolean | null)[] = [null, false, null, null, false];
+      await proxyThatSays((_, host) =>
+        isUp("web")(host) || said.length === 0 ? true : (said.shift() as boolean | null),
+      );
+      expect((await check({ tag: "1.27" })).status).toBe("succeeded");
+      expect(said).toEqual([]);
+    });
+
+    it("needs a person when the version from before does not answer any more either", async () => {
+      await addSite("site");
+      const wait = clockAhead();
+      show(() => [{}]);
+      await proxyThatSays((_, host) => {
+        const isGone = !isUp("web")(host);
+        wait(isGone ? 100_000 : 0);
+        return !isGone;
+      });
+      const action = await check({ tag: "1.27" });
+      const silence = "web still does not answer on port 80, as it did before.";
+      expect(action.error).toBe(
+        `web answered on port 80 before, and does not any more. Version 1 runs again. ${silence}`,
+      );
+      expect(await newest()).toMatchObject({ status: "stuck", reason: "deploy-failed", detail: silence });
+      expect(await runs(OLD)).toBe(true);
+    });
+
+    it("gets the time to start before the errors others make of it decide", async () => {
+      await addSite("site");
+      context.deps.rollout.stableMs = 100;
+      show((look) => (look === 2 || look === 3 ? [{ status: 500 }] : [{}]));
+      const kept = await check({ tag: "1.27" });
+      expect(kept.status).toBe("succeeded");
+      expect(kept.log).toContain("web may still be starting: it has 1 s more");
+      expect(looks()).toBe(4);
+    });
+
+    it("gets no more of it when it answers with that error itself", async () => {
+      await addSite("site");
+      context.deps.rollout.stableMs = 100;
+      const asked: string[] = [];
+      let own = 500;
+      const updates = putInPlace();
+      await proxyThatSays(
+        () => true,
+        (host, path) => {
+          asked.push(`${host}${path}`);
+          return own;
+        },
+      );
+      const { domains } = (await api<DomainList>(`${SITE}/domains`)).body;
+      const origin = `https://${domains[0]?.host}`;
+      const broken = [{ path: "/cart?all=1", url: `${origin}/cart?all=1`, status: 500 }];
+      const cart = { ...defaultSiteTestSettings, paths: ["/cart?all=1"] };
+      expect((await api(`${SITE}/tests/settings`, "PUT", cart)).status).toBe(200);
+      const fine = [{ path: "/cart?all=1" }];
+      // Each new version takes one, and its way back the next.
+      show(() => (updates() % 2 === 1 ? broken : fine));
+      const undone = await check({ tag: "1.27" });
+      expect(undone.error).toBe("1 of 1 page got worse: site /cart?all=1. Version 1 runs again.");
+      expect(undone.log).not.toContain("may still be starting");
+      expect(asked).toEqual(["shop_web/cart?all=1"]);
+
+      // So is one that the page only shows by what it asks for and does not get.
+      const url = `${origin}/api/news?page=2`;
+      const unanswered = { code: "request-status", level: "warning", status: 500, url } as const;
+      show(() => [{ path: "/cart?all=1", problems: updates() % 2 === 1 ? [unanswered] : [] }]);
+      asked.length = 0;
+      expect((await check({ tag: "1.28" })).log).not.toContain("may still be starting");
+      expect(asked).toEqual(["shop_web/api/news?page=2"]);
+
+      // Somebody else's error is another story: this one is well, or says so in its own way.
+      own = 503;
+      expect((await check({ tag: "1.29" })).log).toContain("web may still be starting");
+
+      // A page that it says is gone would not come back for being waited for.
+      own = 404;
+      show(() => (updates() % 2 === 1 ? [{ ...broken[0], status: own }] : fine));
+      const gone = await check({ tag: "1.30" });
+      expect(gone.status).toBe("failed");
+      expect(gone.log).not.toContain("may still be starting");
+    });
+
+    it("goes back when its tasks end by themselves while the pages of others hold", async () => {
+      await addSite("site");
+      context.deps.rollout.stableMs = 100;
+      show(() => [{}]);
+      const updates = putInPlace();
+      let endsAt = Number.POSITIVE_INFINITY;
+      tasksEnd(() => {
+        if (updates() === 1 && looks() === 2 && endsAt === Number.POSITIVE_INFINITY) {
+          endsAt = performance.now() + 60;
+        }
+        return updates() === 1 && performance.now() >= endsAt;
+      });
+      const action = await check({ tag: "1.27" });
+      const why = "The new tasks did not stay up: task: non-zero exit (1).";
+      expect(action.error).toBe(`${why} Version 1 runs again.`);
+      expect(action.log).toContain("Nothing but its container says whether web is up: watching it for 1 s");
+      expect(await newest()).toMatchObject({ status: "reverted", reason: "deploy-failed", detail: why });
+    });
+
+    it("is not watched when it answers somewhere, nor blamed for what its tasks always do", async () => {
+      await addSite("site");
+      context.deps.rollout.stableMs = 100;
+      show(() => [{}]);
+      const updates = putInPlace();
+      // A worker that starts afresh each minute: one of its tasks has just ended, and another will.
+      const at = (ms: number) => new Date(context.deps.now() + ms).toISOString();
+      let endedAt = at(-60_000);
+      let isNew = false;
+      tasksEnd(
+        () => isNew && looks() % 2 === 0,
+        () => endedAt,
+      );
+      const attempt = async (tag: string) => {
+        const before = updates();
+        isNew = false;
+        show((look) => {
+          isNew = updates() === before + 1;
+          return look > 0 ? [{}] : undefined;
+        });
+        return check({ tag });
+      };
+      const kept = await attempt("1.27");
+      expect(kept.status).toBe("succeeded");
+      expect(kept.log).not.toContain("watching it");
+      // One that did so an hour ago says nothing of those that run now.
+      endedAt = at(-3_600_000);
+      expect((await attempt("1.28")).error).toContain("The new tasks did not stay up");
+    });
+
+    it("is waited for nowhere when it listened nowhere, as a worker", async () => {
+      await addSite("site");
+      show(() => [{}]);
+      await proxyThatSays((_, host) => isUp("web")(host));
+      const exec = vi.mocked(context.docker.execAttach);
+      const answer = exec.getMockImplementation() as typeof context.docker.execAttach;
+      exec.mockImplementation(async (options) => {
+        const isAsked = options.env?.includes("PROBE_HOST=shop_web") === true;
+        return isAsked ? Promise.reject(new DockerDriverError("nothing to say", 500)) : answer(options);
+      });
+      const action = await check({ tag: "1.27" });
+      expect(action.status).toBe("succeeded");
+      expect(rowOf(action.id).record.internal.ports).toEqual([]);
+    });
+  });
+
+  it("gives them one time to share, however many they are", async () => {
+    await addSite("other");
+    await addSite("site");
+    const asked: Asked[] = [];
+    const wait = clockAhead();
+    show((look) => {
+      asked.push(askedNow());
+      wait(look === 3 ? 170_000 : 0);
+      return [{}];
+    });
+    expect((await check({ tag: "1.27" })).status).toBe("succeeded");
+    expect(asked.map(({ settleMs }) => settleMs)).toEqual([0, 0, MOST, expect.closeTo(10_000, -3.5)]);
+  });
+
+  it("is not judged by a page of theirs that did not show before", async () => {
+    await addSite("site");
+    const own = { ...defaultSiteTestSettings, paths: ["/", "/old"] };
+    expect((await api(`${SITE}/tests/settings`, "PUT", own)).status).toBe(200);
+    // It fails in another way each time, for reasons of its own.
+    show((look) => [{}, { path: "/old", status: 500 + look }]);
+    const kept = await check({ tag: "1.27" });
+    expect(kept.status).toBe("succeeded");
+    expect(kept.log).toContain("Leaving out what did not show before either: site /old");
+    expect(await pagesOf(kept.id)).toEqual(["site /"]);
+    // Whoever chooses that site wants to know about all of its pages.
+    await settings({ ...nothing, fronts: ["site"] });
+    expect((await check({ tag: "1.28" })).error).toContain("1 of 2 pages got worse: site /old.");
+  });
+
+  it("goes back when one of them got worse, and looks at it again", async () => {
+    await addSite("site");
+    // Before, after, once more to be sure, and once the version from before is back.
+    show((look) => (look === 2 || look === 3 ? [{ status: 500 }] : [{}]));
+    const action = await check({ tag: "1.27" });
+    expect(action.error).toBe("1 of 1 page got worse: site /. Version 1 runs again.");
+    expect(looks()).toBe(4);
+    expect(await runs(OLD)).toBe(true);
+    expect((await detailOf(action.id)).stillWorse).toEqual([]);
+  });
+
+  it("can be undone later, and says which of their pages still fail", async () => {
+    await addSite("site");
+    const { id } = await check({ tag: "1.27" });
+    show(() => [{ status: 502 }]);
+    const accepted = await revert(id);
+    expect(accepted.status).toBe(202);
+    const action = await waitFor((accepted.body as ActionEntry).id);
+    expect(action.status).toBe("succeeded");
+    expect(await runs(OLD)).toBe(true);
+    expect((await detailOf(id)).stillWorse).toEqual(["site /"]);
+  });
+
+  it("looks at the sites it was compared with when it is undone, whatever was chosen since", async () => {
+    await addSite("other");
+    await addSite("site");
+    await settings({ ...nothing, fronts: ["site"] });
+    const origins: string[] = [];
+    show(() => {
+      origins.push(askedNow().origin);
+      return [{}];
+    });
+    const { id } = await check({ tag: "1.27" });
+    await settings({ ...nothing, fronts: ["other"] });
+    expect((await waitFor((await revert(id)).body.id)).status).toBe("succeeded");
+    const { address } = (await state()).sites.find(({ service }) => service === "site") as {
+      address: string;
+    };
+    // Before, after, and once the version from before is back.
+    expect(origins).toEqual([address, address, address]);
+    expect((await detailOf(id)).stillWorse).toEqual([]);
+  });
+
+  it("does not say that all is as before when a site can't be seen again", async () => {
+    await addSite("site");
+    const { id } = await check({ tag: "1.27" });
+    await closeDomains(SITE);
+    const accepted = await revert(id);
+    const action = await waitFor(accepted.body.id);
+    expect(action.status).toBe("succeeded");
+    expect(action.log).toContain("Still not as before: site /.");
+    expect((await detailOf(id)).stillWorse).toEqual(["site /"]);
+  });
+
+  it("looks at those that were chosen, and at the others once none of them can be seen", async () => {
+    await addSite("other");
+    await addSite("site");
+    const chosen = { ...nothing, fronts: ["site"] };
+    expect((await settings(chosen)).body).toEqual(chosen);
+    expect(await pagesOf((await check()).id)).toEqual(["site /"]);
+    await run(`${SITE}/stop`);
+    expect(await deciding()).toEqual(["other"]);
+    expect((await state()).sites).toMatchObject([{ service: "other", running: true }, { running: false }]);
+    // What was chosen stays so, and counts again as soon as it can.
+    expect((await state()).settings).toEqual(chosen);
+    await run(`${SITE}/start`);
+    expect(await deciding()).toEqual(["site"]);
+    await closeDomains(SITE);
+    expect(await deciding()).toEqual(["other"]);
+    const action = await check();
+    expect(await pagesOf(action.id)).toEqual(["other /"]);
+    expect(action.log).toContain("site has no page to look at: it is gone, stopped");
+  });
+
+  it("is judged by a stack too, and by a site that has another name since it was deployed", async () => {
+    await addSite("site");
+    await run(`${SITE}/stop`);
+    expect((await api(`${SITE}/rename`, "POST", { projectName: "shop", name: "shopfront" })).status).toBe(
+      200,
+    );
+    expect((await state()).unavailable).toBe("no_domain");
+    expect((await run("/projects/shop/services/shopfront/start")).status).toBe("succeeded");
+    expect(await deciding()).toEqual(["shopfront"]);
+
+    await api("/projects/shop/compose", "POST", { name: "stack" });
+    const STACK = "/projects/shop/services/stack";
+    const content = "services:\n  front:\n    image: nginx:1.27\n    restart: always\n";
+    expect((await api(`${STACK}/compose/source`, "PUT", { type: "inline", content })).status).toBe(200);
+    const domain = { host: "stack.example.com", port: 80, composeService: "front" };
+    const added = await api(`${STACK}/domains`, "POST", domain);
+    expect(added.status).toBeLessThan(300);
+    expect(await deciding()).toEqual(["shopfront"]);
+    expect((await run(`${STACK}/deploy`, {})).error).toBeNull();
+    expect(await deciding()).toEqual(["shopfront", "stack"]);
+    expect(await pagesOf((await check()).id)).toEqual(["shopfront /", "stack /"]);
+  });
+
+  it("is never judged by a box unless somebody says so: what it shows is work in progress", async () => {
+    const BOX = "/projects/shop/services/draft";
+    expect((await api("/projects/shop/box", "POST", { name: "draft", preset: null })).status).toBe(201);
+    expect((await run(`${BOX}/deploy`)).status).toBe("succeeded");
+    expect((await state()).sites).toMatchObject([{ service: "draft", running: true, used: false }]);
+    expect((await state()).unavailable).toBe("no_domain");
+    await addSite("site");
+    expect(await deciding()).toEqual(["site"]);
+    await settings({ ...nothing, fronts: ["draft"] });
+    expect(await deciding()).toEqual(["draft"]);
+  });
+
+  it("never waits on a site that is stopped or was never deployed, and takes five at most", async () => {
+    await api("/projects/shop/services", "POST", { name: "draft" });
+    await addSite("asleep");
+    await run("/projects/shop/services/asleep/stop");
+    expect((await state()).unavailable).toBe("no_domain");
+    expect(await deciding()).toEqual([]);
+    for (const name of ["a", "b", "c", "d", "e", "f"]) {
+      await addSite(name);
+    }
+    expect((await state()).unavailable).toBeNull();
+    expect(await deciding()).toEqual(["a", "b", "c", "d", "e"]);
+    const names = (await state()).sites.map(({ service }) => service);
+    expect(names).toEqual(["a", "asleep", "b", "c", "d", "draft", "e", "f"]);
+    // All of them are named, since they are what decides.
+    expect((await check()).log).toContain("the pages of a, b, c, d, e decide");
+  });
+
+  it("keeps the sites it is judged by from being deployed meanwhile", async () => {
+    await addSite("site");
+    let meanwhile: ActionEntry | undefined;
+    show((look) => {
+      if (look > 1) {
+        return undefined;
+      }
+      return api<ActionEntry>(`${SITE}/deploy`, "POST").then(({ body }) => {
+        meanwhile = body;
+        expect(body.status).toBe("queued");
+      });
+    });
+    const action = await check({ tag: "1.27" });
+    expect(action.status).toBe("succeeded");
+    const deployed = await waitFor(meanwhile?.id as string);
+    expect(deployed.status).toBe("succeeded");
+    expect(Date.parse(deployed.startedAt as string)).toBeGreaterThanOrEqual(
+      Date.parse(action.finishedAt as string),
+    );
+  });
+
+  it("keeps what these pages may count on from being deployed meanwhile too, and only then", async () => {
+    await addSite("site");
+    await api("/projects/shop/services", "POST", { name: "api" });
+    const API = "/projects/shop/services/api";
+    await api(`${API}/source`, "PUT", { image: OLD });
+    await closeDomains(API);
+    expect((await run(`${API}/deploy`)).status).toBe("succeeded");
+    let meanwhile: ActionEntry | undefined;
+    show((look) =>
+      look === 1
+        ? api<ActionEntry>(`${API}/deploy`, "POST").then(({ body }) => {
+            meanwhile = body;
+          })
+        : undefined,
+    );
+    const action = await check({ tag: "1.27" });
+    expect(action.status).toBe("succeeded");
+    const deployed = await waitFor(meanwhile?.id as string);
+    expect(deployed.status).toBe("succeeded");
+    expect(Date.parse(deployed.startedAt as string)).toBeGreaterThanOrEqual(
+      Date.parse(action.finishedAt as string),
+    );
+    const undone = (await revert(action.id)).body;
+    expect((await api<ActionEntry>(`${API}/deploy`, "POST")).body.status).toBe("queued");
+    expect((await waitFor(undone.id)).status).toBe("succeeded");
+  });
+
+  it("can't be deployed with a check when nothing in its project has a domain", async () => {
+    await addSite("site");
+    await closeDomains(SITE);
+    expect((await state()).unavailable).toBe("no_domain");
+    const answer = await start();
+    expect(answer.status).toBe(409);
+    expect(apiErrorOf(answer as never)).toMatchObject({
+      code: "no_domain",
+      message: expect.stringContaining("no app or Compose stack that runs in this project has a domain"),
+    });
+  });
+
+  it("is locked when all of them are, and no longer once one is open", async () => {
+    await addSite("other");
+    await addSite("site");
+    // As a new server is: nobody has said what it is for, so it is protected, and has no user yet.
+    seedProtection(context.deps.db, null, new Date(context.deps.now()));
+    expect((await state()).unavailable).toBe("locked");
+    const exempt = { project: "shop", service: "site", kind: "path", value: "/open" };
+    expect((await api("/server-purpose/allowlist", "POST", exempt)).status).toBe(201);
+    expect((await state()).unavailable).toBeNull();
   });
 });
 

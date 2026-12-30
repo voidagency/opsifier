@@ -28,7 +28,10 @@ export const checkedDeploySettings = z.strictObject({
    * is seen to use, whichever they are when it is deployed.
    */
   databases: serviceNames(MAX_CHECKED_DATABASES).nullable(),
-  /** Other services of the project whose pages must hold too, such as the site a back office feeds. */
+  /**
+   * Other services of the project whose pages must hold too, such as the site a back office feeds. A service
+   * without a site is judged by them alone, and by the project's other sites while none of these runs.
+   */
   fronts: serviceNames(MAX_CHECKED_FRONTS),
 });
 export type CheckedDeploySettings = z.infer<typeof checkedDeploySettings>;
@@ -64,7 +67,7 @@ export const checkedDeployStatuses = [
   "failed",
   /** It could not be undone to the end. A person has to look at the service. */
   "stuck",
-  /** The panel stopped in the middle of it. What runs was not checked. */
+  /** The panel stopped in the middle of it, or the sites it looked at were changed. What runs was not checked. */
   "interrupted",
 ] as const;
 export const checkedDeployStatus = z.enum(checkedDeployStatuses);
@@ -185,6 +188,11 @@ export const checkedDeploy = z.object({
     compared: z.number().int().nonnegative(),
     worse: z.number().int().nonnegative(),
   }),
+  /**
+   * Pages that still did not hold once the version from before was back, or that nobody could see again, as
+   * `service path`. A server behind this version does not say it in a list.
+   */
+  stillWorse: z.array(z.string()).default([]),
   databases: z.array(checkedDatabase),
   scripts: z.array(checkedScript),
   /** It can still be undone, by whoever may deploy the service. */
@@ -198,10 +206,9 @@ export const checkedDeploy = z.object({
 export type CheckedDeploy = z.infer<typeof checkedDeploy>;
 
 export const checkedDeployDetail = checkedDeploy.extend({
+  stillWorse: z.array(z.string()),
   /** Every page on every screen, those that got worse first. */
   views: z.array(checkedPage),
-  /** Pages that still did not hold once the version from before was back, as `service path`. */
-  stillWorse: z.array(z.string()),
   notes: z.array(testNote),
 });
 export type CheckedDeployDetail = z.infer<typeof checkedDeployDetail>;
@@ -210,6 +217,11 @@ export type CheckedDeployDetail = z.infer<typeof checkedDeployDetail>;
 export interface CheckedDeployInternals {
   /** Docker was told to put the new version in place, or was about to be. */
   replaced: boolean;
+  /**
+   * The ports it answered on before, for a service without a site of its own. The sites it is seen through never
+   * stop, so only these tell that it is up again. Not known of one that an earlier version of the panel made.
+   */
+  ports?: number[];
   /**
    * The other services that work with its databases, by the identifier each keeps through a rename, with a
    * mark of what was deployed of it when those were copied.
@@ -238,6 +250,7 @@ export const checkedDeployUnavailableReasons = [
   "stopped",
   /** What runs was not kept as a version: one more ordinary deployment makes one. */
   "no_version",
+  /** No app nor stack that runs in the project has a domain on this server: there is no page to look at. */
   "no_domain",
   /** The server asks for a password on every site, and nobody has one yet. */
   "locked",
@@ -249,7 +262,10 @@ export type CheckedDeployUnavailable = z.infer<typeof checkedDeployUnavailable>;
 export const checkedDeploysDocument = z.object({
   /** Null when it can be deployed with a check, otherwise why not. */
   unavailable: checkedDeployUnavailable.nullable(),
-  /** The address whose pages are opened, and the pages: those its tests check. */
+  /**
+   * The address whose pages are opened, and the pages: those its tests check. Null for a service without a
+   * domain, for which only the other sites say whether it is well.
+   */
   address: z.string().nullable(),
   paths: z.array(z.string()),
   settings: checkedDeploySettings,
@@ -268,8 +284,20 @@ export const checkedDeploysDocument = z.object({
       sharedWith: z.array(z.string()),
     }),
   ),
-  /** The other services of the project that have a site. */
-  sites: z.array(z.object({ service: z.string(), address: z.string() })),
+  /** The other services of the project that have a site on this server. */
+  sites: z.array(
+    z.object({
+      service: z.string(),
+      address: z.string(),
+      /** It was deployed and nobody stopped it. A server behind this version does not say. */
+      running: z.boolean().default(true),
+      /**
+       * Its pages are among those a deployment looks at today: it was chosen, or stands in for those that were
+       * not. A server behind this version does not say, and only looks at those that were chosen.
+       */
+      used: z.boolean().optional(),
+    }),
+  ),
   /** The scripts that follow its deployments, in the order they run. */
   scripts: z.array(z.string()),
   /** Whether it runs an image of a registry, which can be asked for under another tag. */

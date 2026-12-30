@@ -15,7 +15,7 @@
     "not_deployed": "Déployez d'abord ce service une fois : il n'y a encore rien à quoi comparer, ni vers quoi revenir.",
     "stopped": "Démarrez d'abord ce service : ses pages doivent répondre.",
     "no_version": "Aucune version n'a été gardée de ce qui tourne, il n'y aurait donc pas de retour possible. Déployez-le d'abord une fois.",
-    "no_domain": "Ce service n'a pas de domaine : il n'y a pas de page à regarder. Donnez-lui-en un d'abord.",
+    "no_domain": "Aucune application ni pile Compose en marche de ce projet n'a de domaine sur ce serveur : il n'y a pas de page à regarder. Donnez-en d'abord un à l'une d'elles.",
     "locked": "Personne n'a encore de mot de passe pour les sites de ce serveur. Un administrateur en donne un dans Réglages, à la page Rôle."
   },
   "columns": {
@@ -51,7 +51,7 @@
     "revertedWithData": "La version {{number}} tourne à nouveau, avec ses bases comme elles étaient.",
     "failed": "Le service tourne comme avant.",
     "stuck": "Le retour en arrière n'est pas allé au bout. Regardez le service.",
-    "interrupted": "Le panneau s'est arrêté au milieu, personne n'a donc vérifié ce qui tourne. Regardez le site.",
+    "interrupted": "Il s'est arrêté avant la fin, personne n'a donc vérifié ce qui tourne. Regardez le site.",
     "halfWay": "Le panneau s'est arrêté pendant le retour en arrière : sa version et ses bases ne vont peut-être pas ensemble. Relancez le retour pour le finir."
   },
   "toast": {
@@ -59,6 +59,7 @@
     "reverted": "La nouvelle version n'est pas restée",
     "failed": "Rien n'a été déployé",
     "stuck": "Le retour en arrière n'est pas allé au bout",
+    "interrupted": "Personne n'a vérifié ce qui tourne",
     "undone": "Le service est revenu en arrière",
     "error": "Le déploiement n'a pas démarré"
   },
@@ -82,6 +83,10 @@
     "choosePages": "Choisir les pages",
     "sites": "Autres sites qui doivent tenir",
     "sitesHint": "Leurs pages sont regardées aussi, comme le site que celui-ci alimente. {{count}} au plus.",
+    "onlySites": "Sites dont les pages décident",
+    "onlySitesHint": "Ce service n'a pas d'adresse à lui que l'on puisse ouvrir : ce sont ces sites qui disent si la nouvelle version est bonne, avec les pages choisies à l'onglet Tests de chacun. {{count}} au plus.",
+    "sitesRequired": "Choisissez au moins un site en marche : ce service n'a pas de page à lui.",
+    "siteStopped": "{{address}} · pas en marche : aucune page à regarder",
     "databases": "Bases copiées, et remises en place s'il le faut",
     "auto": "Celles qu'il utilise",
     "chosen": "Choisir",

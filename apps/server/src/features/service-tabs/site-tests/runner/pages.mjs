@@ -9,6 +9,7 @@ import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium, devices } from "playwright-core";
 import { certificateProblem } from "./certificate.mjs";
+import { untilSettled } from "./settle.mjs";
 
 const [inputPath, outputDir] = process.argv.slice(2);
 const input = JSON.parse(await readFile(inputPath, "utf8"));
@@ -32,6 +33,11 @@ const MAX_PICTURE_HEIGHT = 6_000;
 
 const started = Date.now();
 const site = new URL(input.origin);
+/** The site's own password, given where it asks for one: without it, that question would pass for an answer. */
+const signedIn =
+  input.credentials === null
+    ? {}
+    : { httpCredentials: { ...input.credentials, origin: site.origin, send: "unauthorized" } };
 const ownHosts = new Set([site.hostname, ...input.ownHosts]);
 
 const cut = (text, length = MAX_TEXT) => {
@@ -305,12 +311,17 @@ async function visit(browser, { path, device, index }) {
     ignoreHTTPSErrors: true,
     acceptDownloads: false,
     serviceWorkers: "block",
-    ...(input.credentials === null
-      ? {}
-      : { httpCredentials: { ...input.credentials, origin: site.origin, send: "unauthorized" } }),
+    ...signedIn,
   });
   try {
     await context.addCookies(input.cookies);
+    // Service workers are blocked. The browser would answer a page that registers one with nothing, an error for a
+    // page that looks at what it registered: the answer never comes instead, as on a slow network.
+    await context.addInitScript(() => {
+      if (navigator.serviceWorker) {
+        navigator.serviceWorker.register = () => new Promise(() => {});
+      }
+    });
     const page = await context.newPage();
     watch(page, problems);
     const opened = Date.now();
@@ -397,29 +408,29 @@ async function visit(browser, { path, device, index }) {
   }
 }
 
-/** What the proxy answers while it has not found a service that just started. */
-const NOT_YET = new Set([404, 502, 503, 504]);
-
 /** Gives a site that was just deployed the time to answer, so that its pages are judged and not its start. */
 async function waitForSite(browser) {
+  const context = await browser.newContext({ ignoreHTTPSErrors: true, ...signedIn });
   const until = Date.now() + input.settleMs;
-  const context = await browser.newContext({ ignoreHTTPSErrors: true });
+  const untilAnswered = (address, options) => {
+    const ask = () =>
+      context.request.get(new URL(address, site).href, { timeout: 5_000, maxRedirects: 0 }).then(
+        (response) => response.status(),
+        () => null,
+      );
+    return untilSettled(ask, until - Date.now(), options);
+  };
   try {
     await context.addCookies(input.cookies);
-    for (let attempt = 1; Date.now() < until; attempt += 1) {
-      const status = await context.request
-        .get(new URL(input.paths[0], site).href, { timeout: 5_000, maxRedirects: 0 })
-        .then(
-          (response) => response.status(),
-          () => null,
-        );
-      if (status !== null && !NOT_YET.has(status)) {
-        return;
-      }
-      if (attempt === 1) {
-        console.log("Waiting for the site to answer, now that it is deployed.");
-      }
-      await new Promise((resolve) => setTimeout(resolve, 1_000));
+    await untilAnswered(input.paths[0], {
+      onWait: () => console.log("Waiting for the site to answer, now that it is deployed."),
+    });
+    for (const address of input.awaited) {
+      await untilAnswered(address, {
+        // A program that says there is nothing there for such a request is ready to say so.
+        missingMs: 0,
+        onWait: () => console.log(`Waiting for something to answer at ${new URL(address, site).pathname}.`),
+      });
     }
   } finally {
     await context.close().catch(() => undefined);

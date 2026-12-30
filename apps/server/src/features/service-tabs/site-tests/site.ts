@@ -19,6 +19,10 @@ export interface Site {
   hosts: string[];
 }
 
+/** Whether something of it was put in place. A stack, or a service since its new name, has no version noted. */
+export const isDeployed = ({ deployed, applied }: Pick<ServiceRecord, "deployed" | "applied">): boolean =>
+  deployed !== null || applied !== null;
+
 /** A wildcard domain names no site of its own: nothing can be opened at `*.example.com`. */
 const namedDomains = (deps: Pick<AppDeps, "db">, target: ServiceTarget) =>
   listDomainRows(deps.db, target).filter((row) => !row.wildcard);

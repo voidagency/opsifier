@@ -33,7 +33,8 @@ export function useCheckedDeploy(
     } else if (deploy.status === "kept") {
       toast.success(t("toast.kept"), checkedSummary(deploy, t));
     } else {
-      const title = deploy.status === "interrupted" ? "stuck" : deploy.status;
+      const halfWay = deploy.status === "interrupted" && deploy.reason !== null;
+      const title = halfWay ? "stuck" : deploy.status;
       toast.error(t(`toast.${title}`), checkedSummary(deploy, t));
     }
   };

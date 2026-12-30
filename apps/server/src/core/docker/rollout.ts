@@ -39,6 +39,9 @@ export const LIVE_STATES: ReadonlySet<TaskState> = new Set<TaskState>([
   "running",
 ]);
 
+/** Whether a task ended on its own, for whatever reason: none that was told to stop does. */
+export const hasFallen = ({ state }: Pick<TaskInfo, "state">): boolean => FAILED_STATES.has(state);
+
 export interface WatchOptions {
   docker: Pick<DockerDriver, "listTasks">;
   timing: RolloutTiming;
@@ -102,7 +105,7 @@ export async function waitForRollout(
       const fresh = tasks.filter((task) => !previousTaskIds.has(task.id));
       logStates(fresh);
 
-      const failed = fresh.filter((task) => FAILED_STATES.has(task.state));
+      const failed = fresh.filter(hasFallen);
       const lastFailed = failed.at(-1);
       // A task that exits cleanly is not restarted, so waiting for it would only run out the clock.
       const gaveUp =

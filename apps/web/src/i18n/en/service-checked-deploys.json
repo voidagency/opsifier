@@ -15,7 +15,7 @@
     "not_deployed": "Deploy this service once first: there is nothing yet to compare with, or to go back to.",
     "stopped": "Start this service first: its pages have to answer.",
     "no_version": "No version was kept of what runs now, so there would be no way back. Deploy it once first.",
-    "no_domain": "This service has no domain, so there is no page to look at. Give it one first.",
+    "no_domain": "No running app or Compose stack of this project has a domain on this server, so there is no page to look at. Give one of them a domain first.",
     "locked": "Nobody has a password for this server's sites yet. An administrator gives one in Settings, under Purpose."
   },
   "columns": {
@@ -51,7 +51,7 @@
     "revertedWithData": "Version {{number}} runs again, with its databases as they were.",
     "failed": "The service runs as before.",
     "stuck": "It could not be undone to the end. Look at the service.",
-    "interrupted": "The panel stopped in the middle of it, so nobody checked what runs now. Look at the site.",
+    "interrupted": "It was cut short, so nobody checked what runs now. Look at the site.",
     "halfWay": "The panel stopped while it went back, so its version and its databases may not go together. Undo it again to finish."
   },
   "toast": {
@@ -59,6 +59,7 @@
     "reverted": "The new version did not stay",
     "failed": "Nothing was deployed",
     "stuck": "The deployment could not be undone",
+    "interrupted": "Nobody checked what runs now",
     "undone": "The deployment is undone",
     "error": "The deployment did not start"
   },
@@ -82,6 +83,10 @@
     "choosePages": "Choose the pages",
     "sites": "Other sites that must hold",
     "sitesHint": "Their pages are looked at too, such as the site this one feeds. {{count}} at most.",
+    "onlySites": "Sites it is judged by",
+    "onlySitesHint": "This service has no address of its own to open, so these sites say whether the new version is good: the pages chosen on the Tests tab of each are looked at. {{count}} at most.",
+    "sitesRequired": "Choose at least one site that is running: this service has no page of its own.",
+    "siteStopped": "{{address}} · not running, so no page to look at",
     "databases": "Databases copied, and put back if needed",
     "auto": "Those it uses",
     "chosen": "Choose",

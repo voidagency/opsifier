@@ -40,8 +40,7 @@ export const checkedEn = {
   "checked.outcome.revertedWithData": "Version {number} runs again, with its databases as they were.",
   "checked.outcome.failed": "The service runs as before.",
   "checked.outcome.stuck": "It could not be undone to the end. Look at the service.",
-  "checked.outcome.interrupted":
-    "The panel stopped in the middle of it, so nobody checked what runs now. Look at the site.",
+  "checked.outcome.interrupted": "It was cut short, so nobody checked what runs now. Look at the site.",
   "checked.outcome.halfWay":
     "The panel stopped while it went back, so its version and its databases may not go together. Undo it again to finish.",
   "checked.page.held": "holds",
@@ -68,6 +67,7 @@ export const checkedEn = {
   "checked.still": "Still not as before, now that the earlier version is back: {pages}",
   "checked.nextUndo": "Undo it, databases included: opsifier rollback {target} --with-databases",
   "checked.notKept": "The new version of {target} did not stay: {reason}",
+  "checked.notChecked": "The new version of {target} stays, but nobody knows whether it holds: {reason}",
   "checked.notDeployed": "Nothing was deployed on {target}: {reason}",
   "checked.notUndone": "The deployment of {target} could not be undone: {reason}",
   "checked.confirmUndo":
@@ -125,7 +125,7 @@ export const checkedFr: Record<keyof typeof checkedEn, string> = {
   "checked.outcome.failed": "Le service tourne comme avant.",
   "checked.outcome.stuck": "Le retour en arrière n'est pas allé au bout. Regardez le service.",
   "checked.outcome.interrupted":
-    "Le panneau s'est arrêté au milieu, personne n'a donc vérifié ce qui tourne. Regardez le site.",
+    "Il s'est arrêté avant la fin, personne n'a donc vérifié ce qui tourne. Regardez le site.",
   "checked.outcome.halfWay":
     "Le panneau s'est arrêté pendant le retour en arrière : sa version et ses bases ne vont peut-être pas ensemble. Relancez le retour pour le finir.",
   "checked.page.held": "tient",
@@ -153,6 +153,8 @@ export const checkedFr: Record<keyof typeof checkedEn, string> = {
   "checked.still": "Toujours pas comme avant, la version d'avant étant revenue : {pages}",
   "checked.nextUndo": "Revenir en arrière, bases comprises : opsifier rollback {target} --with-databases",
   "checked.notKept": "La nouvelle version de {target} n'est pas restée : {reason}",
+  "checked.notChecked":
+    "La nouvelle version de {target} reste, mais personne ne sait si elle tient : {reason}",
   "checked.notDeployed": "Rien n'a été déployé sur {target} : {reason}",
   "checked.notUndone": "Le retour en arrière de {target} n'est pas allé au bout : {reason}",
   "checked.confirmUndo":

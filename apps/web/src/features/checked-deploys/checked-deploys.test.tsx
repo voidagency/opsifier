@@ -64,6 +64,7 @@ const kept: CheckedDeploy = {
   previousRelease: 4,
   release: 5,
   pages: { compared: 3, worse: 0 },
+  stillWorse: [],
   databases: [
     {
       service: "db",
@@ -108,7 +109,7 @@ const settled = (overrides: Partial<CheckedDeploysDocument> = {}): CheckedDeploy
     { service: "stats", engine: "postgres", used: false, copied: true, stopped: false, sharedWith: [] },
     { service: "cache", engine: "redis", used: true, copied: false, stopped: false, sharedWith: [] },
   ],
-  sites: [{ service: "front", address: "https://front.example.test" }],
+  sites: [{ service: "front", address: "https://front.example.test", running: true, used: false }],
   scripts: ["Update the database"],
   takesTag: true,
   items: [wentBack, kept],
@@ -177,6 +178,19 @@ describe("the checked deployments of a service", () => {
     expect(stays?.textContent).toContain("3 pages looked at before and after, and none got worse.");
     expect(stays?.textContent).toContain("3 hold");
     expect(within(stays as HTMLElement).getByRole("button", { name: "Undo" })).toBeTruthy();
+  });
+
+  it("says at once which pages are still not what they were, though the version from before is back", async () => {
+    installFakeServer(
+      routes({
+        [`GET ${PATH}`]: settled({ items: [{ ...wentBack, stillWorse: ["web /", "front /news"] }, kept] }),
+      }),
+    );
+    renderApp(TAB);
+
+    const [, back, stays] = within(await section()).getAllByRole("row");
+    expect(back?.textContent).toMatch(/Still not as before.*web \/, front \/news/);
+    expect(stays?.textContent).not.toContain("Still not as before");
   });
 
   it.each([
@@ -507,12 +521,137 @@ describe("deploying with a check", () => {
     );
   });
 
+  it("is judged by the project's other sites when the service has none, and by one at least", async () => {
+    const server = installFakeServer(
+      routes({
+        [`GET ${PATH}`]: settled({
+          address: null,
+          paths: ["/"],
+          sites: [
+            { service: "front", address: "https://front.example.test", running: true, used: true },
+            { service: "office", address: "https://office.example.test", running: true, used: false },
+            { service: "old", address: "https://old.example.test", running: false, used: false },
+            { service: "shop", address: "https://shop.example.test", running: true, used: true },
+          ],
+        }),
+        [`PUT ${PATH}/settings`]: (body: unknown) => body,
+        [`POST ${PATH}`]: withStatus(202, action()),
+      }),
+    );
+    renderApp(TAB);
+    fireEvent.click(within(await section()).getByRole("button", { name: "Deploy and check" }));
+
+    const box = within(await dialog());
+    const sites = within(await box.findByRole("region", { name: "Sites it is judged by" }));
+    expect(
+      sites.getByText(/^This service has no address of its own to open, so these sites say/),
+    ).toBeTruthy();
+    const checked = () =>
+      sites
+        .getAllByRole("checkbox")
+        .filter((one) => (one as HTMLInputElement).checked)
+        .map((one) => (one as HTMLInputElement).labels?.[0]?.textContent);
+    expect(checked()).toEqual(["front", "shop"].map((name) => expect.stringContaining(name)));
+    // It has no page of its own to show, nor to choose.
+    expect(box.queryByRole("region", { name: "Pages looked at" })).toBeNull();
+    expect(box.queryByRole("link", { name: "Choose the pages" })).toBeNull();
+
+    fireEvent.click(sites.getByRole("checkbox", { name: "front" }));
+    fireEvent.click(sites.getByRole("checkbox", { name: "shop" }));
+    fireEvent.click(box.getByRole("button", { name: "Deploy and check" }));
+    expect(await sites.findByText(/^Choose at least one site that is running/)).toBeTruthy();
+    expect(server.calls.some(({ method }) => method !== "GET")).toBe(false);
+
+    // One that is stopped has nothing to show: others would decide in its place, and nobody chose them.
+    expect(sites.getByText("https://old.example.test · not running, so no page to look at")).toBeTruthy();
+    fireEvent.click(sites.getByRole("checkbox", { name: "old" }));
+    fireEvent.click(box.getByRole("button", { name: "Deploy and check" }));
+    expect(await sites.findByText(/^Choose at least one site that is running/)).toBeTruthy();
+    expect(server.calls.some(({ method }) => method !== "GET")).toBe(false);
+
+    fireEvent.click(sites.getByRole("checkbox", { name: "old" }));
+    fireEvent.click(sites.getByRole("checkbox", { name: "office" }));
+    fireEvent.click(box.getByRole("button", { name: "Deploy and check" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(server.calls.filter(({ method }) => method !== "GET")).toEqual([
+      { method: "PUT", path: `${PATH}/settings`, body: { databases: null, fronts: ["office"] } },
+      { method: "POST", path: PATH, body: {} },
+    ]);
+  });
+
+  describe("when nobody chose the sites it is judged by", () => {
+    const [front] = settled().sites;
+    const proposed = settled({ address: null, sites: front === undefined ? [] : [{ ...front, used: true }] });
+    const open = async () => {
+      const server = installFakeServer(
+        routes({
+          [`GET ${PATH}`]: proposed,
+          [`PUT ${PATH}/settings`]: (body: unknown) => body,
+          [`POST ${PATH}`]: withStatus(202, action()),
+        }),
+      );
+      renderApp(TAB);
+      fireEvent.click(within(await section()).getByRole("button", { name: "Deploy and check" }));
+      const box = within(await dialog());
+      await box.findByRole("region", { name: "Sites it is judged by" });
+      return { server, box };
+    };
+
+    it("saves nothing when what it proposes is left as it is", async () => {
+      const { server, box } = await open();
+      fireEvent.click(box.getByRole("button", { name: "Deploy and check" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(server.calls.filter(({ method }) => method !== "GET")).toEqual([
+        { method: "POST", path: PATH, body: {} },
+      ]);
+    });
+
+    it("does not save them as chosen with the databases somebody changes", async () => {
+      const { server, box } = await open();
+      fireEvent.click(box.getByRole("button", { name: "Choose" }));
+      fireEvent.click(box.getByRole("checkbox", { name: "stats" }));
+      fireEvent.click(box.getByRole("button", { name: "Deploy and check" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(server.calls).toContainEqual({
+        method: "PUT",
+        path: `${PATH}/settings`,
+        body: { databases: ["db", "stats"], fronts: [] },
+      });
+    });
+  });
+
+  it("does without what a server with an earlier version does not say", async () => {
+    const { items, sites, ...rest } = settled({ settings: { databases: null, fronts: ["front"] } });
+    const server = installFakeServer(
+      routes({
+        [`GET ${PATH}`]: {
+          ...rest,
+          items: items.map(({ stillWorse: _, ...item }) => item),
+          sites: sites.map(({ service, address }) => ({ service, address })),
+        },
+        [`POST ${PATH}`]: withStatus(202, action()),
+      }),
+    );
+    renderApp(TAB);
+    expect(await within(await section()).findByText("Went back")).toBeTruthy();
+    fireEvent.click(within(await section()).getByRole("button", { name: "Deploy and check" }));
+    const box = within(await dialog());
+    const known = (await box.findByRole("checkbox", { name: "front" })) as HTMLInputElement;
+    expect(known.checked).toBe(true);
+    expect(box.getByText("https://front.example.test")).toBeTruthy();
+    fireEvent.click(box.getByRole("button", { name: "Deploy and check" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(server.calls.filter(({ method }) => method !== "GET")).toEqual([
+      { method: "POST", path: PATH, body: {} },
+    ]);
+  });
+
   it("says why it can't, and why the panel refused", async () => {
     installFakeServer(routes({ [`GET ${PATH}`]: settled({ unavailable: "no_domain", items: [] }) }));
     renderApp(PAGE);
     await fromTheMenu();
     const box = within(await dialog());
-    expect(await box.findByText(/has no domain, so there is no page to look at/)).toBeTruthy();
+    expect(await box.findByText(/has a domain on this server, so there is no page to look at/)).toBeTruthy();
     expect(box.getByRole("button", { name: "Deploy and check" }).getAttribute("aria-disabled")).toBe("true");
     resetApp();
 
@@ -558,6 +697,26 @@ describe("deploying with a check", () => {
     expect(await screen.findByText("The new version did not stay")).toBeTruthy();
     expect(screen.queryByText("1 of 3 pages got worse: web /.")).toBeNull();
     await waitFor(() => expect(screen.queryByText("Checked deployment under way")).toBeNull());
+  });
+
+  it.each([
+    ["nobody could check", null, "Nobody checked what runs now"],
+    ["was cut on its way back", "worse", "The deployment could not be undone"],
+  ] as const)("tells one that %s from one that did not stay", async (_, reason, title) => {
+    const server = installFakeServer(
+      routes({ [`GET ${PATH}`]: settled({ items: [] }), [`POST ${PATH}`]: withStatus(202, action()) }),
+    );
+    const app = renderApp(TAB);
+    fireEvent.click(within(await section()).getByRole("button", { name: "Deploy and check" }));
+    const box = within(await dialog());
+    await box.findByText("/contact");
+    fireEvent.click(box.getByRole("button", { name: "Deploy and check" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    const items = [{ ...wentBack, id: "c3", status: "interrupted" as const, reason }];
+    server.set({ [`GET ${PATH}`]: settled({ items }) });
+    app.emit(actionsTopic, action({ status: "failed", error: "What runs now was not checked." }));
+    expect(await screen.findByText(title)).toBeTruthy();
   });
 
   it("offers nothing to who can only look", async () => {
@@ -634,7 +793,6 @@ const detail = (overrides: Partial<CheckedDeployDetail> = {}): CheckedDeployDeta
     opened(),
     opened({ device: "phone", after: null }),
   ],
-  stillWorse: [],
   notes: [],
   ...overrides,
 });

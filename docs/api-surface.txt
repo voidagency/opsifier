@@ -1,6 +1,6 @@
 # The public API, one fact per line. Generated: see apps/server/src/api-surface.test.ts.
 # Operation, then its inputs and each field of its answers (`!` means required).
-# documented-changes: 140
+# documented-changes: 142
 GET /api/v1/actions
   200 items![].actorEmail!: null|string
   200 items![].createdAt!: string
@@ -6459,13 +6459,16 @@ GET /api/v1/projects/{project}/services/{service}/checked-deploys
   200 items![].simulated!: boolean
   200 items![].startedAt!: string
   200 items![].status!: enum(failed|interrupted|kept|reverted|running|stuck)
+  200 items![].stillWorse[]: string
   200 items![].tag!: null|string
   200 paths![]: string
   200 scripts![]: string
   200 settings!.databases!: array|null
   200 settings!.fronts![]: string
   200 sites![].address!: string
+  200 sites![].running: boolean
   200 sites![].service!: string
+  200 sites![].used: boolean
   200 takesTag!: boolean
   200 unavailable!: enum(locked|no_domain|no_version|not_deployed|not_supported|null|stopped)
   400

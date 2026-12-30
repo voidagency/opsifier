@@ -23,7 +23,7 @@ const OUTPUT = "/output";
 const SCRIPTS = ["pages.mjs", "suite.mjs"] as const;
 export type TestScript = (typeof SCRIPTS)[number];
 /** What those two bring along. */
-const HELPERS = ["certificate.mjs", "reporter.mjs"] as const;
+const HELPERS = ["certificate.mjs", "reporter.mjs", "settle.mjs"] as const;
 
 /** Next to this file in the sources, and next to the bundle once built. Read when first needed. */
 const readScript = (name: string): Promise<string> =>

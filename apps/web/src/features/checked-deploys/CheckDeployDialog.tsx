@@ -34,15 +34,30 @@ interface CheckForm extends Record<string, unknown> {
   tag: string;
   /** Null for the databases the service is seen to use. */
   databases: string[] | null;
-  fronts: string[];
+  /** Null for as long as nobody changes which sites are looked at. */
+  fronts: string[] | null;
 }
 
-const toForm = ({ settings, databases, sites }: CheckedDeploysDocument): CheckForm => ({
+const toForm = ({ settings, databases }: CheckedDeploysDocument): CheckForm => ({
   tag: "",
   // What is no longer in the project is let go of here, and saved so with the next deployment.
   databases: settings.databases?.filter((name) => databases.some(({ service }) => service === name)) ?? null,
-  fronts: settings.fronts.filter((name) => sites.some(({ service }) => service === name)),
+  fronts: null,
 });
+
+/** The other sites that were chosen and are still there. */
+const chosenSites = ({ settings, sites }: CheckedDeploysDocument): string[] =>
+  settings.fronts.filter((name) => sites.some(({ service }) => service === name));
+
+/** The other sites that are looked at as things are: some stand in for those that nobody chose. */
+const sitesInUse = ({ settings, sites }: CheckedDeploysDocument): string[] =>
+  sites
+    .filter(({ service, used }) => used ?? settings.fronts.includes(service))
+    .map(({ service }) => service);
+
+/** A service without a page of its own needs another site that runs to say whether it is well. */
+const isJudged = (data: CheckedDeploysDocument, fronts: readonly string[]): boolean =>
+  data.address !== null || data.sites.some(({ service, running }) => running && fronts.includes(service));
 
 const sameNames = (one: readonly string[] | null, other: readonly string[] | null) =>
   JSON.stringify(one === null ? null : [...one].sort()) ===
@@ -166,15 +181,22 @@ export function CheckDeployDialog({
   const [filled, setFilled] = useState(false);
   const form = useForm<CheckForm>({
     t,
-    initialValues: { tag: "", databases: null, fronts: [] },
-    validate: ({ tag }) =>
-      tag.trim() === ""
+    initialValues: { tag: "", databases: null, fronts: null },
+    validate: ({ tag, fronts }) => ({
+      ...(tag.trim() === ""
         ? {}
-        : schemaErrors<"tag">(startCheckedDeployRequest, { tag }, { tag: t("dialog.tagError") }),
+        : schemaErrors<"tag">(startCheckedDeployRequest, { tag }, { tag: t("dialog.tagError") })),
+      ...(data === undefined || isJudged(data, fronts ?? sitesInUse(data))
+        ? {}
+        : { fronts: t("dialog.sitesRequired") }),
+    }),
     onSubmit: async ({ tag, databases, fronts }) => {
-      const settings = { databases, fronts };
-      if (data !== undefined && !sameSettings(settings, data.settings)) {
-        await checkedDeploysApi.save(project, service, settings);
+      if (data !== undefined) {
+        // Those that only stand in are no choice, and are not saved as one.
+        const settings = { databases, fronts: fronts ?? chosenSites(data) };
+        if (!sameSettings(settings, data.settings)) {
+          await checkedDeploysApi.save(project, service, settings);
+        }
       }
       const request = tag.trim() === "" ? {} : { tag: tag.trim() };
       onStarted(await checkedDeploysApi.start(project, service, request));
@@ -207,7 +229,9 @@ export function CheckDeployDialog({
     if (reason !== undefined) {
       return <FormBanner tone="info">{reason}</FormBanner>;
     }
-    const { databases, fronts } = form.values;
+    const { databases } = form.values;
+    const fronts = form.values.fronts ?? sitesInUse(data);
+    const hasSite = data.address !== null;
     return (
       <div className="grid grid-cols-1 gap-5">
         {form.banner && <FormBanner>{form.banner}</FormBanner>}
@@ -245,32 +269,37 @@ export function CheckDeployDialog({
         ) : (
           <p className="text-sm text-muted">{t("dialog.noTag")}</p>
         )}
-        <Part title={t("dialog.pages")}>
-          <ul className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
-            {data.paths.map((path) => (
-              <li key={path} className="min-w-0">
-                <MonoValue value={path} className="[overflow-wrap:anywhere]" />
-              </li>
-            ))}
-          </ul>
-          <Link
-            to="/projects/$project/app/$service/tests"
-            params={{ project, service }}
-            onClick={onClose}
-            className="justify-self-start text-sm text-muted underline underline-offset-4 hover:text-ink"
-          >
-            {t("dialog.choosePages")}
-          </Link>
-        </Part>
+        {hasSite && (
+          <Part title={t("dialog.pages")}>
+            <ul className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
+              {data.paths.map((path) => (
+                <li key={path} className="min-w-0">
+                  <MonoValue value={path} className="[overflow-wrap:anywhere]" />
+                </li>
+              ))}
+            </ul>
+            <Link
+              to="/projects/$project/app/$service/tests"
+              params={{ project, service }}
+              onClick={onClose}
+              className="justify-self-start text-sm text-muted underline underline-offset-4 hover:text-ink"
+            >
+              {t("dialog.choosePages")}
+            </Link>
+          </Part>
+        )}
         {data.sites.length > 0 && (
-          <Part title={t("dialog.sites")}>
-            <p className="text-xs text-muted">{t("dialog.sitesHint", { count: MAX_CHECKED_FRONTS })}</p>
+          <Part title={t(hasSite ? "dialog.sites" : "dialog.onlySites")}>
+            <p className="text-xs text-muted">
+              {t(hasSite ? "dialog.sitesHint" : "dialog.onlySitesHint", { count: MAX_CHECKED_FRONTS })}
+            </p>
+            {form.errors.fronts && <FormBanner>{form.errors.fronts}</FormBanner>}
             <ul className="grid grid-cols-1 gap-1.5">
               {data.sites.map((site) => (
                 <li key={site.service}>
                   <Checkbox
                     label={<MonoValue value={site.service} />}
-                    hint={site.address}
+                    hint={site.running ? site.address : t("dialog.siteStopped", { address: site.address })}
                     checked={fronts.includes(site.service)}
                     disabled={!fronts.includes(site.service) && fronts.length >= MAX_CHECKED_FRONTS}
                     onChange={(event) =>

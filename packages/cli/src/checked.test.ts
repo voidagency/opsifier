@@ -7,7 +7,7 @@ import type {
   CheckedDeploysDocument,
   PageProblem,
 } from "@opsifier/contract";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   type CheckedDeployRow,
   findCheckedDeploy,
@@ -239,5 +239,30 @@ describe("going back to before the last one", () => {
     const again = await undo("--confirm", "web");
     expect(again.code).toBe(6);
     expect(errorOf(again).code).toBe("checked_deploy_not_revertible");
+  });
+});
+
+describe("one that nobody could check", () => {
+  it("is not said to be gone, and can still be undone", async () => {
+    const { docker } = panel.context;
+    const update = docker.updateService.bind(docker);
+    const closed = { enabled: true, title: "Back soon", subtitle: "", customLogo: null, customCss: "" };
+    const updates = vi.spyOn(docker, "updateService").mockImplementationOnce(async (...asked) => {
+      expect((await panel.session("PUT", `${WEB}/maintenance`, closed)).status).toBeLessThan(300);
+      return update(...asked);
+    });
+    const result = await deploy("--check", "--tag", "broken");
+    updates.mockRestore();
+    await panel.session("PUT", `${WEB}/maintenance`, { ...closed, enabled: false });
+
+    expect(result.code).toBe(1);
+    expect(errorOf(result).message).toMatch(
+      /^The new version of shop\/web stays, but nobody knows whether it holds: /,
+    );
+    const left = jsonOf<CheckedDeployDetail>(result);
+    expect(left).toMatchObject({ status: "interrupted", reason: null, canRevert: true });
+    expect(left.detail).toContain("changed meanwhile");
+    const back = await later(["rollback", "shop/web", "--with-databases", "--confirm", "web"]);
+    expect(back.code, back.stderr).toBe(0);
   });
 });

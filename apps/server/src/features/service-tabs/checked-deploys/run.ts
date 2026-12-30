@@ -3,6 +3,7 @@ import type {
   CheckedDeployReason,
   CheckedDeployRecord,
   CheckedDeployStatus,
+  CheckedPage,
   CheckedScript,
   ScriptRunStatus,
 } from "@opsifier/contract";
@@ -11,17 +12,36 @@ import type { AppDeps } from "../../../core/context";
 import { findAction, noteDeployment } from "../../actions/repo";
 import { findReleaseRow } from "../../releases/repo";
 import { pruneReleases } from "../../releases/service";
+import { answeringPorts, knownPorts } from "../../services/availability";
 import { runDeploy } from "../../services/lifecycle";
 import { inspectOwnedService } from "../../services/ownership";
 import { saveServiceSpec } from "../../services/repo";
 import { requireService, type ServiceTarget } from "../../services/service";
 import { followingScripts, runWithinDeployment } from "../scripts/run";
+import { SETTLE_MS } from "../site-tests/pages";
 import { sweepTestFiles } from "../site-tests/service";
-import { comparePages, doubtful, namesOf, type SeenPage, wasThere, withSecondLook } from "./compare";
+import { siteOf } from "../site-tests/site";
+import {
+  comparePages,
+  doubtful,
+  errorsIn,
+  namesOf,
+  notReadyIn,
+  type SeenPage,
+  wasThere,
+  withSecondLook,
+} from "./compare";
 import { allCopiesOf, copiesOf, copyDatabases, dropCopies } from "./databases";
-import { type CheckedSite, hostsOf, lookAt, sitesToCheck } from "./pages";
-import { listCheckedDeploys, PANEL_STOPPED, pruneCheckedDeploys, updateCheckedDeploy } from "./repo";
+import { accessTo, type CheckedSite, hostsOf, leftOnceListening, lookAt, sitesToCheck } from "./pages";
+import {
+  listCheckedDeploys,
+  PANEL_STOPPED,
+  pruneCheckedDeploys,
+  readCheckedSettings,
+  updateCheckedDeploy,
+} from "./repo";
 import { isOfUse } from "./revertible";
+import { failsItself, fallsAnyway, runningTasks, whyFallen } from "./standing";
 import { describeError, undo } from "./undo";
 
 /** Why a deployment does not stay. */
@@ -37,8 +57,15 @@ const CANCELLED: Stop = { reason: "cancelled", detail: null };
  * ready, and one that answers sooner is not waited for.
  */
 const FIRST_ANSWER_MS = 180_000;
-/** The same for a second look at a page, when the site had all that time already. */
-const NEXT_ANSWER_MS = 45_000;
+/** More looks than that would leave a version no more time than it has. */
+const MOST_MORE_LOOKS = FIRST_ANSWER_MS / SETTLE_MS;
+/**
+ * Both go by what a rollout waits for before it believes in a version, which is 6 seconds. The first is how long
+ * one that is only seen through others gets before what they make of it decides, and the second how long one that
+ * answers nowhere is watched, since nothing else says that it runs.
+ */
+const ROLLOUTS_TO_START = 8;
+const ROLLOUTS_TO_STAND = 5;
 /** How many times in a row Docker is asked what runs, when it does not answer. */
 const DOCKER_ATTEMPTS = 15;
 
@@ -119,6 +146,14 @@ export class CheckedDeployment {
   /** The way back goes to its end, whatever is asked meanwhile. */
   private readonly unhurried: ActionContext;
   private ended = false;
+  /** What stood between the sites and their visitors at the first look, by the service that has them. */
+  private readonly access = new Map<string, string>();
+  /** When a version was last put in place, and what ran then. */
+  private placed = { at: 0, tasks: new Set<string>() };
+  /** Tasks of it that end by themselves say nothing: those of the version before did too. */
+  private isUnsteady = false;
+  /** Why nobody knows what this version is worth, when it stays for lack of a verdict. */
+  private unchecked: string | null = null;
 
   constructor(
     private readonly deps: AppDeps,
@@ -232,7 +267,13 @@ export class CheckedDeployment {
     // Right after the last look at the signal: from here on, it is kept or undone to the end.
     ctx.commit();
     if (stop === null) {
-      await this.keep(asked);
+      this.adopt(asked.image);
+      if (this.unchecked !== null) {
+        // It may be as good as the one before, so it stays, and whoever looks at it can still undo it.
+        this.end("interrupted", null, this.unchecked);
+        throw new Error(`${this.unchecked} What runs now was not checked.`);
+      }
+      await this.keep();
       return;
     }
     if (await this.isUntouched(running)) {
@@ -282,9 +323,21 @@ export class CheckedDeployment {
     ctx.phase("check-before");
     ctx.log("Looking at the pages before anything changes");
     const { sites } = this;
-    for (const front of this.course.fronts) {
+    const { target, record } = this.course;
+    for (const site of sites) {
+      this.access.set(site.target.serviceName, accessTo(deps, site.target));
+    }
+    if (sites.length > 0 && !sites.some((site) => site.target.serviceName === target.serviceName)) {
+      const names = sites.map((site) => site.target.serviceName).join(", ");
+      ctx.log(`${target.serviceName} has no address of its own to open: the pages of ${names} decide`);
+      this.save({ internal: { ...record.internal, ports: await answeringPorts(deps, target) } });
+      this.isUnsteady = await fallsAnyway(deps, target);
+    }
+    // Those that were chosen too, when others stand in for them.
+    const chosen = readCheckedSettings(deps.db, target).fronts;
+    for (const front of new Set([...chosen, ...this.course.fronts])) {
       if (!sites.some((site) => site.target.serviceName === front)) {
-        ctx.log(`${front} has no page to look at: it is gone, was never deployed, or has no domain`);
+        ctx.log(`${front} has no page to look at: it is gone, stopped, was never deployed, or has no domain`);
       }
     }
     try {
@@ -292,7 +345,14 @@ export class CheckedDeployment {
         settleMs: 0,
         keepAs: this.pictures("before"),
       });
-      this.save({ views: this.compare(pages, []), notes });
+      // One that only stands in for others may have been failing for reasons of its own, and go on in another way.
+      const counts = ({ service, view }: SeenPage) =>
+        wasThere(view) || service === target.serviceName || chosen.includes(service);
+      const left = pages.filter((page) => !counts(page));
+      if (left.length > 0) {
+        ctx.log(`Leaving out what did not show before either: ${listed(namesOf(left))}`);
+      }
+      this.save({ views: this.compare(pages.filter(counts), []), notes });
       return pages.some(({ view }) => wasThere(view)) ? null : { reason: "no-page-before", detail: null };
     } catch (error) {
       return { reason: "no-page-before", detail: describeError(error) };
@@ -338,6 +398,7 @@ export class CheckedDeployment {
           this.save({ internal: { ...record.internal, replaced: true } });
         },
       });
+      this.placed = { at: performance.now(), tasks: await runningTasks(deps, target) };
       return null;
     } catch (error) {
       return {
@@ -377,42 +438,196 @@ export class CheckedDeployment {
     return null;
   }
 
-  /** Opens the same pages again. Those that look worse get a second look, which decides. */
-  private async judge(): Promise<Stop | null> {
-    const { deps, ctx } = this;
-    ctx.phase("check-after");
-    ctx.log("Looking at the same pages again");
-    const look = (sites: readonly CheckedSite[], prefix: string, settleMs: number) =>
-      lookAt(deps, ctx, sites, { settleMs, keepAs: this.pictures(prefix) }).then(({ pages }) => pages);
-    const { before } = this;
-    let first: SeenPage[];
-    try {
-      first = await look(this.sites, "after", FIRST_ANSWER_MS).catch((error: unknown) => {
-        ctx.signal.throwIfAborted();
-        ctx.log(`${describeError(error)} Trying once more.`);
-        return look(this.sites, "after", FIRST_ANSWER_MS);
-      });
-    } catch (error) {
-      return { reason: "pages-unreadable", detail: describeError(error) };
+  /**
+   * Gives a service that has no site of its own the time to answer, when it did before. The sites it is seen
+   * through never stopped: what they show, or kept from before, says neither that it is ready nor that it is
+   * gone. A version that listens elsewhere than the one before answers too, and its pages say whether whoever
+   * asks it knows. Answers with what is left of that time, and null when it is over and nothing answers.
+   */
+  private async untilItAnswers(ctx: ActionContext): Promise<number | null> {
+    const { deps } = this;
+    const { target, record } = this.course;
+    const { ports = [] } = record.internal;
+    if (ports.length === 0) {
+      return FIRST_ANSWER_MS;
     }
-    let pages = this.compare(before, first);
-    this.save({ views: pages });
-    const unsure = doubtful(pages);
-    if (unsure.length > 0) {
-      ctx.log(`Looking once more at ${listed(pagesAsSaid(namesOf(unsure), this.course.target))}, to be sure`);
+    const known = [...new Set([...ports, ...(await knownPorts(deps, target))])];
+    const { leftMs, listens } = await leftOnceListening(deps, ctx, target, known, FIRST_ANSWER_MS);
+    return listens === false ? null : leftMs;
+  }
+
+  /**
+   * Those of these services whose addresses, redirects, password or maintenance page somebody changed since the
+   * first look. What their pages show now comes from that as much as from the version.
+   */
+  private changedSince(services: Iterable<string>): Set<string> {
+    const { projectName } = this.course.target;
+    return new Set(
+      [...services].filter((serviceName) => {
+        const known = this.access.get(serviceName);
+        return known !== undefined && known !== accessTo(this.deps, { projectName, serviceName });
+      }),
+    );
+  }
+
+  /**
+   * Gives a service that is only seen through others the rest of its time to start, when their pages got worse:
+   * what they make of one that is not ready is theirs to choose, an error of their own or an empty page. One that
+   * answers with that very error itself needs no more of it. Says whether there was something to wait for.
+   */
+  private async gaveItTime(ctx: ActionContext, unsure: readonly CheckedPage[]): Promise<boolean> {
+    const { deps, placed } = this;
+    const { target } = this.course;
+    const leftMs = placed.at + ROLLOUTS_TO_START * deps.rollout.stableMs - performance.now();
+    if (leftMs <= 0 || siteOf(deps, target) !== null) {
+      return false;
+    }
+    const hosts = hostsOf(deps, target.projectName);
+    const errors = unsure.flatMap((page) => errorsIn(page, hosts));
+    if (await failsItself(deps, target, errors)) {
+      return false;
+    }
+    ctx.log(`${target.serviceName} may still be starting: it has ${Math.ceil(leftMs / 1000)} s more`);
+    await sleep(leftMs, undefined, { signal: ctx.signal });
+    return true;
+  }
+
+  /**
+   * Opens the same pages again and says how each compares. Those in doubt get a second look, which decides,
+   * unless a proxy still answers in the place of a program behind it: that one gets the rest of its time to
+   * start, one look after the other, so that others have the browser in between.
+   */
+  private async lookAgain(
+    ctx: ActionContext,
+    leftMs: number,
+    /** Told what is known after each look, whose pictures are then kept. */
+    note?: (pages: CheckedPage[]) => void,
+  ): Promise<CheckedPage[]> {
+    const { deps, before } = this;
+    const { target } = this.course;
+    const hosts = hostsOf(deps, target.projectName);
+    const until = performance.now() + leftMs;
+    const look = async (
+      sites: readonly CheckedSite[],
+      prefix: string,
+      settleMs: number,
+      awaited?: ReadonlyMap<string, readonly string[]>,
+    ) => {
+      const keepAs = note === undefined ? undefined : this.pictures(prefix);
+      return (await lookAt(deps, ctx, sites, { settleMs, keepAs, awaited })).pages;
+    };
+    // An empty look would be taken for one at a site that was there all along.
+    const firstMs = Math.max(leftMs, 1);
+    let seen = await look(this.sites, "after", firstMs).catch((error: unknown) => {
+      ctx.signal.throwIfAborted();
+      ctx.log(`${describeError(error)} Trying once more.`);
+      return look(this.sites, "after", firstMs);
+    });
+    let pages = this.compare(before, seen);
+    note?.(pages);
+    for (let more = 1; ; more += 1) {
+      const all = doubtful(pages);
+      const changed = this.changedSince(new Set(all.map(({ service }) => service)));
+      const unsure = all.filter(({ service }) => !changed.has(service));
+      const awaited = new Map<string, string[]>();
       const again = this.sites.flatMap((site) => {
-        const paths = site.paths.filter((path) =>
-          unsure.some((page) => page.service === site.target.serviceName && page.path === path),
-        );
+        const own = unsure.filter(({ service }) => service === site.target.serviceName);
+        const paths = site.paths.filter((path) => own.some((page) => page.path === path));
+        const notReady = [...new Set(own.flatMap((page) => notReadyIn(page, hosts)))];
+        if (notReady.length > 0) {
+          awaited.set(site.target.serviceName, notReady);
+        }
         return paths.length === 0 ? [] : [{ ...site, paths }];
       });
-      try {
-        pages = this.compare(before, withSecondLook(first, await look(again, "again", NEXT_ANSWER_MS)));
-        this.save({ views: pages });
-      } catch (error) {
-        // The first look stands.
-        ctx.log(describeError(error));
+      const mayStillStart = awaited.size > 0 && more <= MOST_MORE_LOOKS && performance.now() < until;
+      if (unsure.length === 0 || (more > 1 && !mayStillStart && !(await this.gaveItTime(ctx, unsure)))) {
+        return pages;
       }
+      const names = listed(pagesAsSaid(namesOf(unsure), target));
+      ctx.log(
+        more > 1 && mayStillStart
+          ? `Something behind ${names} is still not ready: looking again`
+          : `Looking once more at ${names}, to be sure`,
+      );
+      try {
+        const prefix = more === 1 ? "again" : `again-${more}`;
+        seen = withSecondLook(seen, await look(again, prefix, SETTLE_MS, awaited));
+      } catch (error) {
+        // The last look stands.
+        ctx.log(describeError(error));
+        return pages;
+      }
+      pages = this.compare(before, seen);
+      note?.(pages);
+    }
+  }
+
+  /**
+   * Whether what was put in place is still up. The pages of others may hold without it: they never ask a worker
+   * for anything. One that answers nowhere has nothing else to show, so it is watched for a while.
+   */
+  private async staysUp(ctx: ActionContext): Promise<Stop | null> {
+    const { deps, placed, isUnsteady } = this;
+    const { target, record } = this.course;
+    if (siteOf(deps, target) !== null || isUnsteady) {
+      return null;
+    }
+    const answers = (record.internal.ports ?? []).length > 0;
+    const until = answers ? 0 : placed.at + ROLLOUTS_TO_STAND * deps.rollout.stableMs;
+    const leftMs = until - performance.now();
+    if (leftMs > 0) {
+      ctx.log(
+        `Nothing but its container says whether ${target.serviceName} is up: watching it for ${Math.ceil(leftMs / 1000)} s`,
+      );
+    }
+    for (;;) {
+      const why = await whyFallen(deps, target, placed.tasks);
+      if (why !== null) {
+        return { reason: "deploy-failed", detail: `The new tasks did not stay up: ${closed(why)}` };
+      }
+      if (performance.now() >= until) {
+        return null;
+      }
+      await sleep(deps.rollout.pollMs, undefined, { signal: ctx.signal });
+    }
+  }
+
+  /** What is left to go by once somebody changed the settings of a site: the others, if anything is. */
+  private withoutChanged(pages: CheckedPage[]): CheckedPage[] {
+    const unsure = doubtful(pages);
+    const changed = this.changedSince(new Set(unsure.map(({ service }) => service)));
+    if (changed.size === 0) {
+      return pages;
+    }
+    const names = [...changed].join(", ");
+    this.ctx.log(`The settings of ${names} changed meanwhile: these pages say nothing of this version`);
+    const left = pages.map((page) =>
+      changed.has(page.service) && unsure.includes(page) ? { ...page, after: null, worse: [] } : page,
+    );
+    this.save({ views: left });
+    if (!left.some(({ before, after }) => after !== null && wasThere(before))) {
+      this.unchecked = `The settings of ${names} changed meanwhile, so the pages can't be compared.`;
+    }
+    return left.filter((page) => !changed.has(page.service) || page.after !== null);
+  }
+
+  /** Whether the new version stays, going by the same pages. */
+  private async judge(): Promise<Stop | null> {
+    const { ctx } = this;
+    const { target, record } = this.course;
+    ctx.phase("check-after");
+    ctx.log("Looking at the same pages again");
+    const leftMs = await this.untilItAnswers(ctx);
+    if (leftMs === null) {
+      const ports = (record.internal.ports ?? []).join(", ");
+      const detail = `${target.serviceName} answered on port ${ports} before, and does not any more.`;
+      return { reason: "deploy-failed", detail };
+    }
+    let pages: CheckedPage[];
+    try {
+      pages = this.withoutChanged(await this.lookAgain(ctx, leftMs, (views) => this.save({ views })));
+    } catch (error) {
+      return { reason: "pages-unreadable", detail: describeError(error) };
     }
     for (const { service, path, device, worse } of pages) {
       if (worse.length > 0) {
@@ -424,7 +639,7 @@ export class CheckedDeployment {
     }
     const unseen = doubtful(pages);
     return unseen.length === 0
-      ? null
+      ? this.staysUp(ctx)
       : {
           reason: "pages-unreadable",
           detail: `Never seen again: ${listed(pagesAsSaid(namesOf(unseen), this.course.target))}.`,
@@ -442,14 +657,18 @@ export class CheckedDeployment {
     }
   }
 
-  private async keep({ image }: AskedDeploy): Promise<void> {
-    const { deps, ctx } = this;
-    const { target, record } = this.course;
-    const { spec } = requireService(deps, target);
+  /** A version that stays is what the service is saved with from now on. */
+  private adopt(image: AskedDeploy["image"]): void {
+    const { source } = requireService(this.deps, this.course.target).spec;
     // Somebody may have saved another meanwhile, and that one was asked for later.
-    if (image !== null && spec.source?.type === "image" && spec.source.image === image.saved) {
+    if (image !== null && source?.type === "image" && source.image === image.saved) {
       this.saveImage(image.asked);
     }
+  }
+
+  private async keep(): Promise<void> {
+    const { deps, ctx } = this;
+    const { target, record } = this.course;
     this.end("kept", null);
     const pages = namesOf(record.views).length;
     ctx.log(`Kept: ${plural(pages, "page")} looked at before and after, and none got worse`);
@@ -484,6 +703,7 @@ export class CheckedDeployment {
       this.end("stuck", stop, obstacle);
       throw new Error(`${sentenceOf(stop, record, target)} It could not be undone. ${obstacle}`);
     }
+    this.placed = { at: performance.now(), tasks: new Set() };
     forget();
     try {
       // They clear what the other version left behind, such as a cache outside its databases.
@@ -491,18 +711,20 @@ export class CheckedDeployment {
     } catch (error) {
       unhurried.log(`A script that follows its deployments could not run: ${describeError(error)}`);
     }
-    await this.lookAfterwards();
-    if (obstacle !== null) {
-      this.end("stuck", stop, obstacle);
-      throw new Error(`${this.outcome(stop)} ${obstacle}`);
+    const { asBefore, silence } = await this.isAsBefore();
+    const why = obstacle ?? silence;
+    if (why !== null) {
+      this.end("stuck", stop, why);
+      throw new Error(`${this.outcome(stop)} ${why}`);
     }
     this.end("reverted", stop);
-    const held = record.stillWorse.length > 0;
-    if (held && record.databases.some(({ backupId }) => backupId !== null)) {
+    if (!asBefore && record.databases.some(({ backupId }) => backupId !== null)) {
       // Somebody has to find out why, and may need what the databases held then. They go with the next one's.
-      ctx.log("Some pages are not what they were, so the copies of its databases stay among their backups");
+      ctx.log(
+        "Not every page is known to be as before, so the copies of its databases stay among their backups",
+      );
     }
-    await this.clearUp(...(held ? [] : [this.dropOwnCopies]), this.dropEarlierCopies, this.tidy);
+    await this.clearUp(...(asBefore ? [this.dropOwnCopies] : []), this.dropEarlierCopies, this.tidy);
   }
 
   /** The tag it was asked for goes with it, unless another image was saved since. Worked out while it is there. */
@@ -527,16 +749,28 @@ export class CheckedDeployment {
     };
   }
 
-  /** Whether the pages are what they were, now that the version from before is back. Says it, and no more. */
-  private async lookAfterwards(): Promise<void> {
-    const { deps, unhurried } = this;
-    const { before } = this;
+  /**
+   * Whether the pages are what they were, now that the version from before is back. One that nobody could see
+   * again is not known to be. Says which, and does no more. A service that answers nowhere any more needs a
+   * person, whatever those pages show.
+   */
+  private async isAsBefore(): Promise<{ asBefore: boolean; silence: string | null }> {
+    const { unhurried } = this;
+    const { target, record } = this.course;
+    let silence: string | null = null;
+    let others = record.views.filter(({ before }) => wasThere(before));
     try {
-      const { pages } = await lookAt(deps, unhurried, this.sites, { settleMs: FIRST_ANSWER_MS });
-      this.save({ stillWorse: namesOf(this.compare(before, pages).filter(({ worse }) => worse.length > 0)) });
+      const leftMs = await this.untilItAnswers(unhurried);
+      if (leftMs === null) {
+        const ports = (record.internal.ports ?? []).join(", ");
+        silence = `${target.serviceName} still does not answer on port ${ports}, as it did before.`;
+      }
+      others = doubtful(await this.lookAgain(unhurried, leftMs ?? 0));
     } catch (error) {
       unhurried.log(`Its pages could not be opened again: ${describeError(error)}`);
     }
+    this.save({ stillWorse: namesOf(others) });
+    return { asBefore: silence === null && others.length === 0, silence };
   }
 
   /** Gives back the room of what had its use. Its end is written by then, and stands whatever becomes of this. */

@@ -7,6 +7,7 @@ import {
   type CheckedDeployUnavailable,
   checkedDeployActionType,
   checkedRevertActionType,
+  MAX_CHECKED_FRONTS,
   type StartCheckedDeployRequest,
 } from "@opsifier/contract";
 import type { ActionRow } from "../../../core/actions";
@@ -34,10 +35,11 @@ import { requireService, type ServiceTarget } from "../../services/service";
 import { followingScripts, mayFollow } from "../scripts/run";
 import { findRunFile, type RunFile } from "../site-tests/files";
 import { readSettings } from "../site-tests/repo";
-import { isLocked, siteOf } from "../site-tests/site";
+import { isDeployed, isLocked, siteOf } from "../site-tests/site";
 import { countPages } from "./compare";
 import { neighbours, type ProjectDatabase, projectDatabases } from "./databases";
 import { newcomersTo, onTheirWay } from "./newcomers";
+import { sitesToCheck } from "./pages";
 import {
   type CheckedDeployRow,
   findCheckedDeploy,
@@ -58,6 +60,43 @@ export interface Requester {
 
 const nameOf = ({ projectName, serviceName }: ServiceTarget): string => `${projectName}/${serviceName}`;
 
+interface OtherSite {
+  record: ServiceRecord;
+  address: string;
+  running: boolean;
+}
+
+/** The project's other sites, each with the service that has it. */
+const otherSites = (deps: Pick<AppDeps, "db">, { projectName, serviceName }: ServiceTarget): OtherSite[] =>
+  listServiceRecords(deps.db, projectName).flatMap((record) => {
+    const site = record.name === serviceName ? null : siteOf(deps, { projectName, serviceName: record.name });
+    return site === null
+      ? []
+      : [{ record, address: site.origin, running: isDeployed(record) && !record.spec.stopped }];
+  });
+
+/**
+ * A box shows the work somebody is in the middle of, and a registry has no page to speak of: they can be chosen
+ * to say whether another service is well, and never do so by themselves.
+ */
+const speaksForOthers = ({ spec }: ServiceRecord): boolean => spec.box === null && spec.registry === null;
+
+/**
+ * The other services whose pages have to hold today: those that were chosen. A service without a site of its own
+ * is only seen through the others, as a front is behind its web server, so those that run stand in for as long
+ * as none that was chosen does.
+ */
+function frontsInForce(deps: Pick<AppDeps, "db">, target: ServiceTarget): string[] {
+  const { fronts } = readCheckedSettings(deps.db, target);
+  const running = otherSites(deps, target).filter((site) => site.running);
+  return siteOf(deps, target) !== null || running.some(({ record }) => fronts.includes(record.name))
+    ? fronts
+    : running
+        .filter(({ record }) => speaksForOthers(record))
+        .slice(0, MAX_CHECKED_FRONTS)
+        .map(({ record }) => record.name);
+}
+
 function whyNot(
   deps: AppDeps,
   target: ServiceTarget,
@@ -76,10 +115,13 @@ function whyNot(
   if (active === null || record.id === null || findReleaseRow(deps.db, record.id, active) === undefined) {
     return "no_version";
   }
-  if (siteOf(deps, target) === null) {
+  const sites = sitesToCheck(deps, target, frontsInForce(deps, target));
+  if (sites.length === 0) {
     return "no_domain";
   }
-  return isLocked(deps, target) ? "locked" : null;
+  const own = siteOf(deps, target) !== null;
+  const locked = own ? isLocked(deps, target) : sites.every((site) => isLocked(deps, site.target));
+  return locked ? "locked" : null;
 }
 
 const REFUSALS: Record<CheckedDeployUnavailable, { code: string; message: string }> = {
@@ -98,7 +140,8 @@ const REFUSALS: Record<CheckedDeployUnavailable, { code: string; message: string
   },
   no_domain: {
     code: "no_domain",
-    message: "This service has no domain: there is no page to look at. Give it one first.",
+    message:
+      "There is no page to look at: no app or Compose stack that runs in this project has a domain on this server. Give one of them a domain first.",
   },
   locked: {
     code: "site_locked",
@@ -113,7 +156,7 @@ function toCheckedDeploy(
   row: CheckedDeployRow,
   found: readonly ProjectDatabase[],
 ): CheckedDeploy {
-  const { views, stillWorse: _still, notes: _notes, internal: _internal, ...known } = row.record;
+  const { views, notes: _notes, internal: _internal, ...known } = row.record;
   return {
     id: row.id,
     status: row.status,
@@ -143,18 +186,20 @@ export async function readCheckedDeploys(
   target: ServiceTarget,
 ): Promise<CheckedDeploysDocument> {
   const record = requireService(deps, target);
-  const { projectName, serviceName } = target;
   const databases = await projectDatabases(deps, target, record);
+  const used = frontsInForce(deps, target);
   return {
     unavailable: whyNot(deps, target, record),
     address: siteOf(deps, target)?.origin ?? null,
     paths: readSettings(deps.db, target).paths,
     settings: readCheckedSettings(deps.db, target),
     databases,
-    sites: listServiceRecords(deps.db, projectName).flatMap(({ name }) => {
-      const site = name === serviceName ? null : siteOf(deps, { projectName, serviceName: name });
-      return site === null ? [] : [{ service: name, address: site.origin }];
-    }),
+    sites: otherSites(deps, target).map(({ record: { name }, address, running }) => ({
+      service: name,
+      address,
+      running,
+      used: used.includes(name),
+    })),
     scripts: followingScripts(deps, target).map(({ name }) => name),
     takesTag: record.spec.source?.type === "image",
     items: listCheckedDeploys(deps.db, target).map((row) => toCheckedDeploy(deps, record, row, databases)),
@@ -179,8 +224,8 @@ export async function readCheckedDeploy(
   // Read after that wait, all of it at once.
   const record = requireService(deps, target);
   const row = requireRow(deps, target, id);
-  const { views, stillWorse, notes } = row.record;
-  return { ...toCheckedDeploy(deps, record, row, found), views, stillWorse, notes };
+  const { views, notes } = row.record;
+  return { ...toCheckedDeploy(deps, record, row, found), views, notes };
 }
 
 export function readCheckedFile(
@@ -307,7 +352,7 @@ async function prepare(deps: AppDeps, target: ServiceTarget): Promise<Involved> 
     databases,
     sharers: sharersOf(databases),
     newcomers: await newcomersTo(deps, target, copied),
-    fronts: frontsOf(deps, target, settings),
+    fronts: stillThere(deps, target, frontsInForce(deps, target)),
   };
 }
 
@@ -318,12 +363,12 @@ const sharersOf = (databases: readonly ProjectDatabase[]): string[] => [
   ...new Set(databases.filter(({ copied }) => copied).flatMap(({ sharedWith }) => sharedWith)),
 ];
 
-/** Those that are still there. One that is gone is said when its pages are looked for. */
-const frontsOf = (
+/** One that is gone can't be held, and is said when its pages are looked for. */
+const stillThere = (
   deps: Pick<AppDeps, "db">,
   { projectName }: ServiceTarget,
-  { fronts }: CheckedDeploySettings,
-): string[] => fronts.filter((name) => findService(deps.db, projectName, name) !== undefined);
+  names: readonly string[],
+): string[] => names.filter((name) => findService(deps.db, projectName, name) !== undefined);
 
 /**
  * All that takes part in it, which nobody else is to touch meanwhile: a front that is deployed at the same
@@ -340,6 +385,17 @@ const namesIn = ({ databases, sharers, newcomers, fronts }: Involved): string[] 
   ...newcomers,
   ...fronts,
 ];
+
+/**
+ * The project's other apps and stacks, when the pages of others count: they may ask any of them for what they
+ * show, and one that is deployed at that moment would have this one undone. They take no other part in it.
+ */
+const besideFronts = (
+  deps: Pick<AppDeps, "db">,
+  target: ServiceTarget,
+  fronts: readonly string[],
+): string[] =>
+  fronts.length === 0 ? [] : neighbours(deps, target.projectName, target.serviceName).map(({ name }) => name);
 
 /** What takes part in it since it was asked for was never held, and may be changing right now. */
 function assertHeld(held: readonly ServiceTarget[], target: ServiceTarget, names: readonly string[]): void {
@@ -437,7 +493,7 @@ export async function startCheckedDeploy(
   }
   const involved = await prepare(deps, target);
   assertCapacityAllows(deps, target.projectName);
-  const held = heldFor(target, namesIn(involved));
+  const held = heldFor(target, [...namesIn(involved), ...besideFronts(deps, target, involved.fronts)]);
   const stillAllowed = await allowRestores(deps, heldFor(target, copiedOf(involved.databases)), access);
   assertNoneUnderWay(deps, target);
   return deps.actions.enqueue({
@@ -470,7 +526,7 @@ export async function startCheckedDeploy(
             others: marked(deps, target.projectName, others),
           },
         ),
-        fronts: readCheckedSettings(deps.db, target).fronts,
+        fronts: frontsInForce(deps, target),
         sharers: now.sharers,
         actorEmail,
         finishedAt: null,
@@ -502,6 +558,13 @@ function sharersToday(
   return sharersOf(found.filter(({ service }) => copied.has(service)));
 }
 
+/**
+ * The other services whose pages it looked at. They say whether its way back worked, whatever is looked after
+ * since: only their pages were seen before it.
+ */
+const comparedWith = ({ record }: CheckedDeployRow, { serviceName }: ServiceTarget): string[] =>
+  [...new Set(record.views.map(({ service }) => service))].filter((name) => name !== serviceName);
+
 /** Whether it can be undone without undoing the work of others. One that was begun is finished in any case. */
 const mayRevert = (
   deps: Pick<AppDeps, "db">,
@@ -528,7 +591,7 @@ function namesInRevert(
       const paused = findServiceById(deps.db, id);
       return paused?.projectName === target.projectName ? [paused.name] : [];
     }),
-    ...frontsOf(deps, target, readCheckedSettings(deps.db, target)),
+    ...stillThere(deps, target, comparedWith(row, target)),
   ];
 }
 
@@ -577,6 +640,7 @@ export async function revertCheckedDeploy(
   const held = heldFor(target, [
     ...namesInRevert(deps, target, row, found),
     ...(await newcomersTo(deps, target, copiedNames)),
+    ...besideFronts(deps, target, comparedWith(row, target)),
   ]);
   const stillAllowed = await allowRestores(deps, copied, access);
   assertNoneUnderWay(deps, target);
@@ -602,7 +666,7 @@ export async function revertCheckedDeploy(
         id,
         target,
         record: current.record,
-        fronts: readCheckedSettings(deps.db, target).fronts,
+        fronts: comparedWith(current, target),
         sharers: sharersToday(current, now),
         actorEmail,
         finishedAt: current.finishedAt,

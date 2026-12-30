@@ -9,6 +9,7 @@ import type {
   PageProblem,
 } from "@opsifier/contract";
 import { formatTime, renderTable } from "./format";
+import type { MessageKey } from "./messages";
 import {
   type CommandContext,
   type CommandResult,
@@ -185,11 +186,15 @@ function detailText(context: CommandContext, target: ServiceRef, deploy: Checked
     .join("\n\n");
 }
 
-/** What ends the command when the new version is not the one that runs. */
+/** What ends the command when the new version is not known to be a good one. */
 function failureOf(context: CommandContext, target: string, deploy: CheckedDeploy): string {
-  const ends = { failed: "checked.notDeployed", stuck: "checked.notUndone" } as const;
-  const key =
-    deploy.status === "failed" || deploy.status === "stuck" ? ends[deploy.status] : "checked.notKept";
+  const ends: Partial<Record<CheckedDeploy["status"], MessageKey>> = {
+    failed: "checked.notDeployed",
+    stuck: "checked.notUndone",
+    // One that was cut on its way back has a reason, and is not the version that stays.
+    ...(deploy.reason === null ? { interrupted: "checked.notChecked" } : {}),
+  };
+  const key = ends[deploy.status] ?? "checked.notKept";
   return context.t(key, { target, reason: summaryOf(context, deploy) });
 }
 

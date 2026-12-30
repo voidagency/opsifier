@@ -38,7 +38,7 @@ import {
   writeSettings,
 } from "./repo";
 import type { Outcome } from "./results";
-import { isLocked, type Site, siteOf } from "./site";
+import { isDeployed, isLocked, type Site, siteOf } from "./site";
 import { findWorkspaceSuites, runSuite, type SuiteRun } from "./suite";
 import { receiveSuite, type SentSuite, takeSuite } from "./uploads";
 
@@ -54,8 +54,6 @@ export interface Requester {
 }
 
 const nameOf = ({ projectName, serviceName }: ServiceTarget): string => `${projectName}/${serviceName}`;
-
-const isDeployed = ({ deployed, applied }: ServiceRecord): boolean => deployed !== null || applied !== null;
 
 function pagesUnavailable(
   deps: AppDeps,

@@ -4,7 +4,9 @@ import {
   comparePages,
   countPages,
   doubtful,
+  errorsIn,
   namesOf,
+  notReadyIn,
   type SeenPage,
   wasThere,
   withSecondLook,
@@ -154,6 +156,78 @@ describe("what makes a page worse", () => {
     expect(worseAfter({ words: 200 }, { words: 99 })).toEqual(["emptied"]);
     expect(worseAfter({ words: 200 }, { words: 100 })).toEqual([]);
     expect(worseAfter({ words: 19 }, { words: 0 })).toEqual([]);
+  });
+});
+
+describe("what may only need time to start", () => {
+  const notReady = (before: PageProblem[], after: PageProblem[]) =>
+    comparePages([page({ problems: before })], [page({ problems: after })], OWN).flatMap((one) =>
+      notReadyIn(one, OWN),
+    );
+
+  it("is what a proxy answers for: the page, or what it asks the project's own sites for", () => {
+    for (const status of [502, 503, 504]) {
+      expect(notReady([], [problem("http-status", status)])).toEqual(["/about"]);
+      expect(notReady([], [request("https://api.shop.example/news?page=2", status)])).toEqual([
+        "https://api.shop.example/news?page=2",
+      ]);
+    }
+  });
+
+  it("is a page that nothing answers for: a program can take visits long before it is ready", () => {
+    expect(notReady([], [problem("timeout")])).toEqual(["/about"]);
+    expect(notReady([], [problem("unreachable")])).toEqual(["/about"]);
+    expect(notReady([problem("timeout")], [problem("timeout")])).toEqual([]);
+  });
+
+  it("is nothing that a program answers itself, nor what failed already, nor somebody else's", () => {
+    expect(notReady([], [problem("http-status", 500), request("https://shop.example/api", 500)])).toEqual([]);
+    expect(notReady([], [request("https://shop.example/api", null)])).toEqual([]);
+    const known = request("https://shop.example/api", 502);
+    expect(notReady([known], [known, problem("script-error")])).toEqual([]);
+    expect(notReady([], [request("https://maps.example/tiles", 502), problem("script-error")])).toEqual([]);
+  });
+
+  it("is nothing in a page that is as it was, or that nobody saw again", () => {
+    const [unseen] = comparePages([page()], [], OWN);
+    expect(unseen && notReadyIn(unseen, OWN)).toEqual([]);
+    expect(notReady([problem("http-status", 503)], [problem("http-status", 503)])).toEqual([]);
+  });
+});
+
+describe("the errors behind a page that got worse", () => {
+  const errors = (before: Partial<CheckedPageView>, after: Partial<CheckedPageView>) =>
+    comparePages([page(before)], [page(after)], OWN).flatMap((one) => errorsIn(one, OWN));
+  const news = "https://api.shop.example/news?page=2";
+
+  it("are its own, then those of what it asks the project's own sites for", () => {
+    const broken = { httpStatus: 500, problems: [problem("http-status", 500), request(news, 501)] };
+    expect(errors({}, broken)).toEqual([
+      ["https://shop.example/about", 500],
+      [news, 501],
+    ]);
+  });
+
+  it("are also a page that is gone, unless it was refused all along", () => {
+    const gone = { httpStatus: 404, problems: [problem("http-status", 404)] };
+    expect(errors({}, gone)).toEqual([["https://shop.example/about", 404]]);
+    const refused = { httpStatus: 403, problems: [problem("http-status", 403)] };
+    expect(errors({ ...refused, words: 200 }, { ...refused, words: 0 })).toEqual([]);
+  });
+
+  it("are neither what a proxy answers, nor what failed already, nor somebody else's, nor a refusal", () => {
+    const proxied = { httpStatus: 502, problems: [problem("http-status", 502), request(news, 503)] };
+    expect(errors({}, proxied)).toEqual([]);
+    expect(errors({ problems: [request(news, 500)] }, { words: 0, problems: [request(news, 500)] })).toEqual(
+      [],
+    );
+    expect(errors({}, { words: 0, problems: [request("https://maps.example/tiles", 500)] })).toEqual([]);
+    expect(errors({}, { words: 0, problems: [request(news, 401)] })).toEqual([]);
+  });
+
+  it("are none when the page is as it was, or when nobody saw it again", () => {
+    expect(errors({}, {})).toEqual([]);
+    expect(comparePages([page()], [], OWN).flatMap((one) => errorsIn(one, OWN))).toEqual([]);
   });
 });
 

@@ -116,7 +116,7 @@ const en = {
   back: {
     title: "Every deployment is a version you can return to.",
     body: "Opsifier records the exact image each deployment ran and keeps its settings, five versions per service by default. When a release of an app goes wrong, one action puts the previous one back, and your volumes stay as they were.",
-    failed: "If an update fails on its own, the version before it comes back without you asking.",
+    failed: "If an update fails on its own, the version before it comes back without you asking. Have your pages opened before and after, and it also comes back, with its databases, when one of them got worse.",
     alt: "The deployments of a service, with the active version and earlier versions you can go back to",
   },
   address: {
@@ -353,13 +353,14 @@ const en = {
     tryDemo: "Rather try it yourself? Open the demo",
     capsules: {
       name: "Step by step",
-      lead: "One sample app, from its first deployment to its backups, in three to six minutes each. They open on YouTube.",
+      lead: "A sample app, from its first deployment to its backups, then the command line, in three to six minutes each. They open on YouTube.",
       channel: "The Opsifier channel on YouTube",
       items: [
         { id: "2tRgRd_V1Dg", file: "capsule-1-voting-app", title: "Five services, one server", text: "Postgres, Redis, Python, .NET and Node.js: a whole voting app, from an empty project to its public address.", length: "5 min 48" },
         { id: "ayKOX2ADzMo", file: "capsule-2-deleted-database", title: "A deleted database, restored", text: "Back a database up, delete every vote, then bring them back.", length: "2 min 54" },
         { id: "MKEje938Yew", file: "capsule-3-git-push", title: "Git push, and it is live", text: "Every push goes live by itself. A broken commit brings the previous version back, and the app never stops.", length: "4 min 36" },
         { id: "k8KdrLwgJqE", file: "capsule-4-compose-file", title: "Templates, and any Compose file", text: "An app in three clicks, then five containers from one Docker Compose file.", length: "5 min 03" },
+        { id: "Q3ZgFv0zeL8", file: "capsule-5-terminal-ai", title: "The terminal, and an AI agent", text: "Push a folder, restart, roll back. Then a build fails, and Claude Code finds out why with a key that can only read.", length: "4 min 39" },
       ],
     },
     series: [
@@ -499,7 +500,7 @@ const fr: Content = {
   back: {
     title: "Chaque déploiement est une version où revenir.",
     body: "Opsifier enregistre l'image exacte de chaque déploiement et conserve ses réglages, cinq versions par service par défaut. Quand une version d'une application tourne mal, une seule action remet la précédente, et vos volumes restent tels quels.",
-    failed: "Si une mise à jour échoue d'elle-même, la version d'avant revient sans que vous ayez à le demander.",
+    failed: `Si une mise à jour échoue d'elle-même, la version d'avant revient sans que vous ayez à le demander. Faites ouvrir vos pages avant et après${NB}: elle revient aussi, avec ses bases, si l'une d'elles est moins bonne.`,
     alt: "Les déploiements d'un service, avec la version active et les versions précédentes où revenir",
   },
   address: {
@@ -737,13 +738,14 @@ const fr: Content = {
     tryDemo: `Plutôt essayer vous-même${NB}? Ouvrir la démo`,
     capsules: {
       name: "Pas à pas",
-      lead: "Une même application d'exemple, de son premier déploiement à ses sauvegardes, en trois à six minutes par vidéo. Elles s'ouvrent sur YouTube.",
+      lead: "Une application d'exemple, de son premier déploiement à ses sauvegardes, puis la ligne de commande, en trois à six minutes par vidéo. Elles s'ouvrent sur YouTube.",
       channel: "La chaîne Opsifier sur YouTube",
       items: [
         { id: "2tRgRd_V1Dg", file: "capsule-1-voting-app", title: "Cinq services, un serveur", text: `Postgres, Redis, Python, .NET et Node.js${NB}: toute une application de vote, d'un projet vide à son adresse publique.`, length: "5\u00a0min\u00a048" },
         { id: "ayKOX2ADzMo", file: "capsule-2-deleted-database", title: "Une base effacée, puis restaurée", text: "Sauvegarder une base, effacer tous les votes, puis les faire revenir.", length: "2\u00a0min\u00a054" },
         { id: "MKEje938Yew", file: "capsule-3-git-push", title: "Un git push, et c'est en ligne", text: "Chaque push passe en ligne tout seul. Un commit cassé ramène la version d'avant, et l'application ne s'arrête jamais.", length: "4\u00a0min\u00a036" },
         { id: "k8KdrLwgJqE", file: "capsule-4-compose-file", title: "Des modèles, et n'importe quel fichier Compose", text: "Une application en trois clics, puis cinq conteneurs depuis un seul fichier Docker Compose.", length: "5\u00a0min\u00a003" },
+        { id: "Q3ZgFv0zeL8", file: "capsule-5-terminal-ai", title: "Le terminal, et un agent IA", text: "Envoyer un dossier, redémarrer, revenir en arrière. Puis une construction échoue, et Claude Code trouve pourquoi avec une clé qui ne fait que lire.", length: "4\u00a0min\u00a039" },
       ],
     },
     series: [

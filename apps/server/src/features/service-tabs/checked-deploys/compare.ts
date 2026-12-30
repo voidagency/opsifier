@@ -84,6 +84,9 @@ function hasNewError(before: CheckedPageView, after: CheckedPageView): boolean {
   return [...errorsOf(after)].some((error) => !known.has(error));
 }
 
+const isAmong = (url: string | null, hosts: ReadonlySet<string>): boolean =>
+  url !== null && URL.canParse(url) && hosts.has(new URL(url).hostname);
+
 /** A page says no more than this many problems, errors first: past it, the others are not known. */
 const MOST_PROBLEMS = 20;
 
@@ -97,9 +100,7 @@ const failingRequests = ({ problems }: CheckedPageView, hosts: ReadonlySet<strin
       .filter(
         ({ code, status, url }) =>
           (code === "request-failed" || (code === "request-status" && (status ?? 0) >= 500)) &&
-          url !== null &&
-          URL.canParse(url) &&
-          hosts.has(new URL(url).hostname),
+          isAmong(url, hosts),
       )
       // Not by its status: what answered 502 before and 500 now failed both times.
       .map(subjectOf),
@@ -189,6 +190,74 @@ export function withSecondLook(first: readonly SeenPage[], second: readonly Seen
 /** Pages to look at again before anything is decided: those that got worse, and those nobody saw since. */
 export const doubtful = (pages: readonly CheckedPage[]): CheckedPage[] =>
   pages.filter(({ before, after, worse }) => worse.length > 0 || (after === null && wasThere(before)));
+
+/** What a page asks the project's own sites for that they answer with an error now, and did not before. */
+function newErrors(
+  before: CheckedPageView,
+  after: CheckedPageView,
+  hosts: ReadonlySet<string>,
+): Set<PageProblem> {
+  const known = failingRequests(before, hosts);
+  return new Set(
+    after.problems.filter(
+      (problem) =>
+        problem.code === "request-status" && isAmong(problem.url, hosts) && !known.has(subjectOf(problem)),
+    ),
+  );
+}
+
+/** What a proxy answers for a program behind it that is gone, or that has not finished to start. */
+const NOT_READY: ReadonlySet<number | null> = new Set([502, 503, 504]);
+/** Nothing answered at all: a program can take visits long before it is ready to answer them. */
+const NO_ANSWER: ReadonlySet<PageProblemCode> = new Set(["timeout", "unreachable"]);
+
+/**
+ * The addresses a proxy answered for, or nothing did, among what got worse in a page: its own, or those of what
+ * it asks the project's sites for. Only a program that is ready answers there for itself, so they are worth
+ * waiting on before anything is decided. What fails in any other way is judged as it is.
+ */
+export function notReadyIn(
+  { path, before, after, worse }: CheckedPage,
+  hosts: ReadonlySet<string>,
+): string[] {
+  if (after === null || worse.length === 0) {
+    return [];
+  }
+  const asked = newErrors(before, after, hosts);
+  return after.problems.flatMap((problem) => {
+    if (NO_ANSWER.has(problem.code)) {
+      return [path];
+    }
+    if (!NOT_READY.has(problem.status)) {
+      return [];
+    }
+    if (problem.code === "http-status") {
+      return [path];
+    }
+    return asked.has(problem) && problem.url !== null ? [problem.url] : [];
+  });
+}
+
+/**
+ * The errors behind what got worse in a page, each with its address: what the page answers now and did not
+ * before, a page that is gone included, and what the project's sites fail to give it. What a proxy answers for a
+ * program that is not ready is not among them: that one said nothing yet.
+ */
+export function errorsIn(
+  { before, after, worse }: CheckedPage,
+  hosts: ReadonlySet<string>,
+): (readonly [address: string, status: number])[] {
+  if (after === null || worse.length === 0) {
+    return [];
+  }
+  const own = after.httpStatus === before.httpStatus ? [] : [{ url: after.url, status: after.httpStatus }];
+  const asked = [...newErrors(before, after, hosts)].filter(({ status }) => (status ?? 0) >= 500);
+  return [...own, ...asked].flatMap(({ url, status }) =>
+    url !== null && status !== null && status >= 400 && !NOT_READY.has(status) && isAmong(url, hosts)
+      ? [[url, status] as const]
+      : [],
+  );
+}
 
 /** Pages, whichever the screen, by the service and the path a person knows them by. */
 export const namesOf = (pages: readonly Pick<CheckedPage, "service" | "path">[]): string[] => [

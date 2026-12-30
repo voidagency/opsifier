@@ -25,7 +25,7 @@ import {
 } from "../service-tabs/domains/service";
 import { toPublicSource } from "../service-tabs/source/public";
 import { hasPendingChanges } from "./applied";
-import { compileService, qualifiedName } from "./compile";
+import { compileService, type ProxyConfig, qualifiedName } from "./compile";
 import { volumeName } from "./compile/mounts";
 import { builtImageName, formerNames, heldImageName, networkNames } from "./compile/names";
 import { hasDiskOfItsOwn } from "./own-disk";
@@ -140,6 +140,20 @@ export function assertAddressFree(
   }
 }
 
+/** What the proxy is told of a service: its addresses, and all that stands between them and their visitors. */
+export const proxyConfigOf = (deps: AppDeps, target: ServiceTarget, spec: AppServiceSpec): ProxyConfig =>
+  compileService({
+    project: requireProject(deps, target.projectName),
+    // One that a move keeps closed answers its visitors as if it were stopped, whether or not it runs.
+    service: {
+      name: target.serviceName,
+      spec: isClosed(deps, target) ? { ...spec, stopped: true } : spec,
+    },
+    domains: toCompileDomains(listDomainRows(deps.db, target)),
+    dataDir: deps.config.dataDir,
+    forceUpdate: 0,
+  }).proxyConfig;
+
 /** Recompiles the routes of a service and writes them. Traefik picks up the file by itself. */
 export async function writeProxyConfig(
   deps: AppDeps,
@@ -154,19 +168,7 @@ export async function writeProxyConfig(
     // Its visitors belong to the other server, and what passes them on to it is kept in the same file.
     return;
   }
-  const project = requireProject(deps, target.projectName);
-  const compiled = compileService({
-    project,
-    // One that a move keeps closed answers its visitors as if it were stopped, whether or not it runs.
-    service: {
-      name: target.serviceName,
-      spec: isClosed(deps, target) ? { ...spec, stopped: true } : spec,
-    },
-    domains: toCompileDomains(listDomainRows(deps.db, target)),
-    dataDir: deps.config.dataDir,
-    forceUpdate: 0,
-  });
-  await deps.proxy.writeService(target.projectName, target.serviceName, compiled.proxyConfig);
+  await deps.proxy.writeService(target.projectName, target.serviceName, proxyConfigOf(deps, target, spec));
 }
 
 export async function getServiceDetail(deps: AppDeps, target: ServiceTarget): Promise<ServiceDetail> {

@@ -217,6 +217,11 @@ export function CheckedDeploysPanel({
                     showLabel
                   />
                   <p className="max-w-prose min-w-56 text-sm text-muted">{checkedSummary(deploy, t)}</p>
+                  {deploy.stillWorse.length > 0 && (
+                    <p className="max-w-prose min-w-56 text-sm">
+                      {t("detail.still", { pages: deploy.stillWorse.join(", ") })}
+                    </p>
+                  )}
                 </TD>
                 <TD>
                   <VersionCell {...deploy} />

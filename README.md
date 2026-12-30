@@ -42,10 +42,13 @@ curl -fsSL https://raw.githubusercontent.com/voidagency/opsifier/main/scripts/in
 
 <table>
   <tr>
-    <td width="25%" valign="top"><a href="https://www.youtube.com/watch?v=2tRgRd_V1Dg"><img src="site/public/videos/capsule-1-voting-app.webp" alt="Video: five services on one server" /></a><br /><b>Five services, one server</b><br />5 min 48</td>
-    <td width="25%" valign="top"><a href="https://www.youtube.com/watch?v=ayKOX2ADzMo"><img src="site/public/videos/capsule-2-deleted-database.webp" alt="Video: a deleted database comes back from its backup" /></a><br /><b>A deleted database, restored</b><br />2 min 54</td>
-    <td width="25%" valign="top"><a href="https://www.youtube.com/watch?v=MKEje938Yew"><img src="site/public/videos/capsule-3-git-push.webp" alt="Video: every git push goes live" /></a><br /><b>Git push, and it is live</b><br />4 min 36</td>
-    <td width="25%" valign="top"><a href="https://www.youtube.com/watch?v=k8KdrLwgJqE"><img src="site/public/videos/capsule-4-compose-file.webp" alt="Video: templates, and a Compose file with five containers" /></a><br /><b>Any Docker Compose file</b><br />5 min 03</td>
+    <td width="33%" valign="top"><a href="https://www.youtube.com/watch?v=2tRgRd_V1Dg"><img src="site/public/videos/capsule-1-voting-app.webp" alt="Video: five services on one server" /></a><br /><b>Five services, one server</b><br />5 min 48</td>
+    <td width="33%" valign="top"><a href="https://www.youtube.com/watch?v=ayKOX2ADzMo"><img src="site/public/videos/capsule-2-deleted-database.webp" alt="Video: a deleted database comes back from its backup" /></a><br /><b>A deleted database, restored</b><br />2 min 54</td>
+    <td width="33%" valign="top"><a href="https://www.youtube.com/watch?v=MKEje938Yew"><img src="site/public/videos/capsule-3-git-push.webp" alt="Video: every git push goes live" /></a><br /><b>Git push, and it is live</b><br />4 min 36</td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><a href="https://www.youtube.com/watch?v=k8KdrLwgJqE"><img src="site/public/videos/capsule-4-compose-file.webp" alt="Video: templates, and a Compose file with five containers" /></a><br /><b>Any Docker Compose file</b><br />5 min 03</td>
+    <td width="33%" valign="top"><a href="https://www.youtube.com/watch?v=Q3ZgFv0zeL8"><img src="site/public/videos/capsule-5-terminal-ai.webp" alt="Video: the command line, then an AI agent that finds out why a build failed" /></a><br /><b>The terminal, and an AI agent</b><br />4 min 39</td>
   </tr>
 </table>
 
