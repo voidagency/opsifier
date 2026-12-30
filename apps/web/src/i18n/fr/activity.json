@@ -88,7 +88,11 @@
       "tests-settings": "Réglages des tests modifiés",
       "file-source": "Serveur d'où copier des fichiers modifié",
       "files-compare": "Comparaison des fichiers",
-      "files-copy": "Copie des fichiers d'un autre serveur"
+      "files-copy": "Copie des fichiers d'un autre serveur",
+      "rollback": "Retour à une version précédente",
+      "checked-deploy": "Déploiement vérifié",
+      "checked-revert": "Retour avant un déploiement",
+      "checked-deploy-settings": "Réglages des déploiements vérifiés modifiés"
     },
     "database": {
       "create": "Base de données créée",
@@ -259,7 +263,11 @@
     "dns-certificates": "Remise des certificats",
     "dns-write": "Écriture des enregistrements",
     "dns-spread": "Attente des serveurs de noms",
-    "dns-serve": "Préparation de la réponse"
+    "dns-serve": "Préparation de la réponse",
+    "check-before": "Regard sur les pages avant",
+    "scripts": "Lancement des scripts qui suivent",
+    "check-after": "Regard sur les pages après",
+    "undo": "Retour en arrière"
   },
   "resume": "Déployer à nouveau",
   "resumed": "Déploiement lancé"

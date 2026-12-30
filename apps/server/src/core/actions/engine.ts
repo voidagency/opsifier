@@ -76,6 +76,11 @@ export interface ActionContext {
 
 export type ActionRun = (ctx: ActionContext) => void | Promise<void>;
 
+export interface HeldService {
+  projectName: string;
+  serviceName: string;
+}
+
 /** Why the signal of an Action that {@link EnqueueInput.yields} was aborted, when nobody cancelled it. */
 class GaveWay extends Error {
   override readonly name = "AbortError";
@@ -94,6 +99,11 @@ export interface EnqueueInput {
   projectName?: string;
   serviceName?: string;
   actorEmail?: string;
+  /**
+   * Other services this work needs to itself, such as the databases it may have to put back. It starts
+   * once each of them is free too, and nothing else starts on any of them until it ends.
+   */
+  holds?: readonly HeldService[];
   /**
    * A lane of its own, for work that has waited its turn somewhere else: it takes none of the places other
    * Actions share, and two Actions of one lane never run together.
@@ -119,7 +129,7 @@ export type MirroredAction = Omit<ActionRow, "seq" | "node" | "deployment">;
 
 const FINAL_STATUSES: ReadonlySet<string> = new Set(["succeeded", "failed", "cancelled", "uncertain"]);
 
-export type RecordInput = Omit<EnqueueInput, "run" | "join"> & {
+export type RecordInput = Omit<EnqueueInput, "run" | "join" | "holds"> & {
   status?: "succeeded" | "failed";
   error?: string;
 };
@@ -170,6 +180,8 @@ interface Job {
   title: string;
   /** `project/service`, or null for the bounded pool of service-less actions. */
   key: string | null;
+  /** Every service it has to itself while it runs, its own first. */
+  services: readonly string[];
   yields: boolean;
   run: ActionRun;
   join: EnqueueInput["join"];
@@ -487,20 +499,24 @@ export class ActionEngine {
   }
 
   /** For work that changes something before it asks for its Action: throws what {@link enqueue} would, now. */
-  assertCanEnqueue(input: Pick<EnqueueInput, "type" | "projectName" | "serviceName" | "lane">): void {
+  assertCanEnqueue(
+    input: Pick<EnqueueInput, "type" | "projectName" | "serviceName" | "holds" | "lane">,
+  ): void {
     this.assertOpen(input);
-    this.assertAdmissible(this.queueKey(input), input);
+    this.assertAdmissible(this.servicesOf(this.queueKey(input), input), input);
   }
 
-  private assertOpen(input: Pick<EnqueueInput, "type" | "projectName" | "serviceName">): void {
+  private assertOpen(input: Pick<EnqueueInput, "type" | "projectName" | "serviceName" | "holds">): void {
     if (this.stopping) {
       throw serviceUnavailable("shutting_down", "The panel is shutting down.");
     }
     this.storage.assertWritable();
-    for (const guard of this.guards) {
-      const refusal = guard(input);
-      if (refusal !== null) {
-        throw refusal;
+    for (const asked of [input, ...(input.holds ?? []).map((held) => ({ ...held, type: input.type }))]) {
+      for (const guard of this.guards) {
+        const refusal = guard(asked);
+        if (refusal !== null) {
+          throw refusal;
+        }
       }
     }
   }
@@ -513,7 +529,8 @@ export class ActionEngine {
     if (joined !== null) {
       return joined;
     }
-    this.assertAdmissible(key, input);
+    const services = this.servicesOf(key, input);
+    this.assertAdmissible(services, input);
     const row = this.insert(input, "queued", null);
     const source = this.sourceOf(input);
 
@@ -526,6 +543,7 @@ export class ActionEngine {
       type: input.type,
       title: input.title,
       key,
+      services,
       yields: input.yields ?? false,
       run: input.run,
       join: input.join,
@@ -716,10 +734,32 @@ export class ActionEngine {
     }
   }
 
-  /** Everything on this service, or anywhere for `null`, that has not finished. */
-  private active(key?: string | null): Job[] {
+  /** Everything on this service, or anywhere without one, that has not finished. */
+  private active(service?: string): Job[] {
     const jobs = [...this.running.values(), ...this.queue];
-    return key === undefined ? jobs : jobs.filter((job) => job.key === key);
+    return service === undefined ? jobs : jobs.filter((job) => job.services.includes(service));
+  }
+
+  /**
+   * The services that something waits for or is at work on, as `project/service`: each under its own name, be it
+   * on behalf of another one, where a row only says which service it was asked for.
+   */
+  engaged(): Set<string> {
+    return new Set(this.active().flatMap(({ services }) => services));
+  }
+
+  /**
+   * The title of what has this service to itself right now for the sake of another one, as a checked deployment
+   * has the databases it may put back. Null when nothing does but `asking`, or only what was asked for it.
+   */
+  heldBy({ projectName, serviceName }: HeldService, asking: string): string | null {
+    const service = `${projectName}/${serviceName}`;
+    for (const { id, key, title, services } of this.running.values()) {
+      if (id !== asking && key !== service && services.includes(service)) {
+        return title;
+      }
+    }
+    return null;
   }
 
   /** Waiting work of the same kind already covers this request. Oldest first, so FIFO holds. */
@@ -739,16 +779,22 @@ export class ActionEngine {
   }
 
   /** Checked in the same tick as the insert: there is nothing to race with. */
-  private assertAdmissible(key: string | null, input: Pick<EnqueueInput, "type">): void {
+  private assertAdmissible(services: readonly string[], input: Pick<EnqueueInput, "type">): void {
     if (this.handedOver !== null) {
       throw conflict("panel_restarting", "The panel is restarting. Try again once it is back.");
     }
-    const refused =
-      panelRefusal(input.type, this.active()) ??
-      (key === null ? null : serviceRefusal(input.type, key, this.active(key)));
+    let refused = panelRefusal(input.type, this.active());
+    for (const service of services) {
+      refused ??= serviceRefusal(input.type, service, this.active(service));
+    }
     if (refused !== null) {
       throw refused;
     }
+  }
+
+  private servicesOf(key: string | null, input: Pick<EnqueueInput, "holds">): readonly string[] {
+    const held = (input.holds ?? []).flatMap((service) => this.queueKey(service) ?? []);
+    return [...new Set([...(key === null ? [] : [key]), ...held])];
   }
 
   private queueKey(input: Pick<EnqueueInput, "projectName" | "serviceName" | "lane">): string | null {
@@ -783,7 +829,7 @@ export class ActionEngine {
   }
 
   private insert(
-    input: Omit<EnqueueInput, "run" | "join">,
+    input: Omit<EnqueueInput, "run" | "join" | "holds">,
     status: ActionStatus,
     error: string | null,
     known: Partial<Pick<ActionRow, "id" | "startedAt" | "hasLog">> = {},
@@ -821,10 +867,16 @@ export class ActionEngine {
       return;
     }
     let index = 0;
+    // Nobody overtakes on a service that an earlier job waits for. One that needs several of them would
+    // otherwise wait for good behind a steady flow of work on each.
+    const awaited = new Set<string>();
     // A job waits for as long as the panel could not record what it does.
     while (index < this.queue.length && !this.storage.isFailing()) {
       const job = this.queue[index];
-      if (job === undefined || !this.canStart(job)) {
+      if (job === undefined || !this.canStart(job, awaited)) {
+        for (const service of job?.services ?? []) {
+          awaited.add(service);
+        }
         index += 1;
         continue;
       }
@@ -857,7 +909,7 @@ export class ActionEngine {
     }
   }
 
-  private canStart(job: Job): boolean {
+  private canStart(job: Job, awaited: ReadonlySet<string>): boolean {
     if (PANEL_ACTION_TYPES.has(job.type)) {
       // All that can be running beside it is what gives way, and that takes a moment to stop.
       return this.running.size === 0;
@@ -865,16 +917,18 @@ export class ActionEngine {
     if (job.yields && this.active().some(({ type }) => PANEL_ACTION_TYPES.has(type))) {
       return false;
     }
-    return job.key === null
-      ? this.globalRunning < this.maxGlobalConcurrency
-      : !this.busyServices.has(job.key);
+    return (
+      (job.key !== null || this.globalRunning < this.maxGlobalConcurrency) &&
+      job.services.every((service) => !this.busyServices.has(service) && !awaited.has(service))
+    );
   }
 
   private occupy(job: Job): void {
     if (job.key === null) {
       this.globalRunning += 1;
-    } else {
-      this.busyServices.add(job.key);
+    }
+    for (const service of job.services) {
+      this.busyServices.add(service);
     }
     this.running.set(job.id, job);
   }
@@ -883,8 +937,9 @@ export class ActionEngine {
     this.running.delete(job.id);
     if (job.key === null) {
       this.globalRunning -= 1;
-    } else {
-      this.busyServices.delete(job.key);
+    }
+    for (const service of job.services) {
+      this.busyServices.delete(service);
     }
     job.resolveDone();
   }

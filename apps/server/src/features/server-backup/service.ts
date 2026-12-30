@@ -20,12 +20,13 @@ import { openDatabase } from "../../core/db";
 import { actions } from "../../core/db/schema";
 import { AppError, badRequest, conflict } from "../../core/errors";
 import { Redactor, ToolNotFoundError } from "../../core/tools";
+import { findUnresolvedRestore } from "../backups/repo";
 import { exportInstanceToFile } from "../backups/run";
 import { isDatabaseRecord } from "../databases/service";
 import { listRegistries } from "../registry/record";
 import { keptImagesFolders } from "../retained-volumes/service";
 import { helperImage } from "../server/disk";
-import { isAnyActive, listServiceRecords } from "../services/repo";
+import { isAnyActive, listServiceRecords, type ServiceRecord } from "../services/repo";
 import { serviceDir } from "../services/service";
 import { findProviderRow, listProviderRows, type ProviderRow } from "../storage-providers/repo";
 import {
@@ -502,6 +503,8 @@ async function runServerBackup(deps: AppDeps, ctx: ActionContext): Promise<void>
     );
     ctx.log("Panel state copied: its database, its key and its setup record.");
 
+    const isUnsettled = ({ projectName, name }: ServiceRecord) =>
+      findUnresolvedRestore(deps.db, projectName, name) !== undefined;
     const missing: string[] = [];
     const stopped: string[] = [];
     for (const record of listServiceRecords(deps.db).filter(isDatabaseRecord)) {
@@ -527,7 +530,7 @@ async function runServerBackup(deps: AppDeps, ctx: ActionContext): Promise<void>
         ctx.log(
           dumped === null
             ? `${label}: nothing to export for this engine.`
-            : `${label}: ${humanSize(dumped.bytes)} exported.`,
+            : `${label}: ${humanSize(dumped.bytes)} exported${isUnsettled(record) ? ", as a restore that never got to its end left it" : ""}.`,
         );
       } catch (error) {
         ctx.signal.throwIfAborted();

@@ -21,7 +21,7 @@ import { type Access, accountCanReachHost, canReachHost } from "../../access/rul
 import { listServiceScripts } from "../../service-runtime/repo";
 import { qualifiedName } from "../../services/compile";
 import { ownFilesDir, reachesServer, taskReachesServer } from "../../services/reach";
-import { findService } from "../../services/repo";
+import { findService, type ServiceRecord } from "../../services/repo";
 import { requireService, type ServiceTarget } from "../../services/service";
 import {
   activeRunOf,
@@ -43,6 +43,8 @@ const OUTPUT_FLUSH_MS = 2000;
 const POLL_MS = 1000;
 /** Docker reports a process gone within moments of its end. Past this it did not end, or Docker isn't saying. */
 const END_CONFIRMATION_MS = 10_000;
+/** How many times in a row a run that a deployment caught under way is asked after, before it is let be. */
+const OVERLAP_POLLS = 60;
 
 /** Why a run is the way it is. The interface says it again in its own language from the code. */
 interface Note {
@@ -655,7 +657,7 @@ export function startAutomaticRun(
   source: RunSource,
 ): boolean {
   const record = findService(deps.db, target.projectName, target.serviceName);
-  if (record !== undefined && reachesServer(record) && !savedByHostAdmin(deps, script)) {
+  if (record !== undefined && !mayFollow(deps, record, script)) {
     recordSkip(deps, target, script, source, UNATTENDED_REFUSED);
     return false;
   }
@@ -675,6 +677,89 @@ export function startAutomaticRun(
   }
 }
 
+/** How to stop each run that is a step of an Action, for as long as it lasts: it has none of its own. */
+const steps = new Map<string, () => void>();
+
+export const followingScripts = (deps: Pick<AppDeps, "db">, target: ServiceTarget): StoredScript[] =>
+  listServiceScripts(deps.db, target).filter((script) => script.runAfterDeploy);
+
+/** Whether a script that follows deployments may run by itself in this service. See {@link startAutomaticRun}. */
+export const mayFollow = (deps: AppDeps, record: ServiceRecord, script: StoredScript): boolean =>
+  !reachesServer(record) || savedByHostAdmin(deps, script);
+
+/**
+ * Whether a run of this script goes on somewhere. One that waits for its turn does not: it starts once the
+ * deployment is over. One that was under way, in a console or since an earlier panel, was in the task that the
+ * deployment has just replaced, and ends with it.
+ */
+async function goesOnElsewhere(
+  deps: AppDeps,
+  ctx: ActionContext,
+  target: ServiceTarget,
+  { name }: StoredScript,
+): Promise<boolean> {
+  const underWay = () => activeRunOf(deps.db, target, name, ["running"]) !== undefined;
+  if (!underWay()) {
+    return false;
+  }
+  ctx.log(`Waiting for the end of the run of ${name} that was already under way`);
+  for (let poll = 0; poll < OVERLAP_POLLS && underWay(); poll += 1) {
+    await sleep(deps.rollout.pollMs, undefined, { signal: ctx.signal });
+    await settleLeftoverRuns(deps);
+  }
+  return underWay();
+}
+
+/**
+ * Runs a script that follows deployments as a step of one that is still under way, and waits for its end,
+ * which the row it answers with tells. It has no Action of its own: the one it is a part of has the service
+ * to itself, and carries its output.
+ */
+export async function runWithinDeployment(
+  deps: AppDeps,
+  ctx: ActionContext,
+  target: ServiceTarget,
+  script: StoredScript,
+  actorEmail: string | undefined,
+): Promise<ScriptRunRow> {
+  const id = nanoid();
+  const running = await goesOnElsewhere(deps, ctx, target, script);
+  const now = new Date(deps.now());
+  const run = insertRun(deps.db, {
+    id,
+    ...target,
+    scriptName: script.name,
+    origin: "hook",
+    actorEmail: actorEmail ?? null,
+    status: running ? "skipped" : "queued",
+    maxDurationSeconds: script.maxDurationSeconds,
+    noteCode: running ? SKIPPED_OVERLAP.code : null,
+    note: running ? SKIPPED_OVERLAP.message : null,
+    createdAt: now,
+    finishedAt: running ? now : null,
+  });
+  if (running) {
+    ctx.log(SKIPPED_OVERLAP.message);
+    return run;
+  }
+  const own = new AbortController();
+  const signal = AbortSignal.any([ctx.signal, own.signal]);
+  steps.set(id, () => own.abort(new DOMException("The run was cancelled.", "AbortError")));
+  try {
+    // A process left running at shutdown is found again by its row, and the deployment is not handed over.
+    await performRun(deps, { ...ctx, id, signal, handOver: () => {} }, (current) =>
+      savedByHostAdmin(deps, current),
+    );
+  } catch (error) {
+    if (findRunById(deps.db, id)?.finishedAt === null) {
+      throw error;
+    }
+  } finally {
+    steps.delete(id);
+  }
+  return findRunById(deps.db, id) ?? run;
+}
+
 /** Runs the scripts of a service marked to follow its deployments, once one has succeeded. */
 export function runDeployHooks(deps: AppDeps, deployment: ActionRow): void {
   if (
@@ -687,13 +772,11 @@ export function runDeployHooks(deps: AppDeps, deployment: ActionRow): void {
   }
   const target = { projectName: deployment.projectName, serviceName: deployment.serviceName };
   const source: RunSource = { origin: "hook", actorEmail: deployment.actorEmail ?? undefined };
-  for (const script of listServiceScripts(deps.db, target)) {
-    if (script.runAfterDeploy) {
-      // Keeps the deployment's account on the Action too, which no request is around to name.
-      runAs({ origin: "system", actorEmail: source.actorEmail, detail: "After a deployment" }, () =>
-        startAutomaticRun(deps, target, script, source),
-      );
-    }
+  for (const script of followingScripts(deps, target)) {
+    // Keeps the deployment's account on the Action too, which no request is around to name.
+    runAs({ origin: "system", actorEmail: source.actorEmail, detail: "After a deployment" }, () =>
+      startAutomaticRun(deps, target, script, source),
+    );
   }
 }
 
@@ -864,7 +947,13 @@ export async function cancelRun(deps: AppDeps, target: ServiceTarget, id: string
     throw conflict("script_run_in_console", "This run is in a console session. Close the session to end it.");
   }
   if (run.status === "queued" || (run.status === "running" && watchedRuns(deps).has(run.id))) {
-    deps.actions.cancel(run.id);
+    const stop = steps.get(run.id);
+    if (stop === undefined) {
+      deps.actions.cancel(run.id);
+    } else {
+      // The Action it is a step of goes on, and knows what to make of a script that did not end well.
+      stop();
+    }
     return findRunById(deps.db, run.id) ?? run;
   }
   if (run.status === "running") {

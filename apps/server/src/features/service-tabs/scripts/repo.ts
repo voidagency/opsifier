@@ -43,6 +43,7 @@ export function activeRunOf(
   db: DbHandle,
   target: ServiceTarget,
   scriptName: string,
+  statuses: readonly ScriptRunStatus[] = ACTIVE_STATUSES,
 ): ScriptRunRow | undefined {
   return db
     .select()
@@ -51,7 +52,7 @@ export function activeRunOf(
       and(
         isService(target),
         eq(scriptRuns.scriptName, scriptName),
-        inArray(scriptRuns.status, ACTIVE_STATUSES),
+        inArray(scriptRuns.status, [...statuses]),
       ),
     )
     .get();

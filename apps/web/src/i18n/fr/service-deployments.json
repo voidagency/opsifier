@@ -94,7 +94,9 @@
     "unknownImage": "Non enregistré",
     "answering": "A répondu sur son port",
     "silent": "Rien n'a répondu sur son port",
-    "tasks": "{{running}} tâche(s) sur {{desired}} en marche"
+    "tasks": "{{running}} tâche(s) sur {{desired}} en marche",
+    "checked": "Vérifié",
+    "undone": "À la demande"
   },
   "pending": {
     "title": "En attente de déploiement",
@@ -202,7 +204,8 @@
         "label": "Autres volumes",
         "reason": "La version {{number}} n'utilise pas les mêmes volumes que ce qui est en marche : elle ne verrait pas les données actuelles."
       }
-    }
+    },
+    "undone": "Retirée"
   },
   "rollback": {
     "title": "Revenir à la version {{number}} ?",

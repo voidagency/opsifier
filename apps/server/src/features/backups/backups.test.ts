@@ -27,7 +27,7 @@ import { updateRestore } from "./repo";
 import { recoverInterruptedRestores } from "./restore";
 import { humanSize } from "./run";
 import { BackupScheduler } from "./schedule";
-import { type FakeEngine, fakeEngine, unzip } from "./testing";
+import { FAKE_TRANSACTION, type FakeEngine, fakeEngine, unzip } from "./testing";
 
 let suite: DatabaseTestContext;
 
@@ -617,6 +617,33 @@ describe("what a backup holds (REQ-667)", () => {
       expect(script).toContain("SELECT 'opsifier-restore-complete';");
     });
 
+    it("gives a right on one table of MySQL last, when there is something to give it on", async () => {
+      await suite.deployed({ engine: "mysql", databaseName: "app", user: "appuser" });
+      const dump = [
+        "CREATE USER `reader`@`%` IDENTIFIED WITH 'caching_sha2_password' AS 0xbb;",
+        "GRANT SELECT ON `app`.`orders` TO `appuser`@`%`;",
+        "GRANT SELECT ON `app`.`orders` TO `reader`@`%`;",
+        "GRANT SELECT ON `app`.* TO `reader`@`%`;",
+        "-- opsifier: end of accounts",
+        "CREATE TABLE `orders` (`id` int);",
+        "-- GRANT SELECT ON `app`.`orders` TO `nobody`@`%`;",
+      ].join("\n");
+      const { action, fake } = await restoreAccounts("mysql", dump);
+
+      expect(action.status).toBe("succeeded");
+      const lines = (fake.imports[0]?.stdin.toString("utf8") ?? "").split("\n").filter((line) => line !== "");
+      expect(lines.map((line) => line.slice(0, 40))).toEqual([
+        "CREATE USER `reader`@`%` IDENTIFIED WITH",
+        "GRANT SELECT ON `app`.* TO `reader`@`%`;",
+        "-- opsifier: end of accounts",
+        "CREATE TABLE `orders` (`id` int);",
+        "-- GRANT SELECT ON `app`.`orders` TO `no",
+        "SET SESSION sql_mode = ''; SET @opsifier",
+        "SELECT 'opsifier-restore-complete';",
+      ]);
+      expect(lines[5]).toContain("'GRANT SELECT ON `app`.`orders` TO `reader`@`%`'");
+    });
+
     it("leaves out the panel's account from Mongo's users and merges the rest", async () => {
       await suite.deployed({ engine: "mongo", user: "root1" });
       const dump = `${[
@@ -1166,6 +1193,11 @@ describe("restoring a database", () => {
     expect(sql.startsWith("BEGIN;\n")).toBe(true);
     expect(sql).toContain("CREATE TABLE items");
     expect(sql).toMatch(/\nCOMMIT;\n\\echo opsifier-restore-complete\n$/);
+    // Neither the backup nor the safety copy names an account that another server would not have.
+    expect(engine.dumps.length).toBeGreaterThan(1);
+    for (const { command } of engine.dumps) {
+      expect(command).toEqual(expect.arrayContaining(["--no-owner", "--no-privileges"]));
+    }
 
     const doc = await document();
     const restore = doc.restores[0] as RestoreEntry;
@@ -1219,6 +1251,92 @@ describe("restoring a database", () => {
     const restore = (await document()).restores[0] as RestoreEntry;
     expect(restore.status).toBe("failed");
     expect(restore.unresolved).toBe(false);
+  });
+
+  describe("when the panel loses sight of the import", () => {
+    const restoreIt = async () => {
+      const backup = await backupRow();
+      const action = await suite.run(`${backupsPath}/${backup.id}/restore`, "POST", { confirm: "app" });
+      const { backups, restores } = await document();
+      return { action, restore: restores[0] as RestoreEntry, backups };
+    };
+
+    it("takes the client's last word for it when Docker can't say how it ended", async () => {
+      engine.options.loses = "exit code";
+      const { action, restore } = await restoreIt();
+      expect(action.status).toBe("succeeded");
+      expect(restore.status).toBe("succeeded");
+      expect(engine.scripts.join("\n")).not.toContain("txid_status");
+    });
+
+    it("believes the server when it says that all of it went in", async () => {
+      engine.options.loses = "exit code";
+      engine.options.noMarker = true;
+      engine.options.transactionStatus = "committed";
+      const { action, restore } = await restoreIt();
+      expect(action.status).toBe("succeeded");
+      expect(action.log).toContain("exit code unknown. The server says that all of it went in.");
+      expect(restore.status).toBe("succeeded");
+      // Its connection could still have been at work: it was ended before the question.
+      const asked = engine.scripts.filter((script) => /pg_terminate_backend|txid_status/.test(script));
+      expect(asked).toHaveLength(2);
+      const session = /PGAPPNAME=(opsifier-restore-\S+)/.exec(
+        engine.imports.at(-1)?.options.env?.join("\n") ?? "",
+      )?.[1];
+      expect(session).toBeDefined();
+      expect(asked[0]).toContain(`application_name = '${session}'`);
+      expect(asked[1]).toContain(`txid_status(${FAKE_TRANSACTION})`);
+    });
+
+    it("says that nothing changed when the server undid it", async () => {
+      engine.options.loses = "exit code";
+      engine.options.noMarker = true;
+      const { action, restore } = await restoreIt();
+      expect(action.status).toBe("failed");
+      expect(action.error).toBe("The import stopped with exit code unknown.");
+      expect(action.log).toContain("The database is as it was before.");
+      expect(restore).toMatchObject({ status: "failed", unresolved: false });
+    });
+
+    it.each([
+      ["the server can't say", "exit code", null],
+      ["it never heard the number of the transaction", "everything", "committed"],
+    ] as const)("leaves it to a person when %s", async (_why, loses, transactionStatus) => {
+      Object.assign(engine.options, { loses, noMarker: true, transactionStatus });
+      const { action, restore, backups } = await restoreIt();
+      expect(action.status).toBe("failed");
+      expect(action.log).not.toContain("as it was before");
+      expect(restore).toMatchObject({ status: "failed", unresolved: true });
+      expect(restore.error).toBe(
+        "The import stopped with exit code unknown. The server could not say whether the import went in. The database may hold either the old or the restored data. Use the safety backup to put the previous data back, or confirm the current data is fine.",
+      );
+      expect(backups.find(({ id }) => id === restore.safetyBackupId)?.origin).toBe("safety");
+    });
+
+    it("needs no answer from the server for a file that it never began to send", async () => {
+      const backup = await backupRow();
+      const attach = vi.mocked(suite.context.docker.execAttach);
+      const answer = attach.getMockImplementation() as typeof suite.context.docker.execAttach;
+      attach.mockImplementation((options) =>
+        options.env?.some((line) => line.startsWith("PGAPPNAME=")) === true
+          ? Promise.reject(new Error("The container is not running."))
+          : answer(options),
+      );
+      const action = await suite.run(`${backupsPath}/${backup.id}/restore`, "POST", { confirm: "app" });
+      expect(action.error).toBe("The container is not running.");
+      expect(action.log).toContain("The database is as it was before.");
+      expect((await document()).restores[0]).toMatchObject({ status: "failed", unresolved: false });
+    });
+  });
+
+  it("says that a table was never let go of, when that is what stopped the import", async () => {
+    const backup = await backupRow();
+    engine.options.importExit = 3;
+    engine.options.importStderr =
+      "ERROR:  canceling statement due to lock timeout\nCONTEXT:  SQL statement\n";
+    const action = await suite.run(`${backupsPath}/${backup.id}/restore`, "POST", { confirm: "app" });
+    expect(action.status).toBe("failed");
+    expect(action.error).toBe("Something else kept a table in use for 5 minutes.");
   });
 
   it("refuses an import that ends without finishing the file", async () => {
@@ -1363,12 +1481,11 @@ describe("restoring on an engine with no transactional import", () => {
     const dropped = engine.scripts.filter((script) => script.includes("DROP "));
     expect(dropped).toHaveLength(1);
     expect(dropped[0]?.split("\n").filter((line) => line.startsWith("DROP "))).toEqual([
-      "DROP TABLE IF EXISTS `odd:name`;",
+      "DROP TABLE IF EXISTS `odd:name`, `numbers`;",
       "DROP VIEW IF EXISTS `late`;",
       "DROP PROCEDURE IF EXISTS `clean`;",
       "DROP FUNCTION IF EXISTS `total`;",
       "DROP EVENT IF EXISTS `nightly`;",
-      "DROP TABLE IF EXISTS `numbers`;",
     ]);
   });
 

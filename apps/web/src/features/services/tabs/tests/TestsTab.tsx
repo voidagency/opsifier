@@ -18,7 +18,7 @@ import { TestSettings } from "./TestSettings";
 
 const TYPES = [PAGES_ACTION_TYPE, SUITE_ACTION_TYPE];
 
-const pageClass = "grid max-w-[1100px] gap-8 px-4 py-6 md:px-6 lg:px-8";
+const pageClass = "grid max-w-[1100px] grid-cols-1 gap-8 px-4 py-6 md:px-6 lg:px-8";
 
 /** An App has no workspace: its project's own tests are sent from where they are. */
 function SendSuite({ project, service, refused }: { project: string; service: string; refused: boolean }) {
@@ -26,7 +26,7 @@ function SendSuite({ project, service, refused }: { project: string; service: st
   return (
     <section className="grid gap-x-10 gap-y-4 lg:grid-cols-[minmax(0,260px)_minmax(0,520px)]">
       <SectionIntro pictogram="console" title={t("send.title")} description={t("send.description")} />
-      <div className="grid min-w-0 gap-2">
+      <div className="grid min-w-0 grid-cols-1 gap-2">
         <p className="text-sm text-muted">{t(refused ? "send.refused" : "send.command")}</p>
         {!refused && (
           <MonoValue
@@ -185,7 +185,7 @@ export function TestsTab() {
       );
     }
     return (
-      <div className="grid gap-4">
+      <div className="grid grid-cols-1 gap-4">
         <div className="flex flex-wrap items-center gap-3 rounded-sm border px-3 py-2 text-sm">
           <span>{t("past.notice", { when: formatDateTime(past.data.startedAt, i18n.language) })}</span>
           {back}

@@ -9,8 +9,19 @@ export const deployActionType = "service.deploy";
 /** Going back to a kept version. It is a deployment in every respect but where its image comes from. */
 export const rollbackActionType = "service.rollback";
 
+/** A deployment whose pages are opened before and after it, and which undoes itself when they got worse. */
+export const checkedDeployActionType = "service.checked-deploy";
+
+/** Undoing a checked deployment that was kept, with the databases it had copied. */
+export const checkedRevertActionType = "service.checked-revert";
+
 /** The Actions a service's history lists: each one is an attempt to put something new in place. */
-export const deploymentActionTypes: readonly string[] = [deployActionType, rollbackActionType];
+export const deploymentActionTypes: readonly string[] = [
+  deployActionType,
+  rollbackActionType,
+  checkedDeployActionType,
+  checkedRevertActionType,
+];
 
 export const isDeploymentAction = (type: string): boolean => deploymentActionTypes.includes(type);
 

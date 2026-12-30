@@ -1,7 +1,7 @@
 import { backupActionTypes } from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
 import { isBeingRestored } from "../server-backup/service";
-import { listActiveServiceActions } from "../services/repo";
+import { busyServices } from "../services/busy";
 import { type BackupConfigRow, findUnresolvedRestore, listDueConfigs, updateConfig } from "./repo";
 import { enqueueConfiguredBackup, nextRunFrom } from "./service";
 
@@ -83,9 +83,7 @@ export class BackupScheduler {
     }
 
     let started = 0;
-    const busy = new Set(
-      listActiveServiceActions(this.deps.db).map((action) => `${action.projectName}/${action.serviceName}`),
-    );
+    const busy = busyServices(this.deps);
     for (const config of due) {
       const key = `${config.projectName}/${config.serviceName}`;
       if (busy.has(key)) {

@@ -8,8 +8,11 @@ import type { Access } from "../access/rules";
 import { noteDeployment } from "../actions/repo";
 import type { Mention } from "../compose/inspect";
 import { fitImage } from "../processors/fit";
+import { usesIn } from "../project-move/uses";
 import { assertStaysInProject } from "../projects/isolation";
 import { releaseProxyFromProjectNetwork } from "../projects/network";
+import { awaitItsDatabases } from "../service-tabs/checked-deploys/newcomers";
+import { assertMayDeploy } from "../service-tabs/checked-deploys/revertible";
 import { appNetworks } from "../services/compile/names";
 import {
   prepareNetwork,
@@ -35,7 +38,7 @@ import {
  * already on this server is used, by its ID, so that no registry can be asked and no tag can change
  * what comes back. What is saved stays saved, and the volumes are the ones in use right now.
  */
-async function runRollback(
+export async function runRollback(
   deps: AppDeps,
   target: ServiceTarget,
   number: number,
@@ -44,11 +47,20 @@ async function runRollback(
   const record = requireService(deps, target);
   const row = requireRelease(deps, record, number);
   const snapshot = openSnapshot(deps, row);
+  await awaitItsDatabases(deps, ctx, target, ({ project, services }) =>
+    usesIn(
+      mentionsOf(snapshot.swarm),
+      snapshot.files.map(({ content }) => content),
+      project,
+      services,
+    ),
+  );
   const existing = await inspectOwnedService(deps, target);
   // Again, now that it is this Action's turn: all of this was read before it was queued.
   const refusal = await refusalOf(deps, row, snapshot, {
     target,
-    activeNumber: activeNumberOf(deps, record),
+    // By the flag itself: a deployment that undoes itself may have left it, and is still under way.
+    activeNumber: record.runtimeUncertain === null ? activeNumberOf(deps, record) : null,
     swarm: existing,
   });
   if (refusal !== null || existing === null) {
@@ -157,6 +169,40 @@ const capabilitiesRegained = (running: SwarmServiceSpec, kept: SwarmServiceSpec)
   );
 };
 
+/**
+ * Whether this version can run again, and whether this person may decide it. Asked before anything queues.
+ * `evenIfItCannot` leaves the first to whoever has something else to do about it.
+ */
+export async function assertMayRunAgain(
+  deps: AppDeps,
+  target: ServiceTarget,
+  number: number,
+  access: Access,
+  { evenIfItCannot = false }: { evenIfItCannot?: boolean } = {},
+): Promise<void> {
+  const record = requireService(deps, target);
+  // Going back changes what runs, which in a service that reaches the server is an administrator's.
+  requireHostAccessFor(access, record);
+  const row = requireRelease(deps, record, number);
+  const swarm = await inspectOwnedService(deps, target);
+  const snapshot = openSnapshot(deps, row);
+  const refusal = await refusalOf(deps, row, snapshot, {
+    target,
+    activeNumber: activeNumberOf(deps, record),
+    swarm,
+  });
+  if (refusal !== null && !evenIfItCannot) {
+    throw refusalError(refusal, number);
+  }
+  assertStaysInProject(deps, target, mentionsOf(snapshot.swarm));
+  // Taken away since: an operator can no more restore it by going back than by asking for it.
+  if (swarm !== null && capabilitiesRegained(swarm.spec, snapshot.swarm).length > 0) {
+    requireHostAccess(access);
+  }
+  // A version that reached the server reaches it again, whatever the settings say today.
+  requireHostAccessForTask(access, specAccess(snapshot.swarm), ownFilesDir(deps, target));
+}
+
 /** A person chose this version having been shown it, so everything is checked before anything queues. */
 export async function enqueueRollback(
   deps: AppDeps,
@@ -167,31 +213,15 @@ export async function enqueueRollback(
   actorEmail: string | undefined,
 ): Promise<ActionRow> {
   const record = requireService(deps, target);
-  // Going back changes what runs, which in a service that reaches the server is an administrator's.
   requireHostAccessFor(access, record);
-  const row = requireRelease(deps, record, number);
+  requireRelease(deps, record, number);
   if (confirm !== target.serviceName) {
     throw conflict("confirmation_mismatch", "Type the service's exact name to confirm.", {
       confirm: "Does not match the service's name",
     });
   }
-  const swarm = await inspectOwnedService(deps, target);
-  const snapshot = openSnapshot(deps, row);
-  const refusal = await refusalOf(deps, row, snapshot, {
-    target,
-    activeNumber: activeNumberOf(deps, record),
-    swarm,
-  });
-  if (refusal !== null) {
-    throw refusalError(refusal, number);
-  }
-  assertStaysInProject(deps, target, mentionsOf(snapshot.swarm));
-  // Taken away since: an operator can no more restore it by going back than by asking for it.
-  if (swarm !== null && capabilitiesRegained(swarm.spec, snapshot.swarm).length > 0) {
-    requireHostAccess(access);
-  }
-  // A version that reached the server reaches it again, whatever the settings say today.
-  requireHostAccessForTask(access, specAccess(snapshot.swarm), ownFilesDir(deps, target));
+  assertMayDeploy(deps, record);
+  await assertMayRunAgain(deps, target, number, access);
   return deps.actions.enqueue({
     type: rollbackActionType,
     title: `Roll back ${target.projectName}/${target.serviceName} to version ${number}`,

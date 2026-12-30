@@ -1,4 +1,4 @@
-import { deployActionType, type ServiceDetail } from "@opsifier/contract";
+import { checkedDeployActionType, deployActionType, type ServiceDetail } from "@opsifier/contract";
 import { useQueryClient } from "@tanstack/react-query";
 import { Outlet, useNavigate } from "@tanstack/react-router";
 import { ExternalLink, MoreHorizontal, Play, Rocket, RotateCw, Square } from "lucide-react";
@@ -21,6 +21,8 @@ import {
   toast,
   useDocumentTitle,
 } from "../../ui";
+import { useProjectRole } from "../auth/identity";
+import { useCheckedDeploy } from "../checked-deploys/useCheckedDeploy";
 import { useServiceMove } from "../project-move/MoveService";
 import { projectsKey } from "../projects/api";
 import { useOpenSite } from "../server-purpose/open-site";
@@ -34,8 +36,9 @@ import { ServiceHeader } from "./ServiceHeader";
 import { awayReason } from "./serviceState";
 
 export function ServiceToolbar({ detail }: { detail: ServiceDetail }) {
-  const { t } = useTranslation(["services", "activity", "nodes", "common"]);
+  const { t } = useTranslation(["services", "activity", "nodes", "service-checked-deploys", "common"]);
   const { project, service } = useServiceParams();
+  const role = useProjectRole(project);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const follow = useActionFollower();
@@ -46,7 +49,7 @@ export function ServiceToolbar({ detail }: { detail: ServiceDetail }) {
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: serviceKey(project, service) });
   const busy = detail.activeAction !== null;
-  const deploying = detail.activeAction?.type === deployActionType;
+  const deploying = [deployActionType, checkedDeployActionType].includes(detail.activeAction?.type ?? "");
   const stopped = detail.status === "stopped" || detail.stopped;
   const deployed = detail.status !== "undeployed";
 
@@ -87,6 +90,10 @@ export function ServiceToolbar({ detail }: { detail: ServiceDetail }) {
   const busyReason = awayReason(detail, t) ?? (busy ? t("toolbar.busy") : undefined);
   const startStopReason = deployed ? busyReason : t("toolbar.notDeployed");
   const move = useServiceMove(detail, busyReason);
+  // Its steps and its answer are in the deployments, wherever it was asked for.
+  const checked = useCheckedDeploy({ project, service }, () =>
+    navigate({ to: "/projects/$project/app/$service/deployments", params: { project, service } }),
+  );
 
   return (
     <>
@@ -157,6 +164,14 @@ export function ServiceToolbar({ detail }: { detail: ServiceDetail }) {
         </DropdownMenuTrigger>
         <DropdownMenuContent>
           <DropdownMenuItem onSelect={() => setNotesOpen(true)}>{t("toolbar.notes")}</DropdownMenuItem>
+          {detail.type === "app" && role !== "viewer" && (
+            <DropdownMenuItem
+              disabledReason={startStopReason ?? (stopped ? t("toolbar.startFirst") : undefined)}
+              onSelect={checked.ask}
+            >
+              {t("service-checked-deploys:menu")}
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem disabledReason={busyReason} onSelect={() => deploy({ force: true })}>
             {t("toolbar.rebuild")}
           </DropdownMenuItem>
@@ -168,6 +183,7 @@ export function ServiceToolbar({ detail }: { detail: ServiceDetail }) {
         </DropdownMenuContent>
       </DropdownMenu>
       {move.dialogs}
+      {checked.dialog}
       <NotesDialog
         project={project}
         service={service}

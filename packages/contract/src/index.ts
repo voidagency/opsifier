@@ -61,6 +61,7 @@ export * from "./service-tabs/box-modules";
 export * from "./service-tabs/box-processes";
 export * from "./service-tabs/box-repository";
 export * from "./service-tabs/builders";
+export * from "./service-tabs/checked-deploys";
 export * from "./service-tabs/companions";
 export * from "./service-tabs/credentials";
 export * from "./service-tabs/database-advanced";

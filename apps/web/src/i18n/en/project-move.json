@@ -59,6 +59,8 @@
     "reaches_server": "{{service}} was given a folder of its server, or rights over it.",
     "unsettled": "{{service}} has to be running or stopped. Its state: {{status}}.",
     "database_stopped": "{{service}} is stopped, so its data can't be read. Start it.",
+    "restore_unresolved": "A restore of {{service}} did not finish cleanly, and the state of its data is unknown. Settle it, among its backups.",
+    "undo_unfinished": "The last checked deployment of {{undoing}} was being undone, and that did not get to its end. Undo it again, among its deployments, to finish.",
     "volume_entry": "The volume {{volume}} of {{service}} holds a link or a special file, which can't be copied: {{path}}.",
     "name_taken": "The other server already has a service {{service}} in this project.",
     "address_taken": "The other server already answers on {{address}}.",

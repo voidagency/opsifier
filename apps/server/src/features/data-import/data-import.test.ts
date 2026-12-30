@@ -266,6 +266,19 @@ describe("a SQL file sent to Postgres", () => {
     expect(apiErrorOf(next).code).toBe("restore_unresolved");
   });
 
+  it("blocks nothing of a database made later under the same name", async () => {
+    await database("postgres", { transactionStatus: "committed", importExit: 3 });
+    await imported(FILE);
+    expect(await lastImport()).toMatchObject({ status: "failed", unresolved: true });
+    const removed = await suite.api<ActionEntry>(suite.service(), "DELETE", { confirm: "db" });
+    expect((await suite.waitFor(removed.body.id)).status).toBe("succeeded");
+    suite.context.advance(1000);
+
+    await database("postgres");
+    expect(await lastImport()).toBeUndefined();
+    expect((await imported(FILE)).status).toBe("succeeded");
+  });
+
   it("fails before anything is touched for a database that is not there", async () => {
     const engine = await database();
     const action = await imported(FILE, { databaseName: "nowhere", confirm: "nowhere" });
@@ -295,9 +308,8 @@ describe("a SQL file sent to MySQL", () => {
     expect(action.status, action.log).toBe("succeeded");
     const emptied = engine.scripts.find((script) => script.includes("DROP"));
     expect(emptied).toContain("SET FOREIGN_KEY_CHECKS = 0;");
-    expect(emptied).toContain("DROP TABLE IF EXISTS `node`;");
+    expect(emptied).toContain("DROP TABLE IF EXISTS `node`, `ids`;");
     expect(emptied).toContain("DROP VIEW IF EXISTS `recent`;");
-    expect(emptied).toContain("DROP TABLE IF EXISTS `ids`;");
     expect(emptied).toContain("DROP PROCEDURE IF EXISTS `tidy`;");
   });
 

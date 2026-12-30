@@ -1,5 +1,7 @@
 import type {
   ActionStatus,
+  CheckedDeploy,
+  CheckedDeployStatus,
   DeployOutcome,
   NodeStatus,
   ScriptRunStatus,
@@ -177,6 +179,27 @@ export function stateFromScriptRun(status: ScriptRunStatus): VisualState {
     unknown: "unknown",
   };
   return states[status];
+}
+
+/**
+ * A new version that did not stay is for someone to look at, although the service runs as before.
+ * One that a person stopped or took back is nobody's problem.
+ */
+export function stateFromCheckedDeploy({
+  status,
+  reason,
+}: Pick<CheckedDeploy, "status" | "reason">): VisualState {
+  const states: Record<CheckedDeployStatus, VisualState> = {
+    running: "progress",
+    kept: "running",
+    reverted: "degraded",
+    failed: "degraded",
+    stuck: "failed",
+    // Nobody saw to its end, so nobody can say that what runs is good.
+    interrupted: "unknown",
+  };
+  const wanted = (reason === "cancelled" || reason === "asked") && states[status] === "degraded";
+  return wanted ? "stopped" : states[status];
 }
 
 export type HealthCounts = Partial<Record<VisualState, number>>;

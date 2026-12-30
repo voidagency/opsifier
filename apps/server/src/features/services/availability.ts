@@ -32,6 +32,32 @@ async function askProxy(deps: Pick<AppDeps, "docker">, host: string, port: numbe
 }
 
 /**
+ * Waits until something listens where a service's visitors are sent, for as long as it is given. It answers with
+ * how long that took, and not with how it ended: whoever waits looks for themselves. Nothing is waited for when
+ * the proxy can't tell.
+ */
+export async function untilListening(
+  deps: Pick<AppDeps, "docker" | "rollout">,
+  target: ServiceTarget,
+  port: number,
+  { signal, patienceMs, onWait }: { signal: AbortSignal; patienceMs: number; onWait: () => void },
+): Promise<number> {
+  const host = qualifiedName(target.projectName, target.serviceName);
+  const since = performance.now();
+  for (let asked = 0; ; asked += 1) {
+    const listens = await askProxy(deps, host, port);
+    const waitedMs = asked === 0 ? 0 : performance.now() - since;
+    if (listens !== false || performance.now() - since >= patienceMs) {
+      return waitedMs;
+    }
+    if (asked === 0) {
+      onWait();
+    }
+    await sleep(deps.rollout.pollMs, undefined, { signal });
+  }
+}
+
+/**
  * A container that started has only proved that it started. Whether anything answers on the port
  * its primary domain sends traffic to is the next thing to find out. Not answering is reported and
  * not treated as a failure: every App gets a default domain, and a background worker never answers

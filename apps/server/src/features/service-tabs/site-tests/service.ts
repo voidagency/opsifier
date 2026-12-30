@@ -25,7 +25,7 @@ import { findService, type ServiceRecord } from "../../services/repo";
 import { requireService, type ServiceTarget } from "../../services/service";
 import { type TestFolder, testLane, withTestFolder } from "./container";
 import { findRunFile, keepFiles, type RunFile, removeRunFile, sweepRunFiles } from "./files";
-import { checkPages } from "./pages";
+import { checkPages, SETTLE_MS } from "./pages";
 import {
   findTestRun,
   forgetReport,
@@ -321,7 +321,14 @@ function enqueuePages(
         refusePages(pagesUnavailable(deps, target, record));
         const site = siteOf(deps, target) as Site;
         const checked = paths ?? readSettings(deps.db, target).paths;
-        const found = await checkPages(deps, ctx, target, record, { site, paths: checked, fresh }, folder);
+        const found = await checkPages(
+          deps,
+          ctx,
+          target,
+          record,
+          { site, paths: checked, settleMs: fresh ? SETTLE_MS : 0 },
+          folder,
+        );
         return { ...found, address: site.origin, folder: null, sent: false };
       }),
     // The same pages, opened once for everyone who asked. A check of other pages is another check.

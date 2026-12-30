@@ -141,7 +141,10 @@ export type ScriptRunNote = z.infer<typeof scriptRunNote>;
 
 /** One attempt to run a script, however it was started and however it turned out. */
 export const scriptRun = z.object({
-  /** Also the id of its Action, except for a skip, which started nothing. */
+  /**
+   * Also the id of its Action, except for a skip, which started nothing, and for one that ran within a
+   * checked deployment, whose Action is the deployment's.
+   */
   id: z.string(),
   scriptName: z.string(),
   status: scriptRunStatus,

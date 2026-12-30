@@ -120,6 +120,13 @@ describe("what an operation is called", () => {
     }
   });
 
+  it("is destructive for the way back from a checked deployment, which puts databases back, not for one", () => {
+    const checked = "/api/v1/projects/shop/services/web/checked-deploys";
+    expect(classifyOperation("POST", `${checked}/x1/revert`)).toEqual({ kind: "destructive", risk: "high" });
+    expect(classifyOperation("POST", checked)).toEqual({ kind: "change", risk: "medium" });
+    expect(classifyOperation("PUT", `${checked}/settings`).kind).toBe("change");
+  });
+
   it("is judged on the path the panel routes, however it is spelled", () => {
     const service = "/api/v1/projects/shop/services/web";
     for (const path of [

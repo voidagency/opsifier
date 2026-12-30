@@ -19,7 +19,7 @@ export function History({
 }) {
   const { t, i18n } = useTranslation("service-tests");
   return (
-    <section className="grid gap-4">
+    <section className="grid grid-cols-1 gap-4">
       <SectionIntro
         pictogram="activity"
         title={t("history.title")}

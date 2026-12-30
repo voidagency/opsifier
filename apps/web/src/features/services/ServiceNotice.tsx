@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatRelativeTime } from "../../lib/format";
 import { Badge, EmptyState, FormBanner, Lamp, Tooltip } from "../../ui";
+import { isProving } from "../checked-deploys/api";
 import { useServiceParams } from "./api";
 import { PendingChangesDialog } from "./tabs/deployments/PendingChanges";
 
@@ -46,7 +47,7 @@ export function ServiceFlags({ detail }: { detail: ServiceDetail }) {
   const { t } = useTranslation("services");
   return (
     <>
-      {detail.pendingChanges && <PendingFlag />}
+      {detail.pendingChanges && !isProving(detail.activeAction) && <PendingFlag />}
       {detail.answering === false && detail.status === "running" && (
         <Flag label={t("flags.silent")} hint={t("flags.silentHint")} />
       )}

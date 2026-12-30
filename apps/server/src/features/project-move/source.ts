@@ -3,12 +3,12 @@ import { type MoveBlocker, type MoveWarning, moveActionType } from "@opsifier/co
 import { and, eq, inArray, isNull, ne } from "drizzle-orm";
 import type { AppDeps } from "../../core/context";
 import type { DbHandle } from "../../core/db";
-import { actions, siteTestSettings, templateInstalls } from "../../core/db/schema";
+import { actions, checkedDeploySettings, siteTestSettings, templateInstalls } from "../../core/db/schema";
 import { AppError, conflict } from "../../core/errors";
 import { serviceFileName } from "../../core/proxy";
 import { findRefusedEntry } from "../backups/archive";
 import { backupOpsFor } from "../backups/engines";
-import { listConfigs } from "../backups/repo";
+import { findUnresolvedRestore, listConfigs } from "../backups/repo";
 import {
   directoryBytes,
   freeBytes,
@@ -26,6 +26,7 @@ import { emulatorsOf } from "../processors/emulators";
 import { registryAuthFor } from "../registry/projects/right";
 import { listExceptions } from "../security-watch/repo";
 import { readProtection } from "../server-purpose/repo";
+import { halfWayWith } from "../service-tabs/checked-deploys/revertible";
 import { listDomainRows } from "../service-tabs/domains/service";
 import { uploadedArchive } from "../service-tabs/source/build/pipeline";
 import { hasPendingChanges } from "../services/applied";
@@ -149,6 +150,21 @@ export async function surveyProject(
     const rotating = spec.database !== null && spec.database.rotation !== null;
     if ((status !== "running" && status !== "stopped" && status !== "undeployed") || rotating) {
       block("unsettled", `${name} has to be running or stopped first. It is ${status}.`, { status });
+    }
+    // Only this server knows what is left to put back, and has the copies for it.
+    if (findUnresolvedRestore(db, project, name) !== undefined) {
+      block(
+        "restore_unresolved",
+        `A restore of ${name} did not finish cleanly, and the state of its data is unknown. Settle it first, among its backups.`,
+      );
+    }
+    const undoing = halfWayWith(deps, record);
+    if (undoing !== null && !blockers.some(({ params }) => params.undoing === undoing)) {
+      block(
+        "undo_unfinished",
+        `The last checked deployment of ${undoing} was being undone, and that did not get to its end. Undo it again first, to finish.`,
+        { undoing },
+      );
     }
     const running = status === "running";
 
@@ -357,6 +373,14 @@ export async function packProject(
           .select()
           .from(siteTestSettings)
           .where(and(eq(siteTestSettings.projectName, project), eq(siteTestSettings.serviceName, name)))
+          .get() ?? null,
+      checked:
+        db
+          .select()
+          .from(checkedDeploySettings)
+          .where(
+            and(eq(checkedDeploySettings.projectName, project), eq(checkedDeploySettings.serviceName, name)),
+          )
           .get() ?? null,
       fileSources: listFileSources(db, target).map((row) =>
         openSecrets(deps, { ...row, createdAt: row.createdAt.toISOString() }),

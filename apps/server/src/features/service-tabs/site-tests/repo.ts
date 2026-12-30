@@ -8,7 +8,7 @@ import {
 } from "@opsifier/contract";
 import { and, desc, eq, getTableColumns, notInArray, type SQL, sql } from "drizzle-orm";
 import type { Db, DbHandle } from "../../../core/db";
-import { siteTestSettings as settingsTable, testRuns } from "../../../core/db/schema";
+import { checkedDeploys, siteTestSettings as settingsTable, testRuns } from "../../../core/db/schema";
 import type { ServiceTarget } from "../../services/service";
 
 export type TestRunRow = typeof testRuns.$inferSelect;
@@ -64,14 +64,16 @@ export function forgetReport(db: DbHandle, id: string): void {
   db.update(testRuns).set({ reportBytes: null }).where(eq(testRuns.id, id)).run();
 }
 
-/** Every run the panel knows, whichever service it is of: the only ones whose files are worth keeping. */
+/**
+ * Every run the panel knows, whichever service it is of, and every deployment that checked itself: the only
+ * ones whose files are worth keeping.
+ */
 export const listRunIds = (db: DbHandle): Set<string> =>
   new Set(
-    db
-      .select({ id: testRuns.id })
-      .from(testRuns)
-      .all()
-      .map((row) => row.id),
+    [
+      ...db.select({ id: testRuns.id }).from(testRuns).all(),
+      ...db.select({ id: checkedDeploys.id }).from(checkedDeploys).all(),
+    ].map((row) => row.id),
   );
 
 export function readSettings(db: DbHandle, { projectName, serviceName }: ServiceTarget): SiteTestSettings {

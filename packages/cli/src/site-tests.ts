@@ -22,6 +22,7 @@ import {
   type Form,
   label,
   onlyService,
+  orMissing,
   queued,
   runForm,
   textFlag,
@@ -285,22 +286,6 @@ function historyText(context: CommandContext, target: ServiceRef, runs: readonly
   );
 }
 
-/** Undefined when the work ended before it had anything to keep. */
-async function keptRun(
-  { api }: CommandContext,
-  target: ServiceRef,
-  id: string,
-): Promise<TestRunDetail | undefined> {
-  try {
-    return await api.tests.run(target, id);
-  } catch (error) {
-    if (error instanceof ClientError && error.status === 404) {
-      return undefined;
-    }
-    throw error;
-  }
-}
-
 /**
  * Follows a run and gives what it found. Tests that fail are a result like another, printed the same way,
  * and end the command with exit code 1 under a code of their own: the tests ran, and that is their answer.
@@ -315,7 +300,7 @@ async function tested(
     return queued(context, action, "tests.queued", name);
   }
   const ended = await followAction(context, action, name);
-  const run = await keptRun(context, target, action.id);
+  const run = await orMissing(context.api.tests.run(target, action.id));
   if (run === undefined) {
     return endedAction(context, ended, name);
   }

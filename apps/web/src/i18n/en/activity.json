@@ -88,7 +88,11 @@
       "tests-settings": "Test settings changed",
       "file-source": "Server to copy files from changed",
       "files-compare": "File comparison",
-      "files-copy": "File copy from another server"
+      "files-copy": "File copy from another server",
+      "rollback": "Rollback",
+      "checked-deploy": "Checked deployment",
+      "checked-revert": "Deployment undone",
+      "checked-deploy-settings": "Checked deployment settings changed"
     },
     "database": {
       "create": "Database created",
@@ -259,7 +263,11 @@
     "dns-certificates": "Handing over the certificates",
     "dns-write": "Writing the records",
     "dns-spread": "Waiting for the name servers",
-    "dns-serve": "Getting ready to answer"
+    "dns-serve": "Getting ready to answer",
+    "check-before": "Looking at the pages before",
+    "scripts": "Running the scripts that follow",
+    "check-after": "Looking at the pages after",
+    "undo": "Going back"
   },
   "resume": "Deploy again",
   "resumed": "Deployment started"

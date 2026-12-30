@@ -3,6 +3,8 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatElapsed } from "../../../../lib/format";
 import { Badge, Button, Lamp } from "../../../../ui";
+import { useServiceParams } from "../../api";
+import { testPicturePath } from "./api";
 import { Picture } from "./Picture";
 import { TEST_ORDER, TEST_STATES } from "./status";
 
@@ -25,12 +27,13 @@ export function ErrorTexts({ errors }: { errors: readonly string[] }) {
 
 function TestRow({ run, test }: { run: string; test: TestEntry }) {
   const { t, i18n } = useTranslation("service-tests");
+  const { project, service } = useServiceParams();
   const facts = [
     ...(test.file === null ? [] : [test.line === null ? test.file : `${test.file}:${test.line}`]),
     ...(test.durationMs === null ? [] : [formatElapsed(test.durationMs, i18n.language)]),
   ];
   return (
-    <li className="grid gap-2 border-b py-2.5">
+    <li className="grid grid-cols-1 gap-2 border-b py-2.5">
       <div className="flex items-start gap-2.5">
         <Lamp
           state={TEST_STATES[test.status]}
@@ -55,15 +58,14 @@ function TestRow({ run, test }: { run: string; test: TestEntry }) {
         </div>
       </div>
       {(test.errors.length > 0 || test.pictures.length > 0) && (
-        <div className="grid gap-2 sm:pl-6">
+        <div className="grid grid-cols-1 gap-2 sm:pl-6">
           <ErrorTexts errors={test.errors} />
           {test.pictures.length > 0 && (
             <div className="flex flex-wrap gap-2">
               {test.pictures.map((picture) => (
                 <Picture
                   key={picture.file}
-                  run={run}
-                  file={picture.file}
+                  path={testPicturePath(project, service, run, picture.file)}
                   label={t("picture.test", { title: test.title })}
                   description={test.project === "" ? undefined : test.project}
                   className="h-28 w-44"

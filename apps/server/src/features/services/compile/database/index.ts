@@ -95,6 +95,9 @@ export function compileDatabaseService(input: CompileDatabaseInput): CompiledSer
           user: database.user,
           databaseName: database.databaseName,
         }),
+        ...(runtime.openFiles === undefined
+          ? {}
+          : { Ulimits: [{ Name: "nofile", Soft: runtime.openFiles, Hard: runtime.openFiles }] }),
       },
       Resources: compileResources(spec.resources),
       Placement: { Constraints: [DATA_NODE_CONSTRAINT] },

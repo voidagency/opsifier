@@ -30,6 +30,7 @@ import type {
 } from "@opsifier/contract";
 import { asPerson, endKeptSession, loginWithBrowser, usersCommand } from "./accounts";
 import { BOX_COMMAND, boxRequest } from "./box";
+import { assertPlainDeploy, checkedDeployments, checkOptions, deployChecked, undoChecked } from "./checked";
 import { CHECKS_COMMAND } from "./checks";
 import { completionScript, SHELLS, type Shell } from "./completion";
 import { readCredentials, writeCredentials } from "./credentials";
@@ -599,9 +600,17 @@ export const COMMANDS: readonly Command[] = [
     name: "deployments",
     group: "everyday",
     args: "[<project>/<service>]",
-    options: { limit: { type: "string", short: "n", description: "flag.limit" } },
+    more: ["deployments [<project>/<service>] --checked [<action>]"],
+    options: {
+      limit: { type: "string", short: "n", description: "flag.limit" },
+      checked: { type: "boolean", description: "flag.checked" },
+    },
     async run(context) {
       const { target, next } = await serviceAt(context, 0);
+      if (context.flags.checked === true) {
+        noMoreArguments(context, next + 1);
+        return checkedDeployments(context, target, context.positionals[next]);
+      }
       noMoreArguments(context, next);
       const limit =
         context.flags.limit === undefined
@@ -615,10 +624,15 @@ export const COMMANDS: readonly Command[] = [
     name: "deploy",
     group: "everyday",
     args: "[<project>/<service>]",
-    options: { force: { type: "boolean", description: "flag.force" }, ...waitOption },
+    more: ["deploy [<project>/<service>] --check [--tag <tag>] [--detach]"],
+    options: { force: { type: "boolean", description: "flag.force" }, ...waitOption, ...checkOptions },
     async run(context) {
       const { target, next } = await serviceAt(context, 0);
       noMoreArguments(context, next);
+      if (context.flags.check === true) {
+        return deployChecked(context, target);
+      }
+      assertPlainDeploy(context);
       const action = await context.api.deploy(target, { force: context.flags.force === true });
       return started(context, action, "deploy.queued", label(target));
     },
@@ -697,11 +711,22 @@ export const COMMANDS: readonly Command[] = [
     name: "rollback",
     group: "everyday",
     args: "[<project>/<service>] [<version>]",
-    options: { confirm: { type: "string", description: "flag.confirmRollback" }, ...waitOption },
+    more: ["rollback [<project>/<service>] --with-databases"],
+    options: {
+      confirm: { type: "string", description: "flag.confirmRollback" },
+      "with-databases": { type: "boolean", description: "flag.withDatabases" },
+      ...waitOption,
+    },
     async run(context) {
       const { target, next } = await serviceAt(context, 0);
       const named = context.positionals[next];
       noMoreArguments(context, next + 1);
+      if (context.flags["with-databases"] === true) {
+        if (named !== undefined) {
+          throw usage(context.t("usage.withDatabasesVersion"));
+        }
+        return undoChecked(context, target);
+      }
       const list = await context.api.releases(target);
       const release =
         named === undefined ? previousRelease(context, target, list) : releaseNamed(context, list, named);

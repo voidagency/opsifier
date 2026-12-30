@@ -1,6 +1,6 @@
 # The public API, one fact per line. Generated: see apps/server/src/api-surface.test.ts.
 # Operation, then its inputs and each field of its answers (`!` means required).
-# documented-changes: 137
+# documented-changes: 140
 GET /api/v1/actions
   200 items![].actorEmail!: null|string
   200 items![].createdAt!: string
@@ -4257,7 +4257,7 @@ PUT /api/v1/projects/{project}/members/{user}
   path project!: string
   path user!: string
 GET /api/v1/projects/{project}/move
-  200 blockers![].code!: enum(address_taken|box|busy|compose|database_stopped|disk|disk_here|github|name_taken|port_taken|private_network|reaches_server|relay|studio|unsettled|volume_entry|volume_kept)
+  200 blockers![].code!: enum(address_taken|box|busy|compose|database_stopped|disk|disk_here|github|name_taken|port_taken|private_network|reaches_server|relay|restore_unresolved|studio|undo_unfinished|unsettled|volume_entry|volume_kept)
   200 blockers![].message!: string
   200 blockers![].params: object
   200 blockers![].service!: null|string
@@ -6422,6 +6422,195 @@ PUT /api/v1/projects/{project}/services/{service}/box/repository/token
   409
   body token!: string
   body username!: string
+  path project!: string
+  path service!: string
+GET /api/v1/projects/{project}/services/{service}/checked-deploys
+  200 address!: null|string
+  200 databases![].copied!: boolean
+  200 databases![].engine!: enum(mariadb|mongo|mysql|postgres|redis)
+  200 databases![].service!: string
+  200 databases![].sharedWith![]: string
+  200 databases![].stopped!: boolean
+  200 databases![].used!: boolean
+  200 items![].actorEmail!: null|string
+  200 items![].canRevert!: boolean
+  200 items![].databases![].backupId!: null|string
+  200 items![].databases![].databaseName!: null|string
+  200 items![].databases![].engine!: enum(mariadb|mongo|mysql|postgres|redis)
+  200 items![].databases![].heldBackupIds![]: string
+  200 items![].databases![].restored!: boolean
+  200 items![].databases![].service!: string
+  200 items![].databases![].sizeBytes!: integer|null
+  200 items![].databases![].skipped!: enum(no-copies|not-running|null)
+  200 items![].detail!: null|string
+  200 items![].finishedAt!: null|string
+  200 items![].id!: string
+  200 items![].image!: null|string
+  200 items![].pages!.compared!: integer
+  200 items![].pages!.worse!: integer
+  200 items![].previousRelease!: integer|null
+  200 items![].reason!: enum(asked|backup-failed|cancelled|deploy-failed|no-page-before|null|pages-unreadable|script-failed|worse)
+  200 items![].release!: integer|null
+  200 items![].scripts![].during!: enum(deploy|undo)
+  200 items![].scripts![].exitCode!: integer|null
+  200 items![].scripts![].name!: string
+  200 items![].scripts![].runId!: null|string
+  200 items![].scripts![].status!: enum(cancelled|failed|queued|running|skipped|succeeded|timed_out|unknown)
+  200 items![].simulated!: boolean
+  200 items![].startedAt!: string
+  200 items![].status!: enum(failed|interrupted|kept|reverted|running|stuck)
+  200 items![].tag!: null|string
+  200 paths![]: string
+  200 scripts![]: string
+  200 settings!.databases!: array|null
+  200 settings!.fronts![]: string
+  200 sites![].address!: string
+  200 sites![].service!: string
+  200 takesTag!: boolean
+  200 unavailable!: enum(locked|no_domain|no_version|not_deployed|not_supported|null|stopped)
+  400
+  401
+  404
+  path project!: string
+  path service!: string
+POST /api/v1/projects/{project}/services/{service}/checked-deploys
+  202 actorEmail!: null|string
+  202 createdAt!: string
+  202 error!: null|string
+  202 finishedAt!: null|string
+  202 hasLog!: boolean
+  202 id!: string
+  202 node: null|string
+  202 origin: enum(api_key|session|system|trigger|webhook)
+  202 originDetail: null|string
+  202 phase: null|string
+  202 projectName!: null|string
+  202 serviceName!: null|string
+  202 startedAt!: null|string
+  202 status!: enum(cancelled|failed|queued|running|succeeded|uncertain)
+  202 title!: string
+  202 type!: string
+  400
+  401
+  403
+  404
+  409
+  body force: boolean
+  body tag: string
+  path project!: string
+  path service!: string
+PUT /api/v1/projects/{project}/services/{service}/checked-deploys/settings
+  200 databases!: array|null
+  200 fronts![]: string
+  400
+  401
+  404
+  409
+  body databases!: array|null
+  body fronts![]: string
+  path project!: string
+  path service!: string
+GET /api/v1/projects/{project}/services/{service}/checked-deploys/{id}
+  200 actorEmail!: null|string
+  200 canRevert!: boolean
+  200 databases![].backupId!: null|string
+  200 databases![].databaseName!: null|string
+  200 databases![].engine!: enum(mariadb|mongo|mysql|postgres|redis)
+  200 databases![].heldBackupIds![]: string
+  200 databases![].restored!: boolean
+  200 databases![].service!: string
+  200 databases![].sizeBytes!: integer|null
+  200 databases![].skipped!: enum(no-copies|not-running|null)
+  200 detail!: null|string
+  200 finishedAt!: null|string
+  200 id!: string
+  200 image!: null|string
+  200 notes![].code!: enum(browser-missing|certificate|out-of-time|password-unknown|report-too-large)
+  200 notes![].detail!: null|string
+  200 pages!.compared!: integer
+  200 pages!.worse!: integer
+  200 previousRelease!: integer|null
+  200 reason!: enum(asked|backup-failed|cancelled|deploy-failed|no-page-before|null|pages-unreadable|script-failed|worse)
+  200 release!: integer|null
+  200 scripts![].during!: enum(deploy|undo)
+  200 scripts![].exitCode!: integer|null
+  200 scripts![].name!: string
+  200 scripts![].runId!: null|string
+  200 scripts![].status!: enum(cancelled|failed|queued|running|skipped|succeeded|timed_out|unknown)
+  200 simulated!: boolean
+  200 startedAt!: string
+  200 status!: enum(failed|interrupted|kept|reverted|running|stuck)
+  200 stillWorse![]: string
+  200 tag!: null|string
+  200 views![].after!.durationMs!: integer|null
+  200 views![].after!.httpStatus!: integer|null
+  200 views![].after!.picture!: null|string
+  200 views![].after!.problems![].code!: enum(blank|broken-image|console-error|crashed|download|http-status|left-site|request-failed|request-status|script-error|slow-load|timeout|unreachable|wide-page)
+  200 views![].after!.problems![].count!: integer
+  200 views![].after!.problems![].detail!: null|string
+  200 views![].after!.problems![].level!: enum(error|warning)
+  200 views![].after!.problems![].status!: integer|null
+  200 views![].after!.problems![].url!: null|string
+  200 views![].after!.status!: enum(failed|passed)
+  200 views![].after!.title!: null|string
+  200 views![].after!.url!: null|string
+  200 views![].after!.words!: integer|null
+  200 views![].before!.durationMs!: integer|null
+  200 views![].before!.httpStatus!: integer|null
+  200 views![].before!.picture!: null|string
+  200 views![].before!.problems![].code!: enum(blank|broken-image|console-error|crashed|download|http-status|left-site|request-failed|request-status|script-error|slow-load|timeout|unreachable|wide-page)
+  200 views![].before!.problems![].count!: integer
+  200 views![].before!.problems![].detail!: null|string
+  200 views![].before!.problems![].level!: enum(error|warning)
+  200 views![].before!.problems![].status!: integer|null
+  200 views![].before!.problems![].url!: null|string
+  200 views![].before!.status!: enum(failed|passed)
+  200 views![].before!.title!: null|string
+  200 views![].before!.url!: null|string
+  200 views![].before!.words!: integer|null
+  200 views![].device!: enum(desktop|phone)
+  200 views![].path!: string
+  200 views![].service!: string
+  200 views![].worse![]: enum(broken|emptied|failing-requests|moved|new-error)
+  400
+  401
+  404
+  path id!: string
+  path project!: string
+  path service!: string
+GET /api/v1/projects/{project}/services/{service}/checked-deploys/{id}/files/{file}
+  200
+  400
+  401
+  404
+  path file!: string
+  path id!: string
+  path project!: string
+  path service!: string
+POST /api/v1/projects/{project}/services/{service}/checked-deploys/{id}/revert
+  202 actorEmail!: null|string
+  202 createdAt!: string
+  202 error!: null|string
+  202 finishedAt!: null|string
+  202 hasLog!: boolean
+  202 id!: string
+  202 node: null|string
+  202 origin: enum(api_key|session|system|trigger|webhook)
+  202 originDetail: null|string
+  202 phase: null|string
+  202 projectName!: null|string
+  202 serviceName!: null|string
+  202 startedAt!: null|string
+  202 status!: enum(cancelled|failed|queued|running|succeeded|uncertain)
+  202 title!: string
+  202 type!: string
+  400
+  401
+  403
+  404
+  409
+  body confirm!: string
+  path id!: string
   path project!: string
   path service!: string
 GET /api/v1/projects/{project}/services/{service}/companions
@@ -9696,6 +9885,7 @@ GET /api/v1/projects/{project}/services/{service}/tests
   200 latest!.tests![].page!.httpStatus!: integer|null
   200 latest!.tests![].page!.title!: null|string
   200 latest!.tests![].page!.url!: null|string
+  200 latest!.tests![].page!.words: integer|null
   200 latest!.tests![].pictures![].file!: string
   200 latest!.tests![].pictures![].name!: string
   200 latest!.tests![].problems![].code!: enum(blank|broken-image|console-error|crashed|download|http-status|left-site|request-failed|request-status|script-error|slow-load|timeout|unreachable|wide-page)
@@ -9801,6 +9991,7 @@ GET /api/v1/projects/{project}/services/{service}/tests/runs/{run}
   200 tests![].page!.httpStatus!: integer|null
   200 tests![].page!.title!: null|string
   200 tests![].page!.url!: null|string
+  200 tests![].page!.words: integer|null
   200 tests![].pictures![].file!: string
   200 tests![].pictures![].name!: string
   200 tests![].problems![].code!: enum(blank|broken-image|console-error|crashed|download|http-status|left-site|request-failed|request-status|script-error|slow-load|timeout|unreachable|wide-page)

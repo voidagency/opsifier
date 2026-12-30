@@ -12,6 +12,12 @@ describe("what a deployment would change", () => {
     expect(diffEffective(before, after)).toEqual([]);
   });
 
+  it("leaves out how many files a database may open, which it gets at its next deployment", () => {
+    const after = database({ Ulimits: [{ Name: "nofile", Soft: 64_000, Hard: 64_000 }] });
+    expect(diffEffective(database({}), after)).toEqual([]);
+    expect(diffEffective(after, database({}))).toEqual([]);
+  });
+
   it("still names a setting nothing else speaks for", () => {
     const changes = diffEffective(database({}), database({ Init: true }));
     expect(changes).toEqual([{ area: "advanced", name: "Init", kind: "added", before: null, after: "true" }]);

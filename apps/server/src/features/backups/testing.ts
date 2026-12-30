@@ -1,8 +1,10 @@
 import { Duplex } from "node:stream";
 import { gunzipSync } from "node:zlib";
+import { nanoid } from "nanoid";
 import { vi } from "vitest";
 import type { ExecOptions, ExecSession } from "../../core/docker";
 import type { TestContext } from "../../testing/harness";
+import { insertRestore, type NewRestoreRow } from "./repo";
 
 /** What a simulated database does when asked to dump or to import. */
 export interface FakeEngineOptions {
@@ -16,10 +18,16 @@ export interface FakeEngineOptions {
   importStderr?: string;
   /** Leaves the completion marker out of the import's output, as a cut-short import would. */
   noMarker?: boolean;
+  /** What the panel loses of an import: how it ended, which Docker never says then, or all it wrote as well. */
+  loses?: "exit code" | "everything";
   /** What the database holds, one line each, exactly as the engine's own client prints it. */
   objects?: string[];
+  /** What it writes instead of dropping anything, as an engine that refuses to does. */
+  dropRefusal?: string;
   /** Has the engine refuse to look at its tables again. */
   recountFails?: boolean;
+  /** Has the engine leave the panel without an answer once an import is over. */
+  silentAfterImport?: boolean;
   /** What Postgres says of the import's transaction. Left out, it follows how the import ended. */
   transactionStatus?: "committed" | "aborted" | "in progress" | null;
 }
@@ -65,6 +73,14 @@ const isDump = (command: string[]): boolean =>
     (command[2]?.includes("mongodump") === true || command[2]?.includes("SHOW CREATE USER") === true)) ||
   (command[0] === "mongosh" && command.includes("--eval"));
 
+/** What follows a dump that only goes back where it comes from: here, there is nothing more to say. */
+const isAfterDump = (command: string[]): boolean =>
+  command.some((word) => word.includes("mysql.procs_priv") || word.includes("DROP SCHEMA IF EXISTS public"));
+
+/** The panel's own question once an import is over. */
+const isProbe = (command: string[]): boolean =>
+  command.includes("-w") || command.some((word) => word.startsWith("--host="));
+
 const isRecount = (command: string[]): boolean =>
   command[0] === "/bin/sh" && command[2]?.includes("ANALYZE NO_WRITE_TO_BINLOG") === true;
 
@@ -75,6 +91,37 @@ const isRestore = (command: string[]): boolean =>
  * Replaces exec with a pretend database. It speaks Docker's framing, so the real demultiplexer is what
  * gets tested, and it keeps every import's bytes so a test can read what the database would have received.
  */
+/** A restore of one database under way, as the panel notes it when it begins. Answers with its identifier. */
+export function noteRestore(
+  { deps }: TestContext,
+  projectName: string,
+  serviceName: string,
+  change: Partial<NewRestoreRow> = {},
+): string {
+  const id = nanoid();
+  insertRestore(deps.db, {
+    id,
+    projectName,
+    serviceName,
+    kind: "database",
+    scope: "database",
+    backupId: null,
+    storageProviderName: "Local Disk",
+    sourcePath: "app.sql.gz",
+    databaseName: "app",
+    volumeName: null,
+    status: "running",
+    phase: "importing",
+    safetyBackupId: null,
+    unresolved: false,
+    actorEmail: null,
+    actionId: null,
+    createdAt: new Date(deps.now()),
+    ...change,
+  });
+  return id;
+}
+
 export function fakeEngine(context: TestContext, options: FakeEngineOptions = {}): FakeEngine {
   const waiting: Array<() => void> = [];
   let lastImport: "committed" | "aborted" = "committed";
@@ -110,7 +157,7 @@ export function fakeEngine(context: TestContext, options: FakeEngineOptions = {}
       finish = resolve;
     });
 
-    const respond = (stream: Duplex, payload: Buffer, exitCode: number, stderr = "") => {
+    const respond = (stream: Duplex, payload: Buffer, exitCode: number | null, stderr = "") => {
       if (stderr !== "") {
         stream.push(framed(2, Buffer.from(stderr, "utf8")));
       }
@@ -134,6 +181,14 @@ export function fakeEngine(context: TestContext, options: FakeEngineOptions = {}
         const isImport =
           !isDump(command) && !isRecount(command) && (isRestore(command) || !text.includes("opsifier-ok"));
         const work = () => {
+          if (isAfterDump(command)) {
+            respond(session, Buffer.alloc(0), 0);
+            return;
+          }
+          if (engine.options.silentAfterImport === true && isProbe(command)) {
+            respond(session, Buffer.alloc(0), 2, "could not connect to server\n");
+            return;
+          }
           if (isDump(command)) {
             engine.dumps.push(execOptions);
             respond(
@@ -163,15 +218,21 @@ export function fakeEngine(context: TestContext, options: FakeEngineOptions = {}
               : "";
             const finished = engine.options.noMarker || importExit !== 0 ? "" : "opsifier-restore-complete\n";
             lastImport = finished === "" ? "aborted" : "committed";
+            const { loses } = engine.options;
             respond(
               session,
-              Buffer.from(`${started}${finished}`),
-              importExit,
+              Buffer.from(loses === "everything" ? "" : `${started}${finished}`),
+              loses === undefined ? importExit : null,
               engine.options.importStderr ?? "",
             );
             return;
           }
           engine.scripts.push(text);
+          const { dropRefusal } = engine.options;
+          if (dropRefusal !== undefined && text.includes("DROP ")) {
+            respond(session, Buffer.alloc(0), 1, dropRefusal);
+            return;
+          }
           respond(session, Buffer.from(queryAnswer(engine.options, text, lastImport)), 0);
         };
         if ((engine.holdDumps && isDump(command)) || (engine.holdImports && isImport)) {

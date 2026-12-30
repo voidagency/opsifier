@@ -31,6 +31,7 @@ import { insertException } from "../security-watch/repo";
 import { isReservedForPanel } from "../server/panel-host";
 import { readProtection } from "../server-purpose/repo";
 import { comparable } from "../service-runtime/logs";
+import { writeCheckedSettings } from "../service-tabs/checked-deploys/repo";
 import {
   type DomainRow,
   insertDomain,
@@ -316,6 +317,9 @@ export async function receiveProject(
       receiveService(tx, { id, projectName: project, name, type, createdAt, spec }, now);
       if (packed.tests !== null) {
         writeSettings(tx, targetOf({ project, service: name }), packed.tests.settings);
+      }
+      if (packed.checked !== null) {
+        writeCheckedSettings(tx, targetOf({ project, service: name }), packed.checked.settings);
       }
       for (const exception of packed.exceptions) {
         insertException(tx, { ...exception, projectName: project, serviceName: name });

@@ -2,6 +2,9 @@ import type {
   BranchAudit,
   BranchException,
   BranchSpec,
+  CheckedDeployRecord,
+  CheckedDeploySettings,
+  CheckedDeployStatus,
   CheckReport,
   DependencyReport,
   DependencyUpdate,
@@ -964,6 +967,51 @@ export const siteTestSettings = sqliteTable(
     primaryKey({ columns: [table.projectName, table.serviceName] }),
     foreignKey({
       name: "site_test_settings_service_fk",
+      columns: [table.projectName, table.serviceName],
+      foreignColumns: [services.projectName, services.name],
+    }).onDelete("cascade"),
+  ],
+);
+
+/**
+ * Deployments that checked themselves: the newest of each service. Their pictures are files next to the
+ * database, in `tests/<id>` as those of tests. They follow the service through a rename.
+ */
+export const checkedDeploys = sqliteTable(
+  "checked_deploys",
+  {
+    /** The id of its Action. */
+    id: text("id").primaryKey(),
+    projectName: text("project_name").notNull(),
+    serviceName: text("service_name").notNull(),
+    status: text("status").$type<CheckedDeployStatus>().notNull(),
+    record: text("record", { mode: "json" }).$type<CheckedDeployRecord>().notNull(),
+    actorEmail: text("actor_email"),
+    startedAt: millis("started_at").notNull(),
+    finishedAt: millis("finished_at"),
+  },
+  (table) => [
+    foreignKey({
+      name: "checked_deploys_service_fk",
+      columns: [table.projectName, table.serviceName],
+      foreignColumns: [services.projectName, services.name],
+    }).onDelete("cascade"),
+    index("checked_deploys_service_idx").on(table.projectName, table.serviceName, table.startedAt),
+  ],
+);
+
+/** What a service's checked deployments look after. A service without a row has the defaults. */
+export const checkedDeploySettings = sqliteTable(
+  "checked_deploy_settings",
+  {
+    projectName: text("project_name").notNull(),
+    serviceName: text("service_name").notNull(),
+    settings: text("settings", { mode: "json" }).$type<CheckedDeploySettings>().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectName, table.serviceName] }),
+    foreignKey({
+      name: "checked_deploy_settings_service_fk",
       columns: [table.projectName, table.serviceName],
       foreignColumns: [services.projectName, services.name],
     }).onDelete("cascade"),

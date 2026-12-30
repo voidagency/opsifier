@@ -1,11 +1,11 @@
-import { Readable, Writable } from "node:stream";
-import { setTimeout as sleep } from "node:timers/promises";
+import { Readable } from "node:stream";
 import type { ActionContext } from "../../core/actions";
 import type { AppDeps } from "../../core/context";
-import { type EngineBackupOps, type EngineCredentials, postgresQuery } from "../backups/engines";
+import type { EngineBackupOps, EngineCredentials } from "../backups/engines";
 import { runBinaryExec } from "../backups/exec-stream";
 import { currentObjects, RESTORE_COMPLETE_MARKER, reloadSafetyCopy } from "../backups/restore";
 import { DUMP_TIMEOUT_MS, progressLogger, queryEngine, redactorFor, secretsOf } from "../backups/run";
+import { askAboutImport, OutputEnds, SAY_TRANSACTION, settledStatus, statusOf } from "../backups/transaction";
 import type { ExecPlan } from "../databases/exec";
 import { describeExit, ErrorOutput } from "./error-output";
 import { hintForSqlError } from "./sql-errors";
@@ -32,23 +32,6 @@ export interface SqlLoader {
 
 /** How an error starts, for either client. Text repeated from the file may well hold the same words. */
 const ERROR_LINE = /^(?:Line \d+: |psql: )?(?:ERROR|FATAL|PANIC|error)\b/;
-
-const KEPT_OUTPUT_CHARS = 4096;
-
-/** The two ends of what a client prints: the panel's own lines are there, and the file's in between. */
-class OutputEnds extends Writable {
-  head = "";
-  tail = "";
-
-  override _write(chunk: Buffer, _encoding: string, callback: () => void): void {
-    const text = chunk.toString("utf8");
-    if (this.head.length < KEPT_OUTPUT_CHARS) {
-      this.head = (this.head + text).slice(0, KEPT_OUTPUT_CHARS);
-    }
-    this.tail = (this.tail + text).slice(-KEPT_OUTPUT_CHARS);
-    callback();
-  }
-}
 
 interface ScriptRun {
   plan: ExecPlan;
@@ -155,17 +138,11 @@ export function mysqlLoader(to: SqlTarget): SqlLoader {
   };
 }
 
-const TRANSACTION_MARKER = "opsifier-transaction:";
-
 /**
  * A file may connect somewhere else with `\connect`. A connection starts read-only, so that it can do
  * nothing there, and only the import's own is allowed to write.
  */
-const POSTGRES_START = [
-  "BEGIN READ WRITE;",
-  "SET default_transaction_read_only = off;",
-  `SELECT '${TRANSACTION_MARKER}' || txid_current();`,
-];
+const POSTGRES_START = ["BEGIN READ WRITE;", "SET default_transaction_read_only = off;", SAY_TRANSACTION];
 
 /**
  * Removes every schema with what it holds, and makes `public` again with the owner and the rights it
@@ -214,12 +191,6 @@ async function* postgresScript(
   yield Buffer.from(POSTGRES_END);
 }
 
-/** How long Postgres gets to say what became of a transaction, including time to come back up. */
-const SETTLE_MS = 2 * 60_000;
-const SETTLE_POLL_MS = 1000;
-
-type TransactionStatus = "committed" | "aborted" | "in progress" | "unknown";
-
 /**
  * Postgres takes the file as one transaction, so one that fails leaves nothing behind. A file can end
  * that transaction itself though, and go on after it. The server is therefore asked what became of it,
@@ -231,20 +202,7 @@ export function postgresLoader(to: SqlTarget): SqlLoader {
   let output = new OutputEnds();
   let stoppedByItself = false;
 
-  const transaction = (): string | null =>
-    new RegExp(`${TRANSACTION_MARKER}(\\d+)`).exec(output.head)?.[1] ?? null;
-
-  const ask = (statements: string): Promise<string[]> =>
-    queryEngine(
-      deps,
-      service,
-      postgresQuery(credentials, "postgres", statements),
-      "Could not ask the server about the import",
-      secretsOf(credentials),
-    );
-
-  const statusOf = async (id: string): Promise<TransactionStatus> =>
-    ((await ask(`SELECT txid_status(${id});`))[0] ?? "unknown") as TransactionStatus;
+  const ask = askAboutImport(deps, service, credentials);
 
   const run = async (
     text: AsyncIterable<Buffer>,
@@ -283,10 +241,6 @@ export function postgresLoader(to: SqlTarget): SqlLoader {
     }
   };
 
-  /** Ends the import's connection, which may still be busy with the last statement it was given. */
-  const endSession = () =>
-    ask(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = '${session}';`);
-
   return {
     async load(file, emptyFirst) {
       if (emptyFirst) {
@@ -294,30 +248,16 @@ export function postgresLoader(to: SqlTarget): SqlLoader {
       }
       await run(withProgress(file, ctx), emptyFirst, ctx.signal);
       // Asked only to catch this: the client reports no error for a file that undoes itself.
-      const id = transaction();
-      if (id !== null && (await statusOf(id).catch(() => "unknown")) === "aborted") {
+      const id = output.transaction;
+      if (id !== null && (await statusOf(ask, id).catch(() => "unknown")) === "aborted") {
         throw new Error("The file undoes its own changes with a ROLLBACK, so nothing was imported.");
       }
     },
     async untouched() {
-      const id = transaction();
-      if (id === null && stoppedByItself) {
-        // It comes out before the first line of the file is read, so nothing of the file has run.
-        return true;
-      }
-      await endSession().catch(() => {});
-      if (id === null) {
-        // A client that was cut off may have got further than what was heard of it.
-        return false;
-      }
-      const deadline = Date.now() + SETTLE_MS;
-      for (;;) {
-        const status = await statusOf(id).catch(() => "in progress" as const);
-        if (status !== "in progress" || Date.now() >= deadline) {
-          return status === "aborted";
-        }
-        await sleep(SETTLE_POLL_MS);
-      }
+      const id = output.transaction;
+      // It comes out before the first line of the file is read. Without it, nothing of the file has run.
+      const neverBegan = id === null && stoppedByItself;
+      return neverBegan || (await settledStatus(ask, session, id)) === "aborted";
     },
     async putBack(safetyFile) {
       ctx.log("Loading the safety backup");

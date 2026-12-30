@@ -572,7 +572,7 @@ describe("upgrading the database", () => {
     const had = tables(before);
     before.close();
 
-    const after = openDatabase(file);
+    const after = openDatabase(file, migrationsBefore("0060_checked_deploys"));
     try {
       expect(applied(after)).toBe(count + 1);
       expect(tables(after).filter((name) => !had.includes(name))).toEqual([
@@ -651,6 +651,38 @@ describe("upgrading the database", () => {
       });
       sql.exec("DELETE FROM projects WHERE name = 'shop'");
       expect(["images", "image_known_refs", "image_tags", "image_builds"].map(count)).toEqual([1, 0, 0, 0]);
+      expect(sql.pragma("foreign_key_check")).toEqual([]);
+    } finally {
+      after.close();
+    }
+  });
+
+  it("deploys every service as before until somebody asks for a check, and forgets them with it", () => {
+    scratch = mkdtempSync(join(tmpdir(), "opsifier-migrations-"));
+    const file = join(scratch, "panel.db");
+    const before = openDatabase(file, migrationsBefore("0060_checked_deploys"));
+    before.db.$client.exec(`
+      INSERT INTO projects (name,created_at,updated_at) VALUES ('shop',10,10);
+      INSERT INTO services (project_name,name,type,spec,created_at,updated_at)
+        VALUES ('shop','web','app','{}',11,11);
+    `);
+    const read = "SELECT * FROM services";
+    const rows = before.db.$client.prepare(read).all();
+    before.close();
+
+    const after = openDatabase(file);
+    try {
+      const sql = after.db.$client;
+      const count = (table: string) => sql.prepare(`SELECT count(*) AS n FROM ${table}`).get();
+      expect(sql.prepare(read).all()).toEqual(rows);
+      expect(count("checked_deploys")).toEqual({ n: 0 });
+      sql.exec(`
+        INSERT INTO checked_deploy_settings (project_name,service_name,settings) VALUES ('shop','web','{}');
+        INSERT INTO checked_deploys (id,project_name,service_name,status,record,started_at)
+          VALUES ('a1','shop','web','kept','{}',12);
+        DELETE FROM services;
+      `);
+      expect([count("checked_deploys"), count("checked_deploy_settings")]).toEqual([{ n: 0 }, { n: 0 }]);
       expect(sql.pragma("foreign_key_check")).toEqual([]);
     } finally {
       after.close();

@@ -20,6 +20,7 @@ const SETTLE_MS = 4_000;
 const SCROLL_MS = 4_000;
 const IMAGES_MS = 4_000;
 const SCREENSHOT_MS = 20_000;
+const READINGS = 3;
 const AT_ONCE = 3;
 const MAX_PROBLEMS = 20;
 const MAX_CONSOLE_PROBLEMS = 5;
@@ -164,13 +165,15 @@ function readPage() {
   };
   const body = document.body;
   // biome-ignore lint/performance/useDomNodeTextContent: text nobody sees, such as a script's, is not a page's
-  const hasText = (body?.innerText ?? "").trim() !== "";
+  const text = (body?.innerText ?? "").trim();
+  const words = text === "" ? 0 : text.split(/\s+/).length;
   const hasPicture =
     body !== null &&
     [...body.querySelectorAll("img, svg, canvas, video, iframe, object, embed")].some(isShown);
   const navigation = performance.getEntriesByType("navigation")[0];
   return {
-    blank: !hasText && !hasPicture,
+    blank: words === 0 && !hasPicture,
+    words,
     brokenImages: [...document.images]
       .filter((image) => image.complete && image.naturalWidth === 0 && image.currentSrc !== "")
       .map((image) => image.currentSrc)
@@ -180,6 +183,17 @@ function readPage() {
     height: Math.max(root.scrollHeight, body?.scrollHeight ?? 0),
     loadMs: navigation?.loadEventEnd > 0 ? Math.round(navigation.loadEventEnd) : null,
   };
+}
+
+/** A page that goes elsewhere while it is read can be read once it is there. Null when it never is. */
+async function read(page) {
+  for (let attempt = 1; ; attempt += 1) {
+    const seen = await page.evaluate(readPage).catch(() => null);
+    if (seen !== null || attempt === READINGS) {
+      return seen;
+    }
+    await page.waitForLoadState("load", { timeout: SETTLE_MS }).catch(() => undefined);
+  }
 }
 
 /** The other pages this one links to, as paths. Runs in the page. */
@@ -275,6 +289,7 @@ async function visit(browser, { path, device, index }) {
     url: null,
     title: null,
     httpStatus: null,
+    words: null,
     durationMs: null,
     problems: [],
     screenshot: null,
@@ -339,8 +354,9 @@ async function visit(browser, { path, device, index }) {
       problems.add("warning", "left-site", { url: page.url() });
     }
     outcome.title = cut(await page.title().catch(() => "")) || null;
-    const seen = await page.evaluate(readPage).catch(() => null);
+    const seen = await read(page);
     if (seen !== null) {
+      outcome.words = seen.words;
       outcome.durationMs = seen.loadMs ?? outcome.durationMs;
       if (seen.blank && (outcome.httpStatus ?? 200) < 400) {
         problems.add("error", "blank");

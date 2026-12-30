@@ -5,6 +5,9 @@ import type { PictogramName } from "../../ui";
 const typePictograms: Readonly<Record<string, PictogramName>> = {
   "service.deploy": "deployment",
   "service.rollback": "restore",
+  "service.checked-deploy": "deployment",
+  "service.checked-revert": "restore",
+  "service.checked-deploy-settings": "settings",
   "service.source": "git",
   "service.env": "environment",
   "project.env": "environment",

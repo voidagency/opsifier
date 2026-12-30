@@ -4,7 +4,9 @@ import { dirname } from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { ActionContext } from "../../core/actions";
 import type { AppDeps } from "../../core/context";
+import { conflict } from "../../core/errors";
 import { ArchiveRefused, archiveBlocks, readableBlocks, VolumeExtractor } from "../backups/archive";
+import { findUnresolvedRestore } from "../backups/repo";
 import { importExportIntoVolume } from "../backups/restore";
 import {
   directoryBytes,
@@ -100,6 +102,18 @@ export async function copyVolume(
   ctx.log(`${label}: copied ${extractor.entries} entries`);
 }
 
+/** What a restore left half way is no copy of a database: a site on it could be anybody's to install. */
+export function assertSettled(deps: Pick<AppDeps, "db">, { projectName, serviceName }: ServiceTarget): void {
+  if (findUnresolvedRestore(deps.db, projectName, serviceName) !== undefined) {
+    throw conflict(
+      "database_unsettled",
+      `A restore of ${serviceName} did not finish cleanly, and the state of its data is unknown. Settle it first, among its backups, or copy the configuration only.`,
+      undefined,
+      { service: serviceName },
+    );
+  }
+}
+
 /**
  * A database server, exported while it runs and loaded into the copy's volume through a server of its
  * own, before the copy is deployed onto it. Every database and account comes along; the passwords are
@@ -116,6 +130,8 @@ export async function copyDatabase(
   try {
     ctx.log(`${from.serviceName}: exporting the running server`);
     const exported = await exportInstanceToFile(deps, from, temp, ctx);
+    // One that was under way when the copy was asked for may have ended that way.
+    assertSettled(deps, from);
     if (exported === null) {
       ctx.log(`${from.serviceName}: this engine has no export, so the copy starts empty`);
       return;

@@ -58,6 +58,7 @@ Filmed on a demo server with sample apps. The voice is generated with AI.
 - Apps from a Docker image, a Git repository, GitHub, an inline Dockerfile or an uploaded archive, with signed webhooks and deployment tokens.
 - Compose stacks, and more than thirty ready-made templates, such as Ghost, Nextcloud, Grafana and Uptime Kuma.
 - Going back to an earlier release in one action, with the exact image of every deployment recorded.
+- Deployments that check themselves: the site's pages are opened in a real browser before and after, and when one got worse, the version from before comes back with its databases.
 - Environment variables sealed at rest, with build inputs kept apart from runtime secrets, plus volumes, published ports, resource limits and replicas.
 - A copy of a whole project with its variables, databases and volumes, and projects that the panel removes on the date you choose.
 

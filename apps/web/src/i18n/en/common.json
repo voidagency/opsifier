@@ -368,6 +368,7 @@
     "studio_model_agent_profile": "The model is the active one now, but the agent server would not give it to its agent profile: {{detail}}",
     "demo_read_only": "This is a demonstration: you can deploy, restart, stop and start services, and nothing else can be changed.",
     "database_not_running": "{{service}} is not running, so its data can't be read. Start it, or copy the settings only.",
+    "database_unsettled": "A restore of {{service}} did not finish cleanly, and the state of its data is unknown. Settle it first, among its backups, or copy the settings only.",
     "dependencies_not_checked": "Check this box's packages first.",
     "no_such_update": "This list of packages is out of date. Check again, then choose the versions.",
     "repository_not_linked": "This box isn't linked to a repository. Link it first in its Git tab.",
@@ -456,7 +457,17 @@
     "registry_leads_elsewhere": "{{hosts}} leads straight to {{node}}. Have it lead to this panel's server in your DNS first, then try again once that is known everywhere.",
     "registry_switching": "A copy is taking the place of this registry, with all it has. Nothing can be changed in it until that is done: try again in a few minutes.",
     "registry_address_taken": "Another registry answers at this address already. Its images would be taken for those of this one.",
-    "copy_needs_person": "{{service}} takes its image from {{registry}}, a registry of this panel that is open to {{project}} by its name. It has to be opened to the copy as well, which takes somebody signed in to the panel. Copy the project from there, or first open the registry to every project."
+    "copy_needs_person": "{{service}} takes its image from {{registry}}, a registry of this panel that is open to {{project}} by its name. It has to be opened to the copy as well, which takes somebody signed in to the panel. Copy the project from there, or first open the registry to every project.",
+    "checked_deploy_not_supported": "Only an app can be deployed with a check: nothing else keeps versions to go back to.",
+    "no_version": "No version was kept of what runs now, so there would be no way back. Deploy it once first.",
+    "volumes_changed": "The volumes of this service were changed since it was deployed, and the version from before could not take them over. Deploy that change by itself first.",
+    "script_needs_administrator": "This service reaches the server, where a script only follows a deployment when an administrator saved it last. An administrator has to save \"{{script}}\" again.",
+    "checked_database_missing": "The checked deployments of this service look after {{database}}, which is no longer a database of this project on this server. Choose again what they look after.",
+    "checked_deploy_running": "This service is already being deployed with a check. Wait for its end, or cancel it.",
+    "checked_deploy_not_revertible": "This deployment can no longer be undone: something else was deployed since, or what was kept to go back is gone.",
+    "undo_unfinished": "The last checked deployment of this service was being undone, and that did not get to its end: its version and its databases do not go together. Undo it again, among its deployments, to finish.",
+    "undo_unfinished_elsewhere": "The databases this service works with were being put back as they were before the last checked deployment of {{service}}, and that did not get to its end. Undo that deployment again to finish: what it had stopped starts again with it.",
+    "no_way_back": "The version that runs could not come back once another one took its place: its image is gone or was changed, its volumes are no longer the same, or the service was renamed since. An ordinary deployment keeps a new one."
   },
   "retention": {
     "removed": "Removed",

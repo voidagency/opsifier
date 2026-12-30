@@ -5,7 +5,8 @@ import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { projectMembers, users } from "../../core/db/schema";
 import { requirementFor } from "../access/policy";
-import { fakeEngine } from "../backups/testing";
+import { updateRestore } from "../backups/repo";
+import { fakeEngine, noteRestore } from "../backups/testing";
 import { apiErrorOf, type DatabaseTestContext, PROJECT, setupDatabaseTests } from "../databases/testing";
 import { findProject } from "../projects/repo";
 import { listDomainRows } from "../service-tabs/domains/service";
@@ -321,6 +322,26 @@ describe("duplicating a project", () => {
       fields: { name: expect.any(String) },
     });
     expect(findProject(db(), "shop-a")).toBeUndefined();
+  });
+
+  it("takes no data from a database that a restore left half way, but copies its settings", async () => {
+    await suite.deployed({ engine: "postgres", databaseName: "app", user: "owner" });
+    fakeEngine(suite.context);
+    const id = noteRestore(suite.context, PROJECT, "db");
+    // It may still end well, so the copy waits for it.
+    const accepted = await duplicate({ name: "early" });
+    expect(accepted.status).toBe(202);
+    updateRestore(db(), id, { status: "failed", unresolved: true });
+    const early = await suite.waitFor(accepted.body.id);
+    expect(early.status).toBe("failed");
+    expect(early.error).toContain("db: its data could not be copied");
+    expect(serviceOf("early", "db").applied).toBeNull();
+
+    const refused = await duplicate({ name: "stage" });
+    expect(refused.status).toBe(409);
+    expect(apiErrorOf(refused)).toMatchObject({ code: "database_unsettled", params: { service: "db" } });
+    expect(findProject(db(), "stage")).toBeUndefined();
+    expect((await duplicated({ name: "stage", data: "none" })).status).toBe("succeeded");
   });
 
   it("refuses to copy the data of a database that is not running, but copies its settings", async () => {

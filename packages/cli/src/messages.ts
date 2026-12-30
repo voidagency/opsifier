@@ -1,4 +1,5 @@
 import type { Locale } from "@opsifier/client";
+import { checkedEn, checkedFr } from "./messages-checked";
 import { dnsEn, dnsFr } from "./messages-dns";
 import { imagesEn, imagesFr } from "./messages-images";
 import { securityEn, securityFr } from "./messages-security";
@@ -13,6 +14,7 @@ const en = {
   ...serversEn,
   ...dnsEn,
   ...imagesEn,
+  ...checkedEn,
   "help.title":
     "opsifier: the command line for an Opsifier panel. Every command is a call to the panel's API.",
   "help.usage": "Usage: opsifier <command> [arguments] [options]",
@@ -543,6 +545,7 @@ const fr: Record<MessageKey, string> = {
   ...serversFr,
   ...dnsFr,
   ...imagesFr,
+  ...checkedFr,
   "help.title":
     "opsifier : la ligne de commande d'un panneau Opsifier. Chaque commande est un appel à l'API du panneau.",
   "help.usage": "Utilisation : opsifier <commande> [arguments] [options]",

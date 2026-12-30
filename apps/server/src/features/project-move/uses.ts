@@ -60,26 +60,36 @@ export function usesIn(
   return new Set(found.filter((name) => name !== undefined));
 }
 
+/** What one service calls, among those it is asked about: by name, or by taking a database's own settings. */
+export async function usesOf(
+  deps: Pick<AppDeps, "db" | "config" | "secrets">,
+  record: ServiceRecord,
+  { project, services }: AskedUses,
+): Promise<{ uses: Set<string>; refersTo: string[] }> {
+  const asked = new Set(services.map(({ name }) => name));
+  const refersTo = Object.values(record.spec.references.databases)
+    .map(({ service }) => service)
+    .filter((service) => asked.has(service));
+  const mentions = await mentionsOf(deps, targetOf({ project, service: record.name }), record);
+  const uses = usesIn(mentions, fileMentions(record), project, services);
+  for (const service of refersTo) {
+    uses.add(service);
+  }
+  uses.delete(record.name);
+  return { uses, refersTo };
+}
+
 /** What each service of a project on this server calls, among those it is asked about. Changes nothing. */
 export async function findUses(deps: AppDeps, { project, services }: AskedUses): Promise<Uses> {
   const live = await readLiveState(deps);
   const active = indexActiveActions(deps);
-  const asked = new Set(services.map(({ name }) => name));
   const found: UsingService[] = [];
   for (const record of listServiceRecords(deps.db, project)) {
     const { id, name, spec } = record;
     if (id === null) {
       continue;
     }
-    const refersTo = Object.values(spec.references.databases)
-      .map(({ service }) => service)
-      .filter((service) => asked.has(service));
-    const mentions = await mentionsOf(deps, targetOf({ project, service: name }), record);
-    const uses = usesIn(mentions, fileMentions(record), project, services);
-    for (const service of refersTo) {
-      uses.add(service);
-    }
-    uses.delete(name);
+    const { uses, refersTo } = await usesOf(deps, record, { project, services });
     const { status } = summarize(deps, record, live, active);
     found.push({
       id,

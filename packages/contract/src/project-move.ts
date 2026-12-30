@@ -32,6 +32,9 @@ export const moveBlockerCode = z.enum([
   "unsettled",
   /** Only a running database can be exported. */
   "database_stopped",
+  /** Data that a restore, or the way back of a deployment, left half way: only this server can finish it. */
+  "restore_unresolved",
+  "undo_unfinished",
   /** A link or a device in a volume, which no copy can hold. */
   "volume_entry",
   /** On the other server: the name, the address, the port or the volume is taken. */

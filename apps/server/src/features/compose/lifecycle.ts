@@ -8,6 +8,8 @@ import { Redactor } from "../../core/tools";
 import { assertProjectBoundaries } from "../projects/isolation";
 import { releaseProxyFromProjectNetwork } from "../projects/network";
 import { rememberBuildCache, snapshotBuildCache } from "../server/build-cache";
+import { awaitItsDatabases } from "../service-tabs/checked-deploys/newcomers";
+import { assertMayDeploy, assertMayStart } from "../service-tabs/checked-deploys/revertible";
 import { effectiveOf, recordApplied } from "../services/applied";
 import { deployRun, joinDeployRun } from "../services/deploy-request";
 import { assertDeploySpace, stackDiskNeed } from "../services/disk-check";
@@ -145,6 +147,7 @@ export async function runComposeDeploy(
   // A Git file arrives only now, so this is the first time anyone could look at it.
   assertFileAllowed(deps, target, prepared.content, compose);
   await assertProjectBoundaries(deps, target, requireService(deps, target));
+  await awaitItsDatabases(deps, ctx, target);
   await assertDeploySpace(deps, await stackDiskNeed(deps, stackChildren(prepared.content)), ctx);
 
   const current =
@@ -228,8 +231,11 @@ export function enqueueComposeDeploy(
 ): ActionRow {
   const record = requireService(deps, target);
   assertDeployable(deps, target, record);
-  const work = (request: StackDeployOptions, ctx: ActionContext) =>
-    runComposeDeploy(deps, target, ctx, request);
+  const work = async (request: StackDeployOptions, ctx: ActionContext) => {
+    // Before its file is fetched: whoever finishes a way back starts what is in its folder.
+    assertMayDeploy(deps, requireService(deps, target));
+    await runComposeDeploy(deps, target, ctx, request);
+  };
   return deps.actions.enqueue({
     type: deployActionType,
     title: `Deploy ${target.projectName}/${target.serviceName}`,
@@ -261,6 +267,32 @@ async function runStackCommand(
   );
 }
 
+export async function runComposeStop(
+  deps: AppDeps,
+  target: ServiceTarget,
+  ctx: ActionContext,
+): Promise<void> {
+  await assertStackOurs(deps, target, requireService(deps, target));
+  ctx.log("Stopping the stack");
+  await runStackCommand(deps, target, ctx, "Stopping the stack", ["stop", "--timeout", "10"]);
+  await writeProxyConfig(deps, target, saveStopped(deps, target, true));
+  ctx.log("Stopped");
+}
+
+export async function runComposeStart(
+  deps: AppDeps,
+  target: ServiceTarget,
+  ctx: ActionContext,
+): Promise<void> {
+  await assertStackOurs(deps, target, requireService(deps, target));
+  ctx.log("Starting the stack");
+  await runStackCommand(deps, target, ctx, "Starting the stack", ["start"]);
+  await writeProxyConfig(deps, target, saveStopped(deps, target, false));
+  ctx.log("Waiting for the stack to settle");
+  await watchStack(deps, target, ctx, new Redactor());
+  ctx.log("Started");
+}
+
 export function enqueueComposeStop(
   deps: AppDeps,
   target: ServiceTarget,
@@ -271,13 +303,9 @@ export function enqueueComposeStop(
   if (record.spec.stopped) {
     throw conflict("service_stopped", "This stack is already stopped.");
   }
-  return enqueueOn(deps, target, { type: "service.stop", title: "Stop" }, actorEmail, async (ctx) => {
-    await assertStackOurs(deps, target, record);
-    ctx.log("Stopping the stack");
-    await runStackCommand(deps, target, ctx, "Stopping the stack", ["stop", "--timeout", "10"]);
-    await writeProxyConfig(deps, target, saveStopped(deps, target, true));
-    ctx.log("Stopped");
-  });
+  return enqueueOn(deps, target, { type: "service.stop", title: "Stop" }, actorEmail, (ctx) =>
+    runComposeStop(deps, target, ctx),
+  );
 }
 
 export function enqueueComposeStart(
@@ -291,13 +319,8 @@ export function enqueueComposeStart(
     throw conflict("service_running", "This stack is already running.");
   }
   return enqueueOn(deps, target, { type: "service.start", title: "Start" }, actorEmail, async (ctx) => {
-    await assertStackOurs(deps, target, record);
-    ctx.log("Starting the stack");
-    await runStackCommand(deps, target, ctx, "Starting the stack", ["start"]);
-    await writeProxyConfig(deps, target, saveStopped(deps, target, false));
-    ctx.log("Waiting for the stack to settle");
-    await watchStack(deps, target, ctx, new Redactor());
-    ctx.log("Started");
+    assertMayStart(deps, requireService(deps, target));
+    await runComposeStart(deps, target, ctx);
   });
 }
 

@@ -1,0 +1,203 @@
+import type {
+  CheckedPage,
+  CheckedPageView,
+  PageProblem,
+  PageProblemCode,
+  PageWorseCode,
+  TestDevice,
+} from "@opsifier/contract";
+
+/** One page on one screen, as it was seen once. */
+export interface SeenPage {
+  service: string;
+  path: string;
+  device: TestDevice;
+  view: CheckedPageView;
+}
+
+/** A page of fewer words is a form or a message: losing half of them says nothing. */
+const FEW_WORDS = 20;
+
+/** The errors that leave nothing of a page to look at. */
+const HIDES_THE_PAGE: ReadonlySet<PageProblemCode> = new Set([
+  "unreachable",
+  "timeout",
+  "crashed",
+  "http-status",
+  "blank",
+  "download",
+]);
+
+const isError = ({ level }: PageProblem): boolean => level === "error";
+
+const isHidden = ({ problems }: CheckedPageView): boolean =>
+  problems.some((problem) => isError(problem) && HIDES_THE_PAGE.has(problem.code));
+
+/**
+ * Whether the browser got to read a page, or knows what kept it from showing. One that moves on for as long as
+ * it is open has no error to show, and nothing that says it is well.
+ */
+const wasRead = (view: CheckedPageView): boolean => view.words !== null || isHidden(view);
+
+/** Whether the page itself was there, whatever was wrong in it: one that never shows is no ground to compare. */
+export const wasThere = (view: CheckedPageView): boolean => wasRead(view) && !isHidden(view);
+
+/** Where a page ended up, without what changes from one visit to the next: its query and its fragment. */
+function placeOf(url: string | null): string | null {
+  if (url === null || !URL.canParse(url)) {
+    return null;
+  }
+  const { protocol, host, pathname } = new URL(url);
+  return protocol === "http:" || protocol === "https:" ? `${host}${pathname.replace(/\/+$/, "")}` : null;
+}
+
+/**
+ * What stays of a message or of an address from one build to the next. The names that a build makes up, of a
+ * file or of a variable, change each time: they are short, or have digits or capitals in the middle.
+ */
+const lasting = (text: string): string =>
+  text.replace(/[A-Za-z0-9_$]+/g, (word) =>
+    /\d|[a-z][A-Z]/.test(word) ? "#" : word.length <= 3 ? "_" : word,
+  );
+
+const ADDRESS = /\bhttps?:\/\/[^\s"'<>)]+/g;
+
+/** What a problem is about, in words that are the same at the next look if it is still the same one. */
+function subjectOf({ code, detail, url }: PageProblem): string {
+  if (code === "script-error") {
+    return lasting((detail ?? "").replace(ADDRESS, "@"));
+  }
+  if ((code === "request-status" || code === "request-failed") && url !== null && URL.canParse(url)) {
+    const { host, pathname } = new URL(url);
+    return `${host}${lasting(pathname)}`;
+  }
+  return "";
+}
+
+const nameOf = (problem: PageProblem): string =>
+  [problem.code, problem.status ?? "", subjectOf(problem)].join(" ");
+
+const errorsOf = (view: CheckedPageView): Set<string> => new Set(view.problems.filter(isError).map(nameOf));
+
+function hasNewError(before: CheckedPageView, after: CheckedPageView): boolean {
+  const known = errorsOf(before);
+  return [...errorsOf(after)].some((error) => !known.has(error));
+}
+
+/** A page says no more than this many problems, errors first: past it, the others are not known. */
+const MOST_PROBLEMS = 20;
+
+/**
+ * What a page asks the project's own sites for and does not get: they failed to answer it, or nothing did. An
+ * answer that says no, such as one to somebody who is not signed in, is an answer.
+ */
+const failingRequests = ({ problems }: CheckedPageView, hosts: ReadonlySet<string>): Set<string> =>
+  new Set(
+    problems
+      .filter(
+        ({ code, status, url }) =>
+          (code === "request-failed" || (code === "request-status" && (status ?? 0) >= 500)) &&
+          url !== null &&
+          URL.canParse(url) &&
+          hosts.has(new URL(url).hostname),
+      )
+      // Not by its status: what answered 502 before and 500 now failed both times.
+      .map(subjectOf),
+  );
+
+/**
+ * Whether something it needs from the project's own sites fails now, and did not before. A page can look well
+ * to a browser when all that would fill it is gone, since only what it is asked to run can tell.
+ */
+function hasNewFailure(before: CheckedPageView, after: CheckedPageView, hosts: ReadonlySet<string>): boolean {
+  const known = failingRequests(before, hosts);
+  return (
+    before.problems.length < MOST_PROBLEMS &&
+    [...failingRequests(after, hosts)].some((request) => !known.has(request))
+  );
+}
+
+const isEmptied = (before: number | null, after: number | null): boolean =>
+  before !== null && after !== null && before >= FEW_WORDS && after * 2 < before;
+
+/**
+ * What got worse between two looks at a page. `steady` says that its address led to one same place on every
+ * screen before: a site that sends each visit somewhere else says nothing by doing it again.
+ */
+function worseIn(
+  before: CheckedPageView,
+  after: CheckedPageView,
+  { steady, hosts }: { steady: boolean; hosts: ReadonlySet<string> },
+): PageWorseCode[] {
+  const [from, to] = [placeOf(before.url), placeOf(after.url)];
+  return [
+    ...(after.status === "failed" && before.status === "passed" ? (["broken"] as const) : []),
+    ...(before.status === "failed" && hasNewError(before, after) ? (["new-error"] as const) : []),
+    ...(steady && from !== null && to !== null && from !== to ? (["moved"] as const) : []),
+    ...(isEmptied(before.words, after.words) ? (["emptied"] as const) : []),
+    ...(hasNewFailure(before, after, hosts) ? (["failing-requests"] as const) : []),
+  ];
+}
+
+const pageKey = ({ service, path }: Pick<SeenPage, "service" | "path">): string => `${service} ${path}`;
+const viewKey = (page: Pick<SeenPage, "service" | "path" | "device">): string =>
+  `${pageKey(page)} ${page.device}`;
+
+/**
+ * The pages on every screen, side by side, those that got worse first. One that nobody could read again was not
+ * seen again. `hosts` are the addresses of the project's own services.
+ */
+export function comparePages(
+  before: readonly SeenPage[],
+  after: readonly SeenPage[],
+  hosts: ReadonlySet<string>,
+): CheckedPage[] {
+  const later = new Map(after.filter(({ view }) => wasRead(view)).map((page) => [viewKey(page), page.view]));
+  const places = new Map<string, Set<string | null>>();
+  for (const page of before) {
+    const known = places.get(pageKey(page)) ?? new Set();
+    places.set(pageKey(page), known.add(placeOf(page.view.url)));
+  }
+  const compared = before.map((page): CheckedPage => {
+    const view = later.get(viewKey(page)) ?? null;
+    const steady = places.get(pageKey(page))?.size === 1;
+    return {
+      service: page.service,
+      path: page.path,
+      device: page.device,
+      before: page.view,
+      after: view,
+      worse: view === null ? [] : worseIn(page.view, view, { steady, hosts }),
+    };
+  });
+  return [
+    ...compared.filter(({ worse }) => worse.length > 0),
+    ...compared.filter(({ worse }) => worse.length === 0),
+  ];
+}
+
+/** A second look takes the place of the first at the same page, on the same screen. */
+export function withSecondLook(first: readonly SeenPage[], second: readonly SeenPage[]): SeenPage[] {
+  const again = new Map(second.map((page) => [viewKey(page), page]));
+  const seen = new Set(first.map(viewKey));
+  return [
+    ...first.map((page) => again.get(viewKey(page)) ?? page),
+    ...second.filter((page) => !seen.has(viewKey(page))),
+  ];
+}
+
+/** Pages to look at again before anything is decided: those that got worse, and those nobody saw since. */
+export const doubtful = (pages: readonly CheckedPage[]): CheckedPage[] =>
+  pages.filter(({ before, after, worse }) => worse.length > 0 || (after === null && wasThere(before)));
+
+/** Pages, whichever the screen, by the service and the path a person knows them by. */
+export const namesOf = (pages: readonly Pick<CheckedPage, "service" | "path">[]): string[] => [
+  ...new Set(pages.map(pageKey)),
+];
+
+export function countPages(pages: readonly CheckedPage[]): { compared: number; worse: number } {
+  return {
+    compared: namesOf(pages.filter(({ after }) => after !== null)).length,
+    worse: namesOf(pages.filter(({ worse }) => worse.length > 0)).length,
+  };
+}

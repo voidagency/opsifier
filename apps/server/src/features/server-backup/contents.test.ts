@@ -15,7 +15,8 @@ import { actions } from "../../core/db/schema";
 import type { ComposeContainerInfo, HelperOptions } from "../../core/docker";
 import { conflict } from "../../core/errors";
 import type { FakeTools, ToolRequest } from "../../core/tools";
-import { type FakeEngine, fakeEngine } from "../backups/testing";
+import { updateRestore } from "../backups/repo";
+import { type FakeEngine, fakeEngine, noteRestore } from "../backups/testing";
 import { apiErrorOf, type DatabaseTestContext, PROJECT, setupDatabaseTests } from "../databases/testing";
 import { saveApplied } from "../services/repo";
 import { BUILT_IN_PROVIDER_ID } from "../storage-providers/service";
@@ -143,6 +144,86 @@ describe("the databases of a server backup", () => {
       status: "succeeded",
       error: "Stopped when it ran, so none of its data is in it: shop/db.",
     });
+  });
+});
+
+describe("a database that is being restored", () => {
+  /** A restore of it as it begins. Answers with what ends it. */
+  const restoring = (): (() => void) => {
+    const id = noteRestore(suite.context, PROJECT, "db");
+    return () => updateRestore(suite.context.deps.db, id, { status: "succeeded" });
+  };
+  const logOf = async (id: string) => (await suite.api<{ log: string }>(`/actions/${id}`)).body.log;
+  /** Starts a backup, up to where it waits for that end. */
+  const waitingBackUp = async (): Promise<string> => {
+    const { id } = (await suite.api<ActionEntry>("/server/backup/run", "POST")).body;
+    await vi.waitFor(async () => expect(await logOf(id)).toContain("waiting for the end of a restore"), 4000);
+    return id;
+  };
+
+  beforeEach(async () => {
+    await suite.deployed({ engine: "postgres", databaseName: "app", user: "owner" });
+    engine.dumps.length = 0;
+  });
+
+  it("is exported once that is over, since what it holds meanwhile is of no use to anybody", async () => {
+    const end = restoring();
+    const id = await waitingBackUp();
+    expect(engine.dumps).toEqual([]);
+    end();
+
+    const action = await suite.waitFor(id);
+    expect(action.status).toBe("succeeded");
+    expect(engine.dumps).toHaveLength(1);
+    expect(action.log.match(/db: waiting for the end of a restore/g)).toHaveLength(1);
+  });
+
+  it.each([
+    ["was exported", false],
+    ["could not be exported for that reason", true],
+  ])("is exported again when that began while it %s", async (_, fails) => {
+    const exec = vi.mocked(suite.context.docker.execAttach);
+    const answer = exec.getMockImplementation() as NonNullable<ReturnType<typeof exec.getMockImplementation>>;
+    let begun = false;
+    exec.mockImplementation(async (asked) => {
+      if (!begun && asked.command.join(" ").includes("pg_dumpall")) {
+        begun = true;
+        setTimeout(restoring(), 20);
+        if (fails) {
+          throw new Error("Table definition has changed");
+        }
+      }
+      return answer(asked);
+    });
+
+    const action = await backUp();
+    expect(action.status).toBe("succeeded");
+    expect(engine.dumps).toHaveLength(fails ? 1 : 2);
+    expect(await logOf(action.id)).toContain(
+      "db: a restore began while it was exported, so it is exported again",
+    );
+  });
+
+  it("is said to be as that left it when it never got to its end", async () => {
+    noteRestore(suite.context, PROJECT, "db", { status: "failed", unresolved: true });
+    const action = await backUp();
+    expect(action.status).toBe("succeeded");
+    expect(await logOf(action.id)).toMatch(
+      /shop\/db: .+ exported, as a restore that never got to its end left it\./,
+    );
+  });
+
+  it("is left out, and named, when that takes too long", async () => {
+    restoring();
+    const id = await waitingBackUp();
+    suite.context.advance(15 * 60_000 + 1);
+
+    const action = await suite.waitFor(id);
+    expect(engine.dumps).toEqual([]);
+    expect(action.error).toMatch(/^Everything was backed up except shop\/db/);
+    expect(action.log).toContain(
+      "shop/db: not exported, A restore of db was still under way after 15 minutes.",
+    );
   });
 });
 

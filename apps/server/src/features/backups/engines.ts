@@ -30,6 +30,11 @@ export interface ServerExportOps {
    */
   rewriteAccountLine: ((line: string, ownUser: string) => string | null) | null;
   isAccountsEnd?: (line: string) => boolean;
+  /**
+   * What such a line becomes when it can only be played once the data is there, which is then where it goes.
+   * Null for one that goes first.
+   */
+  afterData?: (line: string) => string[] | null;
   /** Builds a script from the export's lines, for an engine with no client that reads them directly. */
   restoreFromLines?: (credentials: EngineCredentials, lines: readonly string[]) => ExecPlan;
 }
@@ -57,8 +62,12 @@ export interface EngineBackupOps {
   extension: string;
   /** The dump is plain text, compressed by the panel as it arrives. */
   gzipInPanel: boolean;
-  /** Writes the dump to stdout. */
-  dump(credentials: EngineCredentials, databaseName: string): ExecPlan;
+  /**
+   * Writes the dump to stdout, one command after the other. With `rights`, one that only goes back where it
+   * comes from says who owns each object and what other accounts may do with it: elsewhere, those accounts
+   * may not exist. Mongo keeps none of that inside a database.
+   */
+  dump(credentials: EngineCredentials, databaseName: string, rights?: boolean): ExecPlan[];
   /** Reads the dump from stdin. */
   restore(credentials: EngineCredentials, databaseName: string, sourceName: string | null): ExecPlan;
   /** Prints the server's version. */
@@ -78,6 +87,11 @@ export interface EngineBackupOps {
     | null;
   /** Whether an import stands or falls as one transaction, so that a failed one changes nothing. */
   transactional: boolean;
+  /**
+   * Statements that take everything out of the database, run ahead of an import in its own transaction.
+   * Null for an engine without one: there, what it lists is dropped by name.
+   */
+  emptyFirst: string | null;
   instance: InstanceExportOps;
   accounts: ServerExportOps;
 }
@@ -85,6 +99,15 @@ export interface EngineBackupOps {
 const MONGO_PORT = databaseEngineInfo.mongo.port;
 /** How long a restore waits for applications to let go of a table before it gives up cleanly. */
 const LOCK_TIMEOUT_SECONDS = 300;
+
+/** What Postgres, then MySQL and MariaDB, answer to whoever waited for a table that long. */
+const LOCK_WAIT_OVER = /canceling statement due to lock timeout|Lock wait timeout exceeded/;
+
+/** Says that a table was never let go of, when that is what a client wrote. Null for anything else. */
+export const keptInUse = (output: string): string | null =>
+  LOCK_WAIT_OVER.test(output)
+    ? `Something else kept a table in use for ${LOCK_TIMEOUT_SECONDS / 60} minutes.`
+    : null;
 
 const postgresClient = (user: string, databaseName: string): string[] => [
   "psql",
@@ -148,26 +171,102 @@ const postgresServerClient = ({ user, password }: EngineCredentials): ExecPlan =
   ],
 });
 
+/**
+ * Takes out all that a database holds, so that nothing newer than a backup is left once it is loaded. The
+ * backup only removes what it knows of, and what it doesn't know can depend on that and stand in its way.
+ * The schema `public` itself stays, with the rights and defaults somebody may have given on it, and comes back
+ * as a new database has it when it was dropped: a dump that fills it counts on it, and doesn't say so.
+ */
+const POSTGRES_EMPTY = `DO $opsifier$
+DECLARE
+  item record;
+BEGIN
+  -- Ahead of the schemas: one that belongs to an extension only goes with it.
+  FOR item IN SELECT extname FROM pg_catalog.pg_extension WHERE extname <> 'plpgsql' LOOP
+    EXECUTE pg_catalog.format('DROP EXTENSION IF EXISTS %I CASCADE', item.extname);
+  END LOOP;
+  FOR item IN
+    SELECT nspname FROM pg_catalog.pg_namespace
+    WHERE nspname <> 'public' AND nspname <> 'information_schema' AND nspname !~ '^pg_'
+  LOOP
+    EXECUTE pg_catalog.format('DROP SCHEMA IF EXISTS %I CASCADE', item.nspname);
+  END LOOP;
+  FOR item IN
+    SELECT c.relname, CASE c.relkind
+        WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW' WHEN 'f' THEN 'FOREIGN TABLE' ELSE 'TABLE'
+      END AS kind
+    FROM pg_catalog.pg_class c
+    WHERE c.relnamespace = pg_catalog.to_regnamespace('public') AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+  LOOP
+    EXECUTE pg_catalog.format('DROP %s IF EXISTS public.%I CASCADE', item.kind, item.relname);
+  END LOOP;
+  FOR item IN
+    SELECT relname FROM pg_catalog.pg_class
+    WHERE relnamespace = pg_catalog.to_regnamespace('public') AND relkind = 'S'
+  LOOP
+    EXECUTE pg_catalog.format('DROP SEQUENCE IF EXISTS public.%I CASCADE', item.relname);
+  END LOOP;
+  -- The words for any kind of routine came with version 11.
+  IF pg_catalog.current_setting('server_version_num')::integer >= 110000 THEN
+    FOR item IN
+      SELECT p.proname, pg_catalog.pg_get_function_identity_arguments(p.oid) AS arguments
+      FROM pg_catalog.pg_proc p WHERE p.pronamespace = pg_catalog.to_regnamespace('public')
+    LOOP
+      EXECUTE pg_catalog.format('DROP ROUTINE IF EXISTS public.%I(%s) CASCADE', item.proname, item.arguments);
+    END LOOP;
+  END IF;
+  FOR item IN
+    SELECT t.typname FROM pg_catalog.pg_type t LEFT JOIN pg_catalog.pg_class c ON c.oid = t.typrelid
+    WHERE t.typnamespace = pg_catalog.to_regnamespace('public')
+      AND (t.typtype IN ('e', 'd', 'r') OR c.relkind = 'c')
+  LOOP
+    EXECUTE pg_catalog.format('DROP TYPE IF EXISTS public.%I CASCADE', item.typname);
+  END LOOP;
+  IF pg_catalog.to_regnamespace('public') IS NULL THEN
+    CREATE SCHEMA public;
+    IF pg_catalog.current_setting('server_version_num')::integer >= 150000 THEN
+      ALTER SCHEMA public OWNER TO pg_database_owner;
+      GRANT USAGE ON SCHEMA public TO PUBLIC;
+    ELSE
+      GRANT ALL ON SCHEMA public TO PUBLIC;
+    END IF;
+  END IF;
+END
+$opsifier$;`;
+
+/** What a dump leaves out: that its database had no schema `public`, for one that is emptied first and has one. */
+const POSTGRES_WITHOUT_PUBLIC =
+  "SELECT 'DROP SCHEMA IF EXISTS public;' WHERE pg_catalog.to_regnamespace('public') IS NULL";
+
 const postgres: EngineBackupOps = {
   format: "postgres-sql-gz-v1",
   extension: ".sql.gz",
   gzipInPanel: true,
   transactional: true,
-  dump: ({ user, password }, databaseName) => ({
-    command: [
-      "pg_dump",
-      "--format=plain",
-      "--clean",
-      "--if-exists",
-      "--no-owner",
-      "--no-privileges",
-      "--username",
-      user,
-      "--dbname",
-      databaseName,
-    ],
-    env: postgresEnv(password),
-  }),
+  dump: ({ user, password }, databaseName, rights = false) => [
+    {
+      command: [
+        "pg_dump",
+        "--format=plain",
+        "--clean",
+        "--if-exists",
+        ...(rights ? [] : ["--no-owner", "--no-privileges"]),
+        "--username",
+        user,
+        "--dbname",
+        databaseName,
+      ],
+      env: postgresEnv(password),
+    },
+    ...(rights
+      ? [
+          {
+            command: [...postgresClient(user, databaseName), "--command", POSTGRES_WITHOUT_PUBLIC],
+            env: postgresEnv(password),
+          },
+        ]
+      : []),
+  ],
   restore: ({ user, password }, databaseName) => ({
     command: ["psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "--username", user, "--dbname", databaseName],
     env: [
@@ -186,6 +285,7 @@ const postgres: EngineBackupOps = {
     postgresQuery(credentials, databaseName, "SELECT pg_database_size(current_database());"),
   listObjects: null,
   dropObjects: null,
+  emptyFirst: POSTGRES_EMPTY,
   instance: {
     format: "postgres-instance-sql-gz-v1",
     extension: ".instance.sql.gz",
@@ -299,9 +399,121 @@ function mysqlFiguresScript(client: string): string {
  */
 const MYSQL_FRESH_FIGURES = "/*!80000 SET SESSION information_schema_stats_expiry = 0 */;";
 
+/** What the grant tables call a name: its UTF-8 read as if it were Latin-1, then written as UTF-8 again. */
+const mysqlGrantName = (column: string): string =>
+  `COALESCE(CONVERT(CAST(CONVERT(${column} USING latin1) AS BINARY) USING utf8mb4), ${column})`;
+
+/**
+ * The rights given on one procedure or function alone. The server takes them away as soon as that is dropped,
+ * and its dumps say nothing of them. One line for each, to be played in the database: it passes over an
+ * account or a procedure that is not there, which would otherwise stop everything.
+ */
+const MYSQL_ROUTINE_RIGHTS = [
+  "SELECT CONCAT(",
+  "'SET SESSION sql_mode = ''''; SET @opsifier_right = IF(EXISTS(SELECT 1 FROM mysql.user WHERE user = ', QUOTE(account),",
+  "' AND host = ', QUOTE(host), ') AND EXISTS(SELECT 1 FROM information_schema.routines WHERE routine_schema = DATABASE()',",
+  "' AND routine_type = ', QUOTE(kind), ' AND routine_name = ', QUOTE(name), '), ',",
+  "QUOTE(CONCAT('GRANT ', held, ' ON ', kind, ' `', REPLACE(name, '`', '``'), '` TO ', QUOTE(account),",
+  "IF(host = '', '', CONCAT('@', QUOTE(host))))),",
+  "', ''DO 0''); PREPARE opsifier_right FROM @opsifier_right; EXECUTE opsifier_right; DEALLOCATE PREPARE opsifier_right;')",
+  "FROM (SELECT host, routine_type AS kind, REPLACE(UPPER(proc_priv), 'GRANT', 'GRANT OPTION') AS held,",
+  `${mysqlGrantName("db")} AS base, ${mysqlGrantName("user")} AS account, ${mysqlGrantName("routine_name")} AS name`,
+  "FROM mysql.procs_priv WHERE proc_priv <> '') AS given WHERE base = DATABASE() ORDER BY 1",
+].join(" ");
+
+/** The most one statement can weigh for MySQL and MariaDB, whatever they are told: a gigabyte. */
+const MYSQL_LARGEST_STATEMENT = 1024 ** 3;
+
+/**
+ * Runs the client it is given, on a server that takes statements of any size meanwhile. A dump writes each row
+ * as part of one, and what is binary as twice its size: with its usual limit, the server a large file comes from
+ * refuses it back, and by then the database was emptied. A server that doesn't let itself be told keeps that
+ * limit, which is enough for most.
+ */
+const MYSQL_IMPORT_SCRIPT = [
+  // Whoever ends this ends the client too. The setting is put back all the same.
+  "trap : HUP",
+  "client=$1",
+  `ask() { "$client" --user=root --batch --skip-column-names --connect-timeout=10 --execute="$1" </dev/null; }`,
+  `usual=$(ask "SELECT @@GLOBAL.max_allowed_packet")`,
+  `case $usual in '' | *[!0-9]*) usual=${MYSQL_LARGEST_STATEMENT} ;; esac`,
+  `if [ "$usual" -lt ${MYSQL_LARGEST_STATEMENT} ]; then`,
+  `  ask "SET GLOBAL max_allowed_packet = ${MYSQL_LARGEST_STATEMENT}" || usual=${MYSQL_LARGEST_STATEMENT}`,
+  "fi",
+  `"$@"`,
+  "code=$?",
+  `if [ "$usual" -lt ${MYSQL_LARGEST_STATEMENT} ]; then`,
+  `  ask "SET GLOBAL max_allowed_packet = $usual"`,
+  "fi",
+  `exit "$code"`,
+].join("\n");
+
 /** Each statement of an accounts export is one line, and each names its account the same two ways. */
 const mysqlAccountLine = (line: string, ownUser: string): string | null =>
   line.includes(`\`${ownUser}\`@`) || line.includes(`'${ownUser}'@`) ? null : line;
+
+/** What an identifier between backticks names. */
+const mysqlNamed = (identifier: string): string => identifier.slice(1, -1).replaceAll("``", "`");
+
+/** A string for a session with no mode of its own, which reads backslashes. */
+const mysqlString = (text: string): string => `'${text.replaceAll("\\", "\\\\").replaceAll("'", "''")}'`;
+
+/** Plays a statement when the server has what it is about, by a table of what it holds. */
+const mysqlOnlyWith = (found: string, statement: string): string =>
+  [
+    "SET SESSION sql_mode = '';",
+    `SET @opsifier_right = IF(EXISTS(SELECT 1 FROM information_schema.${found}), ${mysqlString(statement)}, 'DO 0');`,
+    "PREPARE opsifier_right FROM @opsifier_right; EXECUTE opsifier_right; DEALLOCATE PREPARE opsifier_right;",
+  ].join(" ");
+
+/** A right on one table or routine, as the server says it: to do what, on what kind of thing, where, and whose. */
+const MYSQL_RIGHT_ON_ONE =
+  /^GRANT (.+?) ON (?:(PROCEDURE|FUNCTION|PACKAGE|PACKAGE BODY) )?(`(?:[^`]|``)+`)\.(`(?:[^`]|``)+`) (TO .+);$/;
+/** One of the things it lets do, with the columns it is limited to when there are any. */
+const MYSQL_RIGHT_TO = /([A-Z][A-Z ]*)(?: \(((?:`(?:[^`]|``)+`|[^`)])+)\))?(?:, |$)/g;
+/** Older servers write a column without backticks. */
+const MYSQL_COLUMN = /`(?:[^`]|``)+`|[^`,\s]+/g;
+
+/**
+ * A server refuses a right on a table, a column or a routine that it does not have, which would stop an import:
+ * the accounts come first, and the tables with the data. It also keeps the rights on what was dropped since, and
+ * says them like the others, so each is only given again on what is there. The right to create a table is the one
+ * that needs none.
+ */
+function mysqlRightsAfterData(line: string): string[] | null {
+  const right = MYSQL_RIGHT_ON_ONE.exec(line);
+  if (right === null) {
+    return null;
+  }
+  const [, given = "", kind, base = "", name = "", whose = ""] = right;
+  const place = [base, name].map((identifier) => mysqlString(mysqlNamed(identifier)));
+  const to = `${base}.${name} ${whose}`;
+  if (kind !== undefined) {
+    const found = `routines WHERE routine_schema = ${place[0]} AND routine_name = ${place[1]} AND routine_type = '${kind}'`;
+    return [mysqlOnlyWith(found, `GRANT ${given} ON ${kind} ${to}`)];
+  }
+  const table = `WHERE table_schema = ${place[0]} AND table_name = ${place[1]}`;
+  const statements: string[] = [];
+  const onAll: string[] = [];
+  for (const [, act = "", columns] of given.matchAll(MYSQL_RIGHT_TO)) {
+    if (columns === undefined) {
+      onAll.push(act);
+      continue;
+    }
+    for (const [column] of columns.matchAll(MYSQL_COLUMN)) {
+      const named = mysqlString(column.startsWith("`") ? mysqlNamed(column) : column);
+      statements.push(
+        mysqlOnlyWith(`columns ${table} AND column_name = ${named}`, `GRANT ${act} (${column}) ON ${to}`),
+      );
+    }
+  }
+  if (onAll.length > 0) {
+    const statement = `GRANT ${onAll.join(", ")} ON ${to}`;
+    const needsNone = onAll.some((act) => act === "CREATE" || act === "ALL PRIVILEGES");
+    statements.push(needsNone ? `${statement};` : mysqlOnlyWith(`tables ${table}`, statement));
+  }
+  return statements;
+}
 
 function mysqlFamily(
   client: string,
@@ -310,7 +522,16 @@ function mysqlFamily(
   gtidFlag: boolean,
   prefix: "mysql" | "mariadb",
 ): EngineBackupOps {
-  const clientFlags = ["--batch", "--skip-column-names", "--connect-timeout=10", "--user=root"];
+  // Without a character set, MySQL's client answers in the one of its container, which has no language: a
+  // name with an accent came back as another one, that no table has. And raw, or a backslash comes back twice.
+  const clientFlags = [
+    "--batch",
+    "--raw",
+    "--skip-column-names",
+    "--default-character-set=utf8mb4",
+    "--connect-timeout=10",
+    "--user=root",
+  ];
   const env = (rootPassword: string | null): string[] => [`MYSQL_PWD=${rootPassword ?? ""}`];
   const query = (rootPassword: string | null, database: string | null, statements: string): ExecPlan => ({
     command: [client, ...clientFlags, ...(database === null ? [] : [`--database=${database}`])],
@@ -327,6 +548,8 @@ function mysqlFamily(
     "--hex-blob",
     "--no-tablespaces",
     "--default-character-set=utf8mb4",
+    // Any row that can come back, which one of half the largest statement can, and no other.
+    `--max-allowed-packet=${MYSQL_LARGEST_STATEMENT / 2}`,
     // Without this a GTID-enabled source writes a statement that fails when imported elsewhere.
     ...(gtidFlag ? ["--set-gtid-purged=OFF"] : []),
   ];
@@ -344,22 +567,29 @@ function mysqlFamily(
     ],
     env: env(rootPassword),
   });
-  const serverClient = ({ rootPassword }: EngineCredentials): ExecPlan => ({
+  const importClient = (rootPassword: string | null, database: string | null): ExecPlan => ({
     command: [
+      "/bin/sh",
+      "-c",
+      MYSQL_IMPORT_SCRIPT,
+      "opsifier-import",
       client,
       "--user=root",
       "--binary-mode=1",
       "--default-character-set=utf8mb4",
+      `--max-allowed-packet=${MYSQL_LARGEST_STATEMENT}`,
       `--init-command=SET SESSION lock_wait_timeout=${LOCK_TIMEOUT_SECONDS};`,
+      ...(database === null ? [] : [`--database=${database}`]),
     ],
     env: env(rootPassword),
   });
   const accountsOps = {
     gzipInPanel: true,
     transactional: false,
-    restore: serverClient,
+    restore: ({ rootPassword }: EngineCredentials) => importClient(rootPassword, null),
     rewriteAccountLine: mysqlAccountLine,
     isAccountsEnd: (line: string) => line === MYSQL_ACCOUNTS_END,
+    afterData: mysqlRightsAfterData,
   };
 
   return {
@@ -367,21 +597,23 @@ function mysqlFamily(
     extension: ".sql.gz",
     gzipInPanel: true,
     transactional: false,
-    dump: ({ rootPassword }, databaseName) => ({
-      command: [dumpTool, ...dumpFlags, "--", databaseName],
-      env: env(rootPassword),
-    }),
-    restore: ({ rootPassword }, databaseName) => ({
-      command: [
-        client,
-        "--user=root",
-        "--binary-mode=1",
-        "--default-character-set=utf8mb4",
-        `--init-command=SET SESSION lock_wait_timeout=${LOCK_TIMEOUT_SECONDS};`,
-        `--database=${databaseName}`,
-      ],
-      env: env(rootPassword),
-    }),
+    dump: ({ rootPassword }, databaseName, rights = false) => [
+      { command: [dumpTool, ...dumpFlags, "--", databaseName], env: env(rootPassword) },
+      ...(rights
+        ? [
+            {
+              command: [
+                client,
+                ...clientFlags,
+                `--database=${databaseName}`,
+                `--execute=SET SESSION sql_mode = ''; ${MYSQL_ROUTINE_RIGHTS}`,
+              ],
+              env: env(rootPassword),
+            },
+          ]
+        : []),
+    ],
+    restore: ({ rootPassword }, databaseName) => importClient(rootPassword, databaseName),
     version: ({ rootPassword }) => query(rootPassword, null, "SELECT VERSION();"),
     listDatabases: ({ rootPassword }) =>
       query(
@@ -395,7 +627,7 @@ function mysqlFamily(
         databaseName,
         `${MYSQL_FRESH_FIGURES}\nSELECT IFNULL(SUM(data_length + index_length), 0) FROM information_schema.tables WHERE table_schema = DATABASE();`,
       ),
-    // Its kind, then its name. Not with a tab in between: the client writes that as two characters.
+    // Its kind, then its name.
     listObjects: ({ rootPassword }, databaseName) =>
       query(
         rootPassword,
@@ -407,14 +639,29 @@ function mysqlFamily(
         ].join("\n"),
       ),
     dropObjects: ({ rootPassword }, databaseName, names) => {
-      const statements = names.map((entry) => {
+      const tables: string[] = [];
+      const others: string[] = [];
+      for (const entry of names) {
         const colon = entry.indexOf(":");
         const kind = entry.slice(0, colon);
-        const dropped = MYSQL_DROPPED_AS.has(kind) ? kind : "TABLE";
-        return `DROP ${dropped} IF EXISTS ${mysqlIdentifier(entry.slice(colon + 1))};`;
-      });
-      return query(rootPassword, databaseName, `SET FOREIGN_KEY_CHECKS = 0;\n${statements.join("\n")}`);
+        const name = mysqlIdentifier(entry.slice(colon + 1));
+        if (MYSQL_DROPPED_AS.has(kind)) {
+          others.push(`DROP ${kind} IF EXISTS ${name};`);
+        } else {
+          tables.push(name);
+        }
+      }
+      // Every table in one statement, and first: the server gets hold of all of them before it drops one, so
+      // a table that something else keeps in use leaves the whole database as it was.
+      const statements = [
+        `SET SESSION lock_wait_timeout = ${LOCK_TIMEOUT_SECONDS};`,
+        "SET FOREIGN_KEY_CHECKS = 0;",
+        ...(tables.length === 0 ? [] : [`DROP TABLE IF EXISTS ${tables.join(", ")};`]),
+        ...others,
+      ];
+      return query(rootPassword, databaseName, statements.join("\n"));
     },
+    emptyFirst: null,
     instance: {
       ...accountsOps,
       format: `${prefix}-instance-sql-gz-v1`,
@@ -521,11 +768,12 @@ const mongo: EngineBackupOps = {
   extension: ".archive.gz",
   gzipInPanel: false,
   transactional: false,
-  dump: ({ user, password }, databaseName) =>
+  dump: ({ user, password }, databaseName) => [
     mongoTool('exec mongodump --quiet --uri="$FP_URI" --db="$FP_DB" --archive --gzip', {
       FP_URI: mongoConnectionUri(user, password),
       FP_DB: databaseName,
     }),
+  ],
   restore: ({ user, password }, databaseName, sourceName) =>
     sourceName !== null && sourceName !== databaseName
       ? mongoTool(
@@ -552,11 +800,13 @@ const mongo: EngineBackupOps = {
     ),
   sizeBytes: ({ user, password }, databaseName) =>
     mongoScript(user, password, `print(db.getSiblingDB(${jsString(databaseName)}).stats().dataSize);`),
+  // Not its own collections: they hold the views and the time series, which go by their names, and Mongo
+  // refuses to drop them while there is one.
   listObjects: ({ user, password }, databaseName) =>
     mongoScript(
       user,
       password,
-      `db.getSiblingDB(${jsString(databaseName)}).getCollectionNames().forEach((name) => print(name));`,
+      `db.getSiblingDB(${jsString(databaseName)}).getCollectionNames().filter((name) => !name.startsWith("system.")).forEach((name) => print(name));`,
     ),
   dropObjects: ({ user, password }, databaseName, names) =>
     mongoScript(
@@ -566,6 +816,7 @@ const mongo: EngineBackupOps = {
         .map((name) => `target.getCollection(${jsString(name)}).drop();`)
         .join(" ")}`,
     ),
+  emptyFirst: null,
   instance: {
     format: "mongo-instance-archive-v1",
     extension: ".instance.archive.gz",

@@ -9,6 +9,8 @@ import { ExternalLink } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Lamp } from "../../../../ui";
 import { useOpenSite } from "../../../server-purpose/open-site";
+import { useServiceParams } from "../../api";
+import { testPicturePath } from "./api";
 import { Picture } from "./Picture";
 
 /** The page's own address, when the path stays on the site it was opened on. */
@@ -18,7 +20,7 @@ function addressOf(site: string, path: string): string | null {
   return url !== null && url.origin === root?.origin && /^https?:$/.test(url.protocol) ? url.href : null;
 }
 
-function ProblemLine({ problem, screens }: { problem: SeenProblem; screens: number }) {
+export function ProblemLine({ problem, screens }: { problem: SeenProblem; screens: number }) {
   const { t } = useTranslation("service-tests");
   const [screen] = problem.screens;
   // These say their detail in the sentence itself.
@@ -58,12 +60,13 @@ function ProblemLine({ problem, screens }: { problem: SeenProblem; screens: numb
 
 function PageCard({ run, page, node }: { run: TestRunDetail; page: FoundPage; node: string | null }) {
   const { t } = useTranslation("service-tests");
+  const { project, service } = useServiceParams();
   const openSite = useOpenSite(node);
   const address = addressOf(run.address, page.path);
   const title = page.views.find((view) => view.page?.title != null)?.page?.title ?? null;
   const state = page.failed ? "failed" : page.problems.length > 0 ? "degraded" : "running";
   return (
-    <li className="grid content-start gap-3 rounded-sm border p-4">
+    <li className="grid grid-cols-1 content-start gap-3 rounded-sm border p-4">
       <div className="flex items-start gap-2.5">
         <Lamp
           state={state}
@@ -101,8 +104,7 @@ function PageCard({ run, page, node }: { run: TestRunDetail; page: FoundPage; no
             return picture === undefined ? null : (
               <Picture
                 key={view.project}
-                run={run.id}
-                file={picture.file}
+                path={testPicturePath(project, service, run.id, picture.file)}
                 label={t(isPhone ? "picture.phone" : "picture.desktop", { path: page.path })}
                 className={size}
               />
@@ -113,7 +115,7 @@ function PageCard({ run, page, node }: { run: TestRunDetail; page: FoundPage; no
       {page.problems.length === 0 ? (
         <p className="text-sm text-muted">{t("page.nothing")}</p>
       ) : (
-        <ul aria-label={t("page.problems", { path: page.path })} className="grid gap-2">
+        <ul aria-label={t("page.problems", { path: page.path })} className="grid grid-cols-1 gap-2">
           {page.problems.map((problem) => (
             <ProblemLine key={problemKey(problem)} problem={problem} screens={page.views.length} />
           ))}
@@ -127,7 +129,7 @@ function PageCard({ run, page, node }: { run: TestRunDetail; page: FoundPage; no
 export function PageResults({ run, node }: { run: TestRunDetail; node: string | null }) {
   const { t } = useTranslation("service-tests");
   return (
-    <ul aria-label={t("results.pages")} className="grid gap-4 lg:grid-cols-2">
+    <ul aria-label={t("results.pages")} className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       {foundPages(run.tests).map((page) => (
         <PageCard key={page.path} run={run} page={page} node={node} />
       ))}

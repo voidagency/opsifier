@@ -15,13 +15,13 @@ const MINUTE_MS = 60_000;
 const BUDGET_MS = 8 * MINUTE_MS;
 const TIMEOUT_MS = 10 * MINUTE_MS;
 /** How long a site that was just deployed gets to answer, before its pages are judged. */
-const SETTLE_MS = 45_000;
+export const SETTLE_MS = 45_000;
 
 export interface PagesCheck {
   site: Site;
   paths: readonly string[];
-  /** The service was just deployed: it may need a moment to answer. */
-  fresh: boolean;
+  /** How long the first of these pages gets to answer, for a site that was just deployed. */
+  settleMs: number;
 }
 
 /**
@@ -33,7 +33,7 @@ export async function checkPages(
   ctx: ActionContext,
   target: ServiceTarget,
   record: ServiceRecord,
-  { site, paths, fresh }: PagesCheck,
+  { site, paths, settleMs }: PagesCheck,
   folder: TestFolder,
 ): Promise<{ outcome: Outcome; playwright: string; startedAt: number }> {
   const playwright = newestTestImage(await deps.docker.listImages())?.version ?? DEFAULT_PLAYWRIGHT_VERSION;
@@ -58,7 +58,7 @@ export async function checkPages(
       devices: ["desktop", "phone"],
       cookies: gateCookies(deps, site),
       credentials: password === "unknown" ? null : password,
-      settleMs: fresh ? SETTLE_MS : 0,
+      settleMs,
       budgetMs: BUDGET_MS,
     },
     network: route.network,
@@ -66,7 +66,7 @@ export async function checkPages(
     timeoutMs: TIMEOUT_MS,
   });
   if (deps.tools.kind === "fake" && result.exitCode === 0) {
-    await simulatePages(folder.output, site, paths);
+    await simulatePages(folder.output, site, paths, record.deployed?.image ?? null);
   }
   const { outcome, problem } = await readPagesOutcome(folder.output, notes, result.exitCode);
   if (outcome === null) {

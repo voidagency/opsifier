@@ -4,6 +4,7 @@ import { lstat, mkdir, mkdtemp, rename, rm, stat, statfs, writeFile } from "node
 import { join } from "node:path";
 import { PassThrough, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { setTimeout as sleep } from "node:timers/promises";
 import { createGzip } from "node:zlib";
 import type {
   BackupFormat,
@@ -36,6 +37,7 @@ import { runBinaryExec } from "./exec-stream";
 import {
   type BackupConfigRow,
   type BackupRow,
+  findLastRestore,
   insertBackup,
   listRetentionCandidates,
   updateBackup,
@@ -43,6 +45,8 @@ import {
 
 /** A dump that runs longer than this has something wrong with it. */
 export const DUMP_TIMEOUT_MS = 6 * 60 * 60 * 1000;
+/** An export waits this long for a restore of the same database, then leaves the others their turn. */
+const RESTORE_WAIT_MS = 15 * 60_000;
 const QUERY_TIMEOUT_MS = 60_000;
 /** Room for a line about every table of a large database. The end of an answer proves it is whole. */
 const MAX_QUERY_CHARS = 16 * 1024 * 1024;
@@ -130,9 +134,10 @@ export async function queryEngine(
     .map((line) => (prompt === null ? line : line.replace(prompt, "")).trim())
     .filter((line) => line !== "");
   if (!outcome.ok) {
-    throw new Error(
-      `${what}: ${lines.find((line) => line !== SUCCESS_MARKER) ?? "the database did not answer."}`,
-    );
+    // MariaDB's client repeats the statement it stopped at, between two rules, before it says why.
+    const said = lines.filter((line) => line !== SUCCESS_MARKER);
+    const why = said.find((line) => line.startsWith("ERROR")) ?? said[0] ?? "the database did not answer.";
+    throw new Error(`${what}: ${why}`);
   }
   return lines.filter((line) => line !== SUCCESS_MARKER);
 }
@@ -366,6 +371,7 @@ function scopedExport(
   databaseName: string | null,
   credentials: EngineCredentials,
   ctx: ActionContext,
+  rights = false,
 ): ScopedExport {
   if (scope === "database") {
     const name = databaseName as string;
@@ -373,7 +379,7 @@ function scopedExport(
       format: ops.format,
       extension: ops.extension,
       gzipInPanel: ops.gzipInPanel,
-      plans: () => [ops.dump(credentials, name)],
+      plans: () => ops.dump(credentials, name, rights),
       sizeBytes: ops.sizeBytes(credentials, name),
     };
   }
@@ -410,13 +416,61 @@ export function instanceExportName(serviceName: string, ops: EngineBackupOps): s
   return `${serviceName}${instance.gzipInPanel ? instance.extension.replace(/\.gz$/, "") : instance.extension}`;
 }
 
+/** The last restore of a database, once it is over. Undefined for one that never had any. */
+async function lastRestoreOnceOver(
+  deps: AppDeps,
+  { projectName, serviceName }: ServiceTarget,
+  ctx: ActionContext,
+): Promise<string | undefined> {
+  const since = deps.now();
+  for (let told = false; ; told = true) {
+    const last = findLastRestore(deps.db, projectName, serviceName);
+    if (last?.status !== "running") {
+      return last?.id;
+    }
+    if (!told) {
+      ctx.log(`${serviceName}: waiting for the end of a restore`);
+    }
+    if (deps.now() - since > RESTORE_WAIT_MS) {
+      throw new Error(`A restore of ${serviceName} was still under way after 15 minutes.`);
+    }
+    await sleep(deps.rollout.pollMs, undefined, { signal: ctx.signal });
+  }
+}
+
 /**
  * Everything a database server holds, every database and its accounts, written to a plain file in
  * `directory`: what a backup of the whole server keeps. Left uncompressed where the panel would
  * compress it, so that restic finds what did not change. Null for an engine with no export. Refused when
- * it may not fit: on a full disk, the databases themselves stop.
+ * it may not fit: on a full disk, the databases themselves stop. Never what it holds in the middle of a
+ * restore, which is neither what it held nor what it will: that is waited for, and one that begins meanwhile
+ * makes it start again.
  */
 export async function exportInstanceToFile(
+  deps: AppDeps,
+  target: ServiceTarget,
+  directory: string,
+  ctx: ActionContext,
+): Promise<{ file: string; bytes: number } | null> {
+  const { projectName, serviceName } = target;
+  for (;;) {
+    const before = await lastRestoreOnceOver(deps, target, ctx);
+    const isWhole = () => findLastRestore(deps.db, projectName, serviceName)?.id === before;
+    try {
+      const exported = await exportInstanceNow(deps, target, directory, ctx);
+      if (isWhole()) {
+        return exported;
+      }
+    } catch (error) {
+      if (ctx.signal.aborted || isWhole()) {
+        throw error;
+      }
+    }
+    ctx.log(`${serviceName}: a restore began while it was exported, so it is exported again`);
+  }
+}
+
+async function exportInstanceNow(
   deps: AppDeps,
   target: ServiceTarget,
   directory: string,
@@ -434,6 +488,7 @@ export async function exportInstanceToFile(
   const redactor = redactorFor(credentials);
   const stderrTail: string[] = [];
   const ratio = scoped.gzipInPanel ? PLAIN_SPACE_RATIO : SPACE_RATIO;
+  await rm(file, { force: true });
   await checkSpaceForDump(deps, target, scoped.sizeBytes, credentials, ctx, ratio);
   const dumped = await dumpToFile(
     deps,
@@ -490,6 +545,8 @@ export interface DatabaseBackupInput {
   name: string | null;
   /** Keeps a copy of the file here, for a restore that may need to put it straight back. */
   localCopy?: string;
+  /** Keeps who owns what in the database, and the rights of other accounts: it goes back where it comes from. */
+  rights?: boolean;
 }
 
 function assertProviderReady(provider: ProviderRow): void {
@@ -504,7 +561,7 @@ export async function takeDatabaseBackup(
   input: DatabaseBackupInput,
   ctx: ActionContext,
 ): Promise<BackupRow> {
-  const { target, scope, databaseName, provider, directory, origin, configId, name } = input;
+  const { target, scope, databaseName, provider, directory, origin, configId, name, rights = false } = input;
   const record = requireDatabase(deps, target);
   const { engine } = record.spec.database;
   const ops = backupOpsFor(engine);
@@ -516,7 +573,7 @@ export async function takeDatabaseBackup(
   const id = nanoid();
   const createdAt = new Date(deps.now());
   const credentials = credentialsOf(deps, record);
-  const scoped = scopedExport(deps, target, ops, engine, scope, databaseName, credentials, ctx);
+  const scoped = scopedExport(deps, target, ops, engine, scope, databaseName, credentials, ctx, rights);
   const fileName = `${createdAt.toISOString()}${scoped.extension}`;
   const remotePath = `${directory}/${fileName}`;
   let row = insertBackup(deps.db, {

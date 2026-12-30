@@ -40,7 +40,7 @@ The built file can be copied to any other machine that has Node.
 
 The command line is released with the panel, under the same number, and either can be a little older than the other. `opsifier --version` says which one you have, `opsifier <command> --help` describes what that one does, and `opsifier api` reaches what its own commands don't cover.
 
-Boxes, their packages and their repository, copies of a project, dates to go, imports and scans came to the command line in 0.29.0, and need a panel 0.28.0 or later; `--allow-broken-patches` needs a panel 0.30.0 or later, `opsifier tests` a command line and a panel 0.31.0 or later, and the security watch (`scan history`, `scan diff`, `scan accept`, `scan exceptions` and `opsifier security`) 0.32.0 or later. When a panel older than the command line has no such operation, the error says so, with both versions.
+Boxes, their packages and their repository, copies of a project, dates to go, imports and scans came to the command line in 0.29.0, and need a panel 0.28.0 or later; `--allow-broken-patches` needs a panel 0.30.0 or later, `opsifier tests` a command line and a panel 0.31.0 or later, the security watch (`scan history`, `scan diff`, `scan accept`, `scan exceptions` and `opsifier security`) 0.32.0 or later, and `deploy --check` with `rollback --with-databases` 0.49.0 or later. When a panel older than the command line has no such operation, the error says so, with both versions.
 
 ### Shell completion
 
@@ -139,6 +139,7 @@ opsifier open
 | Keep watching new lines                | `opsifier logs shop/web --follow`                                       |
 | Deploy                                 | `opsifier deploy shop/web`                                              |
 | Deploy without any build cache         | `opsifier deploy shop/web --force`                                      |
+| Deploy, go back if a page got worse    | `opsifier deploy shop/web --check --tag 2.4.1`                          |
 | Restart                                | `opsifier restart shop/web`                                             |
 | Stop or start                          | `opsifier stop shop/web --yes`, `opsifier start shop/web`               |
 | Recent activity                        | `opsifier actions --project shop -n 20`                                 |
@@ -150,6 +151,7 @@ opsifier open
 | Versions the service keeps             | `opsifier releases shop/web`                                            |
 | The copies of an image registry        | `opsifier copies tools/images`                                          |
 | Go back to the previous version        | `opsifier rollback shop/web --confirm web`                              |
+| Undo a checked one, databases included | `opsifier rollback shop/web --with-databases --confirm web`             |
 | The service's variables, names only    | `opsifier config shop/web`                                              |
 | Set variables, then deploy             | `opsifier config set shop/web MODE=live --deploy`                       |
 | The service's address                  | `opsifier open shop/web`                                                |
@@ -180,7 +182,7 @@ A deployment, a restart and anything else slow is an Action on the panel: the co
 
 `--wait` keeps a command that starts something running until that has ended: `deploy`, `restart`, `start`, `stop`, `rollback`, `push`, `create --deploy`, `config ... --deploy`, `backups run`, `duplicate`, `move`, `import`, `box process restart`, and what changes a box with `--deploy`. At a terminal it prints the action's output as it comes, then how long it took; for a script it prints the finished action as JSON.
 
-Work that is only worth something once it has ended is followed without asking: `run`, `scan run`, `tests pages`, `tests run`, `deps check`, `deps update`, and what `opsifier git` does in a box. `--detach` starts it and returns at once.
+Work that is only worth something once it has ended is followed without asking: `deploy --check`, `run`, `scan run`, `tests pages`, `tests run`, `deps check`, `deps update`, and what `opsifier git` does in a box. `--detach` starts it and returns at once.
 
 An action that fails ends the command with exit code 1. A script then has the finished action on standard output and the reason on standard error. Interrupting stops the waiting only: the action goes on at the panel.
 
@@ -201,6 +203,22 @@ Changes apply at the next deployment. `--deploy` deploys the service as soon as 
 ### Versions and rollback
 
 `opsifier releases` lists the versions a service keeps, five unless changed in the panel's settings, the running one marked, and says why one can't be gone back to. `opsifier rollback` runs a kept version again from the image already on the server: no pull, no build, and volumes and saved settings stay as they are. Without a version it takes the newest kept one older than the running one; `opsifier rollback shop/web v4` names one. It takes the service's exact name with `--confirm`, which the panel checks too.
+
+### Deploy with a check
+
+```sh
+opsifier tests set shop/web --path /,/contact,/basket  # the pages that have to hold
+opsifier deploy shop/web --check                       # deploys, and goes back if one got worse
+opsifier deploy shop/web --check --tag 2.4.1           # the same with another tag of its image
+opsifier deployments shop/web --checked                # the last ones, and what became of them
+opsifier rollback shop/web --with-databases            # says what would go back, then asks for --confirm
+```
+
+`opsifier deploy --check` opens the site's pages, copies the databases the app uses, deploys, runs the scripts that follow its deployments, then opens the same pages again. When one of them got worse, the databases and the version from before come back by themselves. [What counts as worse, and what never goes back](PRODUCTION.md#deploy-and-go-back-if-the-site-got-worse), is the same as in the panel.
+
+It is followed to its end, with what each page was before and after. It ends with exit code 0 when the new version stays, and 1 when it did not, whatever the reason: the result is on standard output, and the reason on standard error. `--detach` starts it and returns at once, and `opsifier deployments --checked` with its id shows it later. The tag given with `--tag` is saved only when the deployment is kept.
+
+`opsifier rollback --with-databases` undoes the last one that was kept, for as long as nothing else was deployed since. What people wrote in the databases meanwhile is then in a safety backup only, until the next checked deployment. It says which other services work with the same databases, since they stop meanwhile. Run it again when a way back did not get to its end: until then, `opsifier start` is refused with the code `undo_unfinished`.
 
 ### The copies of a registry
 

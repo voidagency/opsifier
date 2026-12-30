@@ -53,7 +53,7 @@ function RunNotes({ run }: { run: TestRunDetail }) {
     return null;
   }
   return (
-    <div className="grid gap-2">
+    <div className="grid grid-cols-1 gap-2">
       {run.simulated && <FormBanner tone="info">{t("notes.simulated")}</FormBanner>}
       {run.notes.map((note) => (
         <FormBanner key={`${note.code}:${note.detail}`} tone={noteTone(note)}>
@@ -89,7 +89,7 @@ export function RunView({ run, onLog }: { run: TestRunDetail; onLog: (actionId: 
   const { actionId } = run;
   const errorsTitle = t(run.kind === "pages" ? "results.stopped" : "results.errors");
   return (
-    <section aria-label={t(`run.${run.kind}`)} className="grid gap-5">
+    <section aria-label={t(`run.${run.kind}`)} className="grid grid-cols-1 gap-5">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <RunStatus run={run} />
@@ -121,7 +121,7 @@ export function RunView({ run, onLog }: { run: TestRunDetail; onLog: (actionId: 
       <RunNotes run={run} />
       <RunFacts run={run} />
       {run.errors.length > 0 && (
-        <section aria-label={errorsTitle} className="grid gap-2">
+        <section aria-label={errorsTitle} className="grid grid-cols-1 gap-2">
           <h3 className="text-sm font-medium">{errorsTitle}</h3>
           <ErrorTexts errors={run.errors} />
         </section>

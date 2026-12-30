@@ -3,7 +3,8 @@ import { cn } from "../lib/cn";
 
 export function Table({ className, ...props }: ComponentProps<"table">) {
   return (
-    <div className="overflow-x-auto">
+    // Holds the words only a screen reader says: placed from the page, they made it scroll sideways too.
+    <div className="relative overflow-x-auto">
       <table {...props} className={cn("w-full border-collapse text-sm", className)} />
     </div>
   );

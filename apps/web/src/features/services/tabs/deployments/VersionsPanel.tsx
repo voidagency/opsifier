@@ -24,6 +24,7 @@ import {
   type VisualState,
 } from "../../../../ui";
 import { useCurrentUser } from "../../../auth/session";
+import { checkedDeploysQuery } from "../../../checked-deploys/api";
 import { releasesQuery } from "../../api";
 import { RollbackDialog } from "./RollbackDialog";
 
@@ -120,15 +121,20 @@ export function VersionsPanel({
 }) {
   const { t, i18n } = useTranslation(["service-deployments", "common"]);
   const { data, isPending, isError, error, refetch } = useQuery(releasesQuery(project, service));
+  const { data: checked } = useQuery(checkedDeploysQuery(project, service));
   const [chosen, setChosen] = useState<ReleaseEntry | null>(null);
   const user = useCurrentUser();
+  // Still kept, and nobody should go back to one of them without knowing it.
+  const undone = new Set(
+    checked?.items.filter(({ status }) => status === "reverted").map(({ release }) => release),
+  );
 
   if (isPending) {
     return <Skeleton className="h-24" />;
   }
   if (isError) {
     return (
-      <section className="grid gap-3">
+      <section className="grid grid-cols-1 gap-3">
         <SectionIntro pictogram="restore" title={t("versions.title")} />
         <ErrorState message={errorMessage(error, t)} onRetry={() => refetch()} />
       </section>
@@ -139,7 +145,7 @@ export function VersionsPanel({
   }
 
   return (
-    <section className="grid gap-3">
+    <section className="grid grid-cols-1 gap-3">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <SectionIntro
           pictogram="restore"
@@ -200,6 +206,9 @@ export function VersionsPanel({
                     <span className="text-sm text-muted">
                       {t("versions.backTo", { number: release.rollbackOf })}
                     </span>
+                  )}
+                  {undone.has(release.number) && (
+                    <span className="text-sm text-muted">{t("versions.undone")}</span>
                   )}
                 </span>
               </TD>

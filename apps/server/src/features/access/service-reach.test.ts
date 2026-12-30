@@ -152,6 +152,18 @@ const CHANGES: Change[] = [
   },
   { what: "roll back", method: "POST", path: `${SERVICE}/releases/1/rollback`, body: { confirm: "web" } },
   {
+    what: "deploy another tag with a check",
+    method: "POST",
+    path: `${SERVICE}/checked-deploys`,
+    body: { tag: "2" },
+  },
+  {
+    what: "undo a deployment that was kept",
+    method: "POST",
+    path: `${SERVICE}/checked-deploys/a-deployment/revert`,
+    body: { confirm: "web" },
+  },
+  {
     what: "run tests beside it",
     method: "POST",
     path: `${SERVICE}/tests/runs`,

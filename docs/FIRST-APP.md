@@ -62,7 +62,7 @@ Each domain also shows, after →, the address the project's other apps reach th
 
 Change a setting, such as the image tag or a variable on the **Environment** tab, under **Configuration**, then deploy again. The **Deployments** tab lists what is waiting for the next deployment before you press the button.
 
-Each successful deployment is kept as a version, with its exact image and settings: five per service by default. On the **Deployments** tab, **Versions** lists them, and **Go back** puts one back in service. Going back never pulls, builds or fetches anything, and volumes stay as they are: data written since is kept, and database migrations are not undone.
+Each successful deployment is kept as a version, with its exact image and settings: five per service by default. On the **Deployments** tab, **Versions** lists them, and **Go back** puts one back in service. Going back never pulls, builds or fetches anything, and volumes stay as they are: data written since is kept, and database migrations are not undone. To have the panel open the site's pages before and after, and take everything back by itself when one got worse, databases included, use [**Deploy and check**](PRODUCTION.md#deploy-and-go-back-if-the-site-got-worse).
 
 ## Deploy from a repository
 

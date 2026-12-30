@@ -6,9 +6,11 @@ import type { ActionContext, ActionRow } from "../../core/actions";
 import type { AppDeps } from "../../core/context";
 import type { RuntimeUncertainty } from "../../core/db/schema";
 import {
+  LIVE_STATES,
   type RegistryAuth,
   type ServiceInfo,
   type SwarmServiceSpec,
+  type TaskInfo,
   waitForRollout,
   waitForShutdown,
 } from "../../core/docker";
@@ -41,6 +43,9 @@ import { prepareRegistry } from "../registry/apply";
 import { refusalOf, registryAuthFor, typedPrint } from "../registry/projects/right";
 import { recordSuccess, removeReleases } from "../releases/service";
 import { retainServiceVolumes } from "../retained-volumes/service";
+import { dropCheckedCopies } from "../service-tabs/checked-deploys/databases";
+import { awaitItsDatabases } from "../service-tabs/checked-deploys/newcomers";
+import { assertMayDeploy, assertMayStart } from "../service-tabs/checked-deploys/revertible";
 import { moveCompanionsToProxyNetwork, removeAllCompanions } from "../service-tabs/companions/service";
 import { deployDatabaseWithPort } from "../service-tabs/expose/service";
 import { buildServiceImage } from "../service-tabs/source/build/pipeline";
@@ -96,11 +101,18 @@ export function withImage(spec: SwarmServiceSpec, image: string): SwarmServiceSp
 }
 
 /** The tasks that exist now. A rollout is finished when different tasks have replaced them. */
-async function currentTaskIds(deps: AppDeps, name: string, exists: boolean): Promise<Set<string>> {
+async function currentTaskIds(
+  deps: AppDeps,
+  name: string,
+  exists: boolean,
+  { live = true }: { live?: boolean } = {},
+): Promise<Set<string>> {
   if (!exists) {
     return new Set();
   }
-  return new Set((await deps.docker.listTasks({ service: name })).map((task) => task.id));
+  const tasks = await deps.docker.listTasks({ service: name });
+  const isLive = ({ state, desiredState }: TaskInfo) => desiredState === "running" && LIVE_STATES.has(state);
+  return new Set(tasks.filter((task) => live || !isLive(task)).map((task) => task.id));
 }
 
 /** Read here and not when the work began: whatever was saved in the meantime has to stay saved. */
@@ -111,6 +123,24 @@ function setStopped(deps: AppDeps, target: ServiceTarget, stopped: boolean): App
 }
 
 export interface DeployOptions extends DeployRequest {}
+
+/** What whoever runs a deployment as a part of its own work can add to it. */
+export interface DeployStep extends DeployOptions {
+  /** Runs this image of a registry instead of the saved one. What is saved stays as it is. */
+  image?: string;
+  /** Runs last before the switch: the new version is there to be started, and nothing has changed yet. */
+  beforeReplacing?: () => Promise<void>;
+  /** A version that stays, however few are kept: the one to go back to. */
+  keepRelease?: number;
+}
+
+/** The service as it is to be deployed: as it is saved, but for the image that was asked for. */
+function withAskedImage(record: ServiceRecord, image: string | undefined): ServiceRecord {
+  const { source } = record.spec;
+  return image === undefined || source?.type !== "image"
+    ? record
+    : { ...record, spec: { ...record.spec, source: { ...source, image } } };
+}
 
 interface DeploymentPlan {
   compiled: CompiledService;
@@ -531,9 +561,10 @@ export async function runDeploy(
   deps: AppDeps,
   target: ServiceTarget,
   ctx: ActionContext,
-  options: DeployOptions = {},
+  options: DeployStep = {},
 ): Promise<void> {
-  const record = requireService(deps, target);
+  await awaitItsDatabases(deps, ctx, target);
+  const record = withAskedImage(requireService(deps, target), options.image);
   const existing = await inspectOwnedService(deps, target);
   const forceUpdate = existing === null ? 0 : (existing.spec.TaskTemplate.ForceUpdate ?? 0) + 1;
   let plan = planDeployment(deps, target, record, forceUpdate);
@@ -608,25 +639,26 @@ export async function runDeploy(
   });
 
   const replaced = existing;
+  const copyDatabase =
+    replaced === null || !isDatabaseRecord(record)
+      ? undefined
+      : () =>
+          copyBeforeMajorChange(
+            deps,
+            target,
+            record,
+            // Both by name, since a pinned digest says nothing about which major version it is.
+            record.deployed?.image ?? replaced.spec.TaskTemplate.ContainerSpec.Image,
+            plan.swarmSpec.TaskTemplate.ContainerSpec.Image,
+            ctx,
+          );
   const answering = await replaceRunningTasks(deps, target, ctx, {
     swarmSpec,
     compiled: plan.compiled,
     existing,
     outgoing,
     madeFor,
-    beforeReplacing:
-      replaced === null || !isDatabaseRecord(record)
-        ? undefined
-        : () =>
-            copyBeforeMajorChange(
-              deps,
-              target,
-              record,
-              // Both by name, since a pinned digest says nothing about which major version it is.
-              record.deployed?.image ?? replaced.spec.TaskTemplate.ContainerSpec.Image,
-              plan.swarmSpec.TaskTemplate.ContainerSpec.Image,
-              ctx,
-            ),
+    beforeReplacing: options.beforeReplacing ?? copyDatabase,
   });
 
   await recordSuccess(deps, target, ctx, {
@@ -641,6 +673,7 @@ export async function runDeploy(
     rollbackOf: null,
     answering,
     desired: currentReplicas(swarmSpec),
+    keepRelease: options.keepRelease,
   });
   await releaseOutgoingImage(deps, outgoing);
   if (isDatabaseRecord(record)) {
@@ -733,7 +766,8 @@ export async function runStart(deps: AppDeps, target: ServiceTarget, ctx: Action
   const record = requireService(deps, target);
   const name = qualifiedName(target.projectName, target.serviceName);
   const existing = await inspectOwnedService(deps, target);
-  const previous = await currentTaskIds(deps, name, existing !== null);
+  // A start that was cut short may have its tasks there already, and Docker makes no others for this one.
+  const previous = await currentTaskIds(deps, name, existing !== null, { live: false });
 
   let desired: number;
   let plan: DeploymentPlan | null = null;
@@ -948,6 +982,7 @@ export async function removeServiceEverywhere(
   await removeServiceFiles(deps, target, record);
   await removeBuiltImages(deps, target, log);
   await removeReleases(deps, record, log);
+  await dropCheckedCopies(deps, target, log);
   await retainServiceVolumes(deps, target, record, log);
   log("Backups stay at their destination");
   deleteServiceRow(deps.db, target.projectName, target.serviceName);
@@ -968,7 +1003,7 @@ function assertDeployed(swarm: ServiceInfo | null): asserts swarm is ServiceInfo
 }
 
 /** A stopped service may be set to zero replicas, but there would be nothing to bring back up. */
-function assertHasReplicas(spec: AppServiceSpec): void {
+export function assertHasReplicas(spec: AppServiceSpec): void {
   if (spec.deploy.replicas < 1) {
     throw conflict("service_has_no_replicas", "Set at least one replica before starting this service.");
   }
@@ -999,6 +1034,7 @@ export function enqueueDeploy(
 ): ActionRow {
   const record = requireService(deps, target);
   assertCapacityAllows(deps, target.projectName);
+  assertMayDeploy(deps, record);
   const { spec } = record;
   if (spec.compose !== null) {
     return enqueueComposeDeploy(deps, target, actorEmail, options);
@@ -1053,6 +1089,9 @@ export async function enqueueStart(
   actorEmail: string | undefined,
 ): Promise<ActionRow> {
   const record = requireService(deps, target);
+  if (record.spec.stopped) {
+    assertMayStart(deps, record);
+  }
   if (record.spec.compose !== null) {
     return enqueueComposeStart(deps, target, actorEmail);
   }
@@ -1061,9 +1100,10 @@ export async function enqueueStart(
     throw conflict("service_running", "This service is already running.");
   }
   assertHasReplicas(record.spec);
-  return enqueue(deps, target, { type: "service.start", title: "Start" }, actorEmail, (ctx) =>
-    runStart(deps, target, ctx),
-  );
+  return enqueue(deps, target, { type: "service.start", title: "Start" }, actorEmail, async (ctx) => {
+    assertMayStart(deps, requireService(deps, target));
+    await runStart(deps, target, ctx);
+  });
 }
 
 export async function enqueueRestart(

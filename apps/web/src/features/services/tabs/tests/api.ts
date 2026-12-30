@@ -42,11 +42,14 @@ export const testRunQuery = (project: string, service: string, run: string) =>
     staleTime: Number.POSITIVE_INFINITY,
   });
 
-/** A picture of a run, as a data URL. Never read again: so it is kept apart from what a change refreshes. */
-export const testPictureQuery = (project: string, service: string, run: string, file: string) =>
+/** Where the API keeps a picture of a run. */
+export const testPicturePath = filePath;
+
+/** A kept picture, as a data URL. Never read again: so it is kept apart from what a change refreshes. */
+export const keptPictureQuery = (picture: string) =>
   queryOptions({
-    queryKey: ["test-picture", project, service, run, file] as const,
-    queryFn: ({ signal }) => api.image(filePath(project, service, run, file), { signal }),
+    queryKey: ["kept-picture", picture] as const,
+    queryFn: ({ signal }) => api.image(picture, { signal }),
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: 10 * 60 * 1000,
   });

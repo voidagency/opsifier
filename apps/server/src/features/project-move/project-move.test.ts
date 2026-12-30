@@ -13,6 +13,7 @@ import { nodesOf } from "../nodes/manager";
 import { listNodeRows } from "../nodes/repo";
 import { endWork } from "../nodes/work";
 import { listRetainedVolumes } from "../retained-volumes/repo";
+import { readCheckedSettings } from "../service-tabs/checked-deploys/repo";
 import { rewriteAllRoutes } from "../service-tabs/domains/changes";
 import { insertDomain } from "../service-tabs/domains/repo";
 import { listDomainRows } from "../service-tabs/domains/service";
@@ -121,6 +122,8 @@ describe("moving a project to another server", () => {
   it("takes everything along, and leaves only the volumes behind", async () => {
     await makeShop();
     const before = serviceOn("main", "web");
+    const checked = { databases: ["db"], fronts: [] };
+    await servers.ask("PUT", "/projects/shop/services/web/checked-deploys/settings", checked);
 
     const action = await servers.move("south");
 
@@ -135,6 +138,7 @@ describe("moving a project to another server", () => {
     expect(await isUp("south", "web")).toBe(true);
     expect(await isUp("south", "db")).toBe(true);
     expect(listSchedulesOf(there.deps.db, target("web"))).toMatchObject([{ scriptName: "cron" }]);
+    expect(readCheckedSettings(there.deps.db, target("web"))).toEqual(checked);
 
     const known = await summary();
     expect(known.web).toMatchObject({ node: "south", status: "running" });

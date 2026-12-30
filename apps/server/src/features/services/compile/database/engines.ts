@@ -16,6 +16,8 @@ export interface EngineRuntime {
   startCommand: string | null;
   /** Readiness, run inside the container. Through a shell only where it reads the container's variables. */
   health(input: { user: string; databaseName: string | null }): string[];
+  /** How many files it may have open, for an engine that doesn't see to that by itself. */
+  openFiles?: number;
 }
 
 const requireDatabase = (name: string | null): string => {
@@ -64,6 +66,13 @@ const MYSQL_HEALTH = [
   "mysqladmin ping --host=127.0.0.1 --silent",
 ].join("; ");
 
+/**
+ * MongoDB keeps a file open for each collection and each index it used lately, and what it does when it can't
+ * open one more is stop, in the middle of its work. Docker gives a container 1,024 of them: a copy of a few
+ * hundred collections is enough. This is the number its own documentation asks for.
+ */
+const MONGO_OPEN_FILES = 64_000;
+
 const POSTGRES_PORT = databaseEngineInfo.postgres.port;
 const MONGO_PORT = databaseEngineInfo.mongo.port;
 
@@ -110,6 +119,7 @@ export const engineRuntime: Record<DatabaseEngine, EngineRuntime> = {
       "db.adminCommand('ping').ok",
       `mongodb://127.0.0.1:${MONGO_PORT}/test`,
     ],
+    openFiles: MONGO_OPEN_FILES,
   },
   redis: {
     env: ({ password }) => [`REDIS_PASSWORD=${password}`],

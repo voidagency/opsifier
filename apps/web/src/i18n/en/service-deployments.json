@@ -94,7 +94,9 @@
     "unknownImage": "Not recorded",
     "answering": "Answered on its port",
     "silent": "Nothing answered on its port",
-    "tasks": "{{running}} of {{desired}} tasks running"
+    "tasks": "{{running}} of {{desired}} tasks running",
+    "checked": "Checked",
+    "undone": "Undone"
   },
   "pending": {
     "title": "Waiting for a deployment",
@@ -202,7 +204,8 @@
         "label": "Other volumes",
         "reason": "Version {{number}} does not use the same volumes as what runs now, so it would not see the current data."
       }
-    }
+    },
+    "undone": "Undone"
   },
   "rollback": {
     "title": "Go back to version {{number}}?",

@@ -61,6 +61,10 @@ export const en = {
     reaches_server: "{{service}} was given a folder of its server, or rights over it.",
     unsettled: "{{service}} has to be running or stopped. Its state: {{status}}.",
     database_stopped: "{{service}} is stopped, so its data can't be read. Start it.",
+    restore_unresolved:
+      "A restore of {{service}} did not finish cleanly, and the state of its data is unknown. Settle it, among its backups.",
+    undo_unfinished:
+      "The last checked deployment of {{undoing}} was being undone, and that did not get to its end. Undo it again, among its deployments in the web interface, to finish.",
     volume_entry:
       "The volume {{volume}} of {{service}} holds a link or a special file, which can't be copied: {{path}}.",
     name_taken: "The other server already has a service {{service}} in this project.",
@@ -174,6 +178,10 @@ export const fr: Shape<typeof en> = {
     reaches_server: "{{service}} a accès à un dossier de son serveur, ou des droits sur lui.",
     unsettled: "{{service}} doit être en marche ou arrêté. Son état : {{status}}.",
     database_stopped: "{{service}} est arrêtée, donc ses données ne peuvent pas être lues. Démarrez-la.",
+    restore_unresolved:
+      "Une restauration de {{service}} ne s'est pas terminée proprement, et l'état de ses données est inconnu. Réglez-la, parmi ses sauvegardes.",
+    undo_unfinished:
+      "Le retour avant le dernier déploiement vérifié de {{undoing}} n'est pas allé au bout. Relancez-le, parmi ses déploiements dans l'interface web, pour le finir.",
     volume_entry:
       "Le volume {{volume}} de {{service}} contient un lien ou un fichier spécial qui ne se copie pas : {{path}}.",
     name_taken: "L'autre serveur a déjà un service {{service}} dans ce projet.",

@@ -155,10 +155,11 @@ export function exitCodeFor(error: ClientError): number {
   if (error.code === "cancelled") {
     return 130;
   }
-  // The panel answered every call: what it was asked to do ran, and failed there, or the tests it ran did.
+  // The panel answered every call: what it was asked to do ran, and failed there, or the tests it ran did,
+  // or the version it put in place did not stay.
   // Or something failed on this machine, such as a file that can't be read: asking the panel again would
   // change nothing.
-  if (["action_failed", "tests_failed", "internal_error"].includes(error.code)) {
+  if (["action_failed", "tests_failed", "checked_deploy_not_kept", "internal_error"].includes(error.code)) {
     return 1;
   }
   if (error.code === "usage" || error.code === "confirmation_required" || error.code === "invalid_path") {

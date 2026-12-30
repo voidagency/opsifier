@@ -368,6 +368,7 @@
     "studio_model_agent_profile": "Le modèle est maintenant le modèle actif, mais le serveur d'agent n'a pas voulu le donner à son profil d'agent : {{detail}}",
     "demo_read_only": "Ceci est une démonstration : vous pouvez déployer, redémarrer, arrêter et démarrer les services, mais rien d'autre ne peut être modifié.",
     "database_not_running": "{{service}} n'est pas démarrée, ses données ne peuvent donc pas être lues. Démarrez-la, ou ne copiez que les réglages.",
+    "database_unsettled": "Une restauration de {{service}} ne s'est pas terminée proprement, et l'état de ses données est inconnu. Réglez-la d'abord, parmi ses sauvegardes, ou ne copiez que les réglages.",
     "dependencies_not_checked": "Vérifiez d'abord les paquets de cette box.",
     "no_such_update": "Cette liste de paquets n'est plus à jour. Vérifiez à nouveau, puis choisissez les versions.",
     "repository_not_linked": "Cette box n'est liée à aucun dépôt. Liez-la d'abord dans son onglet Git.",
@@ -456,7 +457,17 @@
     "registry_leads_elsewhere": "{{hosts}} mène tout droit à {{node}}. Faites-le d'abord mener au serveur de ce panneau dans votre DNS, puis réessayez quand le changement est connu partout.",
     "registry_switching": "Une copie prend la place de ce registre, avec tout ce qu'il contient. Rien ne peut y être changé d'ici là : réessayez dans quelques minutes.",
     "registry_address_taken": "Un autre registre répond déjà à cette adresse. Ses images seraient prises pour celles de celui-ci.",
-    "copy_needs_person": "{{service}} prend son image dans {{registry}}, un registre de ce panneau ouvert à {{project}} par son nom. Il faut l'ouvrir aussi à la copie, ce qui demande quelqu'un de connecté au panneau : copiez le projet depuis là, ou ouvrez d'abord le registre à tous les projets."
+    "copy_needs_person": "{{service}} prend son image dans {{registry}}, un registre de ce panneau ouvert à {{project}} par son nom. Il faut l'ouvrir aussi à la copie, ce qui demande quelqu'un de connecté au panneau : copiez le projet depuis là, ou ouvrez d'abord le registre à tous les projets.",
+    "checked_deploy_not_supported": "Seule une app peut être déployée avec une vérification : rien d'autre ne garde de versions vers lesquelles revenir.",
+    "no_version": "Aucune version n'a été gardée de ce qui tourne, il n'y aurait donc pas de retour possible. Déployez-le d'abord une fois.",
+    "volumes_changed": "Les volumes de ce service ont changé depuis son déploiement, et la version d'avant ne pourrait pas les reprendre. Déployez d'abord ce changement seul.",
+    "script_needs_administrator": "Ce service atteint le serveur : un script n'y suit un déploiement que si un administrateur l'a enregistré en dernier. Un administrateur doit enregistrer à nouveau « {{script}} ».",
+    "checked_database_missing": "Les déploiements vérifiés de ce service s'occupent de {{database}}, qui n'est plus une base de ce projet sur ce serveur. Choisissez à nouveau ce dont ils s'occupent.",
+    "checked_deploy_running": "Ce service est déjà en cours de déploiement avec vérification. Attendez la fin, ou annulez-le.",
+    "checked_deploy_not_revertible": "On ne peut plus revenir avant ce déploiement : autre chose a été déployé depuis, ou ce qui était gardé pour revenir n'est plus là.",
+    "undo_unfinished": "Le retour avant le dernier déploiement vérifié de ce service n'est pas allé au bout : sa version et ses bases ne vont pas ensemble. Relancez ce retour, parmi ses déploiements, pour le finir.",
+    "undo_unfinished_elsewhere": "Les bases avec lesquelles ce service travaille revenaient comme avant le dernier déploiement vérifié de {{service}}, et ce retour n'est pas allé au bout. Relancez-le pour le finir : ce qu'il avait arrêté repart avec lui.",
+    "no_way_back": "La version qui tourne ne pourrait pas revenir une fois remplacée : son image n'est plus là ou a changé, ses volumes ne sont plus les mêmes, ou le service a changé de nom depuis. Un déploiement ordinaire en garde une nouvelle."
   },
   "retention": {
     "removed": "Supprimé",

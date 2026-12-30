@@ -94,6 +94,7 @@ const foundPages = z.object({
       url: optionalLine(MAX_URL_CHARS),
       title: optionalLine(MAX_TITLE_CHARS),
       httpStatus: z.number().int().nullable().catch(null),
+      words: wholeNumber.nullable().catch(null),
       durationMs: wholeNumber.nullable().catch(null),
       problems: list(foundProblem),
       screenshot: z.string().nullable().catch(null),
@@ -264,6 +265,7 @@ export async function readPagesOutcome(
         url: withoutSecrets(page.url),
         title: page.title,
         httpStatus: page.httpStatus,
+        words: page.words,
       },
       problems: page.problems.map(cleanProblem),
     });

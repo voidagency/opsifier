@@ -92,28 +92,39 @@ const write = (folder: string, name: string, value: unknown): Promise<void> =>
 const titleOf = (path: string, site: Site): string =>
   path.split("/").filter(Boolean).at(-1)?.replaceAll("-", " ") ?? new URL(site.origin).hostname;
 
-/** Nothing is written over what a test put there. */
-export async function simulatePages(folder: string, site: Site, paths: readonly string[]): Promise<void> {
+/**
+ * Nothing is written over what a test put there. A path that says it is missing is, and an image whose tag
+ * says it is broken answers with an error everywhere.
+ */
+export async function simulatePages(
+  folder: string,
+  site: Site,
+  paths: readonly string[],
+  image: string | null,
+): Promise<void> {
   if (await exists(join(folder, "results.json"))) {
     return;
   }
+  const broken = /:[^/]*broken/.test(image ?? "");
   const pages: unknown[] = [];
   for (const path of paths) {
     for (const device of ["desktop", "phone"] as const) {
-      const missing = path.includes("missing");
+      const status = broken ? 500 : path.includes("missing") ? 404 : 200;
+      const failed = status !== 200;
       const screenshot = `page-${pages.length + 1}.png`;
       const [width, height] = device === "desktop" ? [640, 420] : [220, 420];
-      await writeFile(join(folder, screenshot), drawPage(width, height, missing ? ALARM : ACCENT));
+      await writeFile(join(folder, screenshot), drawPage(width, height, failed ? ALARM : ACCENT));
       pages.push({
         path,
         device,
         url: `${site.origin}${path}`,
-        title: missing ? "Not found" : titleOf(path, site),
-        httpStatus: missing ? 404 : 200,
+        title: broken ? "Server error" : failed ? "Not found" : titleOf(path, site),
+        httpStatus: status,
+        words: failed ? 6 : 180 + path.length * 4,
         durationMs: 640 + pages.length * 35,
         problems: [
-          ...(missing
-            ? [{ level: "error", code: "http-status", detail: null, url: null, status: 404, count: 1 }]
+          ...(failed
+            ? [{ level: "error", code: "http-status", detail: null, url: null, status, count: 1 }]
             : []),
           ...(path === paths[0] && device === "phone"
             ? [{ level: "warning", code: "wide-page", detail: "24", url: null, status: null, count: 1 }]

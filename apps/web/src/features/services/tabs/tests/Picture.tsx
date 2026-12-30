@@ -4,22 +4,20 @@ import { useTranslation } from "react-i18next";
 import { cn } from "../../../../lib/cn";
 import { useSeen } from "../../../../lib/useSeen";
 import { Dialog, Skeleton } from "../../../../ui";
-import { useServiceParams } from "../../api";
-import { testPictureQuery } from "./api";
+import { keptPictureQuery } from "./api";
 
 /**
  * A picture kept with a run, small in its place and whole on a click. It is read once it comes into
  * view: a run can hold a hundred of them.
  */
 export function Picture({
-  run,
-  file,
+  path,
   label,
   description,
   className,
 }: {
-  run: string;
-  file: string;
+  /** Its place in the API. */
+  path: string;
   /** What the picture shows, such as "/contact on a phone". */
   label: string;
   description?: string;
@@ -27,10 +25,9 @@ export function Picture({
   className: string;
 }) {
   const { t } = useTranslation("service-tests");
-  const { project, service } = useServiceParams();
   const [open, setOpen] = useState(false);
   const [place, seen] = useSeen<HTMLDivElement>();
-  const picture = useQuery({ ...testPictureQuery(project, service, run, file), enabled: seen });
+  const picture = useQuery({ ...keptPictureQuery(path), enabled: seen });
 
   if (picture.isError) {
     return (

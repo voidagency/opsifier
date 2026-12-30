@@ -8,6 +8,8 @@ import type {
   CallerIdentity,
   CapacityGateSettings,
   CapacityGateState,
+  CheckedDeployDetail,
+  CheckedDeploysDocument,
   CheckReport,
   CheckRequest,
   CliLoginCollect,
@@ -78,6 +80,7 @@ import type {
   ReleaseList,
   RevealedSecret,
   RevealSecretRequest,
+  RevertCheckedDeployRequest,
   ReviewReport,
   ReviewRequest,
   ReviewRow,
@@ -102,6 +105,7 @@ import type {
   SetProjectExpiryRequest,
   SiteTestSettings,
   SourceSettings,
+  StartCheckedDeployRequest,
   StartedWatchSurvey,
   StartScriptRunRequest,
   StartTestRunRequest,
@@ -183,6 +187,10 @@ export const ROUTES = {
   stop: { method: "POST", path: `${SERVICE}/stop` },
   logs: { method: "GET", path: `${SERVICE}/logs/search` },
   deployments: { method: "GET", path: `${SERVICE}/deployments` },
+  checkedDeploys: { method: "GET", path: `${SERVICE}/checked-deploys` },
+  startCheckedDeploy: { method: "POST", path: `${SERVICE}/checked-deploys` },
+  checkedDeploy: { method: "GET", path: `${SERVICE}/checked-deploys/{id}` },
+  revertCheckedDeploy: { method: "POST", path: `${SERVICE}/checked-deploys/{id}/revert` },
   source: { method: "GET", path: `${SERVICE}/source` },
   saveSource: { method: "PUT", path: `${SERVICE}/source` },
   uploadSource: { method: "PUT", path: `${SERVICE}/source/upload` },
@@ -457,6 +465,21 @@ export function panelApi(client: PanelClient) {
       call<LogSearchResult>(ROUTES.logs, target, { query, timeoutMs: 120_000, signal }),
     deployments: (target: ServiceRef, query: Partial<ListDeploymentsQuery> = {}) =>
       call<DeploymentPage>(ROUTES.deployments, target, { query }),
+    /** Deployments that prove themselves: the pages before and after, and the way back when one got worse. */
+    checkedDeploys: {
+      list: (target: ServiceRef) => call<CheckedDeploysDocument>(ROUTES.checkedDeploys, target),
+      /** What it finds is kept under the Action's id. */
+      start: (target: ServiceRef, request: StartCheckedDeployRequest) =>
+        call<ActionEntry>(ROUTES.startCheckedDeploy, target, { body: request }),
+      read: (target: ServiceRef, id: string) =>
+        call<CheckedDeployDetail>(ROUTES.checkedDeploy, { ...target, id }),
+      revert: (target: ServiceRef, id: string, confirm: string) =>
+        call<ActionEntry>(
+          ROUTES.revertCheckedDeploy,
+          { ...target, id },
+          { body: { confirm } satisfies RevertCheckedDeployRequest },
+        ),
+    },
     domains: (target: ServiceRef) => call<DomainList>(ROUTES.domains, target),
     addDomain: (target: ServiceRef, domain: SaveDomainRequest) =>
       call<DomainEntry>(ROUTES.addDomain, target, { body: domain }),

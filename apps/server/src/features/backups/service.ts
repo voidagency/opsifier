@@ -23,9 +23,10 @@ import { type AppError, badRequest, conflict, notFound } from "../../core/errors
 import { holdToRequester, requireHostAccessNow } from "../access/guard";
 import { type Access, hasProjectLevel } from "../access/rules";
 import { type DeployedVolume, deployedVolumes } from "../services/applied";
+import { isBusy } from "../services/busy";
 import { qualifiedName } from "../services/compile";
 import { inspectOwnedService } from "../services/ownership";
-import { listActiveServiceActions, type ServiceRecord } from "../services/repo";
+import type { ServiceRecord } from "../services/repo";
 import { assertRuntimeCertain } from "../services/runtime-state";
 import { requireService, type ServiceTarget } from "../services/service";
 import { findProviderRow, type ProviderRow } from "../storage-providers/repo";
@@ -141,11 +142,6 @@ export function assertNoUnresolvedRestore(deps: Pick<AppDeps, "db">, target: Ser
   assertRuntimeCertain(deps, target);
 }
 
-const hasActiveWork = (deps: Pick<AppDeps, "db">, target: ServiceTarget): boolean =>
-  listActiveServiceActions(deps.db).some(
-    (action) => action.projectName === target.projectName && action.serviceName === target.serviceName,
-  );
-
 /** What is about to replace a service's data, in the words of a refusal. */
 const DATA_WORK = {
   restore: { name: "A restore", doing: "restoring into it" },
@@ -153,8 +149,8 @@ const DATA_WORK = {
 } as const;
 type DataWork = keyof typeof DATA_WORK;
 
-function assertIdle(deps: Pick<AppDeps, "db">, target: ServiceTarget, work: DataWork): void {
-  if (hasActiveWork(deps, target)) {
+function assertIdle(deps: Pick<AppDeps, "db" | "actions">, target: ServiceTarget, work: DataWork): void {
+  if (isBusy(deps, target)) {
     throw conflict(
       "service_busy",
       `Other work is in progress on this service. ${DATA_WORK[work].name} can only start once it has finished.`,
@@ -528,7 +524,7 @@ export function assertConfirmation(confirm: string, expected: string): void {
   }
 }
 
-const recordedSource = (backup: BackupRow, provider: ProviderRow): RestoreSource => ({
+export const recordedSource = (backup: BackupRow, provider: ProviderRow): RestoreSource => ({
   backupId: backup.id,
   provider,
   remotePath: backup.path,

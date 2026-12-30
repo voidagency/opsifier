@@ -237,6 +237,120 @@ describe("per-service scheduling", () => {
   });
 });
 
+describe("work that needs several services to itself", () => {
+  const site = { ...service, type: deployActionType, title: "Deploy the site" };
+  const database = { projectName: "shop", serviceName: "db" };
+  const onDatabase = { ...database, type: "backup.run", title: "Back up the database" };
+
+  it("waits until each of them is free, and gives them all back at the end", async () => {
+    const backup = deferred();
+    const deployment = deferred();
+    engine.enqueue({ ...onDatabase, run: () => backup.promise });
+    const both = engine.enqueue({ ...site, holds: [database], run: () => deployment.promise });
+    await settle();
+    expect(statusOf(both.id)?.status).toBe("queued");
+
+    backup.resolve();
+    await until(() => statusOf(both.id)?.status === "running");
+    const nextBackup = engine.enqueue({ ...onDatabase, run: () => {} });
+    const elsewhere = engine.enqueue({ ...onDatabase, serviceName: "cache", run: () => {} });
+    await until(() => statusOf(elsewhere.id)?.status === "succeeded");
+    expect(statusOf(nextBackup.id)?.status).toBe("queued");
+
+    deployment.reject(new Error("boom"));
+    await until(() => statusOf(nextBackup.id)?.status === "succeeded");
+    expect(statusOf(both.id)?.status).toBe("failed");
+  });
+
+  it("is not overtaken by what arrives later on one of them", async () => {
+    const order: string[] = [];
+    const first = deferred();
+    engine.enqueue({ ...onDatabase, run: () => first.promise });
+    const both = engine.enqueue({ ...site, holds: [database], run: () => void order.push("both") });
+    // The site itself is free, but it has already been promised.
+    const later = engine.enqueue({ ...site, type: "service.scan", run: () => void order.push("later") });
+    await settle();
+    expect([statusOf(both.id)?.status, statusOf(later.id)?.status]).toEqual(["queued", "queued"]);
+
+    first.resolve();
+    await until(() => statusOf(later.id)?.status === "succeeded");
+    expect(order).toEqual(["both", "later"]);
+  });
+
+  it("lets go of what it waited for when it is cancelled before it starts", async () => {
+    const first = deferred();
+    engine.enqueue({ ...onDatabase, run: () => first.promise });
+    const both = engine.enqueue({ ...site, holds: [database], run: () => {} });
+    const later = engine.enqueue({ ...site, type: "service.scan", run: () => {} });
+    await settle();
+    engine.cancel(both.id);
+    engine.enqueue({ ...site, serviceName: "api", run: () => {} });
+    await until(() => statusOf(later.id)?.status === "succeeded");
+    first.resolve();
+  });
+
+  it("is refused what can't be done to any of them, and has the same refused to others meanwhile", async () => {
+    const gate = deferred();
+    const removal = engine.enqueue({
+      ...database,
+      type: "service.destroy",
+      title: "Destroy the database",
+      run: () => gate.promise,
+    });
+    expect(() => engine.enqueue({ ...site, holds: [database], run: () => {} })).toThrow(
+      /shop\/db cannot take new work/,
+    );
+    expect(() => engine.assertCanEnqueue({ ...site, holds: [database] })).toThrow(/shop\/db/);
+    gate.resolve();
+    await until(() => statusOf(removal.id)?.status === "succeeded");
+
+    const deployment = deferred();
+    engine.enqueue({ ...site, holds: [database], run: () => deployment.promise });
+    for (const type of ["service.destroy", "service.restart"]) {
+      expect(() => engine.enqueue({ ...database, type, title: "No", run: () => {} })).toThrow(/shop\/db/);
+    }
+    deployment.resolve();
+  });
+
+  it("asks whoever keeps others out about each of them", () => {
+    engine.refuseWith(({ serviceName }) =>
+      serviceName === "db" ? new Error("The database is moving") : null,
+    );
+    expect(() => engine.enqueue({ ...site, holds: [database], run: () => {} })).toThrow(
+      "The database is moving",
+    );
+    expect(() => engine.assertCanEnqueue({ ...site, holds: [database] })).toThrow("The database is moving");
+  });
+
+  it("says who has a service to itself for the sake of another one, and to nobody but the others", async () => {
+    const backup = deferred();
+    const deployment = deferred();
+    engine.enqueue({ ...onDatabase, run: () => backup.promise });
+    const both = engine.enqueue({ ...site, holds: [database], run: () => deployment.promise });
+    await settle();
+    // What is at work on it was asked for that very service, and the other one still waits for its turn.
+    expect(engine.heldBy(database, "another")).toBeNull();
+
+    backup.resolve();
+    await until(() => statusOf(both.id)?.status === "running");
+    expect(engine.heldBy(database, "another")).toBe("Deploy the site");
+    expect(engine.heldBy(database, both.id)).toBeNull();
+    expect(engine.heldBy({ projectName: "shop", serviceName: "web" }, "another")).toBeNull();
+
+    deployment.resolve();
+    await until(() => statusOf(both.id)?.status === "succeeded");
+    expect(engine.heldBy(database, "another")).toBeNull();
+  });
+
+  it("counts a service named twice once", async () => {
+    const own = { projectName: "shop", serviceName: "web" };
+    const both = engine.enqueue({ ...site, holds: [own, database, database], run: () => {} });
+    const next = engine.enqueue({ ...site, type: "service.scan", run: () => {} });
+    await until(() => statusOf(next.id)?.status === "succeeded");
+    expect(statusOf(both.id)?.status).toBe("succeeded");
+  });
+});
+
 describe("deployments that overlap", () => {
   const deploy = { ...service, type: deployActionType, title: "Deploy" };
 

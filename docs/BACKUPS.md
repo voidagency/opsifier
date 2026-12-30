@@ -59,7 +59,7 @@ From the history:
 
 A restore needs the database to be deployed and running, and is refused while other work is in progress on it.
 
-On Postgres, a backup of one database leaves out who owns each table and what other roles may do with it, so that the file can be restored on any server. After a restore, everything belongs to the service's own account. If your apps connect with other roles, give them their rights again, or use a backup of the whole server, which keeps them.
+On Postgres, a backup of one database leaves out who owns each table and what other roles may do with it, so that the file can be restored on any server. After a restore, everything belongs to the service's own account. If your apps connect with other roles, give them their rights again, or use a backup of the whole server, which keeps them. On MySQL and MariaDB, the only thing left out is a right given on one procedure or function alone. The copies that [a checked deployment](PRODUCTION.md#deploy-and-go-back-if-the-site-got-worse) takes keep all of that, since they go back where they come from: a Postgres server without those roles refuses them.
 
 **Restore from a file** takes a backup the panel has no record of, for example one made by another panel: give its path inside the destination, and the manifest next to it is checked before anything changes.
 

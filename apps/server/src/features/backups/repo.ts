@@ -1,6 +1,6 @@
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lte } from "drizzle-orm";
 import type { DbHandle } from "../../core/db";
-import { backupConfigs, backupRestores, backups, storageProviders } from "../../core/db/schema";
+import { backupConfigs, backupRestores, backups, services, storageProviders } from "../../core/db/schema";
 
 export type BackupConfigRow = typeof backupConfigs.$inferSelect;
 export type NewBackupConfigRow = typeof backupConfigs.$inferInsert;
@@ -175,16 +175,34 @@ export function listRestores(db: DbHandle, project: string, service: string, sin
     .all();
 }
 
+/** The one that began last on a service, whatever became of it. */
+export const findLastRestore = (db: DbHandle, project: string, service: string): RestoreRow | undefined =>
+  db
+    .select()
+    .from(backupRestores)
+    .where(and(eq(backupRestores.projectName, project), eq(backupRestores.serviceName, service)))
+    .orderBy(desc(backupRestores.seq))
+    .limit(1)
+    .get();
+
 export function listRunningRestores(db: DbHandle): RestoreRow[] {
   return db.select().from(backupRestores).where(eq(backupRestores.status, "running")).all();
 }
 
-/** A restore that ended in a state only a person can sort out. Nothing may touch the data until then. */
-export function findUnresolvedRestore(
-  db: DbHandle,
-  project: string,
-  service: string,
-): RestoreRow | undefined {
+/**
+ * The restores that ended in a state only a person can sort out, the last one first. Nothing may touch the
+ * data until then. One that an earlier service of the same name left behind says nothing of this one's data,
+ * and its page doesn't show it.
+ */
+export function listUnresolvedRestores(db: DbHandle, project: string, service: string): RestoreRow[] {
+  const made = db
+    .select({ at: services.createdAt })
+    .from(services)
+    .where(and(eq(services.projectName, project), eq(services.name, service)))
+    .get();
+  if (made === undefined) {
+    return [];
+  }
   return db
     .select()
     .from(backupRestores)
@@ -193,11 +211,34 @@ export function findUnresolvedRestore(
         eq(backupRestores.projectName, project),
         eq(backupRestores.serviceName, service),
         eq(backupRestores.unresolved, true),
+        gte(backupRestores.createdAt, made.at),
       ),
     )
     .orderBy(desc(backupRestores.seq))
-    .limit(1)
-    .get();
+    .all();
+}
+
+/** The one to sort out first. */
+export const findUnresolvedRestore = (
+  db: DbHandle,
+  project: string,
+  service: string,
+): RestoreRow | undefined => listUnresolvedRestores(db, project, service)[0];
+
+/** Settles every restore of a database that was left unfinished, once something replaced all it holds. */
+export function settleRestores(db: DbHandle, project: string, service: string, databaseName: string): number {
+  return db
+    .update(backupRestores)
+    .set({ unresolved: false })
+    .where(
+      and(
+        eq(backupRestores.projectName, project),
+        eq(backupRestores.serviceName, service),
+        eq(backupRestores.databaseName, databaseName),
+        eq(backupRestores.unresolved, true),
+      ),
+    )
+    .run().changes;
 }
 
 /** Whether a restore of this backup file is in progress right now. */

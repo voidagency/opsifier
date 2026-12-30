@@ -134,9 +134,17 @@ export async function runTestContainer(
 
 const lanes = new Map<string, Lane>();
 
-/** One run at a time on a panel: a browser is the heaviest thing a server without a screen can be asked for. */
-export function testLane(deps: Pick<AppDeps, "config">): Lane {
-  const lane = lanes.get(deps.config.dataDir) ?? new Lane();
-  lanes.set(deps.config.dataDir, lane);
+function laneOf(key: string): Lane {
+  const lane = lanes.get(key) ?? new Lane();
+  lanes.set(key, lane);
   return lane;
 }
+
+/** One run at a time on a panel: a browser is the heaviest thing a server without a screen can be asked for. */
+export const testLane = ({ config }: Pick<AppDeps, "config">): Lane => laneOf(config.dataDir);
+
+/**
+ * For what visitors wait for, such as whether a version that was just put in place stays: beside whatever
+ * suite runs, which can take half an hour, and still one at a time.
+ */
+export const urgentLane = ({ config }: Pick<AppDeps, "config">): Lane => laneOf(`${config.dataDir} urgent`);

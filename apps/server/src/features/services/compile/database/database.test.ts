@@ -258,6 +258,12 @@ describe("DAT-14: per-engine differences", () => {
       ]);
     });
 
+    it("may open as many files as it needs, where the engine doesn't see to it by itself", () => {
+      expect(container(compile(engine)).Ulimits).toEqual(
+        engine === "mongo" ? [{ Name: "nofile", Soft: 64_000, Hard: 64_000 }] : undefined,
+      );
+    });
+
     it("sets exactly the documented variables", () => {
       expect(container(compile(engine)).Env).toEqual(expected.env);
     });

@@ -51,6 +51,27 @@ What happens at the same time makes one message, sent within half a minute, exce
 | The server is lost                | [Restore the server backup](BACKUPS.md#restore-a-whole-server) on a new one. What changed since the last backup is lost                                                                      |
 | An image registry is lost         | [A copy](REGISTRY.md#when-the-original-is-lost) of it on another server takes its place in a minute or two, once you say so. Its images are in no backup                                     |
 
+## Deploy, and go back if the site got worse
+
+A deployment that starts well can still break a page. **Deploy and check**, in the **More actions** menu of an app and on its **Deployments** tab, proves the new version before leaving it in place:
+
+1. The site's pages are opened in a real browser, on a computer's screen and on a phone's.
+2. The databases the app uses are copied, the new version takes over, and the scripts that follow its deployments run.
+3. The same pages are opened again. When one of them got worse, the app stops, its databases are made exactly what they were, and the version from before starts again.
+
+A page got worse when it has an error it did not have, when its address now leads somewhere else, such as a sign-in page, when more than half of its text is gone, or when something it asks your site for, such as the prices it fills in, now fails. The rest is shown to you, picture beside picture, and decides nothing.
+
+Before you count on it:
+
+- **Choose the pages**, on the **Tests** tab. Only the home page is looked at until you do, and it says little about a shop or a member's area.
+- **Some things never go back**: files in volumes, messages already sent, and what people wrote in the databases while it went on. That last part stays in a safety backup until the next checked deployment. For a busy site, pick a quiet moment.
+- **What works with the same databases stops while they go back**, then starts again: a worker, for example, or another site of the project. The panel names them before you start, and nothing else can be done with them until it ends. What you deploy on these databases meanwhile waits for that end too. A box, or a service on another server, isn't stopped.
+- **On a database server that several apps share**, only the databases this app names in its variables, its command or its files are copied and put back. When it names none, all of them are.
+- **Another tag of the same image** can be tried without changing the app's settings: it is saved only when the deployment is kept.
+- **It takes a domain, and a version to go back to**: deploy the app once in the ordinary way first. Databases inside a Compose stack, and Redis, are left as they are.
+
+The before and after pictures of the last five stay under **Deployments**. The newest can still be undone there, databases included, until something else is deployed, on this app or on the same databases. If the way back can't get to its end, the panel says why, and neither starts nor deploys anything on databases that aren't all back: press **Undo** again to finish. From a terminal, it is [`opsifier deploy --check`](CLI.md#deploy-with-a-check).
+
 ## What it doesn't do
 
 - **Block attackers.** It can [show who attacks your sites](ATTACK_WATCH.md), and that is all: a flood of visits is for your host, or a service in front of your server, to stop.

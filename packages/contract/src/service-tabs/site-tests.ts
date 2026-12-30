@@ -199,6 +199,8 @@ export const testEntry = z.object({
       url: z.string().nullable(),
       title: z.string().nullable(),
       httpStatus: z.number().int().nullable(),
+      /** How many words it shows. Null when they were not counted, as in runs from before they were. */
+      words: z.number().int().nonnegative().nullable().default(null),
     })
     .nullable(),
   problems: z.array(pageProblem),

@@ -1,5 +1,6 @@
 import { createRoute } from "@hono/zod-openapi";
 import {
+  checkedDeployActionType,
   deployActionType,
   type EventKind,
   eventState,
@@ -90,7 +91,8 @@ export const feature: Feature = {
       if (!row.projectName) return;
       const project = row.projectName;
       const data = { reference: row.id, status: row.status };
-      if (row.type === deployActionType) emit(d, "deploy.finished", project, row.serviceName, data);
+      if (row.type === deployActionType || row.type === checkedDeployActionType)
+        emit(d, "deploy.finished", project, row.serviceName, data);
       if (row.type === "checks.run") {
         const report = d.db.select().from(siteChecks).where(eq(siteChecks.id, row.id)).get()?.report;
         if (report?.request.mode !== "baseline")

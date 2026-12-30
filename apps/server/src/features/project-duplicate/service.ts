@@ -20,6 +20,7 @@ import { deleteProject, findProject, updateProjectEnv } from "../projects/repo";
 import { createProject } from "../projects/service";
 import { openToCopy, openToSource } from "../registry/projects/copied-project";
 import { newStoredRegistry } from "../registry/service";
+import { copyCheckedSettings } from "../service-tabs/checked-deploys/repo";
 import { type DomainRow, mainDomain } from "../service-tabs/domains/repo";
 import { assignDefaultDomain, type DomainTreatment, listDomainRows } from "../service-tabs/domains/service";
 import { saveSchedule } from "../service-tabs/scripts/repo";
@@ -38,7 +39,7 @@ import {
   serviceDir,
 } from "../services/service";
 import { indexActiveActions, readLiveState, summarize } from "../services/status";
-import { copyDatabase, copyUploadedArchive, copyVolume } from "./copy";
+import { assertSettled, copyDatabase, copyUploadedArchive, copyVolume } from "./copy";
 import { copyMemberships } from "./repo";
 import { copiedSpec, type OwnParts, publishesPorts } from "./spec";
 
@@ -175,13 +176,14 @@ async function assertCopyPossible(
     return;
   }
   for (const record of records) {
-    if (
-      isDatabaseRecord(record) &&
-      backupOpsFor(record.spec.database.engine) !== null &&
-      !(await hasRunningTask(deps, targetOf(record.projectName, record.name)))
-    ) {
+    if (!isDatabaseRecord(record) || backupOpsFor(record.spec.database.engine) === null) {
+      continue;
+    }
+    const target = targetOf(record.projectName, record.name);
+    if (!(await hasRunningTask(deps, target))) {
       throw databaseNotRunning(record.name);
     }
+    assertSettled(deps, target);
   }
 }
 
@@ -221,7 +223,10 @@ function writeCopy(
         spec.scripts = [];
       }
       insertService(tx, copy, record.name, record.type, spec, now);
-      if (!unattended) copyTestSettings(tx, targetOf(sourceName, record.name), target);
+      if (!unattended) {
+        copyTestSettings(tx, targetOf(sourceName, record.name), target);
+        copyCheckedSettings(tx, targetOf(sourceName, record.name), target);
+      }
       const primary = mainDomain(listDomainRows(tx, targetOf(sourceName, record.name)));
       if (primary !== undefined) {
         // Hosts are unique on the server, so the copy gets a default one of its own.

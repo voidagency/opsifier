@@ -8,6 +8,7 @@ export {
   type ActionRun,
   type EnqueueInput,
   gaveWay,
+  type HeldService,
   interruptedByRestart,
   MAX_GLOBAL_CONCURRENCY,
   RETAINED_ACTIONS,

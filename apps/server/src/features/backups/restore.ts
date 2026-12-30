@@ -1,7 +1,7 @@
 import { createReadStream } from "node:fs";
 import { chmod, mkdir, readFile, rename, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { Readable, Writable } from "node:stream";
+import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createGunzip } from "node:zlib";
@@ -44,6 +44,7 @@ import {
   type EngineBackupOps,
   type EngineCredentials,
   type InstanceExportOps,
+  keptInUse,
   majorVersionOf,
   type ServerExportOps,
   systemDatabaseFilter,
@@ -67,6 +68,13 @@ import {
   takeDatabaseBackup,
   volumeDirectory,
 } from "./run";
+import {
+  askAboutImport,
+  OutputEnds,
+  SAY_TRANSACTION,
+  settledStatus,
+  type TransactionStatus,
+} from "./transaction";
 
 export const RESTORE_COMPLETE_MARKER = "opsifier-restore-complete";
 
@@ -243,16 +251,6 @@ function assertVersionCompatible(
   }
 }
 
-/** A small buffer for the tail of the client's stdout, where the completion marker appears. */
-class TailCollector extends Writable {
-  text = "";
-
-  override _write(chunk: Buffer, _encoding: string, callback: () => void): void {
-    this.text = (this.text + chunk.toString("utf8")).slice(-4096);
-    callback();
-  }
-}
-
 export function dumpStream(file: string, gzipped: boolean): Readable {
   const source = createReadStream(file);
   if (!gzipped) {
@@ -270,8 +268,12 @@ export function dumpStream(file: string, gzipped: boolean): Readable {
  * would quietly commit a dump that was cut short, because the end of its input looks like the end of
  * the script. The marker proves the whole script ran.
  */
-async function* transactionalSql(source: AsyncIterable<Buffer>, marker: string): AsyncGenerator<Buffer> {
-  yield Buffer.from("BEGIN;\n", "utf8");
+async function* transactionalSql(
+  source: AsyncIterable<Buffer>,
+  marker: string,
+  ahead: string,
+): AsyncGenerator<Buffer> {
+  yield Buffer.from(`BEGIN;\n${SAY_TRANSACTION}\n${ahead}\n`, "utf8");
   for await (const chunk of source) {
     yield chunk;
   }
@@ -288,9 +290,12 @@ async function* markedSql(source: AsyncIterable<Buffer>, marker: string): AsyncG
 /** How one kind of file gets fed to its client. */
 interface ImportShape {
   gzipInPanel: boolean;
+  /** Whether the file stands or falls whole, which only Postgres does. */
   transactional: boolean;
   /** psql proves it reached the end with `\\echo`, and the MySQL clients with a `SELECT`. */
   psqlMarker: boolean;
+  /** Statements of the panel's own ahead of the file, in its transaction. */
+  ahead?: string;
 }
 
 /** The longest line of accounts worth reading: names and hashes, never data. */
@@ -301,15 +306,24 @@ const MAX_ACCOUNT_LINE_BYTES = 1 << 20;
 /**
  * Passes each line of the accounts at the head of an export through `rewrite`, and everything after
  * the first line `isEnd` recognises as it is. Only that head is ever split into lines: the rest can
- * hold single lines of any length, and goes through untouched in its own chunks.
+ * hold single lines of any length, and goes through untouched in its own chunks. What `afterData` makes
+ * of a line follows it all.
  */
 async function* rewritingAccounts(
   source: AsyncIterable<Buffer>,
   rewrite: (line: string) => string | null,
   isEnd: (line: string) => boolean,
+  afterData: (line: string) => readonly string[] | null,
 ): AsyncGenerator<Buffer> {
   let pending: Buffer = Buffer.alloc(0);
   let inAccounts = true;
+  const last: string[] = [];
+  const goingFirst = (line: string): string | null => {
+    const kept = rewrite(line);
+    const waiting = kept === null ? null : afterData(kept);
+    last.push(...(waiting ?? []));
+    return waiting === null ? kept : null;
+  };
   for await (const chunk of source) {
     if (!inAccounts) {
       yield chunk;
@@ -331,7 +345,7 @@ async function* rewritingAccounts(
         start = pending.length;
         break;
       }
-      const kept = rewrite(line);
+      const kept = goingFirst(line);
       if (kept !== null) {
         yield Buffer.from(`${kept}\n`, "utf8");
       }
@@ -342,31 +356,47 @@ async function* rewritingAccounts(
     }
   }
   if (inAccounts && pending.length > 0) {
-    const kept = rewrite(pending.toString("utf8"));
+    const kept = goingFirst(pending.toString("utf8"));
     if (kept !== null) {
       yield Buffer.from(kept, "utf8");
     }
   }
+  if (last.length > 0) {
+    yield Buffer.from(`\n${last.join("\n")}\n`, "utf8");
+  }
 }
 
+/** What psql exits with at the first statement that the server refuses. */
+const PSQL_REFUSED = 3;
+
+/** An import that failed, and changed nothing: the server undid it whole. */
+class RolledBack extends Error {
+  constructor(readonly reason: unknown) {
+    super(describeFailure(reason), { cause: reason });
+  }
+}
+
+/** Runs an import, and fails unless it went in whole. {@link RolledBack} says that none of it did. */
 async function feedClient(
   deps: AppDeps,
   service: string,
+  credentials: EngineCredentials,
   plan: ExecPlan,
   shape: ImportShape,
   body: Readable | AsyncIterable<Buffer>,
-  onStderr: (line: string) => void,
+  log: (line: string) => void,
   signal: AbortSignal | undefined,
 ): Promise<void> {
   let stdin: Readable;
-  const tail = new TailCollector();
+  const output = new OutputEnds();
+  const session = `opsifier-restore-${nanoid()}`;
   if (shape.gzipInPanel) {
     const marker = shape.psqlMarker
       ? `\\echo ${RESTORE_COMPLETE_MARKER}`
       : `SELECT '${RESTORE_COMPLETE_MARKER}';`;
     const script = body as AsyncIterable<Buffer>;
     stdin = Readable.from(
-      shape.transactional ? transactionalSql(script, marker) : markedSql(script, marker),
+      shape.transactional ? transactionalSql(script, marker, shape.ahead ?? "") : markedSql(script, marker),
       {
         objectMode: false,
         highWaterMark: 1 << 20,
@@ -376,47 +406,89 @@ async function feedClient(
     stdin = body as Readable;
   }
 
-  const { exitCode, stdinFailed } = await runBinaryExec({
-    docker: deps.docker,
-    service,
-    plan,
-    stdin,
-    stdout: shape.gzipInPanel ? tail : null,
-    onStderr,
-    signal,
-    timeoutMs: DUMP_TIMEOUT_MS,
-  });
-  if (exitCode !== 0) {
-    throw new Error(`The import stopped with exit code ${exitCode ?? "unknown"}.`);
+  const reasons: string[] = [];
+  let exitCode: number | null = null;
+  try {
+    const ended = await runBinaryExec({
+      docker: deps.docker,
+      service,
+      plan: shape.transactional ? { ...plan, env: [...(plan.env ?? []), `PGAPPNAME=${session}`] } : plan,
+      stdin,
+      stdout: shape.gzipInPanel ? output : null,
+      onStderr: (line) => {
+        const inUse = keptInUse(line);
+        if (inUse !== null) {
+          reasons.push(inUse);
+        }
+        log(line);
+      },
+      signal,
+      timeoutMs: DUMP_TIMEOUT_MS,
+    });
+    exitCode = ended.exitCode;
+    const finished = shape.gzipInPanel && output.tail.includes(RESTORE_COMPLETE_MARKER);
+    if (exitCode === null && finished) {
+      // Docker could not say how the client ended. The client did: it had nothing left to run.
+      return;
+    }
+    if (exitCode !== 0) {
+      throw new Error(reasons[0] ?? `The import stopped with exit code ${exitCode ?? "unknown"}.`);
+    }
+    if (ended.stdinFailed) {
+      throw new Error("The import ended before the whole file had been read.");
+    }
+    if (shape.gzipInPanel && !finished) {
+      throw new Error("The import ended without finishing the file.");
+    }
+  } catch (error) {
+    if (!shape.transactional) {
+      throw error;
+    }
+    const became = await becameOf();
+    if (became === "aborted") {
+      throw new RolledBack(error);
+    }
+    if (became !== "committed") {
+      throw error;
+    }
+    log(`${describeFailure(error)} The server says that all of it went in.`);
   }
-  if (stdinFailed) {
-    throw new Error("The import ended before the whole file had been read.");
-  }
-  if (shape.gzipInPanel && !tail.text.includes(RESTORE_COMPLETE_MARKER)) {
-    throw new Error("The import ended without finishing the file.");
+
+  async function becameOf(): Promise<TransactionStatus> {
+    const id = output.transaction;
+    // The number comes out before the first line of the file is read. Without it, nothing of the file has run.
+    const neverBegan = id === null && (exitCode !== null || !stdin.readableDidRead);
+    if (exitCode === PSQL_REFUSED || neverBegan) {
+      return "aborted";
+    }
+    return settledStatus(askAboutImport(deps, service, credentials), session, id);
   }
 }
 
 async function importDump(
   deps: AppDeps,
   service: string,
+  credentials: EngineCredentials,
   plan: ExecPlan,
   ops: EngineBackupOps,
   file: string,
-  onStderr: (line: string) => void,
+  log: (line: string) => void,
   signal: AbortSignal | undefined,
+  ahead?: string,
 ): Promise<void> {
   await feedClient(
     deps,
     service,
+    credentials,
     plan,
     {
       gzipInPanel: ops.gzipInPanel,
       transactional: ops.transactional,
       psqlMarker: ops.format === "postgres-sql-gz-v1",
+      ahead,
     },
     dumpStream(file, ops.gzipInPanel),
-    onStderr,
+    log,
     signal,
   );
 }
@@ -431,7 +503,7 @@ async function importServerExport(
   exported: ServerExportOps,
   credentials: EngineCredentials,
   file: string,
-  onStderr: (line: string) => void,
+  log: (line: string) => void,
   signal: AbortSignal | undefined,
   compressed = true,
 ): Promise<void> {
@@ -456,10 +528,12 @@ async function importServerExport(
           raw as AsyncIterable<Buffer>,
           (line) => rewrite(line, credentials.user),
           exported.isAccountsEnd ?? (() => false),
+          exported.afterData ?? (() => null),
         );
   await feedClient(
     deps,
     service,
+    credentials,
     exported.restore(credentials),
     {
       gzipInPanel: exported.gzipInPanel,
@@ -467,7 +541,7 @@ async function importServerExport(
       psqlMarker: exported.format.startsWith("postgres"),
     },
     body,
-    onStderr,
+    log,
     signal,
   );
 }
@@ -519,6 +593,18 @@ export interface DatabaseRestoreRequest {
   databaseName: string | null;
   source: RestoreSource;
   actorEmail: string | undefined;
+  /**
+   * Leaves nothing in the database but what the backup holds. Without it, what was added since the backup
+   * stays there: the backup knows nothing of it.
+   */
+  exact?: boolean;
+  /** Told of the copy taken of what the database holds, before anything is changed in it. */
+  onSafetyCopy?: (backupId: string) => void;
+  /**
+   * Told that the database holds what the backup does. What it writes in the panel's own database is written
+   * together with the end of this restore: a panel that stops there knows both, or neither.
+   */
+  onRestored?: () => void;
 }
 
 function listObjectLines(lines: readonly string[]): string[] {
@@ -598,6 +684,7 @@ export async function reloadSafetyCopy(
   await importDump(
     deps,
     service,
+    credentials,
     ops.restore(credentials, databaseName, databaseName),
     ops,
     safetyFile,
@@ -657,12 +744,12 @@ export async function undoImport(
   try {
     await putBack();
   } catch (undoError) {
-    const detail = describeFailure(undoError);
-    ctx.log(`The previous data could not be put back: ${detail}`);
+    const detail = describeFailure(undoError).replace(/\.$/, "");
+    ctx.log(`The previous data could not be put back: ${detail}.`);
     updateRestore(deps.db, row.id, {
       status: "failed",
       unresolved: true,
-      error: `The import failed and the previous data could not be put back automatically. A safety backup was kept. ${detail}`,
+      error: `The import failed and the previous data could not be put back automatically. A safety backup was kept. ${detail}.`,
       finishedAt: new Date(deps.now()),
     });
     return new Error(
@@ -685,14 +772,15 @@ export async function undoImport(
 /**
  * Checks everything once more, takes a safety backup, imports, and verifies the database afterwards.
  * Current data stays in service until the import starts. A failed import rolls back by itself on
- * Postgres, and on the other engines the safety backup is loaded straight back.
+ * Postgres, and on the other engines the safety backup is loaded straight back. Answers with the
+ * identifier of that safety backup, which holds what the database held until now.
  */
 export async function performDatabaseRestore(
   deps: AppDeps,
   request: DatabaseRestoreRequest,
   ctx: ActionContext,
-): Promise<void> {
-  const { target, scope, databaseName, source, actorEmail } = request;
+): Promise<string> {
+  const { target, scope, databaseName, source, actorEmail, exact = false } = request;
   const service = qualifiedName(target.projectName, target.serviceName);
   const record = requireDatabase(deps, target);
   const { engine } = record.spec.database;
@@ -736,6 +824,22 @@ export async function performDatabaseRestore(
       error: ctx.signal.aborted ? null : describeFailure(error),
       finishedAt: new Date(deps.now()),
     });
+  };
+
+  /**
+   * The data is in place by then. Whoever counts on it being exactly the copy's has to know that it is, from a
+   * server that is slow to answer too: taken for a failure, it would be put back once more.
+   */
+  const probe = async (): Promise<void> => {
+    try {
+      await probeAfterRestore(deps, target, engine, credentials, importTarget, ctx);
+    } catch (error) {
+      if (!exact) {
+        throw error;
+      }
+      ctx.log(`${describeFailure(error)} What was imported is in place all the same.`);
+      await untilAnswering(deps, target, ops, credentials);
+    }
   };
 
   try {
@@ -788,27 +892,63 @@ export async function performDatabaseRestore(
         configId: null,
         name: "Before restore",
         localCopy: safetyFile,
+        rights: exact,
       },
       ctx,
     );
     ctx.phase("importing");
     updateRestore(deps.db, row.id, { safetyBackupId: safety.id, phase: "importing" });
+    request.onSafetyCopy?.(safety.id);
 
     if (scope === "database") {
       before = await currentObjects(deps, service, ops, credentials, databaseName as string, ctx.signal);
     }
 
-    ctx.log("Importing the backup");
     importing = true;
+    if (exact && scope === "database" && before !== null && before.length > 0 && ops.dropObjects !== null) {
+      ctx.log("Emptying the database first, so that nothing newer than the backup stays in it");
+      try {
+        // Not given the signal: a client told to stop could still be removing once this has gone on.
+        await queryEngine(
+          deps,
+          service,
+          ops.dropObjects(credentials, databaseName as string, before),
+          "Could not empty the database",
+          secretsOf(credentials),
+          undefined,
+          DUMP_TIMEOUT_MS,
+        );
+      } catch (error) {
+        const said = describeFailure(error);
+        const now = await currentObjects(deps, service, ops, credentials, databaseName as string).catch(
+          () => null,
+        );
+        const kept = new Set(now);
+        if (before.every((name) => kept.has(name))) {
+          // Loading the safety copy would only wait for the same table, and leave half of it if it gave up.
+          importing = false;
+          ctx.log("Nothing was taken out of the database: it is as it was before.");
+        }
+        throw new Error(keptInUse(said) ?? said);
+      }
+      const left = await currentObjects(deps, service, ops, credentials, databaseName as string, ctx.signal);
+      if (left !== null && left.length > 0) {
+        // Somebody else made it a moment ago, or the server keeps it. It is worth a line, not the way back.
+        ctx.log(`Still there once it was emptied: ${left.slice(0, 10).join(", ")}`);
+      }
+    }
+    ctx.log("Importing the backup");
     if (accounts === null) {
       await importDump(
         deps,
         service,
+        credentials,
         ops.restore(credentials, databaseName as string, resolved.databaseName),
         ops,
         file,
         (line) => ctx.log(redactor.apply(line)),
         ctx.signal,
+        exact ? (ops.emptyFirst ?? undefined) : undefined,
       );
     } else {
       await importServerExport(
@@ -822,32 +962,50 @@ export async function performDatabaseRestore(
       );
     }
     importing = false;
+    if (ctx.signal.aborted) {
+      // Too late to stop it: the new data is there, and saying otherwise would be wrong.
+      ctx.commit();
+    }
 
     ctx.phase("checking");
 
     updateRestore(deps.db, row.id, { phase: "checking" });
     ctx.log("Checking the database");
-    await probeAfterRestore(deps, target, engine, credentials, importTarget, ctx);
+    await probe();
 
-    updateRestore(deps.db, row.id, {
-      phase: "done",
-      status: "succeeded",
-      finishedAt: new Date(deps.now()),
+    deps.db.transaction(() => {
+      updateRestore(deps.db, row.id, {
+        phase: "done",
+        status: "succeeded",
+        finishedAt: new Date(deps.now()),
+      });
+      request.onRestored?.();
     });
     ctx.log(`Restored ${describeScope(scope, databaseName)} from ${source.remotePath}`);
+    return safety.id;
   } catch (error) {
-    if (importing && (accounts === null ? ops.transactional : accounts.transactional)) {
-      // Nothing to put back: the transaction never committed, and the server has already undone it.
+    if (importing && error instanceof RolledBack) {
       ctx.log("The import failed and was rolled back. The database is as it was before.");
-      fail(error);
-      throw error;
+      fail(error.reason);
+      throw error.reason;
+    }
+    if (importing && (accounts ?? ops).transactional) {
+      const what = `${describeFailure(error)} The server could not say whether the import went in. ${mayHoldEither(row, true)}`;
+      ctx.log(what);
+      updateRestore(deps.db, row.id, {
+        status: "failed",
+        unresolved: true,
+        error: what,
+        finishedAt: new Date(deps.now()),
+      });
+      throw new Error(what, { cause: error });
     }
     if (importing && safetyFile !== null) {
       const safetyCopy = safetyFile;
       const putBack = async () => {
         await untilAnswering(deps, target, ops, credentials);
         await reloadSafetyCopy(deps, service, ops, scope, credentials, importTarget, before, safetyCopy, ctx);
-        await probeAfterRestore(deps, target, engine, credentials, importTarget, ctx);
+        await probe();
       };
       throw await undoImport(deps, row, error, putBack, ctx);
     }
@@ -1526,6 +1684,14 @@ export async function recoverInterruptedRestores(deps: AppDeps, rows: readonly R
 const RESTARTED = "The panel restarted during this restore.";
 const workOf = (row: RestoreRow): string => (row.imported ? "import" : "restore");
 
+/** What is left to a person when nobody can tell how far the work on a database got. */
+function mayHoldEither(row: RestoreRow, hasSafetyBackup: boolean): string {
+  const next = hasSafetyBackup
+    ? " Use the safety backup to put the previous data back, or confirm the current data is fine."
+    : "";
+  return `The database may hold either the old or the ${row.imported ? "imported" : "restored"} data.${next}`;
+}
+
 /** Before the swap the real service never changed, and what was prepared for it can simply go. */
 async function recoverInstanceRestore(deps: AppDeps, row: RestoreRow): Promise<void> {
   const target = { projectName: row.projectName, serviceName: row.serviceName };
@@ -1587,14 +1753,10 @@ function recoverDatabaseRestore(deps: AppDeps, row: RestoreRow): void {
     });
     return;
   }
-  const detail =
-    row.safetyBackupId === null
-      ? ""
-      : " Use the safety backup to put the previous data back, or confirm the current data is fine.";
   updateRestore(deps.db, row.id, {
     status: "failed",
     unresolved: true,
-    error: `The panel restarted during this ${workOf(row)}. The database may hold either the old or the ${row.imported ? "imported" : "restored"} data.${detail}`,
+    error: `The panel restarted during this ${workOf(row)}. ${mayHoldEither(row, row.safetyBackupId !== null)}`,
     finishedAt,
   });
   deps.logger.warn(

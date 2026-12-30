@@ -739,6 +739,8 @@ describe("a file that can't be written beside the images of a copy", () => {
     ]);
     expect((await look()).original.service).toBe(REGISTRY);
 
+    // What the switch left under way ends first: the next turn would only wait for that one.
+    await turn();
     rmSync(place, { recursive: true });
     await turn();
     expect(await theCopy()).toMatchObject({ state: "current", problem: null, versions: 4 });

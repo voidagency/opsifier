@@ -82,6 +82,8 @@ export interface DeploymentResult {
   rollbackOf: number | null;
   answering: boolean | null;
   desired: number;
+  /** An earlier version that stays, however few are kept. */
+  keepRelease?: number;
 }
 
 async function retainImage(
@@ -173,7 +175,7 @@ export async function recordSuccess(
   ctx.log(`Running ${identity.ref} as ${identity.digest ?? identity.id}`);
   if (number !== null) {
     ctx.log(`Kept as version ${number}`);
-    await pruneReleases(deps, requireService(deps, target), ctx.log);
+    await pruneReleases(deps, requireService(deps, target), ctx.log, result.keepRelease);
   }
 }
 
@@ -186,17 +188,20 @@ export const openSnapshot = (deps: Pick<AppDeps, "secrets">, row: ReleaseRow): R
 /**
  * Keeps the newest versions and lets go of the rest. The tag goes first, and a row only with its
  * tag: Docker refuses while a stopped task still uses the image, and the row stays until a later
- * deployment gets through.
+ * deployment gets through. `alsoKeep` is a version that stays whatever its age.
  */
 export async function pruneReleases(
   deps: Pick<AppDeps, "db" | "docker">,
   record: Pick<ServiceRecord, "id">,
   log: (line: string) => void,
+  alsoKeep?: number,
 ): Promise<void> {
   if (record.id === null) {
     return;
   }
-  const surplus = listReleaseRows(deps.db, record.id).slice(releasesKept(deps));
+  const surplus = listReleaseRows(deps.db, record.id)
+    .slice(releasesKept(deps))
+    .filter(({ number }) => number !== alsoKeep);
   let letGo = 0;
   for (const { number } of surplus) {
     try {
@@ -302,6 +307,17 @@ function persistentMounts(spec: SwarmServiceSpec, filesDirectory: string): Set<s
 const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean =>
   a.size === b.size && [...a].every((value) => b.has(value));
 
+/** Whether two versions of a service see the same data. One can't take the place of the other otherwise. */
+export function shareVolumes(
+  deps: Pick<AppDeps, "config">,
+  { projectName, serviceName }: ServiceTarget,
+  one: SwarmServiceSpec,
+  other: SwarmServiceSpec,
+): boolean {
+  const filesDirectory = `${serviceDir(deps, projectName, serviceName)}/files`;
+  return sameSet(persistentMounts(one, filesDirectory), persistentMounts(other, filesDirectory));
+}
+
 export interface EligibilityContext {
   target: ServiceTarget;
   /** The version that is running, when the panel can vouch for it. */
@@ -337,13 +353,7 @@ export async function refusalOf(
   if (tagged?.id !== row.imageId) {
     return "image_altered";
   }
-  const filesDirectory = `${serviceDir(deps, target.projectName, target.serviceName)}/files`;
-  return sameSet(
-    persistentMounts(snapshot.swarm, filesDirectory),
-    persistentMounts(swarm.spec, filesDirectory),
-  )
-    ? null
-    : "volumes_differ";
+  return shareVolumes(deps, target, snapshot.swarm, swarm.spec) ? null : "volumes_differ";
 }
 
 const REFUSALS: Record<ReleaseRefusal, { code: string; message: (number: number) => string }> = {

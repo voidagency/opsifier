@@ -11,6 +11,7 @@ import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 import {
   backupConfigs,
+  checkedDeploySettings,
   domains,
   securityExceptions,
   siteTestSettings,
@@ -52,6 +53,7 @@ const backupRow = rowOf(backupConfigs);
 const exceptionRow = rowOf(securityExceptions);
 const installRow = rowOf(templateInstalls);
 const testSettingsRow = rowOf(siteTestSettings);
+const checkedSettingsRow = rowOf(checkedDeploySettings);
 /** Read as strictly as what a person types: it says whom this server will connect to, and as whom. */
 export const fileSourceRow = z.object({
   id: z.string().min(1),
@@ -132,6 +134,7 @@ export const packedService = z.object({
   backups: z.array(backupRow),
   exceptions: z.array(exceptionRow),
   tests: testSettingsRow.nullable(),
+  checked: checkedSettingsRow.nullable(),
   /** The folders of other servers it takes files from, their keys opened. */
   fileSources: z.array(z.unknown()),
   volumes: z.array(volume),

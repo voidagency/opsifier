@@ -297,6 +297,18 @@ export function confirmValue(context: CommandContext, message: string): string {
   return value;
 }
 
+/** What an action was to leave behind. Undefined when it ended before it had anything to keep. */
+export async function orMissing<T>(reading: Promise<T>): Promise<T | undefined> {
+  try {
+    return await reading;
+  } catch (error) {
+    if (error instanceof ClientError && error.status === 404) {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
 /** The result of starting something slow: what was queued, and how to look at it next. */
 export function queued(
   context: CommandContext,

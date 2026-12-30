@@ -202,10 +202,11 @@ function networkTargets(networks: unknown): string | undefined {
 
 /**
  * Compiled from the mounts or the service's own name, so saying those changed says this too. How a database
- * is checked is nobody's setting: a later version of the panel that does it otherwise changes nothing here.
+ * is checked, and how many files it may open, is nobody's setting: a later version of the panel that does it
+ * otherwise changes nothing here.
  */
 const SAID_ELSEWHERE =
-  /^(?:Name$|Labels\.|TaskTemplate\.Placement\.|TaskTemplate\.ForceUpdate$|TaskTemplate\.Networks$|TaskTemplate\.Resources\.|TaskTemplate\.ContainerSpec\.(?:(?:Image|Env|Mounts|Command|Args)$|Healthcheck\.)|Mode\.Replicated\.Replicas$|EndpointSpec\.Ports$)/;
+  /^(?:Name$|Labels\.|TaskTemplate\.Placement\.|TaskTemplate\.ForceUpdate$|TaskTemplate\.Networks$|TaskTemplate\.Resources\.|TaskTemplate\.ContainerSpec\.(?:(?:Image|Env|Mounts|Command|Args)$|Healthcheck\.|Ulimits(?:\.|$))|Mode\.Replicated\.Replicas$|EndpointSpec\.Ports$)/;
 
 /** Known by a print, which tells nobody anything. */
 const START_SETTINGS = `TaskTemplate.ContainerSpec.Labels.${START_SETTINGS_LABEL}`;

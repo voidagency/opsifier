@@ -1,5 +1,5 @@
 import type { DeploymentEntry } from "@opsifier/contract";
-import { rollbackActionType } from "@opsifier/contract";
+import { checkedDeployActionType, checkedRevertActionType, rollbackActionType } from "@opsifier/contract";
 import { useQuery } from "@tanstack/react-query";
 import { ScrollText, User } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -22,6 +22,8 @@ import {
   TR,
 } from "../../../../ui";
 import { ActionLogDialog } from "../../../activity/ActionLogDialog";
+import { isProving } from "../../../checked-deploys/api";
+import { CheckedDeploysPanel } from "../../../checked-deploys/CheckedDeploysPanel";
 import { deploymentsQuery, isActive, serviceQuery, useServiceParams } from "../../api";
 import { PendingChangesPanel } from "./PendingChanges";
 import { TriggerCard } from "./TriggerCard";
@@ -96,20 +98,26 @@ function WhatRan({ action }: { action: DeploymentEntry }) {
   );
 }
 
-/** A rollback is an attempt like any other, and says where it went. */
+/** What sort of attempt it was, when it was not a plain deployment. */
+const KINDS: Readonly<Record<string, "rollback" | "checked" | "undone">> = {
+  [rollbackActionType]: "rollback",
+  [checkedDeployActionType]: "checked",
+  [checkedRevertActionType]: "undone",
+};
+
+/** A rollback is an attempt like any other, and says where it went. So does a checked one that went back. */
 function Lineage({ action }: { action: DeploymentEntry }) {
   const { t } = useTranslation("service-deployments");
-  if (action.type !== rollbackActionType) {
+  const kind = KINDS[action.type];
+  if (kind === undefined) {
     return null;
   }
-  const target = action.deployment?.rollbackOf;
-  return (
-    <span className="ml-2 text-sm text-muted">
-      {target === null || target === undefined
-        ? t("history.rollback")
-        : t("versions.backTo", { number: target })}
-    </span>
-  );
+  const target = action.deployment?.rollbackOf ?? null;
+  const words = [
+    kind === "rollback" && target !== null ? null : t(`history.${kind}`),
+    target === null ? null : t("versions.backTo", { number: target }),
+  ];
+  return <span className="ml-2 text-sm text-muted">{words.filter((part) => part !== null).join(" · ")}</span>;
 }
 
 /** Every deployment of the service. A row stays live until its Action has finished. */
@@ -146,10 +154,15 @@ export function DeploymentsTab({
   }
 
   return (
-    <div className="grid gap-8 px-4 py-6 md:px-6 lg:px-8">
-      {detail?.pendingChanges === true && <PendingChangesPanel project={project} service={service} />}
+    <div className="grid grid-cols-1 gap-8 px-4 py-6 md:px-6 lg:px-8">
+      {detail?.pendingChanges === true && !isProving(detail.activeAction) && (
+        <PendingChangesPanel project={project} service={service} />
+      )}
       {!historyOnly && (
-        <VersionsPanel project={project} service={service} busy={detail?.activeAction !== null} />
+        <>
+          <CheckedDeploysPanel project={project} service={service} busy={detail?.activeAction !== null} />
+          <VersionsPanel project={project} service={service} busy={detail?.activeAction !== null} />
+        </>
       )}
       {items.length === 0 ? (
         <EmptyState

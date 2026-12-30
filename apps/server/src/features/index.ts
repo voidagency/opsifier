@@ -55,6 +55,7 @@ export { feature as serviceBoxIde } from "./service-tabs/box-ide/routes";
 export { feature as serviceBoxModules } from "./service-tabs/box-modules/routes";
 export { feature as serviceBoxProcesses } from "./service-tabs/box-processes/routes";
 export { feature as serviceBoxRepository } from "./service-tabs/box-repository/routes";
+export { feature as serviceCheckedDeploys } from "./service-tabs/checked-deploys/routes";
 export { feature as serviceCompanions } from "./service-tabs/companions/routes";
 export { feature as serviceCredentials } from "./service-tabs/credentials/routes";
 export { feature as serviceDatabaseAdvanced } from "./service-tabs/database-advanced/routes";

@@ -8,7 +8,12 @@ import type {
   TestNotificationRequest,
   TestNotificationResult,
 } from "@opsifier/contract";
-import { backupActionTypes, isDeploymentAction, rollbackActionType } from "@opsifier/contract";
+import {
+  backupActionTypes,
+  checkedRevertActionType,
+  isDeploymentAction,
+  rollbackActionType,
+} from "@opsifier/contract";
 import { nanoid } from "nanoid";
 import type { z } from "zod";
 import type { ActionRow } from "../../core/actions";
@@ -831,6 +836,7 @@ export async function retryDeliveries(deps: AppDeps): Promise<void> {
 }
 
 const BACKUP_TYPES: ReadonlySet<string> = new Set(Object.values(backupActionTypes));
+const WAYS_BACK: ReadonlySet<string> = new Set([rollbackActionType, checkedRevertActionType]);
 
 export function describeAction(row: ActionRow): PanelEvent | null {
   const succeeded = row.status === "succeeded";
@@ -847,7 +853,7 @@ export function describeAction(row: ActionRow): PanelEvent | null {
     return {
       id: `action:${row.id}`,
       name: "deploy",
-      title: `${row.type === rollbackActionType ? "Rollback" : "Deployment"} of ${where} ${ended}`,
+      title: `${WAYS_BACK.has(row.type) ? "Rollback" : "Deployment"} of ${where} ${ended}`,
       body: succeeded ? row.title : `${row.title}${row.error === null ? "" : `\n${row.error}`}`,
     };
   }

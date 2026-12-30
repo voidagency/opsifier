@@ -18,7 +18,7 @@ opsifier duplicate --help          # every form and option of one command, for t
 
 - **Output.** Not at a terminal, you get JSON: the API's own answer, long for a box. Add `--text` to read, keep JSON to compute.
 - **Exit codes.** 0 done, 1 failed, 2 wrong use or a confirmation missing, 3 no key, or a person is needed, 4 forbidden, 5 not found or out of reach, 6 conflict with the present state, 7 panel unreachable. The error is on standard error, as `{"error": {"code", "message", "hint"}}`. Read the hint: it names the next command.
-- **Slow work** is an action of the panel. Add `--wait` to `deploy`, `restart`, `duplicate`, `move`, `import` and the like: without it, the command returns while the work goes on. `run`, `scan run`, `tests`, `deps` and `git` wait by themselves. Read one again with `opsifier action <id> --text`, which has its output, and what is going on with `opsifier actions --text`.
+- **Slow work** is an action of the panel. Add `--wait` to `deploy`, `restart`, `duplicate`, `move`, `import` and the like: without it, the command returns while the work goes on. `deploy --check`, `run`, `scan run`, `tests`, `deps` and `git` wait by themselves. Read one again with `opsifier action <id> --text`, which has its output, and what is going on with `opsifier actions --text`.
 - **A command is missing?** `opsifier api list <word>` searches the whole API, `opsifier api describe <METHOD> <path>` gives the exact body, then `opsifier api <METHOD> <path> -d '<json>'`. Don't guess a path or a field.
 
 ## Key or person
@@ -44,10 +44,12 @@ A secret is never yours to type: for `opsifier login` with a key, and for `opsif
 | Images of the panel's registries a project can take, and the versions of one | `opsifier images shop --text`, `opsifier images shop registry.example.com/team/site --text` |
 | Read logs | `opsifier logs shop/web --since 1h --level error --text` |
 | Deploy, and know how it ended | `opsifier deploy shop/web --wait --text` |
+| Deploy another tag of its image, and go back if a page got worse | `opsifier deploy shop/web --check --tag 2.4.1 --text` |
 | Send the code of this folder, and deploy it | `opsifier push shop/web --wait --text` |
 | Variables: names, then a change | `opsifier config shop/web`, `opsifier config set shop/web MODE=live --deploy` |
 | Run a command in a service | `opsifier scripts add shop/web report --command "./report.sh"`, then `opsifier run shop/web report` |
 | Go back to the version before | `opsifier releases shop/web --text`, `opsifier rollback shop/web --confirm web --wait` |
+| Undo the last checked deployment, databases included | `opsifier rollback shop/web --with-databases --text` says what goes back, then the same with `--confirm web --wait` |
 | Copy a project, with its data, for three days | `opsifier duplicate shop shop-try --expires 3d --delete-volumes --wait --text` |
 | Make an empty project that goes by itself | `opsifier create trial --expires 12h` |
 | Make a box and its database | `opsifier create trial/site --box drupal --with-database mariadb --deploy --wait --text` |
@@ -110,6 +112,7 @@ opsifier git push trial/site --yes                                  # a person s
 - `deps` can say that a project asks for another Node.js than the box has: give the box the version it names before updating.
 - `box set php=8.5` can drop an extension that version has built in, and says so.
 - On Bitbucket Cloud an access key only reads. To push, link the box to the `https://` address, with a token the person types. SSH addresses there start with `git@ssh.bitbucket.org:`.
+- Exit code 1 from `deploy --check` means that the new version did not stay: the site already runs as before, databases included, and there is nothing to undo. What got worse is on standard output. It only looks at the pages of `opsifier tests set`, the home page until some are chosen: propose the pages that matter first.
 - Exit code 1 from `tests` means that a page or a test failed: what failed is on standard output. `opsifier tests shop/web --text` says it again, and `opsifier tests pictures` saves the pictures, which you can look at.
 - Services of a project on two servers reach each other only once its private network is on: `opsifier network shop` says so, and gives each one's address, the same from everywhere. An app far from its database is slower, page after page.
 - `opsifier move` stops what moves, and the apps that call it, for as long as the data is copied. Give the person what `--check` says, and move only what they asked for.

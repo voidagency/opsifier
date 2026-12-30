@@ -764,7 +764,8 @@ export class FakeDriver implements DockerDriver {
           input.push(byte);
         }
         const text = chunk.toString("utf8");
-        if (isScript) {
+        // Only a terminal prints back what it is given.
+        if (options.tty === false) {
           callback();
           return;
         }
