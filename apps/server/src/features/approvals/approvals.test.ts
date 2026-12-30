@@ -244,6 +244,29 @@ describe("asking a person for what a key can't do", () => {
     expect(await opened()).toEqual([]);
   });
 
+  it("never takes for closed what somebody closed and opened again", async () => {
+    const id = async () => (await send<AllowlistState>("GET", ALLOWLIST)).body.entries[0]?.id;
+    await send("POST", ALLOWLIST, FILES);
+    const path = `${ALLOWLIST}/${await id()}`;
+    const { body: asked } = await ask([{ method: "DELETE", path }]);
+    await send("DELETE", path);
+    await send("POST", ALLOWLIST, FILES);
+    expect(await id()).toBeDefined();
+
+    const { body: failed } = await approve(asked.id);
+
+    expect(failed.status).toBe("failed");
+    expect(failed.calls[0]?.outcome).toMatchObject({
+      status: 409,
+      answer: { error: { code: "approval_outdated" } },
+    });
+    expect(await opened()).toEqual(["/files/*"]);
+    // Asked for again, it is the one that is open now.
+    const { body: again } = await ask([{ method: "DELETE", path: `${ALLOWLIST}/${await id()}` }]);
+    expect((await approve(again.id)).body.status).toBe("done");
+    expect(await opened()).toEqual([]);
+  });
+
   it("does nothing once it is refused, and passes on what the person said", async () => {
     const { body: asked } = await ask();
 
@@ -341,6 +364,26 @@ describe("what was read when it is approved", () => {
 
     expect((await approve(asked.id)).body.status).toBe("done");
     expect(await opened()).toEqual(["/files/*"]);
+  });
+
+  it("tells a wildcard from the name it is under, and has it read when it comes meanwhile", async () => {
+    const { body: asked } = await ask();
+    expect(addressesOf(asked)).not.toContain("*.shop.example.test");
+    const added = await send("POST", "/api/v1/projects/shop/services/web/domains", {
+      host: "shop.example.test",
+      port: 80,
+      https: false,
+      wildcard: true,
+    });
+    expect(added.status, JSON.stringify(added.body)).toBe(201);
+
+    const stale = await send("POST", `${APPROVALS}/${asked.id}/approve`, { revision: asked.revision });
+
+    expect(apiErrorOf(stale).code).toBe("approval_changed");
+    expect(await opened()).toEqual([]);
+    const { body: now } = await send<Approval>("GET", `${APPROVALS}/${asked.id}`);
+    expect(addressesOf(now)).toEqual(expect.arrayContaining(["*.shop.example.test", "shop.example.test"]));
+    expect((await approve(asked.id)).body.status).toBe("done");
   });
 
   it("has to be named by whoever approves it", async () => {

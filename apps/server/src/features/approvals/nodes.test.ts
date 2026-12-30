@@ -263,6 +263,33 @@ describe("asking for another way for visitors", () => {
     expect((await now())?.on).toBe(false);
   });
 
+  it("opens nothing, and forgets no warning, while the server can't be asked for its password", async () => {
+    seedProtection(context.deps.db, "staging", new Date());
+    const askBoth = async () => [
+      await ask("PUT", DIRECT, { on: true, withoutPassword: true }),
+      await ask("PUT", `${DIRECT}/names/web.example.com`, { direct: true, withoutPassword: true }),
+    ];
+    const asked = (await askBoth()).map(({ body }) => body);
+    expect(asked.map((one) => one.calls[0]?.what.values.open)).toEqual(["yes", "yes"]);
+
+    ssh.servers.delete("203.0.113.7");
+    ssh.cut("203.0.113.7");
+    await waitForNode(context, admin, "front", "unreachable");
+    expect((await now())?.password).toBeNull();
+
+    const refused = (await askBoth()).map((answer) => apiErrorOf(answer).code);
+    expect(refused).toEqual(["direct_password_unknown", "direct_password_unknown"]);
+    for (const { id } of asked) {
+      const { body: failed } = await approve(id);
+      expect(failed.calls[0]).toMatchObject({
+        body: { withoutPassword: true },
+        what: { values: { open: "yes" } },
+        outcome: { status: 409, answer: { error: { code: "direct_password_unknown" } } },
+      });
+    }
+    expect((await now())?.on).toBe(false);
+  });
+
   it("refuses a server or a site that is not there", async () => {
     expect((await ask("PUT", "/api/v1/direct-visitors/back", { on: true })).status).toBe(404);
     expect((await ask("PUT", `${DIRECT}/names/other.example.com`, { direct: true })).status).toBe(404);

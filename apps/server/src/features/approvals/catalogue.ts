@@ -19,6 +19,8 @@ import type { Askable, AskableCall } from "../access/policy";
 export interface Asked {
   call: AskableCall;
   body: unknown;
+  /** What it was said to change when it was asked for. Not known yet the first time. */
+  told: ApprovalWhat | undefined;
   /** Reads a page of the API, with the rights of whoever asks, or approves. */
   read<T>(path: string): Promise<T>;
 }
@@ -55,7 +57,7 @@ async function addressesOf(
   const { domains } = await read<ServerPurposeState>(`${pageOf(server)}/server-purpose`);
   const hosts = domains
     .filter((domain) => same(domain, of) && domain.status !== "public")
-    .map(({ host, path }) => (path === "/" ? host : `${host}${path}`));
+    .map(({ host, path, wildcard }) => `${wildcard ? "*." : ""}${host}${path === "/" ? "" : path}`);
   return inOrder(hosts);
 }
 
@@ -64,6 +66,10 @@ const inOrder = (addresses: readonly string[]): string[] => [...new Set(addresse
 
 const exemptedPath = (entry: CreateAllowlistEntryRequest | AllowlistEntry): string | undefined =>
   entry.kind === "method" ? entry.path : undefined;
+
+/** What an exemption lets through, as it is told: `/files/*`, or `OPTIONS /api/*`. */
+const openedBy = (entry: AllowlistEntry): string =>
+  entry.kind === "method" ? `${entry.value} ${entry.path}` : entry.value;
 
 async function exemption(asked: Asked): Promise<Prepared> {
   const { server } = asked.call;
@@ -105,16 +111,28 @@ async function exemption(asked: Asked): Promise<Prepared> {
   };
 }
 
+/** Whether an exemption opens what somebody was told would close. */
+const isTold = (entry: AllowlistEntry, told: ApprovalWhat | undefined): boolean =>
+  told !== undefined &&
+  entry.project === told.project &&
+  entry.service === told.service &&
+  openedBy(entry) === told.values.value;
+
 async function exemptionRemoval(asked: Asked): Promise<Prepared> {
   const { server, names } = asked.call;
   const { entries } = await asked.read<AllowlistState>(`${pageOf(server)}/server-purpose/allowlist`);
   const entry = entries.find(({ id }) => id === names[0]);
   if (entry === undefined) {
+    if (entries.some((one) => isTold(one, asked.told))) {
+      throw conflict(
+        "approval_outdated",
+        "Somebody closed this and opened it again in the meantime: it is open. Ask for it again.",
+      );
+    }
     throw new AlreadySo(404, "not_found", "This exemption does not exist.");
   }
-  const { project, service, value } = entry;
-  const path = exemptedPath(entry);
-  const opened = path === undefined ? value : `${value} ${path}`;
+  const { project, service } = entry;
+  const opened = openedBy(entry);
   return {
     body: undefined,
     what: {
@@ -163,7 +181,18 @@ async function directServer({ call: { names }, read }: Asked): Promise<DirectSer
  * says so when this is true: whoever approves it is warned, or it opens nothing.
  */
 function opensThem({ node, password }: DirectServer, direct: boolean, isAccepted: boolean): boolean {
-  if (!direct || password !== "lost") {
+  if (!direct) {
+    return false;
+  }
+  if (password === null) {
+    throw conflict(
+      "direct_password_unknown",
+      `${node} can't say whether it asks for a password. Try again once it is connected and up to date.`,
+      undefined,
+      { node },
+    );
+  }
+  if (password !== "lost") {
     return false;
   }
   if (!isAccepted) {

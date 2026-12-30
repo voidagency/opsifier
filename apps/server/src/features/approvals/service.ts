@@ -7,6 +7,7 @@ import {
   type ApprovalList,
   type ApprovalOutcome,
   type ApprovalStatus,
+  type ApprovalWhat,
   type AskApprovalRequest,
   MAX_WAITING_APPROVALS,
 } from "@opsifier/contract";
@@ -136,7 +137,12 @@ function lookAs(deps: AppDeps, who: () => Principal, make: Make): Look {
 /** A call as it is asked for now, with what it would change. */
 async function prepareCall(
   { deps, access, read }: Look,
-  { method, path, body }: Pick<ApprovalCall, "method" | "path"> & { body?: unknown },
+  {
+    method,
+    path,
+    body,
+    what: told,
+  }: Pick<ApprovalCall, "method" | "path"> & { body?: unknown; what?: ApprovalWhat },
 ): Promise<ApprovalCall> {
   const call = askable(method, path);
   if (call === null) {
@@ -151,7 +157,7 @@ async function prepareCall(
     // It would refuse the call, or the reading of what it is about, without saying that this is why.
     assertSameVersion(deps, node);
   }
-  const { body: made, what } = await catalogue[call.kind]({ call, body, read });
+  const { body: made, what } = await catalogue[call.kind]({ call, body, told, read });
   return { method, path, body: made ?? null, what, outcome: null };
 }
 
