@@ -60,7 +60,7 @@ export class SimulatedImages {
   hooksRefused: string | null = null;
   /** The hosts that don't answer this server, whatever it wants of them. */
   readonly unreachable = new Set<string>();
-  /** How long the small calculation takes, in seconds: here, with the builder's emulator and with the server's. */
+  /** How long the small piece of work takes, in seconds: here, with the builder's emulator and with the server's. */
   readonly speeds = { own: 0.4, bundled: 10.9, kernel: 3.5 };
   /** The size of the layers of whatever is built. */
   layers: readonly number[] = [31 * MB, 74 * MB, 12 * MB];

@@ -553,7 +553,7 @@ opsifier tests pictures shop/web                       # saves the pictures it t
 
 `opsifier tests pages` opens pages of an app, a box or a Compose stack in Chromium, on the panel's server, on a computer's screen and on a phone's. It goes through the site's domain, even when its DNS leads elsewhere, and past the passwords the panel asks visitors for. It presses no button and fills no form in. On a new server, say first what the server is for, in Settings, under Purpose: until then nobody has a password for its sites, and the browser has none either.
 
-A page fails when it doesn't open, answers with an error or stays blank, and when one of the site's own scripts or style sheets is missing or stops on an error. The rest is a warning: a picture that doesn't show, an error in the browser's console, a page wider than a phone's screen.
+A page fails when it doesn't open, answers with an error or stays blank, when it ends on an error that PHP shows its visitors, and when one of the site's own scripts or style sheets is missing or stops on an error. The rest is a warning: a picture that doesn't show, an error in the browser's console, a page wider than a phone's screen.
 
 A check opens the home page, until `tests set --path` names others, 20 at most. `--after-deploy` has them checked after each deployment that succeeds, and a page that fails then sends a notification to the channels that ask for it. `--no-after-deploy` stops that.
 

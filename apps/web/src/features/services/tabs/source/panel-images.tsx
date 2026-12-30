@@ -117,19 +117,22 @@ function VersionRow({
         checked={isChosen}
         onChange={onChoose}
       />
-      <span id={`${id}-tag`} className="min-w-0 flex-1 font-mono text-sm [overflow-wrap:anywhere]">
-        {tag}
-      </span>
-      <span id={`${id}-about`} className="flex shrink-0 items-center gap-2.5 text-xs text-muted">
-        <span className="max-md:hidden">
-          {platforms.map((platform) => platform.replace(/^linux\//, "")).join(", ")}
-        </span>{" "}
-        {pushedAt !== null && (
-          <span className="whitespace-nowrap" title={formatDateTime(pushedAt, i18n.language)}>
-            {formatRelativeTime(pushedAt, i18n.language)}
-          </span>
-        )}{" "}
-        <span className="w-14 text-right whitespace-nowrap tabular-nums">{formatBytes(bytes)}</span>
+      {/* What is said of a version goes under its name when there is no room beside it. */}
+      <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-2.5">
+        <span id={`${id}-tag`} className="min-w-0 font-mono text-sm [overflow-wrap:anywhere]">
+          {tag}
+        </span>
+        <span id={`${id}-about`} className="flex shrink-0 items-center gap-2.5 text-xs text-muted">
+          <span className="max-md:hidden">
+            {platforms.map((platform) => platform.replace(/^linux\//, "")).join(", ")}
+          </span>{" "}
+          {pushedAt !== null && (
+            <span className="whitespace-nowrap" title={formatDateTime(pushedAt, i18n.language)}>
+              {formatRelativeTime(pushedAt, i18n.language)}
+            </span>
+          )}{" "}
+          <span className="w-14 text-right whitespace-nowrap tabular-nums">{formatBytes(bytes)}</span>
+        </span>
       </span>
     </label>
   );

@@ -171,8 +171,12 @@ function readPage() {
     body !== null &&
     [...body.querySelectorAll("img, svg, canvas, video, iframe, object, embed")].some(isShown);
   const navigation = performance.getEntriesByType("navigation")[0];
+  // Where PHP stops, a page that shows its errors ends on what stopped it. An article about one goes on after.
+  const lastWords = /\b(?:Fatal|Parse) error: [\s\S]* on line \d+$/.exec(text)?.[0] ?? null;
   return {
     blank: words === 0 && !hasPicture,
+    // Without the calls that led there: they can hold what they were given, such as a password.
+    phpError: lastWords?.split(/\s+Stack trace:/)[0] ?? null,
     words,
     brokenImages: [...document.images]
       .filter((image) => image.complete && image.naturalWidth === 0 && image.currentSrc !== "")
@@ -360,6 +364,10 @@ async function visit(browser, { path, device, index }) {
       outcome.durationMs = seen.loadMs ?? outcome.durationMs;
       if (seen.blank && (outcome.httpStatus ?? 200) < 400) {
         problems.add("error", "blank");
+      }
+      // The answer says that all is well, and visitors read an error.
+      if (seen.phpError !== null && (outcome.httpStatus ?? 200) < 400) {
+        problems.add("error", "script-error", { detail: seen.phpError });
       }
       for (const url of seen.brokenImages) {
         if (!problems.has("request-status", url) && !problems.has("request-failed", url)) {

@@ -9,8 +9,11 @@ import {
   type CheckedPage,
   type CheckedPageView,
   type DeploymentEntry,
+  type ImagesToPull,
   type PageProblem,
   type ServiceDetail,
+  type TagsToPull,
+  type TagToPull,
 } from "@opsifier/contract";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -391,6 +394,59 @@ describe("deploying with a check", () => {
     const box = within(await dialog());
     expect(await box.findByText(/^Empty deploys shop\/web:2\.4\.0 again\./)).toBeTruthy();
     expect((box.getByLabelText(/Version to deploy/) as HTMLInputElement).placeholder).toBe("2.4.0");
+  });
+
+  it("lists the versions of an image of this panel's registries, and deploys the one chosen", async () => {
+    const image = "registry.example.com/team/site";
+    const version = (tag: string, digit: string): TagToPull => ({
+      tag,
+      digest: `sha256:${digit.repeat(64)}`,
+      bytes: 1024,
+      pushedAt: "2026-01-01T00:00:00.000Z",
+      platforms: ["linux/amd64"],
+    });
+    const versions: TagsToPull = {
+      image,
+      tags: [version("2.5.0", "a"), version("2.4.0", "b")],
+      page: 1,
+      found: 2,
+      total: 2,
+    };
+    const offer: ImagesToPull = {
+      images: [{ image, newestTag: "2.5.0", pushedAt: "2026-01-01T00:00:00.000Z" }],
+      page: 1,
+      found: 1,
+      total: 1,
+      partial: false,
+      registries: [
+        { address: "registry.example.com", state: "answering", project: "tools", service: "images" },
+      ],
+    };
+    const server = installFakeServer(
+      routes({
+        [`GET ${SERVICE}`]: service({
+          source: { type: "image", image: `${image}:2.4.0`, username: null, hasPassword: false },
+        }),
+        "GET /projects/shop/images-to-pull": offer,
+        "GET /projects/shop/images-to-pull/tags": versions,
+        [`POST ${PATH}`]: withStatus(202, action()),
+      }),
+    );
+    renderApp(TAB);
+    fireEvent.click(within(await section()).getByRole("button", { name: "Deploy and check" }));
+
+    const box = within(await dialog());
+    // What an empty field deploys again.
+    expect(((await box.findByRole("radio", { name: "2.4.0" })) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(box.getByRole("radio", { name: "2.5.0" }));
+    expect((box.getByLabelText(/Version to deploy/) as HTMLInputElement).value).toBe("2.5.0");
+    expect((box.getByRole("radio", { name: "2.5.0" }) as HTMLInputElement).checked).toBe(true);
+
+    fireEvent.click(box.getByRole("button", { name: "Deploy and check" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(server.calls.filter(({ method }) => method !== "GET")).toEqual([
+      { method: "POST", path: PATH, body: { tag: "2.5.0" } },
+    ]);
   });
 
   it("says which database is stopped, since nothing is copied from it", async () => {

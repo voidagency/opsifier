@@ -105,13 +105,22 @@ const emulatorFile = (processor: Processor) => `/usr/bin/buildkit-qemu-${EMULATO
 const asideFile = (processor: Processor) => `/usr/bin/aside-qemu-${EMULATOR_FILES[processor]}`;
 
 const SPEED_MARK = "opsifier-speed";
-/** Nothing but counting: what an emulator slows down the most. The kernel's clock is the same under one. */
+/**
+ * What building a site is made of: an interpreter at work, compressing and summing. A loop of the shell
+ * itself would not do: it was seen to take as long with an emulator that builds a site three times faster.
+ * The kernel's clock is the same under an emulator.
+ */
+const SPEED_WORK = [
+  "awk 'BEGIN { for (i = 0; i < 1000000; i++) s += i * 2 }'",
+  "head -c 10000000 /dev/urandom | gzip > /dev/null",
+  "head -c 100000000 /dev/zero | md5sum > /dev/null",
+];
 const SPEED_DOCKERFILE = `FROM ${SPEED_IMAGE}
-RUN start=$(cut -d' ' -f1 /proc/uptime); i=0; while [ $i -lt 400000 ]; do i=$((i+1)); done; echo "${SPEED_MARK} $start $(cut -d' ' -f1 /proc/uptime)"
+RUN start=$(cut -d' ' -f1 /proc/uptime); ${SPEED_WORK.join("; ")}; echo "${SPEED_MARK} $start $(cut -d' ' -f1 /proc/uptime)"
 `;
 
 /** Raised when the way a builder is made changes, so that every server makes its own again. */
-const MADE = 2;
+const MADE = 3;
 
 const signatureOf = ({ cpus, memoryMb, cacheGb, mirror }: BuilderOrder): string =>
   createHash("sha256")
@@ -804,7 +813,7 @@ export class LocalBuilder {
     });
   }
 
-  /** How long the same small calculation takes in a build for a processor. Null when it can't be told. */
+  /** How long the same small piece of work takes in a build for a processor. Null when it can't be told. */
   private async time(
     platform: ImagePlatform,
     folder: string,

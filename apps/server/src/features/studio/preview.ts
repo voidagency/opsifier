@@ -15,6 +15,8 @@ import { listLinkedApps } from "./repo";
  *   reaches the panel since it shows the Studio, so the preview never fetches anything, and a page
  *   always has the panel's current inspector. Every host is allowed, since the preview answers on its
  *   domains and to the agent by its service's name.
+ * - That server is a tool for developers which anyone who may see the preview talks to. The project
+ *   chooses its version of Vite, so the config refuses by itself what older ones are known to run.
  *
  * The text is raw: what it holds is written to the image as it is. It has no `${`, which a template
  * literal would read as its own; the shell script uses `$PORT`, set by `ENV`.
@@ -37,6 +39,17 @@ const loader = address
     JSON.stringify(address) +
     "; script.async = true; document.head.appendChild(script); }\n"
   : "";
+// Vite writes the name of a module that is left out of the browser into the code it makes for it. Before
+// 6.4.6, 7.3.8, 8.1.7, 8.2.5 and 8.3.7 it writes whatever was asked for, and then runs it.
+const LEFT_OUT = /__vite-(?:browser-external|optional-peer-dep)(?::|$)/;
+const NAME = /^[\w@/.:~+-]*$/;
+const refuse = (id) => {
+  const at = LEFT_OUT.exec(id);
+  if (at !== null && !NAME.test(id.slice(at.index))) {
+    throw new Error("This is not the name of a module.");
+  }
+};
+const guard = { name: "opsifier-studio-guard", enforce: "pre", resolveId: refuse, load: refuse };
 const inspector = {
   name: "opsifier-studio-inspector",
   apply: "serve",
@@ -46,7 +59,8 @@ const inspector = {
 
 export default async (env) => {
   const loaded = await vite.loadConfigFromFile(env, undefined, "/app");
-  return vite.mergeConfig(loaded?.config ?? {}, { plugins: [inspector], server: { allowedHosts: true } });
+  const own = vite.mergeConfig({ plugins: [guard] }, loaded?.config ?? {});
+  return vite.mergeConfig(own, { plugins: [inspector], server: { allowedHosts: true } });
 };
 EOF
 RUN printf '%s\n' \
@@ -93,10 +107,12 @@ export const isPanelMadePreview = (dockerfile: string): boolean =>
 
 /**
  * The earlier templates, as SHA-256 of their text with the user left as placeholders: 0.8.2 to
- * 0.11.0 fetched the inspector once when Vite started.
+ * 0.11.0 fetched the inspector once when Vite started, and 0.11.1 to 0.49.0 let an older Vite run
+ * what was asked for as the name of a module.
  */
 const EARLIER_TEMPLATES: ReadonlySet<string> = new Set([
   "f85dc08dac75e1414f2a00b020bd14c250f720eabd7d9498987eec8dcc3fdf38",
+  "c98b536d8ef0f8959e10a3d0e68271dcdac198efb9425a3e12dd76768b8602cb",
 ]);
 
 /**

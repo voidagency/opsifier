@@ -25,7 +25,9 @@ import {
   Segmented,
   Skeleton,
 } from "../../ui";
+import { readImage } from "../registry/projects/reference";
 import { serviceQuery } from "../services/api";
+import { PanelVersions, usePanelImages } from "../services/tabs/source/panel-images";
 import { checkedDeploysApi, checkedDeploysQuery } from "./api";
 
 interface CheckForm extends Record<string, unknown> {
@@ -53,7 +55,11 @@ const toggled = (names: readonly string[], name: string, on: boolean) =>
   on ? [...names, name] : names.filter((one) => one !== name);
 
 /** The tag of an image's name, for what an empty field deploys again. */
-const tagOf = (image: string): string => /:([^:/@]+)(?:@.*)?$/.exec(image)?.[1] ?? "latest";
+const tagOf = (image: string): string => readImage(image).tag ?? "latest";
+
+/** The image as it would be deployed: the saved one until a tag is written, then that version of it. */
+const withTag = (image: string, tag: string): string =>
+  startCheckedDeployRequest.safeParse({ tag }).success ? `${readImage(image).name}:${tag}` : image;
 
 /** An image by its name and its tag. What it may be pinned to tells nobody anything here. */
 const nameOf = (image: string): string => image.replace(/@.*$/, "");
@@ -176,6 +182,9 @@ export function CheckDeployDialog({
     },
   });
   const { reset } = form;
+  const panel = usePanelImages(project, image === null ? "" : withTag(image, form.values.tag.trim()));
+  // An image taken with a password of its own is not one of those a project can list, and that is no fault.
+  const hasVersions = panel.state === "open" || panel.state === "asking";
 
   // Once, when it is first known: what is read again later must not undo what was chosen since.
   useEffect(() => {
@@ -203,27 +212,36 @@ export function CheckDeployDialog({
       <div className="grid grid-cols-1 gap-5">
         {form.banner && <FormBanner>{form.banner}</FormBanner>}
         {data.takesTag ? (
-          <Field
-            label={t("dialog.tag")}
-            hint={
-              // The name of an image can be longer than the window is wide.
-              <span className="[overflow-wrap:anywhere]">
-                {t("dialog.tagHint", { image: nameOf(image ?? "") })}
-              </span>
-            }
-            optional
-            error={form.errors.tag}
-          >
-            <Input
-              {...form.field("tag")}
-              mono
-              placeholder={image === null ? undefined : tagOf(image)}
-              autoComplete="off"
-              autoCapitalize="none"
-              autoCorrect="off"
-              spellCheck={false}
-            />
-          </Field>
+          <div className="grid grid-cols-1 gap-3">
+            <Field
+              label={t("dialog.tag")}
+              hint={
+                // The name of an image can be longer than the window is wide.
+                <span className="[overflow-wrap:anywhere]">
+                  {t("dialog.tagHint", { image: nameOf(image ?? "") })}
+                </span>
+              }
+              optional
+              error={form.errors.tag}
+            >
+              <Input
+                {...form.field("tag")}
+                mono
+                placeholder={image === null ? undefined : tagOf(image)}
+                autoComplete="off"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+              />
+            </Field>
+            {hasVersions && !panel.isSilent && (
+              <PanelVersions
+                panel={panel}
+                isRefused={false}
+                onChoose={(chosen) => form.set("tag", tagOf(chosen))}
+              />
+            )}
+          </div>
         ) : (
           <p className="text-sm text-muted">{t("dialog.noTag")}</p>
         )}

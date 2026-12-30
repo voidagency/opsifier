@@ -167,7 +167,7 @@ export type ImageBuilderLimits = z.infer<typeof imageBuilderLimits>;
 
 /**
  * How a processor's programs run on this server: `own` is its own processor, `kernel` the emulator the server
- * has, `bundled` the one that comes with the builder. The times are those of the same small calculation.
+ * has, `bundled` the one that comes with the builder. The times are those of the same small piece of work.
  */
 export const imageBuilderPlatform = z.object({
   platform: imagePlatform,
