@@ -3,6 +3,7 @@ import {
   formatBytes,
   formatClock,
   formatDateTime,
+  formatDaysAgo,
   formatDuration,
   formatPercent,
   formatRelativeTime,
@@ -66,6 +67,21 @@ describe("formatDuration", () => {
   it("counts up while running and shows dashes before starting", () => {
     expect(formatDuration(start, null, Date.parse(after(5)))).toBe("5s");
     expect(formatDuration(null, null)).toBe("--");
+  });
+});
+
+describe("formatDaysAgo", () => {
+  const now = Date.parse("2026-07-01T12:00:00Z");
+  const daysAgo = (days: number) => new Date(now - days * 86_400_000).toISOString();
+
+  it("counts in days however long ago it was", () => {
+    expect(formatDaysAgo(daysAgo(45), "en", now)).toBe("45 days ago");
+    expect(formatDaysAgo(daysAgo(400.9), "fr", now)).toBe("il y a 400 jours");
+    expect(formatDaysAgo(daysAgo(1), "en", now)).toBe("1 day ago");
+  });
+
+  it("says today for less than a day", () => {
+    expect(formatDaysAgo(daysAgo(0.4), "en", now)).toBe("today");
   });
 });
 

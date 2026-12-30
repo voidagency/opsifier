@@ -26,12 +26,14 @@ import {
   stateFromNode,
   toast,
 } from "../../ui";
+import { imageBuildersQuery, imagesKey } from "../images/api";
 import { projectsKey } from "../projects/api";
 import { purposeQuery } from "../server-purpose/api";
 import { hasAccessToGive, useAccessOf } from "./AccessDialog";
 import { nodesApi, nodesKey, nodesQuery } from "./api";
 import { chooseNode, useChosenNode } from "./chosen";
 import { NodeProblem } from "./NodeProblem";
+import { useServerName } from "./servers";
 
 const COMMAND_REFRESH_MS = 2_000;
 
@@ -343,11 +345,28 @@ export function NodeCommandDialog({
   );
 }
 
+/** What becomes of the images that the server builds, once it is gone. */
+function useImagesLeft(server: string): string[] {
+  const { t } = useTranslation("nodes");
+  const nameOf = useServerName();
+  const { data } = useQuery({ ...imageBuildersQuery, refetchInterval: false });
+  const builder = data?.items.find((each) => each.server === server);
+  if (builder === undefined) {
+    return [];
+  }
+  const { isDefault, heir, images } = builder;
+  return [
+    ...(!isDefault ? [] : [heir === null ? t("remove.noHeir") : t("remove.heir", { server: nameOf(heir) })]),
+    ...(images === 0 ? [] : [t("remove.images", { count: images })]),
+  ];
+}
+
 /** Lets go of a node, then says what is left to do on the server itself. */
 export function RemoveNodeDialog({ node, onClose }: { node: ManagedNode; onClose: () => void }) {
   const { t, i18n } = useTranslation("nodes");
   const queryClient = useQueryClient();
   const access = useAccessOf()(node);
+  const images = useImagesLeft(node.name);
   const [removed, setRemoved] = useState<RemovedNode | null>(null);
 
   if (removed === null) {
@@ -370,11 +389,14 @@ export function RemoveNodeDialog({ node, onClose }: { node: ManagedNode; onClose
           await Promise.all([
             queryClient.invalidateQueries({ queryKey: nodesKey }),
             queryClient.invalidateQueries({ queryKey: projectsKey }),
+            queryClient.invalidateQueries({ queryKey: imagesKey }),
           ]);
           // Not closed yet: what to run on the server is shown next.
           return false;
         }}
-      />
+      >
+        {images.length > 0 && <p className="text-sm">{images.join(" ")}</p>}
+      </ConfirmDialog>
     );
   }
   return (

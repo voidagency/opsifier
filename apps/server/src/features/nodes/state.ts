@@ -17,6 +17,7 @@ import {
   removeProjectNetwork,
 } from "../projects/network";
 import { deleteProject, findProject } from "../projects/repo";
+import { keepElsewhere, REGISTRIES_SETTING, registriesFor } from "../registry/projects/known";
 import { getLetsEncryptEmail, LETS_ENCRYPT_EMAIL_KEY } from "../server/settings";
 import { readProtection } from "../server-purpose/repo";
 import { gateFor } from "../server-purpose/shared";
@@ -36,6 +37,8 @@ import { namesOnNodes, projectsOnNode, TAKEN_SETTING, type Taken } from "./direc
 /** A password nobody has: accounts sign in on their panel, and a node only knows what they may do. */
 const NO_PASSWORD = "!";
 const STATE_SETTING = "link_state";
+/** The version of Opsifier that took it in, which may have known of less than this one. */
+const STATE_VERSION_SETTING = "link_state_version";
 
 /** Names of a project's services that run on this server, for the other servers to leave alone. */
 const namesHere = (db: DbHandle, project: string): string[] =>
@@ -125,6 +128,7 @@ export function buildState(deps: AppDeps, nodeId: string): LinkState {
     held: heldOn(db, nodeId),
     closed: closedOn(db, nodeId),
     network: networkOf(deps, nodeId),
+    registries: registriesFor(deps, nodeId, rows),
   };
   // Keyed, so that a node learns nothing from it but whether two states are the same.
   return { id: deps.secrets.fingerprint(JSON.stringify(state), "node-state"), ...state };
@@ -135,6 +139,13 @@ export function heldState(db: DbHandle): string | null {
   const id = getSetting(db, STATE_SETTING);
   return typeof id === "string" ? id : null;
 }
+
+/**
+ * On a node: the state its panel need not send again. There is none after an update, since the version before
+ * kept only what it knew of: the panel then sends the whole of it once more.
+ */
+export const stateTakenIn = ({ config, db }: Pick<AppDeps, "config" | "db">): string | null =>
+  getSetting(db, STATE_VERSION_SETTING) === config.version ? heldState(db) : null;
 
 /**
  * A server that was a node and starts as a panel again, after `install.sh --leave`: the accounts and the
@@ -152,11 +163,13 @@ export function forgetPanel(deps: Pick<AppDeps, "config" | "db" | "secrets" | "n
       .where(
         inArray(settings.key, [
           STATE_SETTING,
+          STATE_VERSION_SETTING,
           TAKEN_SETTING,
           RELAY_SETTING,
           HELD_SETTING,
           CLOSED_SETTING,
           NETWORK_SETTING,
+          REGISTRIES_SETTING,
         ]),
       )
       .run();
@@ -200,10 +213,17 @@ export async function applyState(deps: AppDeps, state: LinkState): Promise<void>
       now,
     );
     putSetting(tx, STATE_SETTING, state.id, now);
+    putSetting(tx, STATE_VERSION_SETTING, deps.config.version, now);
     putSetting(tx, RELAY_SETTING, state.relay, now);
     putSetting(tx, HELD_SETTING, state.held, now);
     putSetting(tx, CLOSED_SETTING, state.closed, now);
     holdNetwork(tx, state.network, now);
+    keepElsewhere(
+      deps,
+      tx,
+      state.registries.map((registry) => ({ ...registry, node: null })),
+      now,
+    );
   });
 
   await applyRelay(deps);

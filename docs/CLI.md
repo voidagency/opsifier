@@ -113,7 +113,7 @@ opsifier push --wait                 # packs this folder, sends it, deploys it, 
 opsifier open
 ```
 
-`opsifier create` makes a project, or a service in one. Where the service comes from is one of `--image nginx:1.27`, `--git <url>` with `--ref <branch>` and `--path <folder>`, `--dockerfile ./Dockerfile`, `--database` with `postgres`, `mysql`, `mariadb`, `mongo` or `redis`, whose credentials the panel generates, `--registry` for [a registry of container images](REGISTRY.md), or `--box` with a starting point, for [a box to work in](#boxes). `--deploy` deploys it at once, and `--link` links the folder. `--expires 7d` makes a new project [one that doesn't stay](#projects-that-dont-stay).
+`opsifier create` makes a project, or a service in one. Where the service comes from is one of `--image nginx:1.27`, `--git <url>` with `--ref <branch>` and `--path <folder>`, `--dockerfile ./Dockerfile`, `--database` with `postgres`, `mysql`, `mariadb`, `mongo` or `redis`, whose credentials the panel generates, `--registry` for [a registry of container images](REGISTRY.md), or `--box` with a starting point, for [a box to work in](#boxes). An image of a registry of the panel needs no password once the registry is [open to the project](REGISTRY.md#open-it-to-your-projects): `opsifier images shop` lists them, with their whole names. `--deploy` deploys it at once, and `--link` links the folder. `--expires 7d` makes a new project [one that doesn't stay](#projects-that-dont-stay).
 
 `opsifier push` packs a folder into a tar.gz, sends it, and deploys it: the panel builds it on the server. It packs the folder linked to that service as a whole, wherever in it the command runs; without a link, the folder it runs in; or the folder `--dir` names. It never packs a home folder, the root, or a folder that holds its own key file. It leaves out `.git`, the link file, and what git would leave out: every `.gitignore` from the repository's root down, `.git/info/exclude` and your global excludes file. `.opsifierignore` is read after `.gitignore` in each folder, so a `!` line there brings back what `.gitignore` leaves out. Files whose names suggest secrets, such as `.env`, `.npmrc` or a private key, stop it unless `--include-secrets` says to send them; templates such as `.env.example` go through. Links that lead out of the folder are left out, which the panel would refuse, and a link written as an absolute path inside the folder is rewritten from the link itself. A service that deploys from an image or a repository only switches to what is sent with `--yes`. `--upload-only` sends without deploying. `--path` names the folder to build from inside what is sent, and later pushes keep it. Ctrl-C stops it before anything more is sent, and no deployment starts. The panel takes archives up to 1 GiB.
 
@@ -129,6 +129,9 @@ opsifier open
 | Move a service to another server       | `opsifier move shop/db --to edge --yes --wait`                          |
 | Where services find each other         | `opsifier network shop`                                                 |
 | Where names lead                       | `opsifier dns`                                                          |
+| Images a project can take              | `opsifier images shop`                                                  |
+| The versions of one                    | `opsifier images shop registry.example.com/team/site`                   |
+| The projects a registry is open to     | `opsifier images tools/images`                                          |
 | Send a name here                       | `opsifier dns point shop.example.com --yes --wait`                      |
 | Recent logs                            | `opsifier logs shop/web`                                                |
 | Logs of the last hour, only errors     | `opsifier logs shop/web --since 1h --level error`                       |
@@ -145,6 +148,7 @@ opsifier open
 | Deploy, and follow it to the end       | `opsifier deploy shop/web --wait`                                       |
 | Send this folder's code and deploy it  | `opsifier push --wait`                                                  |
 | Versions the service keeps             | `opsifier releases shop/web`                                            |
+| The copies of an image registry        | `opsifier copies tools/images`                                          |
 | Go back to the previous version        | `opsifier rollback shop/web --confirm web`                              |
 | The service's variables, names only    | `opsifier config shop/web`                                              |
 | Set variables, then deploy             | `opsifier config set shop/web MODE=live --deploy`                       |
@@ -197,6 +201,10 @@ Changes apply at the next deployment. `--deploy` deploys the service as soon as 
 ### Versions and rollback
 
 `opsifier releases` lists the versions a service keeps, five unless changed in the panel's settings, the running one marked, and says why one can't be gone back to. `opsifier rollback` runs a kept version again from the image already on the server: no pull, no build, and volumes and saved settings stay as they are. Without a version it takes the newest kept one older than the running one; `opsifier rollback shop/web v4` names one. It takes the service's exact name with `--confirm`, which the panel checks too.
+
+### The copies of a registry
+
+`opsifier copies tools/images` says how far each copy of [an image registry](REGISTRY.md#keep-a-copy-on-another-server) is: up to date, copying with what is left, or late and why, and when it last had everything. The answer is the same for the registry and for any of its copies. Making a copy, and putting one in the place of its original, is done in the panel, by somebody who is signed in.
 
 ### Domains and the maintenance page
 

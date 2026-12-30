@@ -19,7 +19,7 @@ import { actions } from "../db/schema";
 import { conflict, notFound, serviceUnavailable } from "../errors";
 import { LineRedactor, Redactor, redactLines } from "../tools/redact";
 import { ActionLogFile, readLogTail } from "./log-file";
-import { panelRefusal, serviceRefusal } from "./policy";
+import { PANEL_ACTION_TYPES, panelRefusal, serviceRefusal } from "./policy";
 import { type ActionSource, currentSource, runAs } from "./source";
 
 export type ActionRow = typeof actions.$inferSelect;
@@ -76,12 +76,34 @@ export interface ActionContext {
 
 export type ActionRun = (ctx: ActionContext) => void | Promise<void>;
 
+/** Why the signal of an Action that {@link EnqueueInput.yields} was aborted, when nobody cancelled it. */
+class GaveWay extends Error {
+  override readonly name = "AbortError";
+
+  constructor() {
+    super("The panel is about to restart into another version.");
+  }
+}
+
+/** Whether an Action was stopped for the panel to restart: whoever asked for its work still wants it done. */
+export const gaveWay = (signal: AbortSignal): boolean => signal.reason instanceof GaveWay;
+
 export interface EnqueueInput {
   type: string;
   title: string;
   projectName?: string;
   serviceName?: string;
   actorEmail?: string;
+  /**
+   * A lane of its own, for work that has waited its turn somewhere else: it takes none of the places other
+   * Actions share, and two Actions of one lane never run together.
+   */
+  lane?: string;
+  /**
+   * For work that can take long and that its feature does again by itself: rather than keep the panel from
+   * restarting into another version, it is stopped as soon as that is asked, as {@link gaveWay} tells.
+   */
+  yields?: boolean;
   run: ActionRun;
   /**
    * Marks work that one more run of would change nothing about, like a deployment. A request that
@@ -148,6 +170,7 @@ interface Job {
   title: string;
   /** `project/service`, or null for the bounded pool of service-less actions. */
   key: string | null;
+  yields: boolean;
   run: ActionRun;
   join: EnqueueInput["join"];
   /** How many later requests this one is also doing the work of. */
@@ -235,7 +258,7 @@ export class ActionEngine {
   private handedOver: Job | null = null;
   private retentionTimer: NodeJS.Timeout | undefined;
   private redaction: ActionRedaction | undefined;
-  private guard: ActionGuard | undefined;
+  private readonly guards: ActionGuard[] = [];
   private readonly interruptedClaims: Array<(row: ActionRow) => boolean> = [];
   private readonly finishListeners = new Set<(row: ActionRow) => void>();
   private readonly elsewhereListeners = new Set<(row: ActionRow) => void>();
@@ -272,7 +295,7 @@ export class ActionEngine {
 
   /** For a feature that keeps others from starting anything while it is at work on the same thing. */
   refuseWith(guard: ActionGuard): void {
-    this.guard = guard;
+    this.guards.push(guard);
   }
 
   /** A failure to work out what to hide is worth a log line, but never worth stopping the work. */
@@ -464,7 +487,7 @@ export class ActionEngine {
   }
 
   /** For work that changes something before it asks for its Action: throws what {@link enqueue} would, now. */
-  assertCanEnqueue(input: Pick<EnqueueInput, "type" | "projectName" | "serviceName">): void {
+  assertCanEnqueue(input: Pick<EnqueueInput, "type" | "projectName" | "serviceName" | "lane">): void {
     this.assertOpen(input);
     this.assertAdmissible(this.queueKey(input), input);
   }
@@ -474,9 +497,11 @@ export class ActionEngine {
       throw serviceUnavailable("shutting_down", "The panel is shutting down.");
     }
     this.storage.assertWritable();
-    const refusal = this.guard?.(input) ?? null;
-    if (refusal !== null) {
-      throw refusal;
+    for (const guard of this.guards) {
+      const refusal = guard(input);
+      if (refusal !== null) {
+        throw refusal;
+      }
     }
   }
 
@@ -501,6 +526,7 @@ export class ActionEngine {
       type: input.type,
       title: input.title,
       key,
+      yields: input.yields ?? false,
       run: input.run,
       join: input.join,
       joined: 0,
@@ -514,8 +540,21 @@ export class ActionEngine {
     });
 
     this.announce(row);
+    if (PANEL_ACTION_TYPES.has(input.type)) {
+      this.makeWay();
+    }
     queueMicrotask(() => this.pump());
     return row;
+  }
+
+  /** What is past its point of no return is left to end, which it is about to. */
+  private makeWay(): void {
+    for (const { yields, committed, controller, log } of this.running.values()) {
+      if (yields && !committed && !controller.signal.aborted) {
+        log?.write(stamp(this.now(), "Stopped for the panel to restart into another version"));
+        controller.abort(new GaveWay());
+      }
+    }
   }
 
   /**
@@ -712,9 +751,13 @@ export class ActionEngine {
     }
   }
 
-  private queueKey(input: Pick<EnqueueInput, "projectName" | "serviceName">): string | null {
+  private queueKey(input: Pick<EnqueueInput, "projectName" | "serviceName" | "lane">): string | null {
     if (input.projectName !== undefined) {
       resourceName.parse(input.projectName);
+    }
+    if (input.lane !== undefined) {
+      // No project has a colon in its name, so a lane is never taken for a service.
+      return `lane:${input.lane}`;
     }
     if (input.serviceName === undefined) {
       return null;
@@ -815,6 +858,13 @@ export class ActionEngine {
   }
 
   private canStart(job: Job): boolean {
+    if (PANEL_ACTION_TYPES.has(job.type)) {
+      // All that can be running beside it is what gives way, and that takes a moment to stop.
+      return this.running.size === 0;
+    }
+    if (job.yields && this.active().some(({ type }) => PANEL_ACTION_TYPES.has(type))) {
+      return false;
+    }
     return job.key === null
       ? this.globalRunning < this.maxGlobalConcurrency
       : !this.busyServices.has(job.key);

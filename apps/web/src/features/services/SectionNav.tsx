@@ -39,6 +39,8 @@ const sectionFacts: Readonly<Record<string, { pictogram: PictogramName; words: r
   repository: { pictogram: "git", words: ["repository", "dépôt", "commit", "push", "branch"] },
   images: { pictogram: "image", words: ["images", "tags", "digest", "docker"] },
   accesses: { pictogram: "access", words: ["accesses", "accès", "password", "mot de passe", "docker login"] },
+  cleanup: { pictogram: "schedule", words: ["clean-up", "ménage", "retention", "old versions", "rules"] },
+  copies: { pictogram: "duplicate", words: ["copies", "copy", "replica", "mirror", "miroir", "server"] },
 };
 
 /** The underlined tab of the first line, with its pictogram. */

@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
+import type { RegistryCopyProblem } from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
 import { LINK_PREFIX, type LinkHealth, linkHealth } from "../../core/link/protocol";
+import { heldWhileAway, watchImages } from "../images/alerts";
 import { listNodeServices } from "../nodes/directory";
 import { hasJoined, nodesOf } from "../nodes/manager";
 import { ownServerName } from "../nodes/panel-server";
@@ -11,6 +13,7 @@ import { listServiceIdentities } from "../services/repo";
 import { AlertBook } from "./book";
 import { reportDisks, type ServerDisk, type Tell, watchDisks } from "./disks";
 import { busyProjects, readHealth } from "./health";
+import { duration, watchOne, withNext } from "./telling";
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
@@ -52,17 +55,6 @@ interface Item {
   line: string;
   title: string;
   body: string;
-}
-
-export function duration(ms: number): string {
-  const minutes = Math.max(1, Math.round(ms / MINUTE_MS));
-  const [count, unit] =
-    minutes < 90
-      ? [minutes, "minute"]
-      : minutes < 48 * 60
-        ? [Math.round(minutes / 60), "hour"]
-        : [Math.round(minutes / (24 * 60)), "day"];
-  return `${count} ${unit}${count === 1 ? "" : "s"}`;
 }
 
 /** The same trouble has the same name for as long as it lasts, so no channel hears of it twice. */
@@ -160,46 +152,53 @@ function watchServices(deps: AppDeps, book: AlertBook, servers: readonly Watched
   }
 }
 
-/** What comes and goes is told of less and less. This says when the next word comes. */
-function withNext(book: AlertBook, id: string, body: string): string {
-  const steady = book.steadyAfter(id);
-  return steady === null
-    ? body
-    : `${body}\nIt comes and goes: the next message is for when it has held for ${duration(steady)}.`;
-}
+/** Why a registry lacks what the one it copies has. */
+const COPY_PROBLEMS: Record<RegistryCopyProblem, string> = {
+  "original-silent": "The registry it copies does not answer.",
+  "original-gone": "The registry it copied was deleted. This one keeps everything it has.",
+  "original-empty":
+    "The registry it copies has no image left. Nothing was taken away from this one for that.",
+  "too-many": "The registry it copies has too many versions to be compared: well over a hundred thousand.",
+  "no-address": "The registry it copies is on another server and has no address on HTTPS.",
+  unreachable: "Its server does not reach the address of the registry it copies.",
+  refused: "What answers on the address of the registry it copies does not know it.",
+  full: "Its disk has no room for what it lacks.",
+  silent: "It does not answer.",
+  outdated: "One of the two servers runs another version of the panel.",
+  failed:
+    "Versions have not come after several tries, or the panel can't write beside its images. Its logs say why, or those of the panel.",
+};
 
-/** One thing about one server that is wrong or not, told by itself. */
-function watchOne(
-  book: AlertBook,
-  tell: Tell,
-  about: {
-    id: string;
-    ok: boolean;
-    lastsMs: number;
-    name: PanelEvent["name"];
-    wrong: { title: string; body: string };
-    /** Null when there is nothing to say of it once it is over. */
-    back: string | null;
-  },
-): void {
-  const { id, ok, lastsMs, name, wrong, back } = about;
-  if (ok) {
-    const over = book.fine(id);
-    if (over !== null && back !== null) {
-      const body = `This lasted ${duration(over.lastedMs)}.`;
-      tell({ id: `back:${id}:${over.since}`, name, title: back, body });
-    }
-  } else if (book.wrong(id, lastsMs)) {
-    const body = withNext(book, id, wrong.body);
-    tell({ id: `wrong:${id}:${book.since(id)}`, name, title: wrong.title, body });
-    book.told(id);
+function describeCopy(
+  { projectName, name, trouble, problem, count, currentAt }: LinkHealth["registryCopies"][number],
+  now: number,
+): { title: string; body: string } {
+  const copy = `${projectName}/${name}`;
+  if (trouble === "full") {
+    return {
+      title: `The disk of ${copy} is almost full`,
+      body: "This copy of a registry no longer has room for what it lacks. Make some, or give it a disk of its own.",
+    };
   }
+  if (trouble === "unusual") {
+    return {
+      title: `${copy} keeps ${count} versions its original no longer has`,
+      body: "They are far more than what usually leaves this copy of a registry in a day, so none did. Look at it in the panel, and agree to it if it is right.",
+    };
+  }
+  return {
+    title:
+      currentAt === null
+        ? `${copy} is not a full copy yet`
+        : `${copy} has not been up to date for ${duration(now - Date.parse(currentAt))}`,
+    body: `${problem === null ? "It goes on copying." : COPY_PROBLEMS[problem]} It lacks ${count} ${count === 1 ? "version" : "versions"} of the registry it copies, as far as is known.`,
+  };
 }
 
 function watchServer(deps: AppDeps, book: AlertBook, server: Watched, tell: Tell): void {
   const { key, name, health } = server;
   if (health === null) {
-    for (const kind of ["service", "docker", "proxy", "certificate", "backup"]) {
+    for (const kind of ["service", "docker", "proxy", "certificate", "backup", "cleanup", "copy"]) {
       book.keepAll(`${key}/${kind}`);
     }
     return;
@@ -258,6 +257,37 @@ function watchServer(deps: AppDeps, book: AlertBook, server: Watched, tell: Tell
         body: `It was due ${late} ago and waits for its service: an action that does not end, or a restore somebody has to look at first.`,
       },
       back: null,
+    });
+  }
+  for (const { projectName, name: service, reason, count } of health.stalledCleanups) {
+    const registry = `${projectName}/${service}`;
+    watchOne(book, tell, {
+      id: `${key}/cleanup/${registry}/${reason}`,
+      ok: false,
+      lastsMs: 0,
+      name: "scheduleMissed",
+      wrong:
+        reason === "unusual"
+          ? {
+              title: `The clean-up of ${registry} has stopped`,
+              body: `Its rules would take ${count} versions away in one night, far more than usual, so none was. Look at what they are in the panel, and agree to it if it is right.`,
+            }
+          : {
+              title: `${registry} has not been cleaned up for ${count} days`,
+              body: "Nothing is deleted while it can't be told what is used: the registry, or a server of the panel, does not answer. It is tried again every night.",
+            },
+      back: null,
+    });
+  }
+  for (const copy of health.registryCopies) {
+    const about = `${copy.projectName}/${copy.name}`;
+    watchOne(book, tell, {
+      id: `${key}/copy/${about}`,
+      ok: copy.trouble === null,
+      lastsMs: 0,
+      name: "scheduleMissed",
+      wrong: describeCopy(copy, deps.now()),
+      back: `${about} is an up-to-date copy again`,
     });
   }
 }
@@ -355,7 +385,7 @@ export async function watch(deps: AppDeps, book: AlertBook, tell: Tell): Promise
       name: "serverUnreachable",
       wrong: {
         title: `The server ${row.name} can't be reached`,
-        body: "Its sites may still answer. The Nodes page of the panel says what is in the way.",
+        body: `Its sites may still answer. The Nodes page of the panel says what is in the way.${heldWhileAway(deps, row.id)}`,
       },
       back: `The server ${row.name} answers again`,
     });
@@ -376,6 +406,7 @@ export async function watch(deps: AppDeps, book: AlertBook, tell: Tell): Promise
     tell,
   );
   reportDisks(deps, disks, tell);
+  watchImages(deps, book, tell, ownName(deps));
   book.close();
 }
 

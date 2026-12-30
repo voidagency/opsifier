@@ -27,8 +27,16 @@ import type { AppDeps, Feature } from "../../core/context";
 import { errorResponse, jsonBody, jsonResponse } from "../../core/openapi";
 import { createAccess, listAccesses, removeAccess, renewPassword, updateAccess } from "./accesses";
 import { sweepRegistries } from "./apply";
-import { installRegistrySimulation } from "./fake";
-import { RegistryReader } from "./reader";
+import * as cleanup from "./cleanup/routes";
+import { CleanupSchedule } from "./cleanup/schedule";
+import { stopCopying } from "./copies/copier";
+import { keeperOf, stopKeeping } from "./copies/keeper";
+import { refuseMeanwhile } from "./copies/meanwhile";
+import * as copies from "./copies/routes";
+import { installRegistrySimulation, removeRegistrySimulation } from "./fake";
+import { registryKeeperOf, stopKeepingRegistries } from "./projects/keeper";
+import { registerProjects } from "./projects/routes";
+import { readerOf } from "./reader";
 import { createRegistry, followRegistryImage } from "./service";
 import { imageUsersEverywhere } from "./users";
 
@@ -114,7 +122,9 @@ const deleteTagRoute = createRoute({
     401: denied,
     403: forbidden,
     404: errorResponse("No such registry, or no such tag in it."),
-    409: errorResponse("The confirmation does not match the tag."),
+    409: errorResponse(
+      "The confirmation does not match the tag, the tag was sent again meanwhile, or this is a copy whose original still has it.",
+    ),
     503: silent,
   },
 });
@@ -244,26 +254,47 @@ function startSweeping(deps: AppDeps): void {
   timers.set(deps, timer);
 }
 
+const schedules = new WeakMap<AppDeps, CleanupSchedule>();
+
 export const feature: Feature = {
+  readsOwnBody: (path) => cleanup.readsOwnBody(path) || copies.readsOwnBody(path),
+
   boot(deps) {
     installRegistrySimulation(deps);
     followRegistryImage(deps);
+    refuseMeanwhile(deps);
   },
 
   ready(deps) {
     // Tests run a pass themselves, at the moment they choose.
     if (deps.config.environment !== "test") {
       startSweeping(deps);
+      if (deps.config.link === null && deps.config.demo === null) {
+        const schedule = new CleanupSchedule(deps);
+        schedules.set(deps, schedule);
+        schedule.start();
+        keeperOf(deps).start();
+        registryKeeperOf(deps).start();
+      }
     }
   },
 
   shutdown(deps) {
     clearInterval(timers.get(deps));
     timers.delete(deps);
+    schedules.get(deps)?.stop();
+    schedules.delete(deps);
+    removeRegistrySimulation(deps);
+    stopKeeping(deps);
+    stopKeepingRegistries(deps);
+    stopCopying(deps);
   },
 
   register(app, deps) {
-    const reader = new RegistryReader(deps);
+    const reader = readerOf(deps);
+    cleanup.registerCleanup(app, deps);
+    copies.registerCopies(app, deps);
+    registerProjects(app, deps);
 
     app.openapi(createRegistryRoute, async (c) => {
       const actorEmail = actorEmailOf(requirePrincipal(c));
@@ -286,7 +317,11 @@ export const feature: Feature = {
     app.openapi(deleteTagRoute, async (c) => {
       const actorEmail = actorEmailOf(requirePrincipal(c));
       const target = targetFrom(c.req.valid("param"));
-      return c.json(await reader.deleteTag(target, c.req.valid("json"), actorEmail), 200);
+      const version = c.req.valid("json");
+      copies.assertMayDelete(deps, target, version);
+      const deleted = await reader.deleteTag(target, version, actorEmail);
+      copies.afterDelete(deps, target);
+      return c.json(deleted, 200);
     });
 
     app.openapi(accessesRoute, (c) => c.json(listAccesses(deps, targetFrom(c.req.valid("param"))), 200));

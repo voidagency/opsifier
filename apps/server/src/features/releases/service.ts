@@ -68,6 +68,8 @@ export const hasReleases = (record: ServiceRecord): boolean =>
   record.spec.compose === null && !isDatabaseRecord(record) && record.spec.registry === null;
 
 export interface DeploymentResult {
+  /** Stands for the typed name and password its registry gave it to, when it was asked. */
+  acceptedAs?: string | null;
   identity: ImageIdentity;
   /** What Swarm was given, with the image pinned. */
   swarm: SwarmServiceSpec;
@@ -121,6 +123,8 @@ export async function recordSuccess(
     await retainImage(deps, identity, releaseImageName(serviceId, number), ctx.log);
   }
   const running = runningTaskCount(await deps.docker.listTasks({ service: name }));
+  // What a registry agreed to once stays true of that image, whatever was deployed since.
+  const acceptedAs = result.acceptedAs ?? record.deployed?.acceptedAs;
 
   const facts: Partial<DeploymentRecord> = {
     release: number,
@@ -138,6 +142,7 @@ export async function recordSuccess(
       commit: result.builtCommit,
       release: number,
       madeFor: result.madeFor,
+      ...(acceptedAs === undefined ? {} : { acceptedAs }),
     });
     if (serviceId !== null && number !== null) {
       insertReleaseRow(tx, {

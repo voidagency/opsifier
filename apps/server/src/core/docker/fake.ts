@@ -37,6 +37,7 @@ import {
   type PlainContainerInfo,
   type PlainContainerSpec,
   type PullOptions,
+  type RegistryAuth,
   type RegistryOptions,
   type ServiceInfo,
   type SwarmContents,
@@ -115,6 +116,9 @@ function imageRepository(ref: string): string {
   const colon = name.lastIndexOf(":");
   return colon > name.lastIndexOf("/") ? name.slice(0, colon) : name;
 }
+
+/** What a simulated registry answers when it is asked for an image. */
+export type RegistryReply = { digest: string } | { refusal: string };
 
 interface FakeTask extends TaskInfo {
   /** Set while the task is being replaced or removed. */
@@ -336,7 +340,7 @@ export class FakeDriver implements DockerDriver {
   /** What every name on this daemon points at. A name can move. An id can't. */
   private readonly imageNames = new Map<string, string>();
   /** The registry digest of an image that came from one, by image id. */
-  private readonly imageDigests = new Map<string, string>();
+  private readonly imageDigests = new Map<string, readonly string[]>();
   private readonly imageLabels = new Map<string, Record<string, string>>();
   /** How many times a tag has been moved in the registry: the next pull gets something else. */
   private readonly registryMoves = new Map<string, number>();
@@ -978,15 +982,35 @@ export class FakeDriver implements DockerDriver {
     return this.platforms.get(ref) ?? this.platforms.get(named ?? "") ?? ["linux/amd64", "linux/arm64"];
   }
 
-  async publishedPlatforms(ref: string): Promise<string[]> {
+  /**
+   * What a registry that is simulated too says to whoever asks it for an image: the digest of what it has
+   * under that name, or why it gives nothing. Undefined for any other registry, where every image is found.
+   */
+  askRegistry: (ref: string, as: RegistryAuth | undefined) => RegistryReply | undefined = () => undefined;
+
+  /** The digest a simulated registry gives an image, and null for one of any other registry. */
+  private digestIn(ref: string, as: RegistryAuth | undefined): string | null {
+    const reply = this.askRegistry(ref, as);
+    if (reply !== undefined && "refusal" in reply) {
+      throw new DockerDriverError(reply.refusal, 500);
+    }
+    return reply?.digest ?? null;
+  }
+
+  async publishedPlatforms(
+    ref: string,
+    { registryAuth }: { registryAuth?: RegistryAuth } = {},
+  ): Promise<string[]> {
     this.check("publishedPlatforms");
     assertImageReference(ref);
+    this.digestIn(ref, registryAuth);
     return [...this.platformsOf(ref)];
   }
 
   async pullImage(ref: string, options: PullOptions = {}): Promise<void> {
     this.check("pullImage");
     assertImageReference(ref);
+    const held = this.digestIn(ref, options.registryAuth);
     const platform = options.platform ?? `linux/${this.processor}`;
     if (!this.platformsOf(ref).includes(platform)) {
       throw new OtherProcessorError(
@@ -1003,9 +1027,11 @@ export class FakeDriver implements DockerDriver {
     }
     options.onProgress?.({ status: `Status: Downloaded newer image for ${ref}` });
     this.pulledImages.add(ref);
-    const id = fakeImageId(`${ref}#${this.registryMoves.get(ref) ?? 0}`);
+    const id = held ?? fakeImageId(`${ref}#${this.registryMoves.get(ref) ?? 0}`);
     this.imageNames.set(ref, id);
-    this.imageDigests.set(id, `${imageRepository(ref)}@${id}`);
+    // One image has a digest under every name it was pulled by.
+    const digest = `${imageRepository(ref)}@${id}`;
+    this.imageDigests.set(id, [...new Set([...(this.imageDigests.get(id) ?? []), digest])]);
     this.fetchedFor.set(id, platform.split("/")[1] ?? this.processor);
     const labels = this.registryLabels.get(ref);
     if (labels !== undefined) {
@@ -1075,10 +1101,9 @@ export class FakeDriver implements DockerDriver {
     if (id === undefined) {
       return null;
     }
-    const digest = this.imageDigests.get(id);
     return {
       id,
-      digests: digest === undefined ? [] : [digest],
+      digests: [...(this.imageDigests.get(id) ?? [])],
       sizeBytes: 1024,
       labels: this.imageLabels.get(id) ?? {},
       user: this.imageUser(ref, id),

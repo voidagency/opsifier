@@ -69,6 +69,12 @@ Filmed on a demo server with sample apps. The voice is generated with AI.
 - SQL files and archives made elsewhere, brought into a database or a volume after the same safety copy.
 - The files of a folder on another server, copied into a volume over SSH with a key that can only read that folder, after a comparison that says what would change.
 
+### Container images
+
+- An image registry on your own server: an access for each person or server, limited to the images you choose, rules for the old versions, and a copy on another server that can take its place.
+- Images built from your Git repositories at each new tag or push, for the processor of the servers they go to, and sent to your registries or to Docker Hub.
+- A service takes an image of your registry from a list, with no password to type, once the registry is open to its project.
+
 ### Several servers
 
 - Add a server with one command, then choose which one each service of a project runs on.
@@ -180,7 +186,8 @@ The guides below are also published, with search, at [opsifier.com/docs](https:/
 - [Run a server in production](docs/PRODUCTION.md): what to set up first, what is told when something breaks, and what Opsifier doesn't do.
 - [Manage several servers](docs/NODES.md): adding one, a project on two of them, the private network, and moving a project or a service.
 - [Run a database](docs/DATABASES.md): Postgres, MySQL, MariaDB, MongoDB and Redis, their credentials, a public port and new versions.
-- [Keep your own container images](docs/REGISTRY.md): a registry on your server, and who can download and send its images.
+- [Keep your own container images](docs/REGISTRY.md): a registry on your server, who can download and send its images, rules for the old versions, and a copy on another server that can take its place.
+- [Build images for other servers](docs/IMAGES.md): images made from Git and sent to your registries, at each new tag or push.
 - [See who attacks your sites](docs/ATTACK_WATCH.md): what CrowdSec would block, and what it doesn't see.
 - [Domains and HTTPS](docs/DOMAINS.md): default addresses, your own domains, certificates, paths and wildcards.
 - [Back up databases and whole servers](docs/BACKUPS.md): destinations, schedules, retention, downloads, restores, and rebuilding a server from its backup.

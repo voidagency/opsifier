@@ -1,5 +1,6 @@
 import type { NodeProblem, NodeStatus, StrayService } from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
+import type { DbHandle } from "../../core/db";
 import { dropReservations, isOnNode } from "./directory";
 import { RemoteNode, unreachable } from "./remote";
 import { findNode, listNodeRows, type NodeRow } from "./repo";
@@ -23,7 +24,8 @@ export class NodeManager {
   /** Shortened in tests, before any node is added. */
   timing: LinkTiming = defaultLinkTiming;
   private readonly remotes = new Map<string, RemoteNode>();
-  private readonly connectedListeners = new Set<() => void>();
+  private readonly connectedListeners = new Set<(id: string) => void>();
+  private readonly removedListeners = new Set<(tx: DbHandle, node: NodeRow) => void>();
   private readonly routesListeners = new Set<() => void>();
   private readonly changeListeners = new Set<() => void>();
   private telling: NodeJS.Timeout | undefined;
@@ -94,9 +96,22 @@ export class NodeManager {
   }
 
   /** Calls `listener` each time a node can be worked with again. */
-  onConnected(listener: () => void): () => void {
+  onConnected(listener: (id: string) => void): () => void {
     this.connectedListeners.add(listener);
     return () => this.connectedListeners.delete(listener);
+  }
+
+  /** Calls `listener` as a node stops being one of the panel's, in the transaction that removes it. */
+  onRemoved(listener: (tx: DbHandle, node: NodeRow) => void): () => void {
+    this.removedListeners.add(listener);
+    return () => this.removedListeners.delete(listener);
+  }
+
+  /** Has everything that counts on a node settle that it goes. */
+  leaves(tx: DbHandle, node: NodeRow): void {
+    for (const listener of this.removedListeners) {
+      listener(tx, node);
+    }
   }
 
   /** Calls `listener` each time the services of a node answer on other addresses than before. */
@@ -176,7 +191,7 @@ export class NodeManager {
     }
     if (state.status === "connected") {
       for (const listener of this.connectedListeners) {
-        listener();
+        listener(id);
       }
     }
   }

@@ -64,6 +64,7 @@
     "scanFailed": "Image scans that failed",
     "depsCheckFailed": "Package checks of a box that failed",
     "scriptFailed": "Scheduled scripts that failed",
+    "imageBuildFailed": "Images whose automatic build failed",
     "scheduleMissed": "Surveys and schedules that did not run",
     "diskUsage": "Disk usage",
     "minPercent": "Above (%)",

@@ -27,6 +27,7 @@
     "advanced": "Avancé"
   },
   "groups": {
+    "images": "Images",
     "workspace": "Atelier",
     "runtime": "Exécution",
     "delivery": "Livraison",

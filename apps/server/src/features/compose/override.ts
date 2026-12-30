@@ -18,8 +18,14 @@ export interface OverrideChild {
   declaresNetworks: boolean;
   /** Set when the child runs on the host or another container's network, and cannot join a network. */
   networkMode: string | null;
+  /** The image it runs, when it names one. */
+  image?: string | null;
+  /** The build of that image the file asks for, such as `linux/amd64`, when it does. */
+  platform?: string;
   /** Runs an image it does not build, which Compose then pulls on every deploy. See `pullsItsImage`. */
   pullAlways?: boolean;
+  /** The panel saw to that image itself, and Compose runs what is on the server. See `settleImages`. */
+  isHere?: boolean;
   /**
    * Builds its image: the build then pulls every image it starts from rather than take the store's,
    * runs Docker's frontend at the version the panel pins, and keeps its caches to the project's builds.
@@ -59,9 +65,9 @@ const buildArgs = (project: string) => ({
 /**
  * Marks every child as the panel's, and puts it on the project's networks: the one other services
  * reach it on, and the one domains reach it on. Nothing the file says about the workload is changed,
- * except that an image the stack does not build is pulled again rather than taken from the store, a
- * build pulls the images it starts from, with the frontend and the cache namespace the panel gives, and
- * a log nobody set a limit to gets one.
+ * except that an image the stack does not build is pulled again rather than taken from the store, unless
+ * the panel just saw to it, a build pulls the images it starts from, with the frontend and the cache
+ * namespace the panel gives, and a log nobody set a limit to gets one.
  */
 export function renderComposeOverride(input: OverrideInput): string {
   const { project, service, id, qualified, copyOf = [], children } = input;
@@ -74,7 +80,7 @@ export function renderComposeOverride(input: OverrideInput): string {
         "opsifier.type": "compose",
         ...idLabel(id),
       },
-      ...(child.pullAlways === true ? { pull_policy: "always" } : {}),
+      ...(child.pullAlways === true ? { pull_policy: child.isHere === true ? "never" : "always" } : {}),
       ...(child.builds === true ? { build: { pull: true, args: buildArgs(project) } } : {}),
       ...(child.limitLog === true ? { logging: LIMITED_LOG } : {}),
       ...(child.networkMode === null
@@ -137,6 +143,8 @@ export function resolvedOverrideChildren(config: Record<string, unknown>, stack:
         name,
         declaresNetworks: !Object.hasOwn(networks, "default"),
         networkMode: typeof child.network_mode === "string" ? child.network_mode : null,
+        image: typeof child.image === "string" ? child.image : null,
+        ...(typeof child.platform === "string" ? { platform: child.platform } : {}),
         pullAlways: pullsItsImage(child, stack),
         builds: isRecord(child.build),
         limitLog: !isRecord(child.logging),

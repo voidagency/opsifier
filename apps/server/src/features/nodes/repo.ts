@@ -40,9 +40,13 @@ export function renameNode(db: Db, row: NodeRow, name: string, now: Date): void 
 const NEVER_KNOWN =
   "The panel no longer manages the server this ran on, so it can't tell how it ended. Look on that server.";
 
-/** The directory of its services goes with it. What was under way there can't be followed any more. */
-export function deleteNode(db: Db, row: NodeRow, now: Date): void {
+/**
+ * The directory of its services goes with it. What was under way there can't be followed any more. `leaving`
+ * runs first, for whatever counted on that server to be settled in the same breath.
+ */
+export function deleteNode(db: Db, row: NodeRow, now: Date, leaving: (tx: DbHandle) => void): void {
   db.transaction((tx) => {
+    leaving(tx);
     tx.delete(nodes).where(eq(nodes.id, row.id)).run();
     concludeLost(tx, row.name, null, NEVER_KNOWN, now);
   });
@@ -60,6 +64,17 @@ export const listUnfinished = (db: DbHandle, node: string): string[] =>
     .where(and(eq(actions.node, node), inArray(actions.status, [...UNFINISHED])))
     .all()
     .map((row) => row.id);
+
+/** The nodes that are at work on an Action of this type, as far as this panel has heard. */
+export function listNodesAt(db: DbHandle, type: string): NodeRow[] {
+  const names = db
+    .select({ node: actions.node })
+    .from(actions)
+    .where(and(eq(actions.type, type), inArray(actions.status, [...UNFINISHED])))
+    .all()
+    .map(({ node }) => node);
+  return names.length === 0 ? [] : listNodeRows(db).filter(({ name }) => names.includes(name));
+}
 
 /** Actions of a node whose end nobody can tell any more: all that are unfinished there when `ids` is null. */
 export function concludeLost(

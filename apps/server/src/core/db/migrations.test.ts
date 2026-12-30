@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { findMigrationsFolder, openDatabase } from "./index";
 
 interface Journal {
-  entries: Array<{ tag: string }>;
+  entries: Array<{ idx: number; tag: string; when: number }>;
 }
 
 let scratch: string;
@@ -547,6 +547,111 @@ describe("upgrading the database", () => {
       expect(sql.prepare("PRAGMA index_list('retained_volumes')").all()).toContainEqual(
         expect.objectContaining({ name: "retained_volumes_service_idx" }),
       );
+    } finally {
+      after.close();
+    }
+  });
+
+  it("adds images to a panel that already keeps a registry", () => {
+    scratch = mkdtempSync(join(tmpdir(), "opsifier-migrations-"));
+    const file = join(scratch, "panel.db");
+    const before = openDatabase(file, migrationsBefore("0059_images"));
+    const applied = ({ db }: typeof before) =>
+      (db.$client.prepare("SELECT count(*) AS n FROM __drizzle_migrations").get() as { n: number }).n;
+    const tables = ({ db }: typeof before) =>
+      db.$client
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+        .pluck()
+        .all() as string[];
+    // Only the migration of the registries, the one just before, lets this kind in.
+    before.db.$client.exec(`
+      INSERT INTO retained_volumes (name,project_name,service_name,kind,retained_at)
+        VALUES ('shop_images_data','shop','images','registry',10);
+    `);
+    const count = applied(before);
+    const had = tables(before);
+    before.close();
+
+    const after = openDatabase(file);
+    try {
+      expect(applied(after)).toBe(count + 1);
+      expect(tables(after).filter((name) => !had.includes(name))).toEqual([
+        "image_builders",
+        "image_builds",
+        "image_destinations",
+        "image_known_refs",
+        "image_tags",
+        "image_troubles",
+        "images",
+      ]);
+      expect(after.db.$client.prepare("SELECT kind FROM retained_volumes").pluck().all()).toEqual([
+        "registry",
+      ]);
+    } finally {
+      after.close();
+    }
+  });
+
+  it("dates each migration after the one before: an older one would be skipped, and nothing would say so", () => {
+    scratch = mkdtempSync(join(tmpdir(), "opsifier-migrations-"));
+    const { entries } = JSON.parse(
+      readFileSync(join(findMigrationsFolder(), "meta", "_journal.json"), "utf8"),
+    ) as Journal;
+    expect(entries.map(({ idx }) => idx)).toEqual(entries.map((_, index) => index));
+    const late = entries.filter(({ when }, index) => when <= (entries[index - 1]?.when ?? 0));
+    expect(late.map(({ tag }) => tag)).toEqual([]);
+  });
+
+  it("adds images beside what a panel already has, and takes them away with their project", () => {
+    scratch = mkdtempSync(join(tmpdir(), "opsifier-migrations-"));
+    const file = join(scratch, "panel.db");
+    const before = openDatabase(file, migrationsBefore("0059_images"));
+    before.db.$client.exec(`
+      INSERT INTO projects (name,created_at,updated_at) VALUES ('shop',10,10), ('blog',10,10);
+      INSERT INTO services (project_name,name,type,spec,created_at,updated_at)
+        VALUES ('shop','web','app','{}',11,11);
+      INSERT INTO nodes (id,name,created_at,updated_at) VALUES ('n1','paris',12,12);
+    `);
+    const read = "SELECT * FROM services ORDER BY name";
+    const rows = before.db.$client.prepare(read).all();
+    before.close();
+
+    const after = openDatabase(file);
+    try {
+      const sql = after.db.$client;
+      const count = (table: string) =>
+        (sql.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;
+      expect(sql.prepare(read).all()).toEqual(rows);
+      sql.exec(`
+        INSERT INTO image_destinations (id,name,address,username,sealed_password,created_at,updated_at)
+          VALUES ('d1','Hub','docker.io','acme','sealed',20,20);
+        INSERT INTO image_builders
+          (id,node_id,is_default,cpus,memory_mb,at_once,cache_gb,mirror_id,state,created_at,updated_at)
+          VALUES ('main',NULL,0,2,4096,1,20,NULL,'{}',20,20), ('n1','n1',1,4.5,8192,2,60,'d1','{}',20,20);
+        INSERT INTO images
+          (id,project_name,name,source,dockerfile,context,platform,builder_id,targets,created_at,updated_at)
+          VALUES ('i1','shop','site','{}','Dockerfile','/','linux/amd64','n1','[]',21,21),
+                 ('i2','blog','site','{}','Dockerfile','/','linux/amd64',NULL,'[]',21,21);
+        INSERT INTO image_known_refs (image_id,kind,name,\`commit\`) VALUES ('i1','tag','v1','c1');
+        INSERT INTO image_tags (image_id,name,moves,build,rank,digest,updated_at)
+          VALUES ('i1','latest',1,1,1,'sha256:1',22);
+        INSERT INTO image_builds
+          (id,image_id,number,rank,status,trigger,origin,repository,ref_kind,ref_name,\`commit\`,dockerfile,
+           context,stage,names,repositories,platform,requested_at,queued_at)
+          VALUES ('b1','i1',1,1,'waiting','watch','system','acme/site','tag','v1','c1','Dockerfile',
+                  '/','','[]','[]','linux/amd64',22,22);
+      `);
+      expect(() => sql.exec("UPDATE image_builders SET is_default = 1")).toThrow(/UNIQUE/);
+
+      // The server that goes takes its builder with it. Who builds its images then is written beside it.
+      sql.exec("DELETE FROM nodes WHERE id = 'n1'");
+      expect(count("image_builders")).toBe(1);
+      expect(sql.prepare("SELECT builder_id FROM images WHERE id = 'i1'").get()).toEqual({
+        builder_id: null,
+      });
+      sql.exec("DELETE FROM projects WHERE name = 'shop'");
+      expect(["images", "image_known_refs", "image_tags", "image_builds"].map(count)).toEqual([1, 0, 0, 0]);
+      expect(sql.pragma("foreign_key_check")).toEqual([]);
     } finally {
       after.close();
     }

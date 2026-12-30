@@ -9,19 +9,24 @@ import {
   type RegistryState,
 } from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
-import { conflict, notFound, serviceUnavailable } from "../../core/errors";
+import { conflict, notFound } from "../../core/errors";
 import { directorySize, readFolderDisk } from "../server/disk";
 import { listDomainRows } from "../service-tabs/domains/service";
 import { qualifiedName } from "../services/compile";
+import { findService } from "../services/repo";
 import type { ServiceTarget } from "../services/service";
 import { indexActiveActions, readLiveState, statusOf } from "../services/status";
 import { settingsInForce, settingsOf } from "./apply";
-import { countTags, deleteTag, type ListedImage, listImages, listTags, summarize } from "./client";
+import { unusedIn } from "./cleanup/work";
+import { countTags, type ListedImage, listImages, listTags, summarize } from "./client";
+import { datesIn } from "./copies/inherited";
+import { listingsOf } from "./copies/listing";
 import { findImages } from "./images-folder";
 import { Memo } from "./memo";
-import { askingAs, type RegistryRecord, requireRegistry, targetOf } from "./record";
+import { answered, askingAs, keyOf, type RegistryRecord, requireRegistry, targetOf } from "./record";
+import { namesIn, Removal, type TagOutcome } from "./removal";
 import { hasEnded } from "./spec";
-import { RegistryUnreachableError } from "./transport";
+import { type AskOptions, RegistryUnreachableError } from "./transport";
 
 /** A page that shows how a registry is doing says that it does not answer rather than wait longer. */
 const PROMPT = { seconds: 5 };
@@ -31,8 +36,6 @@ const LIST_KEPT_MS = 10_000;
 const ROOM_KEPT_MS = 60_000;
 /** How long after its task started a registry that says nothing yet is still taken to be starting. */
 const STARTING_MS = 60_000;
-
-const keyOf = ({ projectName, serviceName }: ServiceTarget): string => `${projectName}/${serviceName}`;
 
 const byName = (one: ListedImage, other: ListedImage): number => one.name.localeCompare(other.name, "en");
 
@@ -58,7 +61,7 @@ export class RegistryReader {
   async overview(target: ServiceTarget): Promise<RegistryOverview> {
     const { deps } = this;
     const record = requireRegistry(deps, target);
-    const { accesses } = record.spec.registry;
+    const { accesses, copyOf } = record.spec.registry;
     const [answer, disk] = await Promise.all([this.look(record), this.diskOf(record)]);
     const domains = listDomainRows(deps.db, target);
     const main = domains.find((row) => row.isPrimary);
@@ -72,7 +75,17 @@ export class RegistryReader {
         total: accesses.length,
         ended: accesses.filter((access) => hasEnded(access, deps.now())).length,
       },
+      copyOf: copyOf === null ? null : { project: copyOf.projectName, service: copyOf.serviceName },
     };
+  }
+
+  /** The panel has just changed its images: the next page is not to show them as they were. */
+  forget(target: ServiceTarget): void {
+    this.lists.forget(keyOf(target));
+    const id = findService(this.deps.db, target.projectName, target.serviceName)?.id;
+    if (id != null) {
+      listingsOf(this.deps).forget(id);
+    }
   }
 
   /** What it says of itself, or why it says nothing. */
@@ -84,11 +97,17 @@ export class RegistryReader {
       return { state: "stopped", settings: "stopped", ...silent };
     }
     try {
-      const [images, inForce] = await Promise.all([
+      const [{ images, lastPushedAt }, inForce, dates] = await Promise.all([
         summarize(askingAs(this.deps, record), PROMPT),
         settingsInForce(this.deps, record, settingsOf(this.deps, record), PROMPT),
+        datesIn(this.deps, record),
       ]);
-      return { state: "answering", settings: inForce ? "applied" : "pending", ...images };
+      return {
+        state: "answering",
+        settings: inForce ? "applied" : "pending",
+        images,
+        lastPushedAt: dates.ofLastPush(lastPushedAt),
+      };
     } catch (error) {
       if (!(error instanceof RegistryUnreachableError)) {
         throw error;
@@ -117,7 +136,7 @@ export class RegistryReader {
   }
 
   /** What its images take, and what is left where they are, which may be a disk of their own. */
-  private async diskOf(record: RegistryRecord): Promise<Room & Pick<RegistryOverview, "disk">> {
+  async diskOf(record: RegistryRecord): Promise<Room & Pick<RegistryOverview, "disk">> {
     // Looked for each time: one that has just gone is not shown with the room it had.
     const images = await findImages(this.deps, record);
     if (images === null || images.disk === null || images.disk === "missing") {
@@ -131,13 +150,24 @@ export class RegistryReader {
     return { ...room, disk };
   }
 
+  /** All of them, as somebody who picks one goes through them. Rejects when it does not answer. */
+  listOf(record: RegistryRecord, options?: AskOptions): Promise<{ images: ListedImage[]; total: number }> {
+    return this.lists.get(keyOf(targetOf(record)), () => listImages(askingAs(this.deps, record), options));
+  }
+
   async images(
     target: ServiceTarget,
     { search, sort, page }: RegistryImagesFields,
   ): Promise<RegistryImagePage> {
-    const ask = askingAs(this.deps, requireRegistry(this.deps, target));
-    return this.answered(target, async () => {
-      const { images, total } = await this.lists.get(keyOf(target), () => listImages(ask));
+    const record = requireRegistry(this.deps, target);
+    const ask = askingAs(this.deps, record);
+    const dates = await datesIn(this.deps, record);
+    return answered(this.deps, target, async () => {
+      const { images: listed, total } = await this.lists.get(keyOf(target), () => listImages(ask));
+      const images = listed.map((image) => ({
+        ...image,
+        pushedAt: dates.ofLastPush(image.pushedAt, image.name),
+      }));
       const wanted = search.toLowerCase();
       const found = images.filter(({ name }) => name.includes(wanted)).sort(ORDERS[sort]);
       const start = (page - 1) * REGISTRY_PAGE_SIZE;
@@ -157,8 +187,12 @@ export class RegistryReader {
   }
 
   async image(target: ServiceTarget, name: string): Promise<RegistryImageDetail> {
-    const ask = askingAs(this.deps, requireRegistry(this.deps, target));
-    const { tags, total } = await this.answered(target, () => listTags(ask, name));
+    const record = requireRegistry(this.deps, target);
+    const ask = askingAs(this.deps, record);
+    const dates = await datesIn(this.deps, record);
+    const { tags, total } = await answered(this.deps, target, () =>
+      listTags(ask, name, undefined, (tag) => dates.ofVersion(name, tag)),
+    );
     if (tags.length === 0) {
       throw notFound("This image is not in the registry.");
     }
@@ -176,9 +210,30 @@ export class RegistryReader {
         confirm: "Does not match the tag",
       });
     }
-    const outcome = await this.answered(target, () => deleteTag(ask, image, tag));
-    this.lists.forget(keyOf(target));
-    if (outcome === "missing") {
+    const outcomes = new Map<string, TagOutcome>();
+    try {
+      await answered(this.deps, target, async () => {
+        const digest = (await namesIn(ask, image)).get(tag);
+        const removal = new Removal(this.deps, { ask, image, findFree: unusedIn(this.deps) });
+        await removal.tags(digest === undefined ? [] : [{ tag, digest }], (_, outcome) =>
+          outcomes.set(tag, outcome),
+        );
+      });
+    } catch (error) {
+      if (outcomes.get(tag) !== "deleted") {
+        throw error;
+      }
+      this.deps.logger.info({ err: error, image }, "What a tag named could not all be deleted with it");
+    }
+    this.forget(target);
+    const outcome = outcomes.get(tag);
+    if (outcome === "moved") {
+      throw conflict(
+        "registry_tag_moved",
+        `${image}:${tag} was sent again a moment ago, and names another version now. Look at that one first.`,
+      );
+    }
+    if (outcome !== "deleted") {
       throw notFound("This tag is not in the registry any more.");
     }
     this.deps.actions.record({
@@ -189,20 +244,12 @@ export class RegistryReader {
     });
     return { image, tag };
   }
+}
 
-  /** What it could not be asked is said as that, and never as a fault of the panel's. */
-  private async answered<T>(target: ServiceTarget, ask: () => Promise<T>): Promise<T> {
-    try {
-      return await ask();
-    } catch (error) {
-      if (!(error instanceof RegistryUnreachableError)) {
-        throw error;
-      }
-      this.deps.logger.info({ err: error, target }, "A registry did not answer");
-      throw serviceUnavailable(
-        "registry_unreachable",
-        "The registry does not answer. Check that it is running, then try again.",
-      );
-    }
-  }
+const readers = new WeakMap<AppDeps, RegistryReader>();
+
+export function readerOf(deps: AppDeps): RegistryReader {
+  const reader = readers.get(deps) ?? new RegistryReader(deps);
+  readers.set(deps, reader);
+  return reader;
 }

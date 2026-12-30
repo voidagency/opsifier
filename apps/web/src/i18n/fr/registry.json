@@ -4,6 +4,8 @@
     "overview": "Aperçu",
     "images": "Images",
     "accesses": "Accès",
+    "cleanup": "Ménage",
+    "copies": "Copies",
     "domains": "Domaines",
     "resources": "Ressources",
     "deployments": "Déploiements",
@@ -12,7 +14,7 @@
   "copy": "Copier {{what}}",
   "create": {
     "title": "Ajouter un registre d'images",
-    "description": "Il garde les images de conteneurs que vos serveurs téléchargent, dans {{project}}. Il démarre fermé à tous : vous donnez ensuite à chaque serveur son propre accès.",
+    "description": "Il garde les images de conteneurs que vos serveurs téléchargent, dans {{project}}. Il est fermé à tous au départ : vous l'ouvrez ensuite à vos projets, et donnez un accès à chaque serveur ou construction hors de ce panneau.",
     "nodeHint": "Là où sont gardées ses images. Prévoyez de la place : elles s'accumulent à chaque version.",
     "notBackedUp": "Ses images ne sont pas dans la sauvegarde du serveur, à cause de la place qu'elles prennent.",
     "submit": "Ajouter le registre",
@@ -42,7 +44,10 @@
     "copyName": "Copier le nom",
     "started": "Suppression de {{name}}",
     "removed": "Le registre, ses accès et ses domaines. Plus aucun serveur ne pourra y télécharger une image.",
-    "kept": "Ses images, dans leur volume. Supprimez-le plus tard dans Supervision, Stockage. Un nouveau registre ne le réutilise jamais."
+    "removedCopy": "Cette copie. {{original}} continue sans elle.",
+    "kept": "Ses images, dans leur volume. Supprimez-le plus tard dans Supervision, Stockage. Un nouveau registre ne le réutilise jamais.",
+    "copies_one": "Sa copie reste telle quelle, avec ses propres images. Elle peut prendre sa place, depuis son onglet Copies.",
+    "copies_other": "Ses {{count}} copies restent telles quelles, chacune avec ses propres images. L'une d'elles peut prendre sa place, depuis son onglet Copies."
   },
   "problems": {
     "disk": {
@@ -77,20 +82,23 @@
     },
     "address": "Adresse",
     "noAddress": "Aucune pour l'instant",
+    "copyAddress": "Aucune : c'est une copie",
     "images": "Images",
     "lastPush": "dernier envoi {{when}}",
     "unknown": "Inconnu pour l'instant",
     "accesses": "Accès",
-    "closed": "Aucun : fermé à tous",
+    "closed": "Aucun : fermé à l'extérieur",
+    "ofOriginal": "Ceux de {{original}}",
     "disk": "Disque",
     "diskUse": "{{used}} occupés, {{free}} libres",
     "ownDisk": "Son propre disque",
     "backup": "Sauvegarde du serveur",
-    "notBackedUp": "Sans ses images"
+    "notBackedUp": "Sans ses images",
+    "copies": "Copies"
   },
   "use": {
     "title": "L'utiliser",
-    "description": "Le nom complet d'une image commence par l'adresse du registre. L'utilisateur et le mot de passe sont ceux d'un accès, créé dans l'onglet Accès. Pour un service de ce panneau, indiquez ce nom complet comme image, avec le même utilisateur et le même mot de passe.",
+    "description": "Le nom complet d'une image commence par l'adresse du registre. Pour un service de ce panneau, ouvrez le registre à son projet dans l'onglet Accès, puis choisissez l'image dans l'onglet Source du service : il n'y a pas de mot de passe à saisir. Partout ailleurs, connectez-vous avec l'utilisateur et le mot de passe d'un accès, créé dans le même onglet.",
     "closed": "Personne ne peut encore s'y connecter.",
     "send": "Envoyer une image, depuis la machine qui la construit",
     "download": "La télécharger, sur un serveur"
@@ -128,6 +136,7 @@
       "title": "Aucune image pour l'instant",
       "closed": "Personne ne peut encore en envoyer. Commencez par un accès qui peut télécharger et envoyer.",
       "open": "La première apparaîtra ici dès son envoi.",
+      "copy": "Ce qu'elle copie apparaîtra ici.",
       "give": "Donner un accès"
     },
     "stopped": {
@@ -155,6 +164,8 @@
     "builtAt": "Construite le {{when}}",
     "used_one": "Utilisé par {{count}} service",
     "used_other": "Utilisé par {{count}} services",
+    "kept_one": "Gardé par {{count}} service",
+    "kept_other": "Gardé par {{count}} services",
     "copyDigest": "Copier l'empreinte de {{tag}}",
     "copyTag": "Copier le nom complet de {{tag}}",
     "more": "{{shown}} tags affichés sur {{count}}.",
@@ -167,6 +178,7 @@
       "open": "Supprimer {{tag}}",
       "action": "Supprimer",
       "viewer": "Supprimer un tag demande le rôle opérateur sur ce projet.",
+      "copy": "Ce registre est une copie. Seule une version que son original n'a jamais eue se supprime ici. Supprimez les autres dans l'original : elles quittent cette copie {{count}} jours plus tard.",
       "title": "Supprimer ce tag ?",
       "about": "Vous allez supprimer",
       "confirm": "Supprimer le tag",
@@ -174,6 +186,9 @@
       "used_one": "{{count}} service l'utilise",
       "used_other": "{{count}} services l'utilisent",
       "usedWhy": "Ce qui tourne continue de tourner, mais ne pourra plus être déployé à nouveau ni déplacé vers un autre serveur.",
+      "keeping_one": "{{count}} service le garde pour revenir en arrière",
+      "keeping_other": "{{count}} services le gardent pour revenir en arrière",
+      "keepingWhy": "Une autre version y tourne, mais on ne pourrait plus revenir à celle-ci.",
       "removed": "Ce tag : plus aucun serveur ne pourra le télécharger. Sa place sur le disque est rendue plus tard, d'ici un jour ou deux.",
       "kept": "Les autres tags de l'image, et ce que des serveurs ont déjà téléchargé.",
       "unsure": "Le panneau n'a pas pu demander à tous les serveurs qui l'utilise. Vérifiez-les avant de le supprimer.",
@@ -184,6 +199,7 @@
     "title": "Utilisée par",
     "none": "Aucun service de ce panneau ne l'utilise.",
     "on": "sur {{node}}",
+    "keeps": "garde {{tags}} pour revenir en arrière",
     "gone": "n'est plus dans le registre",
     "goneWhy": "Ce qui tourne continue de tourner, mais ne pourra plus être déployé à nouveau ni déplacé vers un autre serveur.",
     "hidden_one": "{{count}} autre service l'utilise, dans un projet qui ne vous est pas ouvert.",
@@ -195,7 +211,7 @@
   },
   "accesses": {
     "title": "Accès",
-    "description": "Donnez-en un à chaque serveur et à chaque construction. Il n'ouvre que les images que vous nommez, et se retire sans toucher aux autres. Un changement compte en quelques secondes.",
+    "description": "Pour ce qui est hors de ce panneau : donnez-en un à chaque serveur et à chaque construction. Il n'ouvre que les images que vous nommez, et se retire sans toucher aux autres. Un changement compte en quelques secondes.",
     "new": "Nouvel accès",
     "count_one": "{{count}} accès",
     "count_other": "{{count}} accès",
@@ -239,12 +255,62 @@
       }
     },
     "empty": {
-      "title": "Fermé à tous",
-      "description": "Personne ne peut télécharger ni envoyer d'image tant que vous ne donnez pas d'accès : un par serveur, un par construction."
+      "title": "Fermé à l'extérieur",
+      "description": "Aucun serveur ni aucune construction hors de ce panneau ne peut télécharger ni envoyer d'image tant que vous ne lui donnez pas d'accès."
     },
     "reserved": {
-      "title": "Réservé aux responsables",
-      "description": "Les accès sont donnés, et vus, par l'administration du panneau et les responsables de ce projet."
+      "title": "Réservé aux mainteneurs",
+      "description": "Les accès sont donnés, et vus, par l'administration du panneau et les mainteneurs de ce projet."
+    }
+  },
+  "shares": {
+    "title": "Projets de ce panneau",
+    "description": "Leurs services prennent les images que vous leur ouvrez sans mot de passe à saisir : chacune se choisit dans l'onglet Source de son service. Le panneau vérifie ce droit à chaque déploiement.",
+    "new": "Ouvrir à un projet",
+    "none": "Il n'est ouvert à aucun d'eux pour l'instant. En attendant, un service a besoin de l'identifiant et du mot de passe d'un accès.",
+    "everyProject": "Tous les projets",
+    "columns": {
+      "project": "Projet",
+      "images": "Images",
+      "services": "Services qui en dépendent",
+      "actions": "Actions"
+    },
+    "count_one": "{{count}} service",
+    "count_other": "{{count}} services",
+    "noService": "Aucun pour l'instant",
+    "hidden_one": "Il est aussi ouvert à {{count}} projet auquel vous n'avez pas accès.",
+    "hidden_other": "Il est aussi ouvert à {{count}} projets auxquels vous n'avez pas accès.",
+    "missing": "Pas de réponse de {{servers}} : les services qui y tournent ne sont pas comptés.",
+    "actionsFor": "Actions pour {{project}}",
+    "change": "Modifier",
+    "noProject": "Il est ouvert à tous les projets auxquels vous pouvez l'ouvrir. Modifiez plutôt l'un de ceux de la liste.",
+    "form": {
+      "new": "Ouvrir à un projet",
+      "newDescription": "Ses services pourront prendre ces images sans mot de passe à saisir.",
+      "change": "Ce que {{project}} peut prendre",
+      "changeDescription": "Ce qui tourne continue de tourner. Un service dont l'image n'est plus dans cette liste ne pourra plus être déployé.",
+      "project": "Projet",
+      "choose": "Choisissez un projet",
+      "projectNone": "Choisissez un projet, ou tous.",
+      "everyHint": "Y compris ceux qui seront créés plus tard.",
+      "submit": "Ouvrir",
+      "save": "Enregistrer",
+      "saved": {
+        "applied": "{{project}} : ces images sont ouvertes",
+        "pending": "{{project}} : ces images seront ouvertes dès que le registre l'aura pris en compte. Voyez son Aperçu.",
+        "stopped": "{{project}} : ces images seront ouvertes au prochain démarrage du registre"
+      }
+    },
+    "takeBack": {
+      "action": "Retirer",
+      "title": "Retirer ce registre au projet {{project}} ?",
+      "everyTitle": "Retirer ce registre à tous les projets ?",
+      "everyDescription": "Ceux qui sont nommés dans la liste gardent ce qu'ils ont.",
+      "confirm": "Retirer",
+      "done": "{{project}} : ces images ne sont plus ouvertes",
+      "relying_one": "{{count}} service n'a pas d'autre moyen de prendre son image. Il continue de tourner, mais son prochain déploiement sera refusé.",
+      "relying_other": "{{count}} services n'ont pas d'autre moyen de prendre leur image. Ils continuent de tourner, mais leur prochain déploiement sera refusé.",
+      "notRelying": "Aucun service n'en dépend pour prendre son image."
     }
   },
   "levels": {
@@ -304,12 +370,359 @@
       "stopped": "Le registre est arrêté. Il marchera dès son démarrage."
     }
   },
+  "cleanup": {
+    "title": "Ménage",
+    "description": "Les anciennes versions partent selon les règles que vous écrivez ici. La première règle qui concerne une version décide, et une version qu'aucune règle ne concerne reste pour toujours. Rien ne part avant que quelqu'un ait vu la liste et l'ait acceptée.",
+    "reserved": "Un administrateur ou un mainteneur de ce projet écrit les règles.",
+    "state": {
+      "off": "Aucune règle : toutes les versions restent",
+      "waiting": "Rien n'est encore supprimé : quelqu'un doit voir ce que les règles emportent, et l'accepter",
+      "on": "Les anciennes versions partent chaque nuit",
+      "stopped": "Arrêté : rien n'est supprimé"
+    },
+    "next": "Prochain passage le {{when}}",
+    "accepted": "Accepté le {{when}}",
+    "acceptedBy": "Accepté par {{who}} le {{when}}",
+    "stopped": {
+      "title": "Le ménage s'est arrêté de lui-même le {{when}}",
+      "what_one": "Ses règles auraient emporté {{count}} version en une nuit, bien plus que d'habitude : aucune n'est partie. Voyez laquelle plus bas, et acceptez si c'est juste.",
+      "what_other": "Ses règles auraient emporté {{count}} versions en une nuit, bien plus que d'habitude : aucune n'est partie. Voyez lesquelles plus bas, et acceptez si c'est juste.",
+      "whatAll_one": "Il aurait supprimé {{count}} image en une nuit, bien plus que d'habitude : elle n'est pas partie. Voyez laquelle plus bas, et acceptez si c'est juste.",
+      "whatAll_other": "Il aurait supprimé {{count}} images en une nuit, dont {{untagged}} sans tag. C'est bien plus que d'habitude : aucune n'est partie. Voyez lesquelles plus bas, et acceptez si c'est juste."
+    },
+    "skipped": {
+      "title_one": "Pas de ménage depuis {{count}} jour",
+      "title_other": "Pas de ménage depuis {{count}} jours",
+      "what": "Rien n'est supprimé tant que le panneau ne peut pas savoir ce qui sert. Il réessaie chaque nuit."
+    },
+    "last": {
+      "cleaned_one": "Dernier passage le {{when}} : {{count}} version supprimée, {{size}} rendus",
+      "cleaned_other": "Dernier passage le {{when}} : {{count}} versions supprimées, {{size}} rendus",
+      "nothing": "Dernier passage le {{when}} : rien à supprimer",
+      "skipped": "Passage sauté le {{when}} : le registre n'a pas répondu",
+      "silent_one": "Passage sauté le {{when}} : {{servers}} n'a pas dit ce qu'il utilise",
+      "silent_other": "Passage sauté le {{when}} : {{servers}} n'ont pas dit ce qu'ils utilisent",
+      "silentUnnamed_one": "Passage sauté le {{when}} : un serveur du panneau n'a pas dit ce qu'il utilise",
+      "silentUnnamed_other": "Passage sauté le {{when}} : {{count}} serveurs du panneau n'ont pas dit ce qu'ils utilisent",
+      "failed": "Échec le {{when}}. L'activité dit pourquoi.",
+      "cleanedAll_one": "Dernier passage le {{when}} : {{count}} image sans tag supprimée, {{size}} rendus",
+      "cleanedAll_other": "Dernier passage le {{when}} : {{count}} images supprimées, dont {{untagged}} sans tag, {{size}} rendus"
+    },
+    "stop": {
+      "action": "Arrêter le ménage",
+      "title": "Arrêter le ménage ?",
+      "description": "Plus rien ne part tout seul. Les règles restent, pour le jour où quelqu'un acceptera de nouveau ce qu'elles emportent.",
+      "confirm": "Arrêter le ménage",
+      "done": "Le ménage est arrêté"
+    },
+    "rules": {
+      "title": "Règles",
+      "none": "Aucune règle pour l'instant. Écrivez-en une pour les tags qui ne doivent pas rester toujours.",
+      "add": "Ajouter une règle",
+      "addFor": "Ajouter une règle pour {{tags}}",
+      "tooMany": "Un registre a {{count}} règles au plus.",
+      "starts": "Comment commencent les tags de ce registre. Choisissez-en un pour écrire sa règle :",
+      "others": "les autres tags",
+      "family_one": "{{count}} version, {{size}}",
+      "family_other": "{{count}} versions, {{size}}",
+      "tags": "Tags",
+      "tagsOf": "Tags de la règle {{number}}",
+      "images": "Images",
+      "imagesOf": "Images de la règle {{number}}",
+      "keep": "Reste",
+      "keepOf": "Ce qui reste selon la règle {{number}}",
+      "keeps": {
+        "days": "Pendant",
+        "latest": "Les dernières",
+        "always": "Toujours"
+      },
+      "amounts": {
+        "days": "jours",
+        "latest": "par image"
+      },
+      "amountsOf": {
+        "days": "Jours de la règle {{number}}",
+        "latest": "Versions de la règle {{number}}"
+      },
+      "up": "Monter la règle {{number}}",
+      "down": "Descendre la règle {{number}}",
+      "remove": "Retirer la règle {{number}}",
+      "wrong": {
+        "tags": "Entrez un tag entier, comme 1.2.0, ou le début d'un tag, comme review-*. Une seule * les prend tous.",
+        "images": "Entrez le nom entier d'une image, comme team/site, ou son début, comme team/*. Une seule * les prend toutes.",
+        "days": "Entrez un nombre de jours de 1 à 3650.",
+        "latest": "Entrez un nombre de versions de 1 à 1000."
+      }
+    },
+    "stays": {
+      "title": "Jamais supprimé",
+      "used": "Quoi que disent les règles, une version reste tant qu'un service de ce panneau est réglé sur elle, la fait tourner ou la garde pour revenir en arrière.",
+      "production": "Tags de production",
+      "productionHint": "Séparés par des espaces. La dernière version de chaque image sous ces tags reste toujours.",
+      "productionWrong": {
+        "wrong": "Entrez des tags entiers, ou des débuts de tags suivis de *, séparés par des espaces.",
+        "tooMany": "Entrez-en 20 au plus."
+      },
+      "downloaded": "Les plus anciennes restent si téléchargées depuis moins de",
+      "downloadedHint": "Un téléchargement montre qu'un serveur hors de ce panneau en a encore besoin. 0 les laisse partir.",
+      "downloadedWrong": "Entrez un nombre de jours de 0 à 3650."
+    },
+    "words": {
+      "in": "dans {{images}}",
+      "always": "tout reste",
+      "days_one": "reste {{count}} jour",
+      "days_other": "reste {{count}} jours",
+      "latest_one": "la dernière de chaque image reste",
+      "latest_other": "les {{count}} dernières de chaque image restent",
+      "production_one": "La dernière version de chaque image sous {{tags}} reste toujours, et une plus ancienne si elle a été téléchargée depuis moins de {{count}} jour.",
+      "production_other": "La dernière version de chaque image sous {{tags}} reste toujours, et une plus ancienne si elle a été téléchargée depuis moins de {{count}} jours.",
+      "untaggedAlways": "Une image qui n'a plus de tag reste pour toujours.",
+      "untagged_one": "Une image qui n'a plus de tag reste {{count}} jour.",
+      "untagged_other": "Une image qui n'a plus de tag reste {{count}} jours."
+    },
+    "look": {
+      "action": "Voir ce qui partirait",
+      "hint": "Cela ne supprime rien.",
+      "noRule": "Écrivez d'abord une règle, ou choisissez un nombre de jours pour les images sans tag."
+    },
+    "save": "Enregistrer sans supprimer",
+    "saved": "Les règles sont enregistrées",
+    "notSaved": "Les règles n'ont pas été enregistrées",
+    "reading": {
+      "start": "Lecture de ce que contient le registre…",
+      "at_one": "Lecture de ce que contient le registre : {{read}} image sur {{count}}…",
+      "at_other": "Lecture de ce que contient le registre : {{read}} images sur {{count}}…"
+    },
+    "silent": {
+      "title": "Rien ne peut être supprimé pour l'instant",
+      "named_one": "{{servers}} ne dit pas quelles images il utilise. Ce qui part plus bas y tourne peut-être.",
+      "named_other": "{{servers}} ne disent pas quelles images ils utilisent. Ce qui part plus bas y tourne peut-être.",
+      "unnamed_one": "Un serveur de ce panneau ne dit pas quelles images il utilise. Ce qui part plus bas y tourne peut-être.",
+      "unnamed_other": "{{count}} serveurs de ce panneau ne disent pas quelles images ils utilisent. Ce qui part plus bas y tourne peut-être."
+    },
+    "list": {
+      "title": "Ce qui partirait",
+      "leaving": "Versions qui partent",
+      "of_one": "sur {{count}} en tout",
+      "of_other": "sur {{count}} en tout",
+      "freed": "Place rendue",
+      "used": "sur les {{size}} du registre, d'ici un jour environ",
+      "shared": "Comptées une à une, elles font {{size}}. Les images partagent la plupart de leurs couches, qui restent tant qu'une version en a besoin.",
+      "partial": "Ce registre contient plus d'images que le panneau n'en lit. Les plus anciennement envoyées ne sont pas dans cette liste, et restent.",
+      "version": "Version",
+      "rule": "Règle",
+      "showAll": "Voir les {{count}}",
+      "more": "{{shown}} affichées sur {{count}}."
+    },
+    "kept": {
+      "title": "Ce qui reste malgré tout",
+      "about_one": "{{count}} version partirait selon sa règle, et reste pour une autre raison.",
+      "about_other": "{{count}} versions partiraient selon leur règle, et restent pour une autre raison.",
+      "show": "Voir lesquelles",
+      "hide": "Les masquer",
+      "why": "Pourquoi elle reste",
+      "reasons": {
+        "used": "Un service l'utilise, ou la garde pour revenir en arrière",
+        "production": "La dernière de production",
+        "downloaded": "Production, téléchargée récemment",
+        "undated": "Personne ne sait quand elle a été envoyée"
+      }
+    },
+    "agree": {
+      "action_one": "Supprimer cette version",
+      "action_other": "Supprimer ces {{count}} versions",
+      "nights": "Appliquer ces règles chaque nuit",
+      "already": "Rien à supprimer aujourd'hui. Ces règles s'appliquent déjà chaque nuit.",
+      "changed": "Les règles ont changé depuis cette liste. Regardez de nouveau pour continuer.",
+      "silent": "Tous les serveurs du panneau doivent d'abord répondre.",
+      "title_one": "Supprimer cette version ?",
+      "title_other": "Supprimer ces {{count}} versions ?",
+      "nightsTitle": "Appliquer ces règles chaque nuit ?",
+      "description": "À partir de maintenant, ce que ces règles laissent partir est supprimé chaque nuit sans redemander. Le panneau s'arrête et vous prévient avant d'en supprimer bien plus que d'habitude.",
+      "confirm": "Supprimer",
+      "nightsConfirm": "Accepter",
+      "removed": "Ce qui est dans la liste. Plus aucun serveur ne pourra le télécharger. Sa place sur le disque revient d'ici un jour environ.",
+      "kept": "Tout le reste, et ce que des serveurs ont déjà téléchargé.",
+      "outside": "Des serveurs hors de ce panneau en utilisent peut-être encore. Le panneau ne les voit pas.",
+      "done": "Le ménage est fait",
+      "failed": "Le ménage n'est pas allé au bout",
+      "actionAll_one": "Supprimer cette image",
+      "actionAll_other": "Supprimer ces {{count}} images",
+      "titleAll_one": "Supprimer cette image ?",
+      "titleAll_other": "Supprimer ces {{count}} images ?"
+    },
+    "untagged": {
+      "title": "Images sans tag",
+      "what": "Un tag envoyé de nouveau laisse derrière lui l'image qu'il désignait avant. Plus aucun tag n'y mène, et seul un serveur qui la demande par son empreinte peut encore la télécharger.",
+      "keep": "Ce que deviennent les images sans tag",
+      "days": "Jours pendant lesquels les images sans tag restent",
+      "hint": "Comptés depuis le jour où le panneau voit une image sans tag pour la première fois. Ce qui a été envoyé depuis moins d'un jour reste dans tous les cas.",
+      "wrong": "Entrez un nombre de jours de 0 à 3650.",
+      "leaving": "Images sans tag qui partent",
+      "of_one": "sur {{count}} en tout, qui prend {{size}}",
+      "of_other": "sur {{count}} en tout, qui prennent {{size}}",
+      "since": "Sans tag depuis",
+      "short": "Envoyée {{sent}}, vue sans tag {{since}}",
+      "never": "Les images sans tag restent pour toujours, sauf si vous choisissez un nombre de jours plus haut.",
+      "staying": "Celles qui restent ne sont pas sans tag depuis assez longtemps, ou un service peut les demander par leur empreinte."
+    }
+  },
   "domains": {
     "copy": "Copier l'adresse",
     "hint": "Docker prend le nom seul, sans https://. Il se place devant le nom de chaque image : choisissez-le avant que d'autres serveurs ne l'utilisent.",
     "hostHint": "Le nom donné à Docker, comme registry.example.com. Il le faut en entier : Docker ne cherche un registre qu'à sa racine.",
     "httpOnly": "Docker refuse de se connecter à un registre sans HTTPS.",
     "primary": "{{host}} devient l'adresse que le panneau affiche pour ce registre. Les autres continuent de marcher.",
-    "delete": "{{url}} cesse tout de suite de répondre. Les serveurs qui téléchargent des images sous ce nom ne le pourront plus."
+    "delete": "{{url}} cesse tout de suite de répondre. Les serveurs qui téléchargent des images sous ce nom ne le pourront plus.",
+    "used_one": "{{count}} service de ce panneau prend son image sous ce nom. Il continue de tourner, mais son prochain déploiement échouera tant que son image ne sera pas écrite avec un autre nom.",
+    "used_other": "{{count}} services de ce panneau prennent leur image sous ce nom. Ils continuent de tourner, mais leur prochain déploiement échouera tant que leur image ne sera pas écrite avec un autre nom.",
+    "keepers": "Chaque mot de passe de ce registre part là où mènent ses adresses : seul un administrateur ou un mainteneur de ce projet peut les changer."
+  },
+  "copies": {
+    "title": "Copies",
+    "description": "Une copie prend tout ce que ce registre contient, toutes les cinq minutes, et ne répond à personne. Si ce registre est perdu, elle prend sa place, avec la même adresse et les mêmes mots de passe. C'est aussi ainsi qu'un registre change de serveur sans coupure.",
+    "make": "Créer une copie",
+    "tooMany": "Un registre a {{count}} copies au plus. Supprimez-en une d'abord.",
+    "reserved": "Un administrateur ou un mainteneur de ce projet crée les copies, et met l'une d'elles à la place de l'original.",
+    "empty": {
+      "title": "Aucune copie pour l'instant",
+      "description": "Si ce registre est perdu, ses images le sont aussi. Une copie sur un autre serveur prend tout ce qu'il contient, toutes les cinq minutes, et peut prendre sa place avec la même adresse et les mêmes mots de passe."
+    },
+    "none": "Aucune",
+    "count_one": "{{count}} copie",
+    "count_other": "{{count}} copies",
+    "hidden_one": "{{count}} autre copie est dans un projet qui ne vous est pas ouvert.",
+    "hidden_other": "{{count}} autres copies sont dans des projets qui ne vous sont pas ouverts.",
+    "original": "Original",
+    "originalStates": {
+      "answering": "En marche",
+      "silent": "Ne répond pas",
+      "gone": "Supprimé"
+    },
+    "versions_one": "{{count}} version",
+    "versions_other": "{{count}} versions",
+    "holds_one": "{{count}} version, {{size}}",
+    "holds_other": "{{count}} versions, {{size}}",
+    "on": "sur {{server}}",
+    "thisOne": "Ce registre",
+    "sameServer": "Même serveur",
+    "sameServerWhy": "Elle ne protège que d'une erreur : si ce serveur est perdu, les deux le sont.",
+    "states": {
+      "waiting": "Démarre",
+      "copying": "En cours de copie",
+      "current": "À jour",
+      "late": "En retard"
+    },
+    "progress": {
+      "waiting": "Elle n'a pas encore été comparée à l'original.",
+      "copying_one": "{{count}} version à copier ({{size}})",
+      "copying_other": "{{count}} versions à copier ({{size}})",
+      "current": "Elle a tout. Comparée {{when}}.",
+      "late": "Elle avait tout {{when}}.",
+      "never": "Elle n'a encore jamais tout eu."
+    },
+    "leaving_one": "{{count}} version n'est plus dans l'original. La copie la garde {{days}} jours.",
+    "leaving_other": "{{count}} versions ne sont plus dans l'original. La copie garde chacune {{days}} jours.",
+    "check": "Comparer maintenant",
+    "notChecked": "La copie n'a pas pu être comparée",
+    "problems": {
+      "original-silent": "{{original}} ne répond pas. La copie garde tout ce qu'elle a, et reprend dès son retour.",
+      "original-gone": "{{original}} a été supprimé. La copie garde tout ce qu'elle a, et peut prendre sa place.",
+      "original-empty": "{{original}} n'a plus aucune image. La copie ne supprime rien pour autant. Si c'était voulu, supprimez la copie et créez-en une autre.",
+      "too-many": "{{original}} a trop de versions pour être comparé : bien plus de cent mille. La copie garde tout ce qu'elle a, et reprend quand il y en a moins. Des règles dans l'onglet Ménage de {{original}} peuvent s'en charger.",
+      "no-address": "Une copie lit l'original à son adresse, et {{original}} n'en a pas en HTTPS. Donnez-lui-en une dans son onglet Domaines.",
+      "unreachable": "Le serveur de la copie n'atteint pas {{original}} à son adresse. Vérifiez où mène cette adresse, et que ce serveur peut sortir en HTTPS.",
+      "refused": "Ce qui répond à l'adresse de {{original}} ne laisse pas entrer cette copie. Vérifiez où mène cette adresse. Si le panneau a été remis depuis une sauvegarde, créez une autre copie et supprimez celle-ci.",
+      "full": "Le disque de la copie est presque plein. Faites-y de la place : elle reprend toute seule.",
+      "silent": "La copie ne répond pas, ou son serveur ne répond pas. Les journaux de son onglet Aperçu disent pourquoi.",
+      "outdated": "L'un des deux serveurs a une autre version du panneau. Mettez-le à jour : la copie reprend toute seule.",
+      "failed": "Des versions ne sont toujours pas arrivées après plusieurs essais, ou le panneau ne peut pas écrire à côté des images de la copie. Les journaux de l'onglet Aperçu de la copie disent pourquoi, ou sinon ceux du panneau."
+    },
+    "stopped": {
+      "title_one": "{{count}} version a quitté l'original d'un coup",
+      "title_other": "{{count}} versions ont quitté l'original d'un coup",
+      "what": "C'est bien plus que d'habitude : la copie les garde toutes. Laissez-les partir seulement si c'était voulu.",
+      "action": "Les laisser partir",
+      "dialog_one": "Laisser {{count}} version quitter la copie ?",
+      "dialog_other": "Laisser {{count}} versions quitter la copie ?",
+      "description": "{{original}} ne les a plus depuis plus de {{days}} jours. Une fois parties de la copie, rien ne les ramène.",
+      "confirm": "Les laisser partir",
+      "done": "Elles quittent la copie"
+    },
+    "onlyHere": {
+      "title": "Seulement dans cette copie",
+      "about_one": "{{count}} version n'a jamais été dans {{original}} : elle a été envoyée ici quand ce registre avait la place. Rien ne la supprime. Envoyez-la à {{original}} si elle sert encore, ou supprimez-la sur la page de son image.",
+      "about_other": "{{count}} versions n'ont jamais été dans {{original}} : elles ont été envoyées ici quand ce registre avait la place. Rien ne les supprime. Envoyez-les à {{original}} si elles servent encore, ou supprimez-les sur la page de leur image.",
+      "differing_one": "Sous {{count}} tag, {{original}} a une autre version. La copie prend celle-là une fois celle d'ici supprimée.",
+      "differing_other": "Sous {{count}} tags, {{original}} a une autre version. La copie prend celles-là une fois celles d'ici supprimées.",
+      "differs": "{{original}} a une autre version sous ce tag.",
+      "more": "{{shown}} affichées sur {{count}}."
+    },
+    "form": {
+      "title": "Créer une copie de {{original}}",
+      "description": "Elle prend tout ce que {{original}} contient, et ne répond à personne tant qu'elle ne prend pas sa place.",
+      "server": "Serveur",
+      "serverHint": "Ses images y prennent autant de place qu'ici : {{size}} aujourd'hui.",
+      "serverHintUnknown": "Ses images y prennent autant de place qu'ici.",
+      "place": "{{server}}, {{free}} libres",
+      "obstacles": {
+        "closed": "{{server}} : ne prend rien de nouveau",
+        "silent": "{{server}} : ne répond pas",
+        "outdated": "{{server}} : a une autre version du panneau",
+        "no-address": "{{server}} : il faut d'abord une adresse en HTTPS à {{original}}"
+      },
+      "sameServer": "Sur le même serveur, une copie ne protège que d'une erreur : si ce serveur est perdu, les deux le sont.",
+      "tight": "Il y reste {{free}}, et les images prennent {{size}}.",
+      "noAddress": "Une copie sur un autre serveur lit {{original}} à son adresse, et il n'en a pas encore en HTTPS.",
+      "nowhere": "Aucun serveur ne peut prendre de copie pour l'instant.",
+      "submit": "Créer la copie",
+      "done": "{{name}} démarre, puis prend tout ce que {{original}} contient"
+    },
+    "switch": {
+      "action": "Mettre à la place de {{original}}",
+      "silent": "La copie ne répond pas. Démarrez-la d'abord.",
+      "behind": "Attendez qu'elle ait tout eu une première fois.",
+      "title": "Mettre {{copy}} à la place de {{original}} ?",
+      "description": "{{copy}} prend son adresse, ses accès avec leurs mots de passe, ce qu'il ouvre aux projets de ce panneau, et ses règles de ménage. {{original}} devient sa copie.",
+      "descriptionGone": "{{copy}} prend son adresse, ses accès avec leurs mots de passe, ce qu'il ouvre aux projets de ce panneau, et ses règles de ménage.",
+      "pulls": "Les images restent téléchargeables tout du long.",
+      "pushes": "Personne ne peut en envoyer pendant un moment, une minute au plus en général. Ce qui est refusé entre-temps est à renvoyer.",
+      "back": "Si la copie ne répond pas à l'adresse, tout est remis comme avant.",
+      "differing": "Sous {{tags}}, {{copy}} a une autre version que {{original}}. C'est celle-là que chacun obtient ensuite.",
+      "more_one": "{{count}} autre tag",
+      "more_other": "{{count}} autres tags",
+      "lost": "{{original}} ne répond pas",
+      "gone": "{{original}} a été supprimé",
+      "had": "{{copy}} avait tout {{when}}. Ce qui a été envoyé depuis n'y est pas.",
+      "hadNever": "{{copy}} n'a jamais eu tout ce que {{original}} contient. Ce qui manque est perdu.",
+      "returns": "Si {{original}} revient, il devient une copie, et ce que lui seul contient s'affiche sur cette page.",
+      "confirm": "Mettre à sa place",
+      "confirmLost": "Mettre à sa place quand même",
+      "done": "{{copy}} a pris la place de {{original}}",
+      "failed": "{{copy}} n'a pas pris la place de {{original}}",
+      "running": "Une copie prend la place de {{original}}",
+      "runningWhat": "Les accès, les règles et les domaines se changent de nouveau dès que c'est fini.",
+      "follow": "Voir où elle en est"
+    },
+    "notice": {
+      "title": "Ce registre est une copie de {{original}}",
+      "what": "Il ne répond à personne tant qu'il ne prend pas sa place.",
+      "open": "Voir où il en est",
+      "accesses": {
+        "title": "Les accès sont ceux de l'original",
+        "description": "Personne ne se connecte à cette copie tant qu'elle ne prend pas la place de {{original}}, et ce sera avec les mêmes mots de passe.",
+        "open": "Ouvrir les accès de {{original}}"
+      },
+      "cleanup": {
+        "title": "Le ménage est celui de l'original",
+        "description": "Ce qui quitte {{original}} quitte cette copie {{days}} jours plus tard.",
+        "open": "Ouvrir le ménage de {{original}}"
+      },
+      "domains": {
+        "title": "Une copie n'a pas d'adresse",
+        "description": "Elle ne répond à personne tant qu'elle ne prend pas la place de {{original}}, et ce sera aux mêmes adresses.",
+        "open": "Ouvrir les domaines de {{original}}"
+      }
+    }
   }
 }

@@ -1,4 +1,10 @@
-import type { ImageUser, ImageUsers, RegistryImageDetail, RegistryTag } from "@opsifier/contract";
+import {
+  type ImageUser,
+  type ImageUsers,
+  REGISTRY_COPY_KEPT_DAYS,
+  type RegistryImageDetail,
+  type RegistryTag,
+} from "@opsifier/contract";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearch } from "@tanstack/react-router";
 import { ArrowLeft, Trash2 } from "lucide-react";
@@ -39,9 +45,38 @@ const shortDigest = (digest: string): string => digest.replace(/^sha256:/, "").s
 
 const nameOf = ({ projectName, serviceName }: ImageUser): string => `${projectName}/${serviceName}`;
 
-/** A service can name a tag, a digest, or both. */
-const usersOf = (tag: RegistryTag, users: ImageUsers | undefined): ImageUser[] =>
-  users?.users.filter((user) => user.tag === tag.tag || user.digest === tag.digest) ?? [];
+/** What a service names: a tag, a digest, or any version when a stack leaves it to a variable. */
+const versionOf = ({ tag, digest }: ImageUser): string =>
+  tag ?? (digest === null ? "*" : shortDigest(digest));
+
+/** One service, with the versions it is set to or runs, and those it only keeps to go back to. */
+interface ImageService {
+  user: ImageUser;
+  used: ImageUser[];
+  kept: ImageUser[];
+}
+
+function servicesOf(users: readonly ImageUser[]): ImageService[] {
+  const services = new Map<string, ImageService>();
+  for (const user of users) {
+    const key = `${user.node ?? ""} ${nameOf(user)}`;
+    const service = services.get(key) ?? { user, used: [], kept: [] };
+    service[user.kept ? "kept" : "used"].push(user);
+    services.set(key, service);
+  }
+  return [...services.values()];
+}
+
+/** The services one tag matters to: those that use it, and those that only keep it. */
+function usersOf(tag: RegistryTag, users: ImageUsers | undefined) {
+  const services = servicesOf(
+    users?.users.filter((user) => user.tag === tag.tag || user.digest === tag.digest) ?? [],
+  );
+  return {
+    using: services.filter(({ used }) => used.length > 0).map(({ user }) => nameOf(user)),
+    keeping: services.filter(({ used }) => used.length === 0).map(({ user }) => nameOf(user)),
+  };
+}
 
 function BackToImages() {
   const { t } = useTranslation("registry");
@@ -70,12 +105,13 @@ function TagRow({
   image: string;
   tag: RegistryTag;
   address: string | null;
-  users: ImageUser[];
+  users: ReturnType<typeof usersOf>;
   onDelete: () => void;
 }) {
   const { t, i18n } = useTranslation("registry");
   const { project } = useServiceParams();
   const viewer = useProjectRole(project) === "viewer";
+  const { using, keeping } = users;
   const pushed = tag.pushedAt === null ? NO_VALUE : formatRelativeTime(tag.pushedAt, i18n.language);
   const dates = [
     tag.pushedAt === null ? null : t("image.pushedAt", { when: formatDateTime(tag.pushedAt, i18n.language) }),
@@ -95,10 +131,16 @@ function TagRow({
               />
             )}
           </span>
-          {users.length > 0 && (
-            <span title={users.map(nameOf).join(", ")}>
-              <Badge tone="accent">{t("image.used", { count: users.length })}</Badge>
+          {using.length > 0 ? (
+            <span title={using.join(", ")}>
+              <Badge tone="accent">{t("image.used", { count: using.length })}</Badge>
             </span>
+          ) : (
+            keeping.length > 0 && (
+              <span title={keeping.join(", ")}>
+                <Badge>{t("image.kept", { count: keeping.length })}</Badge>
+              </span>
+            )
           )}
         </span>
         <span className="block text-xs text-muted md:hidden">{`${platforms} · ${pushed}`}</span>
@@ -187,9 +229,9 @@ function UsedBy({ addresses, image }: { addresses: readonly string[]; image: Reg
             <p className="text-sm">{t("users.none")}</p>
           ) : (
             <ul className="max-w-[700px] border-y">
-              {data.users.map((user) => (
+              {servicesOf(data.users).map(({ user, used, kept }) => (
                 <li
-                  key={`${user.node ?? ""} ${nameOf(user)} ${user.tag ?? ""} ${user.digest ?? ""}`}
+                  key={`${user.node ?? ""} ${nameOf(user)}`}
                   className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b py-2 text-sm last:border-b-0"
                 >
                   <Pictogram name="app" size={16} className="text-muted" />
@@ -202,16 +244,19 @@ function UsedBy({ addresses, image }: { addresses: readonly string[]; image: Reg
                     {nameOf(user)}
                   </Link>
                   {user.node !== null && <span className="text-muted">{t("users.on", user)}</span>}
-                  {gone(user) && (
+                  {used.some(gone) && (
                     <span title={t("users.goneWhy")}>
                       <Lamp state="degraded" label={t("users.gone")} showLabel />
                     </span>
                   )}
-                  <MonoValue
-                    value={user.tag ?? shortDigest(user.digest ?? "")}
-                    truncate
-                    className="text-xs text-muted"
-                  />
+                  {[...new Set(used.map(versionOf))].map((version) => (
+                    <MonoValue key={version} value={version} truncate className="text-xs text-muted" />
+                  ))}
+                  {kept.length > 0 && (
+                    <span className="w-full pl-7 text-xs text-muted [overflow-wrap:anywhere]">
+                      {t("users.keeps", { tags: [...new Set(kept.map(versionOf))].join(", ") })}
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>
@@ -226,11 +271,14 @@ function UsedBy({ addresses, image }: { addresses: readonly string[]; image: Reg
 function DeleteTagDialog({
   image,
   tag,
+  isCopy,
   users,
   onClose,
 }: {
   image: string;
   tag: RegistryTag | null;
+  /** Whether the registry is a copy of another, which has most of its versions as well. */
+  isCopy: boolean;
   /** Undefined while the panel does not know who uses the image. */
   users: ImageUsers | undefined;
   onClose: () => void;
@@ -238,7 +286,8 @@ function DeleteTagDialog({
   const { t } = useTranslation("registry");
   const { project, service } = useServiceParams();
   const queryClient = useQueryClient();
-  const using = tag === null ? [] : usersOf(tag, users);
+  const { using, keeping } = tag === null ? { using: [], keeping: [] } : usersOf(tag, users);
+  const known = [...using, ...keeping];
   const unsure = users === undefined || users.missing.length > 0 || users.unasked || users.hidden > 0;
   return (
     <ConfirmDialog
@@ -265,15 +314,24 @@ function DeleteTagDialog({
       }}
     >
       <div className="grid gap-3">
+        {isCopy && (
+          <FormBanner tone="info">{t("image.delete.copy", { count: REGISTRY_COPY_KEPT_DAYS })}</FormBanner>
+        )}
         {using.length > 0 && (
           <FormBanner title={t("image.delete.used", { count: using.length })}>
-            <span className="font-mono text-xs [overflow-wrap:anywhere]">{using.map(nameOf).join(", ")}</span>
+            <span className="font-mono text-xs [overflow-wrap:anywhere]">{using.join(", ")}</span>
             <span className="mt-1 block">{t("image.delete.usedWhy")}</span>
+          </FormBanner>
+        )}
+        {keeping.length > 0 && (
+          <FormBanner tone="warning" title={t("image.delete.keeping", { count: keeping.length })}>
+            <span className="font-mono text-xs [overflow-wrap:anywhere]">{keeping.join(", ")}</span>
+            <span className="mt-1 block">{t("image.delete.keepingWhy")}</span>
           </FormBanner>
         )}
         <RetentionSummary removed={t("image.delete.removed")} kept={t("image.delete.kept")} />
         <p className="text-sm text-muted">
-          {t(using.length === 0 && unsure ? "image.delete.unsure" : "image.delete.outside")}
+          {t(known.length === 0 && unsure ? "image.delete.unsure" : "image.delete.outside")}
         </p>
       </div>
     </ConfirmDialog>
@@ -359,7 +417,13 @@ export function ImagePage({ name }: { name: string }) {
           )}
         </>
       )}
-      <DeleteTagDialog image={name} tag={deleting} users={users} onClose={() => setDeleting(null)} />
+      <DeleteTagDialog
+        image={name}
+        tag={deleting}
+        isCopy={(overview?.copyOf ?? null) !== null}
+        users={users}
+        onClose={() => setDeleting(null)}
+      />
     </div>
   );
 }

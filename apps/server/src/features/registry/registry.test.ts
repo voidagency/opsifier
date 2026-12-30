@@ -13,6 +13,7 @@ import type {
 } from "@opsifier/contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiErrorOf, call, signInMember, TEST_EMAIL, TEST_ORIGIN } from "../../testing/harness";
+import { insertReleaseRow } from "../releases/repo";
 import { effectiveOf, recordApplied } from "../services/applied";
 import { REGISTRY_IMAGE, REGISTRY_PANEL_USER, REGISTRY_START_MARK } from "../services/compile/registry";
 import { serviceRedactor } from "../services/masking";
@@ -751,15 +752,16 @@ describe("the services that use an image", () => {
     const { body } = await test.api<ImageUsers>(ask("registry.example.com/team/site"));
     expect(body).toEqual({
       users: [
-        { projectName: PROJECT, serviceName: "one", tag: "1.0", digest: null, node: null },
+        { projectName: PROJECT, serviceName: "one", tag: "1.0", digest: null, node: null, kept: false },
         {
           projectName: PROJECT,
           serviceName: "three",
           tag: null,
           digest: `sha256:${"a".repeat(64)}`,
           node: null,
+          kept: false,
         },
-        { projectName: PROJECT, serviceName: "two", tag: "latest", digest: null, node: null },
+        { projectName: PROJECT, serviceName: "two", tag: "latest", digest: null, node: null, kept: false },
       ],
       hidden: 0,
       missing: [],
@@ -776,6 +778,36 @@ describe("the services that use an image", () => {
     ]);
     expect((await test.api("/image-users?image=site")).status).toBe(400);
 
+    // The versions a service keeps to go back to are pulled from there again, on a server that has none left.
+    const serviceId = findService(test.context.deps.db, PROJECT, "four")?.id ?? "";
+    insertReleaseRow(test.context.deps.db, {
+      serviceId,
+      number: 1,
+      image: "registry.example.com/team/site:0.9",
+      imageId: "sha256:local",
+      digest: `registry.example.com/team/site@sha256:${"b".repeat(64)}`,
+      sizeBytes: null,
+      requestedRef: null,
+      builtCommit: null,
+      ociRevision: null,
+      rollbackOf: null,
+      actorEmail: null,
+      actionId: null,
+      snapshot: "",
+      createdAt: new Date(),
+    });
+    const { users } = (await test.api<ImageUsers>(ask("registry.example.com/team/site"))).body;
+    expect(users.filter(({ kept }) => kept)).toEqual([
+      {
+        projectName: PROJECT,
+        serviceName: "four",
+        tag: "0.9",
+        digest: `sha256:${"b".repeat(64)}`,
+        node: null,
+        kept: true,
+      },
+    ]);
+
     await test.api("/projects", "POST", { name: "elsewhere" });
     const outsider = await signInMember(test.context.app, test.cookie, "outsider@example.com", [
       { project: "elsewhere", role: "operator" },
@@ -783,6 +815,6 @@ describe("the services that use an image", () => {
     const seen = await call<ImageUsers>(test.context.app, `/api/v1${ask("registry.example.com/team/site")}`, {
       cookie: outsider,
     });
-    expect(seen.body).toEqual({ users: [], hidden: 3, missing: [], unasked: false });
+    expect(seen.body).toEqual({ users: [], hidden: 4, missing: [], unasked: false });
   });
 });

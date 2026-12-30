@@ -23,6 +23,7 @@ import { createComposeRoutes } from "../features/compose/routes";
 import { servicePageLink } from "../features/databases/links";
 import { createDatabaseRoutes } from "../features/databases/routes";
 import { DomainsPage } from "../features/domains/DomainsPage";
+import { createImagesRoutes } from "../features/images/routes";
 import { MonitorPage } from "../features/monitor/MonitorPage";
 import { OverviewPage } from "../features/overview/OverviewPage";
 import { ProjectPage } from "../features/projects/ProjectPage";
@@ -71,7 +72,7 @@ declare module "@tanstack/react-router" {
     /** Draws the breadcrumb itself, for names that come from the URL. */
     crumbControl?: ComponentType<CrumbControlProps>;
     /** Which URL parameter names the page, for the browser tab's title. */
-    crumbParam?: "project" | "service";
+    crumbParam?: "project" | "service" | "image";
   }
 }
 
@@ -399,6 +400,7 @@ const routeTree = rootRoute.addChildren([
     serversRoute,
     securityRoute,
     domainsRoute,
+    createImagesRoutes(() => appRoute),
     createStudioRoutes(() => appRoute),
     settingsRoute.addChildren([
       settingsIndexRoute,

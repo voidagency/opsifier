@@ -4,7 +4,7 @@ import type { AppDeps } from "../../core/context";
 import type { SwarmServiceSpec } from "../../core/docker/driver";
 import { effectiveOf, recordApplied } from "../services/applied";
 import { qualifiedName } from "../services/compile";
-import { runDeploy, writeMountFiles } from "../services/lifecycle";
+import { identityFor, runDeploy, writeMountFiles } from "../services/lifecycle";
 import { inspectOwnedService } from "../services/ownership";
 import type { ServiceTarget } from "../services/service";
 import { compileDatabaseRecord, requireDatabase } from "./service";
@@ -41,11 +41,13 @@ export async function rolloutDatabase(
     const deployed = existing.spec.TaskTemplate.ContainerSpec.Image;
     if (isMajorVersionChange(deployed, compiled.swarmSpec.TaskTemplate.ContainerSpec.Image)) {
       // A start only scales what is there, so it must not find a version nobody has taken a copy for.
-      await deps.docker.updateService(name, withImage(compiled.swarmSpec, deployed));
+      const kept = withImage(compiled.swarmSpec, deployed);
+      await deps.docker.updateService(name, kept, { registryAuth: identityFor(deps, target, kept) });
       ctx.log(`Stopped. It stays on ${deployed} until a deployment moves it to another major version.`);
       return;
     }
-    await deps.docker.updateService(name, compiled.swarmSpec);
+    const registryAuth = identityFor(deps, target, compiled.swarmSpec);
+    await deps.docker.updateService(name, compiled.swarmSpec, { registryAuth });
     recordApplied(deps, target, effectiveOf(deps, target, record));
   }
   ctx.log("Stopped, so these settings will apply when it next starts.");

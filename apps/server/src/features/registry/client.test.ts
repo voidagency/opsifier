@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type AskRegistry, countTags, deleteTag, goesBySettings, listImages, listTags } from "./client";
+import { type AskRegistry, countTags, goesBySettings, listImages, listTags } from "./client";
 import type { HttpAnswer } from "./http";
 import { type RegistryRequest, RegistryUnreachableError } from "./transport";
 
@@ -37,6 +37,7 @@ const tag = (Tag: string, more: object = {}) => ({
   Digest: DIGEST,
   Size: "1000",
   PushTimestamp: "2026-05-01T08:00:00Z",
+  TaggedTimestamp: "2026-05-01T08:00:00Z",
   LastUpdated: "2026-04-30T08:00:00Z",
   DownloadCount: 2,
   Manifests: [{ Platform: { Os: "linux", Arch: "amd64" } }],
@@ -130,6 +131,28 @@ describe("what it says of one image", () => {
     ]);
   });
 
+  it("dates a tag by when it was put there, or by what it names since", async () => {
+    const none = "0001-01-01T00:00:00Z";
+    const { ask, asked } = registry(
+      tagsPage(
+        tag("promoted", { TaggedTimestamp: "2026-05-04T08:00:00Z" }),
+        tag("sent-again", { PushTimestamp: "2026-05-03T08:00:00Z", TaggedTimestamp: "2026-04-01T08:00:00Z" }),
+        tag("half-known", { PushTimestamp: none, TaggedTimestamp: "2026-05-02T08:00:00Z" }),
+        tag("unknown", { PushTimestamp: none, TaggedTimestamp: none }),
+      ),
+    );
+
+    const { tags } = await listTags(ask, "team/site");
+
+    expect(tags.map(({ tag, pushedAt }) => [tag, pushedAt?.slice(0, 10) ?? null])).toEqual([
+      ["promoted", "2026-05-04"],
+      ["sent-again", "2026-05-03"],
+      ["half-known", "2026-05-02"],
+      ["unknown", null],
+    ]);
+    expect(asked[0]?.body).toContain("PushTimestamp TaggedTimestamp");
+  });
+
   it("is never asked of a name that could end the question it is written in", async () => {
     const { ask, asked } = registry();
     expect(await listTags(ask, 'x"){}}')).toEqual({ tags: [], total: 0 });
@@ -147,14 +170,7 @@ describe("what it says of one image", () => {
   });
 });
 
-describe("what it answers to a change", () => {
-  it("tells a tag that is gone from one that was not there, and a refusal from both", async () => {
-    const said = (status: number) => deleteTag(registry(answer(status)).ask, "team/site", "v1");
-    expect(await said(202)).toBe("deleted");
-    expect(await said(404)).toBe("missing");
-    await expect(said(405)).rejects.toBeInstanceOf(RegistryUnreachableError);
-  });
-
+describe("a registry", () => {
   it("goes by new settings once it knows the account that only they have, and what that one may see", async () => {
     const said = (status: number) => goesBySettings(registry(answer(status)).ask, "opsifier/abc");
     expect([await said(401), await said(403), await said(404)]).toEqual([false, false, true]);

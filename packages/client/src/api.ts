@@ -45,6 +45,7 @@ import type {
   FileSource,
   FileSourceList,
   GrantRequest,
+  ImagesToPull,
   ImportFilesRequest,
   ImportOptions,
   ImportSqlRequest,
@@ -72,6 +73,8 @@ import type {
   ProjectSummary,
   ProjectWatch,
   PublicationState,
+  RegistryCopies,
+  RegistryShares,
   ReleaseList,
   RevealedSecret,
   RevealSecretRequest,
@@ -105,6 +108,7 @@ import type {
   StorageProviderOptions,
   SubscriptionInput,
   SystemInfo,
+  TagsToPull,
   TestRunDetail,
   TrackBranchRequest,
   TrackedBranch,
@@ -155,6 +159,9 @@ export const ROUTES = {
   createService: { method: "POST", path: "/api/v1/projects/{project}/services" },
   createDatabase: { method: "POST", path: "/api/v1/projects/{project}/databases" },
   createRegistry: { method: "POST", path: "/api/v1/projects/{project}/registries" },
+  imagesToPull: { method: "GET", path: "/api/v1/projects/{project}/images-to-pull" },
+  tagsToPull: { method: "GET", path: "/api/v1/projects/{project}/images-to-pull/tags" },
+  registryShares: { method: "GET", path: `${SERVICE}/registry/projects` },
   defineService: { method: "POST", path: "/api/v1/projects/{project}/services/definition" },
   deleteProject: { method: "DELETE", path: "/api/v1/projects/{project}" },
   duplicateProject: { method: "POST", path: "/api/v1/projects/{project}/duplicate" },
@@ -265,6 +272,7 @@ export const ROUTES = {
   ...SERVER_ROUTES,
   metrics: { method: "GET", path: `${SERVICE}/metrics` },
   releases: { method: "GET", path: `${SERVICE}/releases` },
+  registryCopies: { method: "GET", path: `${SERVICE}/registry/copies` },
   rollback: { method: "POST", path: `${SERVICE}/releases/{number}/rollback` },
   serviceEnv: { method: "GET", path: `${SERVICE}/environment` },
   saveServiceEnv: { method: "PUT", path: `${SERVICE}/environment` },
@@ -373,6 +381,13 @@ export function panelApi(client: PanelClient) {
         { project: target.project },
         { body: { name: target.service, node } satisfies CreateRegistryRequest },
       ),
+    /** What a project can take from the registries of the panel with no password, the last sent first. */
+    imagesToPull: (project: string, query: { search?: string; page?: number } = {}) =>
+      call<ImagesToPull>(ROUTES.imagesToPull, { project }, { query }),
+    tagsToPull: (project: string, query: { image: string; page?: number }) =>
+      call<TagsToPull>(ROUTES.tagsToPull, { project }, { query }),
+    /** The projects a registry is open to. Only a person opens it to one, signed in to the panel. */
+    registryShares: (target: ServiceRef) => call<RegistryShares>(ROUTES.registryShares, target),
 
     source: (target: ServiceRef) => call<SourceSettings>(ROUTES.source, target),
     saveSource: (target: ServiceRef, source: SaveSourceRequest) =>
@@ -657,6 +672,8 @@ export function panelApi(client: PanelClient) {
 
     metrics: (target: ServiceRef) => call<ServiceMetrics>(ROUTES.metrics, target),
     releases: (target: ServiceRef) => call<ReleaseList>(ROUTES.releases, target),
+    /** A registry and its copies, asked of any of them. */
+    registryCopies: (target: ServiceRef) => call<RegistryCopies>(ROUTES.registryCopies, target),
     rollback: (target: ServiceRef, number: number, confirm: string) =>
       call<ActionEntry>(
         ROUTES.rollback,

@@ -18,6 +18,8 @@ import type {
   EnvSummary,
   LogSearchQuery,
   ProjectSummary,
+  RegistryCopies,
+  RegistryCopy,
   ReleaseEntry,
   ReleaseList,
   SaveSourceRequest,
@@ -39,7 +41,8 @@ import { EPHEMERAL_COMMANDS, expiryFlag, expiryOptions, expiryText } from "./eph
 import { EVENTS_COMMAND } from "./events";
 import { APPROVE_COMMAND, EXECUTIONS_COMMAND } from "./executions";
 import { FILES_COMMAND } from "./files";
-import { bySeverity, formatTime, renderFields, renderTable, WAKE_MARK } from "./format";
+import { bySeverity, formatTime, renderFields, renderTable, sizeText, WAKE_MARK } from "./format";
+import { IMAGES_COMMAND } from "./images";
 import { INVENTORY_COMMAND } from "./inventory";
 import { findLink, removeLink, writeLink } from "./link";
 import { MAINTENANCE_COMMAND } from "./maintenance";
@@ -518,6 +521,7 @@ export const COMMANDS: readonly Command[] = [
   NODES_COMMAND,
   ...SERVERS_COMMANDS,
   DNS_COMMAND,
+  IMAGES_COMMAND,
   {
     name: "status",
     group: "everyday",
@@ -676,6 +680,17 @@ export const COMMANDS: readonly Command[] = [
       noMoreArguments(context, next);
       const list = await context.api.releases(target);
       return { data: list, text: () => releasesText(context, list) };
+    },
+  },
+  {
+    name: "copies",
+    group: "everyday",
+    args: "[<project>/<registry>]",
+    async run(context) {
+      const { target, next } = await serviceAt(context, 0);
+      noMoreArguments(context, next);
+      const data = await context.api.registryCopies(target);
+      return { data, text: () => copiesText(context, data) };
     },
   },
   {
@@ -930,6 +945,45 @@ function releasesText(context: CommandContext, list: ReleaseList): string {
       releaseNote(context, release),
     ]),
   );
+}
+
+/** What a copy still lacks. Nothing to say of one that has everything, or that was not compared yet. */
+function lackedBy({ missing }: RegistryCopy): string {
+  return missing === null || missing.versions === 0
+    ? "-"
+    : `${missing.versions} (${sizeText(missing.bytes)})`;
+}
+
+function copiesText(context: CommandContext, { original, copies, hidden, role }: RegistryCopies): string {
+  const { t } = context;
+  const serverOf = (node: string | null) => node ?? "main";
+  const lines = [
+    t(role === "copy" ? "copies.ofOriginal" : "copies.original", {
+      target: label(original),
+      server: serverOf(original.node),
+      state: t(`copies.originalState.${original.state}`),
+    }),
+  ];
+  if (copies.length === 0) {
+    lines.push(t("empty.copies"));
+  } else {
+    lines.push(
+      renderTable(
+        [t("col.copy"), t("col.node"), t("col.state"), t("col.toCopy"), t("col.hadAll")],
+        copies.map((copy) => [
+          label(copy),
+          serverOf(copy.node),
+          `${t(`copies.state.${copy.state}`)}${copy.problem === null ? "" : ` (${copy.problem})`}`,
+          lackedBy(copy),
+          formatTime(copy.currentAt),
+        ]),
+      ),
+    );
+  }
+  if (hidden > 0) {
+    lines.push(context.styles.dim(t("copies.hidden", { count: hidden })));
+  }
+  return lines.join("\n");
 }
 
 /** The newest kept version older than the running one that can still be gone back to. */

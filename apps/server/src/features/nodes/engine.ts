@@ -46,7 +46,7 @@ import { indexActiveActions, readLiveState, summarize } from "../services/status
 import { relayIdentity } from "../site-relay/identity";
 import { getSystemInfo } from "../system/service";
 import { handBackCredentials } from "./credentials";
-import { applyState, heldState } from "./state";
+import { applyState, stateTakenIn } from "./state";
 
 /** How much of what a panel missed it is told at once: as much as an engine keeps. */
 const MAX_CATCH_UP = 1000;
@@ -174,7 +174,7 @@ export function endStreams(deps: AppDeps): void {
   }
 }
 
-async function readBody<T>(c: Context<AppEnv>, schema: z.ZodType<T>): Promise<T> {
+export async function readBody<T>(c: Context<AppEnv>, schema: z.ZodType<T>): Promise<T> {
   const parsed = schema.safeParse(await c.req.json().catch(() => undefined));
   if (!parsed.success) {
     throw new AppError(400, "validation_failed", "This engine can't read what its panel sent.");
@@ -199,7 +199,7 @@ export function registerEngine(app: ApiApp, deps: AppDeps, link: { socket: strin
       node: link.nodeId,
       version: deps.config.version,
       system: await describeSystem(deps),
-      state: heldState(deps.db),
+      state: stateTakenIn(deps),
       seq: newestSeq(deps),
       relayCertificate: relayIdentity(deps).certificate,
       networkKey: networkIdentity(deps).publicKey,

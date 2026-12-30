@@ -24,6 +24,7 @@ import {
   TEST_ORIGIN,
   type TestContext,
 } from "../../testing/harness";
+import { ImagePanel } from "../images/testing";
 import { AGENT_IDLE_MS, forgetAgentActivity, stopIdleAgents } from "./agents";
 import { keepCopy, readCopy } from "./conversation-copy";
 import { forgetGithubToken } from "./relay";
@@ -1225,6 +1226,23 @@ describe("taking a project out of the Studio", () => {
     const again = await api<StudioAppDetail>("/studio/projects", "POST", { repository: REPOSITORY });
     expect(again.status).toBe(201);
     expect(again.body.project).toBe("studio-sample-landing");
+  });
+
+  it("keeps the project while it still builds an image", async () => {
+    await addOwnProject();
+    const registry = await new ImagePanel(context, cookie).addRegistry();
+    const image = await api("/projects/studio-sample-landing/images", "POST", {
+      name: "site",
+      source: { type: "git", url: "https://git.example.com/acme/landing.git" },
+      targets: [{ destination: registry.id, repository: "acme/landing" }],
+    });
+    expect(image.status).toBe(201);
+
+    expect((await api(REMOVE, "POST", { confirm: "sample-landing" })).status).toBe(202);
+    await settle();
+
+    expect((await api(`${ADDED}/preview`)).status).toBe(404);
+    expect((await api("/projects/studio-sample-landing/images/site")).status).toBe(200);
   });
 
   it("waits for work already running on the project, and changes nothing meanwhile", async () => {

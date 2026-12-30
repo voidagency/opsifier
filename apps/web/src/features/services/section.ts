@@ -74,6 +74,9 @@ const ONE_LINE = 8;
  */
 const firstLine: readonly SectionEntry[] = [
   "overview",
+  { key: "images", pictogram: "image", sections: ["images", "cleanup"] },
+  "accesses",
+  "copies",
   { key: "workspace", pictogram: "editor", sections: ["ide", "repository", "dependencies"] },
   { key: "runtime", pictogram: "box", sections: ["modules", "processes", "hooks"] },
   { key: "delivery", pictogram: "deployment", sections: ["source", "deployments"] },

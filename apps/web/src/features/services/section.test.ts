@@ -38,6 +38,19 @@ describe("the first line of a service's page", () => {
     ]);
   });
 
+  it("puts what is a registry's own first, its images with the rules they leave by", () => {
+    expect(lineOf("registry")).toEqual([
+      "overview",
+      "images: images, cleanup",
+      "accesses",
+      "copies",
+      "deployments",
+      "resources",
+      "domains",
+      "vulnerabilities",
+    ]);
+  });
+
   it("shows them all when one line holds them", () => {
     expect(lineOf("postgres")).toEqual([
       "overview",
@@ -51,10 +64,13 @@ describe("the first line of a service's page", () => {
     expect(lineOf("redis")).not.toContain("backups");
   });
 
-  it.each(["app", "box", "compose", "postgres", "redis"])("has every section of a %s, once", (type) => {
-    const { sections } = sectionsOf(type);
-    expect(groupSections(sections).flatMap(sectionsIn).sort()).toEqual([...sections].sort());
-  });
+  it.each(["app", "box", "compose", "registry", "postgres", "redis"])(
+    "has every section of a %s, once",
+    (type) => {
+      const { sections } = sectionsOf(type);
+      expect(groupSections(sections).flatMap(sectionsIn).sort()).toEqual([...sections].sort());
+    },
+  );
 
   it("still shows a section that no group knows of", () => {
     const entries = groupSections([...sectionsOf("app").sections, "costs"]);

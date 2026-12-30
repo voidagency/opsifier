@@ -3,6 +3,7 @@ import "./browser-stubs";
 import { screen, waitFor } from "@testing-library/react";
 import axe from "axe-core";
 import { afterEach, describe, expect, it } from "vitest";
+import { builderOf, buildOf, entryOf, listOf, registryOf, settingsOf } from "../features/images/testing";
 import { type FakeRoute, installFakeServer, renderApp, resetApp } from "./appHarness";
 
 afterEach(resetApp);
@@ -71,6 +72,12 @@ const routes: FakeRoute = {
     problems: [],
     confirmation: "PUBLIC 0",
   },
+  "GET /images": listOf({ items: [entryOf()] }),
+  "GET /projects/shop/images/app": entryOf(),
+  "GET /projects/shop/images/app/settings": settingsOf(),
+  "GET /projects/shop/images/app/builds/7": buildOf({ number: 7 }),
+  "GET /image-builders": { items: [builderOf()] },
+  "GET /image-destinations": { items: [registryOf()] },
 };
 
 describe("no structural accessibility problem on the main screens", () => {
@@ -78,6 +85,10 @@ describe("no structural accessibility problem on the main screens", () => {
     ["the overview", "/", "Overview"],
     ["the activity page", "/activity", "Activity"],
     ["a service page", "/projects/shop/app/web", "web"],
+    ["the images page", "/images", "Images"],
+    ["the settings of an image", "/images/shop/app/settings", "app"],
+    ["a build of an image", "/images/shop/app/builds/7", "Build #7"],
+    ["the servers that build images", "/settings/server/image-building", "Settings"],
   ])("%s", async (_name, path, heading) => {
     installFakeServer(routes);
     renderApp(path);

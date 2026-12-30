@@ -384,7 +384,7 @@ describe("the source", () => {
     });
 
     it("pulls and deploys with the credentials", async () => {
-      const auth: Array<RegistryAuth | undefined> = [];
+      const auth: Array<RegistryAuth | null | undefined> = [];
       const realPull = context.docker.pullImage.bind(context.docker);
       const realCreate = context.docker.createService.bind(context.docker);
       context.docker.pullImage = (ref, options) => {

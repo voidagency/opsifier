@@ -56,6 +56,9 @@ function isViewerReadable(rest: readonly string[]): boolean {
   if (rest.length === 0) {
     return true;
   }
+  if (rest[0] === "images-to-pull") {
+    return true;
+  }
   if (rest[0] !== "services") {
     return false;
   }
@@ -118,6 +121,9 @@ function projectRequirement(method: string, project: string, rest: readonly stri
     // Who reaches a project is account administration: an administrator at a browser, never a key.
     return { kind: "project", project, level: "admin", session: true };
   }
+  if (rest[0] === "images") {
+    return imageRequirement(method, project, rest);
+  }
   if (rest[2] === "console") {
     // A shell in the project's services: a maintainer of the project, or an administrator.
     return { kind: "project", project, level: "maintainer", session: false };
@@ -137,7 +143,7 @@ function projectRequirement(method: string, project: string, rest: readonly stri
     return boxRepositoryRequirement(method, project, rest[4]);
   }
   if (rest[2] === "registry") {
-    return registryRequirement(method, project, rest[3]);
+    return registryRequirement(method, project, rest[3], rest[4]);
   }
   if (rest[2] === "file-sources" && !safe && rest[4] === undefined) {
     // Which other server a service takes its files from. Whoever works on it then compares and copies.
@@ -149,6 +155,33 @@ function projectRequirement(method: string, project: string, rest: readonly stri
     level: safe && isViewerReadable(rest) ? "viewer" : "operator",
     session: false,
   };
+}
+
+/**
+ * Which images a project has, what became of their builds and what they are called is for whoever sees the
+ * project. Whoever works on it reads their settings and starts builds, and a maintainer decides which image
+ * has a name, since that is what a server is told to run. What an image is made of is for administrators:
+ * its repository is read with the panel's GitHub account and it is sent with the panel's registry accounts,
+ * which know nothing of projects.
+ */
+function imageRequirement(method: string, project: string, rest: readonly string[]): Requirement {
+  const [, image, section] = rest;
+  const level = (needed: ProjectLevel): Requirement => ({
+    kind: "project",
+    project,
+    level: needed,
+    session: false,
+  });
+  if (isSafeMethod(method)) {
+    return level(section === undefined || section === "builds" || section === "tags" ? "viewer" : "operator");
+  }
+  if (image !== undefined && (section === "builds" || section === "look")) {
+    return level("operator");
+  }
+  if (image !== undefined && section === "tags") {
+    return level("maintainer");
+  }
+  return ADMIN;
 }
 
 /**
@@ -169,11 +202,31 @@ function boxRepositoryRequirement(method: string, project: string, part: string 
  * Which images a registry has is for whoever sees the project, and deleting one for whoever works on it. An
  * access lets a program in from anywhere, whatever becomes of the account that made it: a maintainer of the
  * project gives those out and takes them back, at a browser, so that no key held by a program makes another.
+ * So is it with the rules versions leave by and with agreeing to what they take away, which is thousands at
+ * once. Asking what they would take away deletes nothing. A copy of a registry fills another server's disk, and
+ * then takes over everybody the first one lets in, so making one and putting it in its place is theirs as well.
+ * And so is opening the registry to other projects of this panel, whose services then need no password.
  */
-function registryRequirement(method: string, project: string, part: string | undefined): Requirement {
+function registryRequirement(
+  method: string,
+  project: string,
+  part: string | undefined,
+  detail: string | undefined,
+): Requirement {
   const safe = isSafeMethod(method);
+  if (part === "cleanup" && !safe) {
+    return { kind: "project", project, level: "maintainer", session: detail !== "preview" };
+  }
   if (part === "accesses") {
     return { kind: "project", project, level: "maintainer", session: !safe };
+  }
+  if (part === "projects" && !safe) {
+    return { kind: "project", project, level: "maintainer", session: true };
+  }
+  if ((part === "copies" || part === "copy") && !safe) {
+    // Comparing a copy with its original again changes neither.
+    const isLook = detail === "check";
+    return { kind: "project", project, level: isLook ? "operator" : "maintainer", session: !isLook };
   }
   return { kind: "project", project, level: safe ? "viewer" : "operator", session: false };
 }
@@ -286,7 +339,17 @@ export function requirementFor(method: string, path: string): Requirement {
       return rest.length === 0 && isSafeMethod(method) ? OPEN : SERVER_ADMIN;
     case "direct-visitors":
     case "private-network":
+    // The registries of the panel and their accounts, and the servers that lend it their processor.
+    case "image-builders":
+    case "image-destinations":
       return isSafeMethod(method) ? ADMIN : SERVER_ADMIN;
+    case "images":
+      // A Git host's word that something was pushed, which is signed.
+      if (second === "hook") {
+        return OPEN;
+      }
+      // Those of the projects the caller reaches: the handler keeps to them.
+      return second === undefined && isSafeMethod(method) ? OPEN : ADMIN;
     case "me":
       return SESSION;
     case "actions":

@@ -414,6 +414,13 @@
       "when": 1798574400000,
       "tag": "0058_registry_volumes",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "6",
+      "when": 1798588800000,
+      "tag": "0059_images",
+      "breakpoints": true
     }
   ]
 }

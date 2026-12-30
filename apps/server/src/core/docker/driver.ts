@@ -41,7 +41,10 @@ export interface DockerDriver {
    */
   taskAccess(taskId: string): Promise<TaskAccess | null>;
 
-  /** Yields lines until the logs end, the service goes away or `signal` aborts. */
+  /**
+   * Yields lines until the logs end, the service goes away or `signal` aborts. Without `follow` they come one
+   * container after the other, the last one made first.
+   */
   serviceLogs(name: string, options?: LogOptions): AsyncIterable<LogLine>;
   /** The same for one container, which is what a Compose stack's children are. */
   containerLogs(id: string, options?: LogOptions): AsyncIterable<LogLine>;
@@ -285,7 +288,11 @@ export interface SwarmServiceSpec {
 }
 
 export interface RegistryOptions {
-  registryAuth?: RegistryAuth;
+  /**
+   * Who Docker asks for the image as, null being anybody. Left out, it goes on as whoever it was given for the
+   * service before, whose registry can be another one.
+   */
+  registryAuth?: RegistryAuth | null;
 }
 
 export interface RegistryAuth {

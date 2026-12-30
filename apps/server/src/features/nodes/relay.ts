@@ -13,6 +13,8 @@ import { isServerPage } from "../access/policy";
 import { findAction } from "../actions/repo";
 import { requireReadableAction, requireStoppableAction } from "../actions/service";
 import { createAuthService } from "../auth/service";
+import { prepareNode } from "../registry/cleanup/others";
+import { assertNotSwitching } from "../registry/copies/meanwhile";
 import { findServiceByToken, findServiceByWebhook } from "../service-tabs/deployments/trigger";
 import { findInstall } from "../templates/service";
 import { createOnNode, nameInstalled, renameOnNode } from "./creation";
@@ -83,6 +85,11 @@ async function fromService(
   if (row === undefined || row.serviceId === null || (rest.length === 0 && method === "POST")) {
     return null;
   }
+  if (rest[0] === "registry" && ["copies", "copy", "projects"].includes(rest[1] ?? "")) {
+    // A registry, its copies and the projects it is open to are on several servers, and only this panel
+    // knows them all.
+    return null;
+  }
   const node = nodeOf(deps, row);
   if (!isSafe(method)) {
     if (rest[0] === "studio") {
@@ -96,6 +103,14 @@ async function fromService(
     if (!(rest.length === 1 && RUNS_A_SERVICE.has(rest[0] ?? ""))) {
       assertSameVersion(deps, node);
     }
+  }
+  if (method === "DELETE" && rest.length === 0) {
+    assertNotSwitching(deps, ({ id }) => id === row.serviceId);
+  }
+  const asksWhatIsUsed =
+    (method === "POST" && rest[1] === "cleanup") || (method === "DELETE" && rest[1] === "tags");
+  if (rest[0] === "registry" && asksWhatIsUsed) {
+    await prepareNode(deps, node);
   }
   if (method === "POST" && rest.length === 1 && rest[0] === "rename") {
     return renameOnNode(deps, c, node, { projectName: project, serviceName: service });

@@ -92,7 +92,6 @@ async function runRollback(
     compiled: { files: snapshot.files, volumes: snapshot.volumes },
     existing,
     outgoing,
-    registryAuth: undefined,
     madeFor,
   });
 

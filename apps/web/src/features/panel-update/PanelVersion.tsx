@@ -7,6 +7,7 @@ import { systemInfoQuery } from "../../app/shell/systemInfo";
 import { errorMessage } from "../../lib/forms";
 import { Button, ConfirmDialog, Dialog, Lamp, Markdown, MonoValue, Tooltip, toast } from "../../ui";
 import { useCurrentUser } from "../auth/session";
+import { imagesQuery } from "../images/api";
 import { useNodes } from "../nodes/chosen";
 import { applyUpdate, checkForUpdate, getAction, updateStatusKey, updateStatusQuery } from "./api";
 import { useDateTime } from "./date";
@@ -108,6 +109,8 @@ function UpdateDialog({
 }) {
   const { t } = useTranslation("panel-update");
   const nodes = useNodes();
+  const { data: images } = useQuery({ ...imagesQuery, enabled: open });
+  const builds = images?.queue.filter((build) => build.status === "running").length ?? 0;
   const release = status.latest;
   if (release === null) {
     return null;
@@ -150,6 +153,7 @@ function UpdateDialog({
       {nodes.length > 0 && (
         <p className="mt-2 text-sm text-muted">{t("update.nodes", { count: nodes.length })}</p>
       )}
+      {builds > 0 && <p className="mt-2 text-sm text-muted">{t("update.builds", { count: builds })}</p>}
     </ConfirmDialog>
   );
 }
@@ -325,7 +329,7 @@ export function PanelVersion() {
             aria-label={t("check.action")}
             disabled={check.isPending || status === undefined}
             onClick={() => check.mutate()}
-            className="hidden size-8 items-center justify-center rounded-sm text-muted hover:bg-wash hover:text-ink disabled:opacity-50 min-[100rem]:flex"
+            className="hidden size-8 items-center justify-center rounded-sm text-muted hover:bg-wash hover:text-ink disabled:opacity-50 min-[110rem]:flex"
           >
             {check.isPending ? (
               <LoaderCircle aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" />

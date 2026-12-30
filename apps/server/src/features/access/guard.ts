@@ -68,8 +68,9 @@ export function requireProjectLevel(
   method: string,
   project: string,
   level: ProjectLevel,
+  { session = false }: { session?: boolean } = {},
 ): void {
-  requireLevel(access, method, { kind: "project", project, level, session: false });
+  requireLevel(access, method, { kind: "project", project, level, session });
 }
 
 /** Mounting the host reaches every project on it, so neither a role nor a narrowed key can grant it. */

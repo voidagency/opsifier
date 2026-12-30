@@ -116,6 +116,19 @@
       "credentials": "Accès confiés à un nœud modifiés",
       "remove": "Nœud retiré"
     },
+    "image": {
+      "build": "Construction d'image",
+      "tag": "Nom donné à une image",
+      "builder": "Constructeur d'images",
+      "create": "Image ajoutée",
+      "settings": "Réglages d'image modifiés",
+      "delete": "Image supprimée",
+      "secret": "Secret de build d'une image modifié",
+      "key": "Clé de déploiement d'une image modifiée",
+      "reveal": "Arguments de build d'une image affichés",
+      "signal": "Signal d'une image modifié",
+      "destination": "Registres d'images modifiés"
+    },
     "private-network": {
       "on": "Réseau privé activé",
       "off": "Réseau privé coupé",
@@ -170,7 +183,13 @@
     "registry": {
       "access": "Accès au registre donné ou modifié",
       "access-ended": "Accès au registre arrivé à sa fin",
-      "tag-delete": "Tag d'image supprimé"
+      "share": "Registre ouvert ou fermé à des projets",
+      "tag-delete": "Tag d'image supprimé",
+      "cleanup": "Ménage du registre",
+      "cleanup-rules": "Règles de ménage modifiées",
+      "copy-removal": "Anciennes versions retirées d'une copie",
+      "copy-agree": "Départ de versions d'une copie accepté",
+      "switch": "Copie mise à la place de son registre"
     }
   },
   "healthLabel": "Actions récentes par résultat",
@@ -183,6 +202,10 @@
     "system": "Automatique"
   },
   "phases": {
+    "image-check": "Recherche de cette image parmi celles déjà construites",
+    "image-build": "Construction et envoi de l'image",
+    "image-names": "Attribution des noms à l'image",
+    "image-builder": "Démarrage du constructeur",
     "pull": "Récupération de l'image",
     "rules": "Récupération des règles",
     "build": "Construction",
@@ -223,6 +246,13 @@
     "move-join": "Redémarrage de ce qui l'utilise",
     "move-clear": "Rangement du serveur quitté",
     "move-undo": "Retour comme avant",
+    "switch-names": "Retour des noms vers ce serveur",
+    "switch-copy": "Mise à jour de la copie",
+    "switch-last": "Copie des dernières versions",
+    "switch-pass": "Passage des adresses à la copie",
+    "switch-check": "Essai d'une image sur chaque adresse",
+    "switch-close": "Ancien original changé en copie",
+    "switch-undo": "Retour comme avant",
     "comparing": "Comparaison des fichiers",
     "copying": "Copie des fichiers",
     "dns-check": "Lecture des enregistrements",

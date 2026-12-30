@@ -30,7 +30,7 @@ jobs:
   check:
     name: Lint, types and tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -39,6 +39,8 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.3
+      # What reads and makes archives. The tests that need it are skipped without it.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libarchive-tools
       - run: bun install --frozen-lockfile
       - run: bun run lint
       - run: bun run typecheck

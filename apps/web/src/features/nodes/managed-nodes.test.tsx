@@ -12,6 +12,7 @@ import {
   withStatus,
 } from "../../testing/appHarness";
 import { managedNode } from "../../testing/nodes";
+import { builderOf } from "../images/testing";
 
 afterEach(resetApp);
 
@@ -391,5 +392,33 @@ describe("removing a node", () => {
     expect(await screen.findByText("sudo bash install.sh --leave")).toBeTruthy();
     expect(screen.getByText(/this panel's key is still on it/)).toBeTruthy();
     expect(server.calls.find(({ method }) => method === "DELETE")?.body).toEqual({ confirm: "edge" });
+  });
+
+  it("says who builds the images from then on, and how many wait for another server", async () => {
+    open([managedNode()], {
+      "GET /image-builders": {
+        items: [
+          builderOf({ server: "edge", isDefault: true, heir: "main", images: 2 }),
+          builderOf({ server: "main", isDefault: false }),
+        ],
+      },
+    });
+    await menu("edge", "Remove");
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(
+      await dialog.findByText(
+        /The images that name no server are then built by .+\. 2 images are built there and nowhere else/,
+      ),
+    ).toBeTruthy();
+  });
+
+  it("says when nothing is left to build with", async () => {
+    open([managedNode()], {
+      "GET /image-builders": { items: [builderOf({ server: "edge", isDefault: true, images: 0 })] },
+    });
+    await menu("edge", "Remove");
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(await dialog.findByText(/No server builds images any more/)).toBeTruthy();
+    expect(dialog.queryByText(/nowhere else/)).toBeNull();
   });
 });

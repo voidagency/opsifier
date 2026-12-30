@@ -5,7 +5,7 @@ import type { AppDeps } from "../../../core/context";
 import type { DbHandle } from "../../../core/db";
 import { DockerDriverError } from "../../../core/docker";
 import { badRequest, conflict, notFound } from "../../../core/errors";
-import { assertFitsRegistry } from "../../registry/limits";
+import { assertAddressesStay, assertFitsRegistry } from "../../registry/limits";
 import { assertHostAvailableForPanel } from "../../server/panel-host";
 import { compileService } from "../../services/compile";
 import { builtImageName } from "../../services/compile/names";
@@ -186,6 +186,7 @@ export async function createDomain(
   target: ServiceTarget,
   fields: SaveDomainFields,
 ): Promise<DomainEntry> {
+  assertAddressesStay(deps, requireService(deps, target));
   assertFitsRegistry(requireService(deps, target), fields);
   assertHostAvailableForPanel(deps, fields.host, fields.wildcard);
   assertReadableCertificates(fields.upstreamCa);
@@ -222,6 +223,7 @@ export async function updateDomain(
   id: string,
   fields: SaveDomainFields,
 ): Promise<DomainEntry> {
+  assertAddressesStay(deps, requireService(deps, target));
   assertFitsRegistry(requireService(deps, target), fields);
   assertReadableCertificates(fields.upstreamCa);
   const now = new Date(deps.now());
@@ -284,7 +286,7 @@ function forgetDomainExceptions(tx: DbHandle, target: ServiceTarget, id: string,
 }
 
 export async function deleteDomain(deps: AppDeps, target: ServiceTarget, id: string): Promise<void> {
-  requireService(deps, target);
+  assertAddressesStay(deps, requireService(deps, target));
   assertRuntimeCertain(deps, target);
   const now = new Date(deps.now());
   await applyRouteChange(deps, target, (tx) => {
@@ -304,7 +306,7 @@ export async function deleteDomain(deps: AppDeps, target: ServiceTarget, id: str
 
 /** Moves the star. Routes are unaffected, and `$(PRIMARY_DOMAIN)` follows at the next deploy. */
 export function makeDomainPrimary(deps: AppDeps, target: ServiceTarget, id: string): DomainEntry {
-  requireService(deps, target);
+  assertAddressesStay(deps, requireService(deps, target));
   const now = new Date(deps.now());
   const updated = deps.db.transaction((tx) => {
     const current = requireDomain(tx, target, id);

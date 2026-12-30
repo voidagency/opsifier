@@ -17,6 +17,8 @@ import { AppError, conflict, notFound } from "../../core/errors";
 import { ToolNotFoundError } from "../../core/tools";
 import { requireHostAccessFor } from "../access/guard";
 import type { Access } from "../access/rules";
+import { assertShared } from "../registry/projects/right";
+import { fillIn, valuesOf } from "../registry/users";
 import { assignDefaultDomain } from "../service-tabs/domains/service";
 import { probeRemote } from "../service-tabs/source/build/git";
 import { resolveInside } from "../service-tabs/source/build/paths";
@@ -55,7 +57,8 @@ import {
   writeInlineCompose,
   writeStackOverride,
 } from "./deploy";
-import { type ComposeInspection, hasHostAccess, inspectComposeFile } from "./inspect";
+import { pullsItsImage } from "./images";
+import { type ComposeInspection, hasHostAccess, inspectComposeFile, stackChildren } from "./inspect";
 import { COMPOSE_INLINE_FILE, composeCodeDir, composeProject } from "./names";
 import { takenPorts } from "./ports";
 import type { StoredCompose } from "./spec";
@@ -210,6 +213,10 @@ export async function saveComposeSource(
     await probeSource(deps, { ...record.spec.build, sshKey }, source);
   }
 
+  if (source.type === "inline") {
+    await assertImagesShared(deps, target, record, source.content, access);
+  }
+
   let withdrawn = false;
   // The remote took its time: the stack may have been confirmed meanwhile.
   requireHostAccessFor(access, requireService(deps, target));
@@ -250,6 +257,27 @@ export async function saveComposeSource(
     recordWithdrawal(deps, target, actorEmail);
   }
   return getComposeDetail(deps, { projectName: updated.projectName, serviceName: updated.name });
+}
+
+/**
+ * Refuses a stack that runs an image of a registry of this panel its project has no right to. An image a
+ * variable has a part in is left to the deployment, unless its value is known.
+ */
+async function assertImagesShared(
+  deps: AppDeps,
+  target: ServiceTarget,
+  record: ServiceRecord,
+  content: string,
+  access: Access,
+): Promise<void> {
+  const values = valuesOf(deps, record);
+  const images = stackChildren(content)
+    .filter((child) => pullsItsImage(child, composeProject(target)))
+    .map(({ image }) => fillIn(String(image), values))
+    .filter((image) => !image.includes("$"));
+  for (const image of new Set(images)) {
+    await assertShared(deps, target.projectName, image, { access, field: "content" });
+  }
 }
 
 async function probeSource(

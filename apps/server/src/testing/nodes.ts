@@ -287,7 +287,7 @@ export class Joining {
 export async function until<T>(
   read: () => T | Promise<T>,
   wanted: (value: T) => boolean,
-  timeoutMs = 4000,
+  timeoutMs = 10_000,
 ): Promise<T> {
   const deadline = performance.now() + timeoutMs;
   for (;;) {

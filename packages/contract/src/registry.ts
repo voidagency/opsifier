@@ -163,6 +163,8 @@ export const registryOverview = z.object({
   /** Null until it first runs, and when there is no telling. */
   disk: registryDisk.nullable(),
   accesses: z.object({ total: z.number().int().min(0), ended: z.number().int().min(0) }),
+  /** The registry it takes everything from, when it is a copy. Nobody pulls from it or pushes to it then. */
+  copyOf: z.object({ project: z.string(), service: z.string() }).nullable().default(null),
 });
 export type RegistryOverview = z.infer<typeof registryOverview>;
 
@@ -272,7 +274,7 @@ export const imageUsersQuery = z.object({
 });
 export type ImageUsersQuery = z.infer<typeof imageUsersQuery>;
 
-/** A service of this panel whose source is that image. */
+/** A service of this panel that runs that image, is set to, or kept a version of it to go back to. */
 export const imageUser = z.object({
   projectName: z.string(),
   serviceName: z.string(),
@@ -281,6 +283,8 @@ export const imageUser = z.object({
   digest: z.string().nullable(),
   /** Null for the panel's own server. */
   node: z.string().nullable(),
+  /** It runs another version, and kept this one to go back to. */
+  kept: z.boolean().default(false),
 });
 export type ImageUser = z.infer<typeof imageUser>;
 

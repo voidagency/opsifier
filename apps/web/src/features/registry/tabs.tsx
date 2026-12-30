@@ -4,6 +4,9 @@ import { DomainsTab } from "../services/tabs/domains/DomainsTab";
 import { ResourcesTab } from "../services/tabs/resources/ResourcesTab";
 import { VulnerabilitiesTab } from "../services/tabs/vulnerabilities/VulnerabilitiesTab";
 import { AccessesTab } from "./AccessesTab";
+import { CleanupTab } from "./CleanupTab";
+import { CopiesTab } from "./CopiesTab";
+import { UnlessCopy } from "./CopyNotice";
 import { ImagesTab } from "./ImagesTab";
 import { RegistryOverviewTab } from "./RegistryOverviewTab";
 
@@ -16,12 +19,36 @@ const BASE = "/projects/$project/registry/$service" as const;
 export const registryTabs = [
   { key: "overview", path: "/", to: `${BASE}/`, component: RegistryOverviewTab },
   { key: "images", path: "images", to: `${BASE}/images`, component: ImagesTab },
-  { key: "accesses", path: "accesses", to: `${BASE}/accesses`, component: AccessesTab },
+  {
+    key: "accesses",
+    path: "accesses",
+    to: `${BASE}/accesses`,
+    component: () => (
+      <UnlessCopy part="accesses">
+        <AccessesTab />
+      </UnlessCopy>
+    ),
+  },
+  {
+    key: "cleanup",
+    path: "cleanup",
+    to: `${BASE}/cleanup`,
+    component: () => (
+      <UnlessCopy part="cleanup">
+        <CleanupTab />
+      </UnlessCopy>
+    ),
+  },
+  { key: "copies", path: "copies", to: `${BASE}/copies`, component: CopiesTab },
   {
     key: "domains",
     path: "domains",
     to: `${BASE}/domains`,
-    component: () => <DomainsTab registry />,
+    component: () => (
+      <UnlessCopy part="domains">
+        <DomainsTab registry />
+      </UnlessCopy>
+    ),
   },
   { key: "resources", path: "resources", to: `${BASE}/resources`, component: ResourcesTab },
   {

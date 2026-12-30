@@ -27,6 +27,7 @@ import { deleteRepositoryHook } from "../../github/hooks";
 import { isGithubConfigured } from "../../github/service";
 import { isHostKnown } from "../../known-hosts/service";
 import { assertNotRegistry } from "../../registry/limits";
+import { assertShared } from "../../registry/projects/right";
 import { type RetiredValue, SECRET_VALUE, sealRetired } from "../../services/env-store";
 import { assertDockerfileAllowed, assertImageAllowed } from "../../services/foreign-images";
 import { type ServiceRecord, saveServiceSpec } from "../../services/repo";
@@ -394,6 +395,12 @@ export async function saveServiceSource(
     default:
       assertImageAllowed(request.image, target.projectName, "image");
       source = { type: "image", image: request.image, ...resolveCredentials(deps, previous, request) };
+      if (source.username === null) {
+        await assertShared(deps, target.projectName, request.image, {
+          access: author.access,
+          field: "image",
+        });
+      }
   }
 
   const hookRemoved = await dropStaleHook(deps, previous, source);

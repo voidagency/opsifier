@@ -72,7 +72,16 @@ export class HttpAnswers {
   private body: Buffer[] = [];
   private bodyBytes = 0;
 
+  /** What was asked with HEAD is answered with no body, whatever length its header gives. */
+  private bodiless: () => boolean = () => false;
+
   constructor(private readonly maxBodyBytes: number) {}
+
+  /** Says, each time an answer starts, whether it is one to a HEAD. */
+  expecting(isHead: () => boolean): this {
+    this.bodiless = isHead;
+    return this;
+  }
 
   /** The answer these bytes complete, or null while there is more to come. */
   push(piece: Buffer): HttpAnswer | null {
@@ -104,7 +113,7 @@ export class HttpAnswers {
         return wait(data.length + 1);
       }
       this.head = parseHead(data.toString("latin1", 0, end));
-      this.framing = framingOf(this.head);
+      this.framing = this.bodiless() ? { by: "length", left: 0 } : framingOf(this.head);
       data = data.subarray(end + HEAD_END.length);
     }
 

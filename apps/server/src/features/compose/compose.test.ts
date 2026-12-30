@@ -686,7 +686,11 @@ describe("the generated override", () => {
         { name: "worker", declaresNetworks: false, networkMode: null, pullAlways: false, builds: false },
         { name: "cache", declaresNetworks: true, networkMode: null, pullAlways: true, builds: false },
         { name: "included", declaresNetworks: true, networkMode: "none", pullAlways: true, builds: false },
-      ].map((child) => ({ ...child, limitLog: true })),
+      ].map((child, index) => ({
+        ...child,
+        image: ["shop_stack-web", "shop_stack-web", "redis:7", "registry.example.test/private/tool:1"][index],
+        limitLog: true,
+      })),
     );
     const { services } = parse(
       renderComposeOverride({ project: "shop", service: "stack", qualified: "shop_stack", children }),
@@ -974,7 +978,7 @@ describe("the Compose API", () => {
 
       expect(seen).toHaveLength(1);
       expect(seen[0]?.follow).toBe(false);
-    }, 8000);
+    });
 
     it("repeats nothing when a child restarts and its follow begins again", async () => {
       const web = child("c-web", "web");
@@ -993,7 +997,7 @@ describe("the Compose API", () => {
       await until(() => linesOf(events).some((line) => line.line === "web-1 | after the restart"));
       const printed = linesOf(events).map((line) => line.line);
       expect(printed.filter((line) => line === "web-1 | before the restart")).toHaveLength(1);
-    }, 8000);
+    });
 
     it("says how far back it reads and how much it keeps", async () => {
       const { feed } = open();

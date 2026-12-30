@@ -49,6 +49,15 @@ export const archiveEnv = (): Record<string, string> => ({ ...inheritedEnv(), LC
  */
 export const NO_PASSPHRASE = ["--passphrase", "opsifier-has-no-passphrase"] as const;
 
+/** Ownership and special bits are not applied: what a stranger packed is files, folders and links. */
+export const PLAIN_FILES = [
+  "--no-same-owner",
+  "--no-same-permissions",
+  "--no-acls",
+  "--no-fflags",
+  "--no-xattrs",
+] as const;
+
 /** What to say of an archive the tool could not read to its end, from the last lines it printed. */
 export function unreadableArchive(tail: readonly string[]): UnsafeArchiveError {
   if (tail.some((line) => /passphrase|encrypt/i.test(line))) {
@@ -242,19 +251,7 @@ export async function unpackArchive(
     const result = await deps.tools.run({
       command: "bsdtar",
       // No `-P`: bsdtar then refuses `..` and anything reached through a symlink it just created.
-      // Ownership and special bits from a stranger's archive are not applied.
-      args: [
-        ...NO_PASSPHRASE,
-        "-xf",
-        file,
-        "-C",
-        destination,
-        "--no-same-owner",
-        "--no-same-permissions",
-        "--no-acls",
-        "--no-fflags",
-        "--no-xattrs",
-      ],
+      args: [...NO_PASSPHRASE, "-xf", file, "-C", destination, ...PLAIN_FILES],
       env: archiveEnv(),
       signal,
       timeoutMs: EXTRACT_TIMEOUT_MS,
@@ -276,6 +273,9 @@ export async function unpackArchive(
     throw new UnsafeArchiveError("This archive unpacks to more than the panel allows.");
   }
 }
+
+/** What the files under `root` take. */
+export const treeBytes = async (root: string): Promise<number> => (await measure([root])).bytes;
 
 /** Whether what is under `roots` is past the limits, as of now. */
 export async function exceedsTreeSize(roots: readonly string[], maxBytes: number): Promise<boolean> {

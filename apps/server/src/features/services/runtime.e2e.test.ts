@@ -163,6 +163,36 @@ describe.skipIf(!enabled)("what a service runs with, on real Docker", () => {
     expect(docker("inspect", "--format", "{{.HostConfig.PidsLimit}}", taskContainer("bounded"))).toBe("8192");
   });
 
+  it("finds everything a service said, in its container and in the one that was replaced", {
+    timeout: SETTLE_TIMEOUT_MS,
+  }, async () => {
+    await create("talker", { image: "alpine:3.21" });
+    await api(`${servicePath("talker")}/advanced/deploy`, "PUT", {
+      command:
+        "trap 'exit 0' TERM; for i in $(seq 4000); do echo \"line $i from $HOSTNAME\"; done; while :; do sleep 1; done",
+    });
+    const search = (q: string) =>
+      api<{ lines: Array<{ line: string }>; scanned: number; truncated: boolean }>(
+        `${servicePath("talker")}/logs/search?limit=100&q=${encodeURIComponent(q)}`,
+      );
+
+    await deploy("talker");
+    const before = taskContainer("talker");
+    await deploy("talker");
+
+    // Docker's own answer for the whole service leaves lines out here, and never ends.
+    const { lines, scanned, truncated } = await search("line 4000 from");
+    expect(lines.map(({ line }) => line.split(" ").at(-1))).toEqual([before, taskContainer("talker")]);
+    expect({ scanned, truncated }).toEqual({ scanned: 8000, truncated: false });
+
+    // The newest are kept, though the last container is read first.
+    const newest = await search("line");
+    expect(newest.lines.map(({ line }) => line.split(" ").at(-1))).toEqual(
+      Array(100).fill(taskContainer("talker")),
+    );
+    expect(newest.truncated).toBe(true);
+  });
+
   it("lets the image's user write to the volume it was given, and nowhere else", {
     timeout: SETTLE_TIMEOUT_MS,
   }, async () => {

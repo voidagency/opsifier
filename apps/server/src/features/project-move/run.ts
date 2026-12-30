@@ -12,6 +12,7 @@ import { directVisitorsOf } from "../direct-visitors/visitors";
 import { bringProject, factsOf, listNodeServices } from "../nodes/directory";
 import { nodesOf } from "../nodes/manager";
 import { findNode } from "../nodes/repo";
+import { isAway } from "../nodes/work";
 import { privateNetworkOf } from "../private-network/network";
 import { readProject } from "../private-network/plan";
 import { reachTiming } from "../private-network/reach";
@@ -39,7 +40,7 @@ import {
   staysThere,
   updateMove,
 } from "./repo";
-import { isAway, type Side, sideOf } from "./side";
+import { type Side, sideOf } from "./side";
 import type { MovingFile, PackedProject, PackedService, Probed, StartedAgain } from "./wire";
 
 /** Shortened in tests. */

@@ -14,6 +14,7 @@ import {
   ActionEngine,
   type ActionRow,
   type ActionRun,
+  gaveWay,
   MAX_GLOBAL_CONCURRENCY,
   RETAINED_ACTIONS,
 } from "./index";
@@ -490,6 +491,56 @@ describe("restarting the panel into another version", () => {
     gate.resolve();
   });
 
+  it("is not kept waiting by work that can be done again", async () => {
+    const long = { type: "image.build", projectName: "shop", yields: true };
+    const steps: string[] = [];
+    /** Stops when it is told to, as a build does, unless it is past that point. */
+    const build = (name: string, lane: string, past?: Promise<void>) =>
+      engine.enqueue({
+        ...long,
+        title: name,
+        lane,
+        run: async (ctx) => {
+          steps.push(`${name} begins`);
+          if (past !== undefined) {
+            ctx.commit();
+            await past;
+            return;
+          }
+          await new Promise<void>((resolve) => ctx.signal.addEventListener("abort", () => resolve()));
+          steps.push(`${name} ${gaveWay(ctx.signal) ? "gives way" : "is cancelled"}`);
+          await tick();
+        },
+      });
+    const names = deferred();
+    const running = build("one", "a");
+    const waiting = build("two", "a");
+    const almostDone = build("three", "b", names.promise);
+    const cancelled = build("four", "c");
+    await settle();
+    engine.cancel(cancelled.id);
+    await settle();
+    expect(steps).toEqual(["one begins", "three begins", "four begins", "four is cancelled"]);
+
+    const row = engine.enqueue({ ...update, run: () => void steps.push("the panel restarts") });
+    await until(() => statusOf(running.id)?.status === "cancelled");
+    expect(readFileSync(join(directory, "actions", `${running.id}.log`), "utf8")).toContain(
+      "Stopped for the panel to restart into another version",
+    );
+    // What is past cancelling ends as it would have, and nothing else begins meanwhile.
+    await settle();
+    expect([statusOf(row.id)?.status, statusOf(waiting.id)?.status]).toEqual(["queued", "queued"]);
+    names.resolve();
+    await until(() => statusOf(row.id)?.status === "succeeded");
+    expect(statusOf(almostDone.id)?.status).toBe("succeeded");
+
+    // It came to nothing: what waited has its turn.
+    await until(() => steps.length === 7);
+    expect(steps.slice(4)).toEqual(["one gives way", "the panel restarts", "two begins"]);
+    engine.cancel(waiting.id);
+    await until(() => engine.isIdle());
+  });
+
   it("keeps everything else out while it runs", async () => {
     const gate = deferred();
     engine.enqueue({ ...update, run: () => gate.promise });
@@ -579,6 +630,40 @@ describe("service-less actions", () => {
     });
     await until(() => started.length === total);
     expect(peak).toBe(MAX_GLOBAL_CONCURRENCY);
+  });
+
+  it("with a lane of their own take none of those places, and follow each other in it", async () => {
+    const gates = Array.from({ length: MAX_GLOBAL_CONCURRENCY + 1 }, () => deferred());
+    const started: string[] = [];
+    for (const [index, gate] of gates.entries()) {
+      engine.enqueue({
+        type: "image.build",
+        title: `build ${index}`,
+        projectName: "shop",
+        lane: `build-${index}`,
+        run: async () => {
+          started.push(`build ${index}`);
+          await gate.promise;
+        },
+      });
+    }
+    engine.enqueue({
+      type: "image.build",
+      title: "second",
+      lane: "build-0",
+      run: () => {
+        started.push("second");
+      },
+    });
+    const free = engine.enqueue({ type: "cleanup", title: "fast", run: () => {} });
+
+    await until(() => statusOf(free.id)?.status === "succeeded" && started.length === gates.length);
+    expect(started).not.toContain("second");
+    gates[0]?.resolve();
+    await until(() => started.includes("second"));
+    for (const gate of gates) {
+      gate.resolve();
+    }
   });
 
   it("are not held back by service actions", async () => {

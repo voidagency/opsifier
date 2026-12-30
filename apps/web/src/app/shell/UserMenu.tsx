@@ -100,7 +100,7 @@ export function UserMenu() {
           </>
         )}
         {ip && (
-          <DropdownMenuItem onSelect={copy} className="min-[112.5rem]:hidden">
+          <DropdownMenuItem onSelect={copy} className="min-[118.75rem]:hidden">
             <span className="flex-1">{t("server.copyIp")}</span>
             <span className="font-mono text-xs text-muted">{ip}</span>
           </DropdownMenuItem>

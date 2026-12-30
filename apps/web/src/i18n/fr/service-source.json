@@ -19,6 +19,24 @@
   "password": "Mot de passe du registre",
   "passwordStored": "Un mot de passe est conservé pour le dépôt de cette image. Laissez vide pour le garder, ou videz l'identifiant pour retirer les deux. Passer à un autre dépôt demande de le saisir à nouveau.",
   "passwordPlaceholder": "Conservé",
+  "panel": {
+    "imageHint": "Choisissez-en une de ce panneau, ou écrivez-en une autre, par exemple ghcr.io/owner/app:1.2.",
+    "more": "D'autres images correspondent. Écrivez pour réduire la liste.",
+    "noPassword": "Ce projet peut la prendre sans mot de passe.",
+    "clearPassword": "Ce projet peut la prendre sans mot de passe. Videz l'identifiant et enregistrez pour vous en passer.",
+    "giveOne": "Utiliser un identifiant et un mot de passe",
+    "versions": "Version",
+    "older": "Voir les versions plus anciennes",
+    "loading": "Recherche de ses versions",
+    "none": "Ce projet ne peut pas prendre d'image de ce nom sans mot de passe. Choisissez-en une dans la liste, ou demandez à la personne qui tient le registre de l'ouvrir.",
+    "silent": "Le registre ne répond pas : ses versions ne peuvent pas être listées. Vous pouvez quand même en écrire une après le nom.",
+    "aRegistry": "Un registre de ce panneau",
+    "states": {
+      "silent": "{{registry}} ne répond pas : ses images ne sont pas dans la liste. Vous pouvez quand même en écrire une.",
+      "stopped": "{{registry}} est arrêté : ses images ne sont pas dans la liste. Vous pouvez quand même en écrire une.",
+      "no-address": "{{registry}} n'a pas d'adresse en HTTPS : ses images ne peuvent pas encore être prises."
+    }
+  },
   "branch": "Branche",
   "branchHint": "Une branche, un tag ou un hash de commit complet.",
   "path": "Chemin de build",

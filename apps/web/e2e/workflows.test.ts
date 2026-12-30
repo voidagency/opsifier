@@ -400,11 +400,13 @@ suite("real workflows in a browser", () => {
       { name: "activity", path: "/activity" },
       { name: "monitor", path: "/monitor" },
       { name: "domains", path: "/domains" },
+      { name: "images", path: "/images" },
       { name: "sign-in settings", path: "/settings/user/authentication" },
       { name: "server settings", path: "/settings/server/general" },
       { name: "users", path: "/settings/server/users" },
       { name: "notifications", path: "/settings/server/notifications" },
       { name: "server purpose", path: "/settings/server/purpose" },
+      { name: "image building", path: "/settings/server/image-building" },
       {
         name: "the command palette",
         path: "/",

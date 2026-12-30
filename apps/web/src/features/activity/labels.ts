@@ -48,8 +48,12 @@ const typePictograms: Readonly<Record<string, PictogramName>> = {
   "database.settings": "settings",
   "registry.access": "access",
   "registry.access-ended": "access",
+  "registry.share": "access",
   "studio.settings": "settings",
   "server.attack-watch": "vulnerability",
+  "image.reveal": "environment",
+  "image.secret": "access",
+  "image.key": "access",
   "panel.update": "deployment",
   "panel.rollback": "restore",
 };
@@ -71,6 +75,7 @@ const familyPictograms: Readonly<Record<string, PictogramName>> = {
   node: "node",
   "private-network": "network",
   studio: "editor",
+  image: "image",
 };
 
 /** What an action is about, drawn: by its type, then by the kind of thing it acts on. */

@@ -205,6 +205,9 @@ export const dockerCleanupPath = z.object({ kind: dockerCleanupKind });
 export const cleanupItemType = z.enum(["image", "build-cache", "container", "network"]);
 export type CleanupItemType = z.infer<typeof cleanupItemType>;
 
+/** The item that stands for all the image builder of a server keeps between builds. */
+export const imageBuilderCacheItem = "build-cache:image-builder";
+
 export const cleanupItem = z.object({
   id: z.string(),
   type: cleanupItemType,

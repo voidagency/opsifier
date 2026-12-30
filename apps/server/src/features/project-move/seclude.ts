@@ -1,8 +1,8 @@
 import type { AppDeps } from "../../core/context";
 import { type SwarmServiceSpec, waitForRollout } from "../../core/docker";
-import { registryAuthFor } from "../services/lifecycle";
+import { identityFor } from "../services/lifecycle";
 import { inspectOwnedService } from "../services/ownership";
-import { requireService, type ServiceTarget } from "../services/service";
+import type { ServiceTarget } from "../services/service";
 import type { MoveContext } from "./context";
 
 /** On a service that was shut off: the networks and ports it had, to be given back to it. */
@@ -20,12 +20,8 @@ async function update(
 ): Promise<void> {
   const desired = spec.Mode?.Replicated?.Replicas ?? 0;
   const previous = new Set((await deps.docker.listTasks({ service: name })).map(({ id }) => id));
-  const { source } = requireService(deps, target).spec;
-  await deps.docker.updateService(
-    name,
-    { ...spec, Labels, TaskTemplate: { ...spec.TaskTemplate, Networks }, EndpointSpec },
-    { registryAuth: source === null ? undefined : registryAuthFor(deps, source) },
-  );
+  const next = { ...spec, Labels, TaskTemplate: { ...spec.TaskTemplate, Networks }, EndpointSpec };
+  await deps.docker.updateService(name, next, { registryAuth: identityFor(deps, target, next) });
   if (desired > 0) {
     await waitForRollout({
       docker: deps.docker,

@@ -1,6 +1,7 @@
 import { type AnyRoute, createRoute, type RouteComponent } from "@tanstack/react-router";
 import { AttackWatchPage } from "../attack-watch/AttackWatchPage";
 import { DnsPage } from "../dns/DnsPage";
+import { ImageBuildingPage } from "../images/ImageBuildingPage";
 import { AddressPage } from "../opsifier-address/AddressPage";
 import { AboutPage } from "./AboutPage";
 import { ApiReferencePage } from "./server/ApiReferencePage";
@@ -30,6 +31,7 @@ const pages: readonly SettingsPage[] = [
   { path: "server/certificates", crumb: "settingsNav.certificates", component: CertificatesPage },
   { path: "server/attacks", crumb: "settingsNav.attacks", component: AttackWatchPage },
   { path: "server/monitoring", crumb: "settingsNav.monitoring", component: MonitoringPage },
+  { path: "server/image-building", crumb: "settingsNav.imageBuilding", component: ImageBuildingPage },
   { path: "server/backup", crumb: "settingsNav.backup", component: ServerBackupPage },
   { path: "user/api", crumb: "settingsNav.api", component: ApiReferencePage },
   { path: "about", crumb: "settingsNav.about", component: AboutPage },

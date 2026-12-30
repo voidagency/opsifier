@@ -2,7 +2,7 @@ import { registryPatternCovers } from "@opsifier/contract";
 import { describe, expect, it } from "vitest";
 import { REQUEST_TIMEOUT_MS } from "../../../../core/config";
 import { globMatches, mayDo } from "../../../registry/simulated-zot";
-import { REGISTRY_DATA_PATH, REGISTRY_VOLUME } from "../../../registry/spec";
+import { REGISTRY_DATA_PATH, REGISTRY_VOLUME, storedRegistry } from "../../../registry/spec";
 import { type AppServiceSpec, appServiceSpec } from "../../spec";
 import { type CompileDomain, compileService } from "../index";
 import { auditRoutingFiles, NOINDEX_MIDDLEWARE, protectServiceConfig } from "../protection";
@@ -195,6 +195,50 @@ describe("the settings of a registry", () => {
   });
 });
 
+describe("the settings of a copy", () => {
+  const source = {
+    url: "https://registry.example.com",
+    user: "opsifier-copy-1",
+    password: "readable-by-zot-alone",
+    passwordHash: HASH,
+  };
+  const copyOf = (from: typeof source) =>
+    compileRegistrySettings({ panelPasswordHash: HASH, accesses: [], source: from });
+
+  it("say where its original is, and to ask it for a version only when told to", () => {
+    const { config, passwords, source: credentials } = copyOf(source);
+    const { sync } = JSON.parse(config).extensions;
+    // With a "pollInterval", it would go through everything there by itself, which counts as downloads.
+    expect(sync).toEqual({
+      enable: true,
+      credentialsFile: "/etc/zot/source.json",
+      registries: [{ urls: [source.url], maxRetries: 3, retryDelay: "2s", onDemand: true, tlsVerify: true }],
+    });
+    expect(JSON.parse(credentials ?? "")).toEqual({
+      "registry.example.com": { username: source.user, password: source.password },
+    });
+    expect(config + passwords).not.toContain(source.password);
+
+    expect(settingsOf().source).toBeNull();
+    expect(configOf().extensions).not.toHaveProperty("sync");
+  });
+
+  it("go without encryption between two on one server, by the name it has there", () => {
+    const { config, source: credentials } = copyOf({ ...source, url: "http://shop-images:5000" });
+    expect(JSON.parse(config).extensions.sync.registries).toEqual([
+      { urls: ["http://shop-images:5000"], maxRetries: 3, retryDelay: "2s", onDemand: true },
+    ]);
+    expect(Object.keys(JSON.parse(credentials ?? ""))).toEqual(["shop-images:5000"]);
+  });
+
+  it("show another password in the one file that Zot watches", () => {
+    const changed = copyOf({ ...source, password: "another-one", passwordHash: `${HASH.slice(0, -1)}5` });
+    expect(changed.config).not.toBe(copyOf(source).config);
+    expect(changed.check.user).not.toBe(copyOf(source).check.user);
+    expect(copyOf(source)).toEqual(copyOf({ ...source }));
+  });
+});
+
 describe("the public route of a registry", () => {
   const allowed = new RegExp(REGISTRY_PATHS);
 
@@ -260,7 +304,7 @@ describe("a registry as a service", () => {
     https: true,
     primary: true,
   };
-  const registry = { sealedPanelPassword: "sealed", panelPasswordHash: HASH, accesses: [] };
+  const registry = storedRegistry.parse({ sealedPanelPassword: "sealed", panelPasswordHash: HASH });
   const storedAccess = {
     id: "1",
     name: "web",

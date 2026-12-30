@@ -6,7 +6,7 @@ import type { ComposeIssue } from "@opsifier/contract";
 import { parse } from "yaml";
 import type { ActionContext } from "../../core/actions";
 import type { AppDeps } from "../../core/context";
-import { conflict } from "../../core/errors";
+import { AppError, conflict } from "../../core/errors";
 import type { Redactor } from "../../core/tools";
 import { foreignNetworkRefusal, prepareRoutedNetworks } from "../projects/network";
 import { listDomainRows } from "../service-tabs/domains/service";
@@ -58,6 +58,7 @@ import {
   type ResolvedInput,
 } from "./resolved";
 import { assertComposeSucceeded, type ComposeFiles, runCompose } from "./run";
+import { pullForStack, settleImages } from "./shared-images";
 import type { StoredCompose, StoredComposeGitSource } from "./spec";
 import { containerState } from "./status";
 import { inspectStackFiles, MAX_STACK_FILE_BYTES } from "./tree";
@@ -588,18 +589,23 @@ async function assertMountsReal(
 /**
  * Compose pulls a child's image itself, but not an image a child mounts or a build names as a context:
  * those come from the store as it is, where another project may have pulled a private image under the
- * same name. Pulled here first, without credentials, the name holds what its registry gives anyone.
+ * same name. Pulled here first, without credentials, the name holds what its registry gives anyone, or
+ * what a registry of this panel gives the project.
  */
 async function pullStackImages(
-  deps: Pick<AppDeps, "docker">,
+  deps: Pick<AppDeps, "db" | "docker" | "secrets">,
+  target: ServiceTarget,
   pulls: readonly StackPull[],
   ctx: Pick<ActionContext, "log" | "signal">,
 ): Promise<void> {
   for (const { service, image, use } of pulls) {
     ctx.log(`Pulling ${image}, which ${service} ${use === "volume" ? "mounts" : "builds with"}`);
     try {
-      await deps.docker.pullImage(image, { signal: ctx.signal });
+      await pullForStack(deps, target, { image }, ctx);
     } catch (error) {
+      if (error instanceof AppError) {
+        throw error;
+      }
       throw conflict(
         "compose_invalid",
         `${image}, which ${service} ${use === "volume" ? "mounts" : "builds with"}, could not be pulled from its registry (${error instanceof Error ? error.message : String(error)}). A stack can only use an image a registry gives anyone, or one it builds.`,
@@ -937,7 +943,8 @@ export async function deployStack(
   await assertVolumesAsDeclared(deps, target, stack.volumes);
   await assertNothingRunningHolds(deps, target, stack);
   // Every child as Compose resolved it, so that an included one is marked and pulls like the rest.
-  await writeOverride(deps, target, record, stack.children);
+  const { children, pulls } = await settleImages(deps, target, stack.children);
+  await writeOverride(deps, target, record, children);
   for (const note of stack.notes) {
     ctx.log(note);
   }
@@ -956,7 +963,11 @@ export async function deployStack(
       }
     },
   };
-  await pullStackImages(deps, stack.pulls, ctx);
+  for (const wanted of pulls) {
+    ctx.log(`Pulling ${wanted.image}`);
+    await pullForStack(deps, target, wanted, ctx);
+  }
+  await pullStackImages(deps, target, stack.pulls, ctx);
   if (options.force === true) {
     ctx.log("Building without the cache");
     assertComposeSucceeded(
@@ -979,7 +990,9 @@ export async function deployStack(
         "--detach",
         "--build",
         "--remove-orphans",
-        ...(options.force === true ? ["--pull", "always", "--force-recreate"] : []),
+        // Said here, it would hold for the images the panel saw to as well. The others say it themselves.
+        ...(options.force === true && !children.some(({ isHere }) => isHere) ? ["--pull", "always"] : []),
+        ...(options.force === true ? ["--force-recreate"] : []),
       ],
       shared,
     ),

@@ -1,11 +1,12 @@
-import type {
-  CleanupItem,
-  CleanupPreview,
-  DockerCleanupKind,
-  DockerEngine,
-  DockerEngineWarning,
-  DockerFeature,
-  DockerUpdateCheck,
+import {
+  type CleanupItem,
+  type CleanupPreview,
+  type DockerCleanupKind,
+  type DockerEngine,
+  type DockerEngineWarning,
+  type DockerFeature,
+  type DockerUpdateCheck,
+  imageBuilderCacheItem,
 } from "@opsifier/contract";
 import type { ActionContext, ActionRow } from "../../core/actions";
 import type { AppDeps } from "../../core/context";
@@ -19,6 +20,7 @@ import {
   MINIMUM_DOCKER_VERSION,
 } from "../../core/docker";
 import { conflict } from "../../core/errors";
+import { builderOf } from "../images/builder";
 import { listProjects } from "../projects/repo";
 import { listAllReleaseKeys } from "../releases/repo";
 import { newestTestImage } from "../service-tabs/site-tests/image";
@@ -349,6 +351,14 @@ async function planCleanup(deps: AppDeps, kind: DockerCleanupKind): Promise<Plan
     }
   }
 
+  if (kind === "builder") {
+    // Only here, where somebody asks for it: the daily cleanup would have every image built from nothing.
+    const sizeBytes = await builderOf(deps).cacheBytes();
+    if (sizeBytes !== null && sizeBytes > 0) {
+      items.push({ id: imageBuilderCacheItem, type: "build-cache", label: "Image builder", sizeBytes });
+    }
+  }
+
   if (kind === "system") {
     const projectNetworks = await deps.docker.listNetworks();
     for (const network of projectNetworks) {
@@ -386,7 +396,7 @@ async function removeSelected(
     );
   }
 
-  const usageBefore = await reclaimableUsage(deps);
+  const usageBefore = await reclaimableUsage(deps, kind);
   const diskBefore = await readDockerDisk(deps, ctx.signal);
   let removed = 0;
   for (const item of chosen) {
@@ -404,6 +414,8 @@ async function removeSelected(
         await deps.docker.removeContainer(id);
       } else if (type === "network") {
         await deps.docker.removeNetwork(id);
+      } else if (item.id === imageBuilderCacheItem) {
+        await builderOf(deps).discard();
       } else if (type === "build-cache") {
         if ((await deps.docker.removeBuildCache([id])).length === 0) {
           throw new Error("another layer is built on it");
@@ -420,7 +432,7 @@ async function removeSelected(
   }
 
   const expected = chosen.reduce((total, item) => total + (item.sizeBytes ?? 0), 0);
-  const usageAfter = await reclaimableUsage(deps);
+  const usageAfter = await reclaimableUsage(deps, kind);
   const diskAfter = await readDockerDisk(deps, ctx.signal);
   const freed = usageBefore === null || usageAfter === null ? null : Math.max(0, usageBefore - usageAfter);
   ctx.log(
@@ -439,10 +451,12 @@ async function removeSelected(
 }
 
 /** Everything a cleanup can give back, by Docker's own count. Layers shared between images count once. */
-async function reclaimableUsage(deps: Pick<AppDeps, "docker">): Promise<number | null> {
+async function reclaimableUsage(deps: AppDeps, kind: DockerCleanupKind): Promise<number | null> {
   try {
     const usage = await deps.docker.diskUsage();
-    return usage.imagesBytes + usage.containersBytes + usage.buildCacheBytes;
+    // Docker counts it among its volumes, which no other cleanup touches.
+    const builder = kind === "builder" ? ((await builderOf(deps).cacheBytes()) ?? 0) : 0;
+    return usage.imagesBytes + usage.containersBytes + usage.buildCacheBytes + builder;
   } catch {
     return null;
   }

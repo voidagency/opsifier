@@ -7,6 +7,7 @@ export {
   type ActionRow,
   type ActionRun,
   type EnqueueInput,
+  gaveWay,
   interruptedByRestart,
   MAX_GLOBAL_CONCURRENCY,
   RETAINED_ACTIONS,

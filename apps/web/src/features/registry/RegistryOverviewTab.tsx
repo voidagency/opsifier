@@ -22,8 +22,10 @@ import { serviceQuery, useServiceParams } from "../services/api";
 import { ConnectionRow } from "../services/ConnectionRow";
 import { NotesSection } from "../services/NotesSection";
 import { ServiceNotice } from "../services/ServiceNotice";
-import { registryQuery } from "./api";
+import { copiesQuery, registryQuery } from "./api";
 import { DownloadingCommands, SendingCommands } from "./Commands";
+import { CopyNotice } from "./CopyNotice";
+import { lampOf, nameIn, worstOf } from "./copies-values";
 
 const LINK = "underline decoration-off underline-offset-4 hover:decoration-current";
 
@@ -38,8 +40,9 @@ const states: Record<RegistryOverview["state"], VisualState> = {
 function Problems({ overview }: { overview: RegistryOverview }) {
   const { t } = useTranslation("registry");
   const { project, service } = useServiceParams();
-  const { state, settings, disk, address, https } = overview;
-  const unnamed = address === null ? "address" : https ? null : "https";
+  const { state, settings, disk, address, https, copyOf } = overview;
+  // A copy has no address of its own.
+  const unnamed = copyOf !== null ? null : address === null ? "address" : https ? null : "https";
   return (
     <>
       {disk === "missing" && (
@@ -113,11 +116,38 @@ function Fact({
   );
 }
 
+/** Whether what it holds is anywhere else as well. */
+function CopiesFact() {
+  const { t } = useTranslation("registry");
+  const { project, service } = useServiceParams();
+  const { data } = useQuery(copiesQuery(project, service));
+  const worst = data === undefined ? null : worstOf(data.copies);
+  const count = data === undefined ? 0 : data.copies.length + data.hidden;
+  return (
+    <Fact pictogram="duplicate" label={t("overview.copies")}>
+      {data === undefined ? (
+        <span className="text-muted">{t("overview.unknown")}</span>
+      ) : (
+        <span className="flex flex-wrap items-center gap-x-3">
+          {worst !== null && <Lamp state={lampOf[worst]} label={t(`copies.states.${worst}`)} showLabel />}
+          <Link
+            to="/projects/$project/registry/$service/copies"
+            params={{ project, service }}
+            className={LINK}
+          >
+            {count === 0 ? t("copies.none") : t("copies.count", { count })}
+          </Link>
+        </span>
+      )}
+    </Fact>
+  );
+}
+
 /** How it is doing, where it answers, and what it holds. */
 function Facts({ overview }: { overview: RegistryOverview }) {
   const { t, i18n } = useTranslation("registry");
   const { project, service } = useServiceParams();
-  const { state, address, otherAddresses, images, lastPushedAt, accesses } = overview;
+  const { state, address, otherAddresses, images, lastPushedAt, accesses, copyOf } = overview;
   const params = { project, service };
   return (
     <div className="max-w-[900px] border-t">
@@ -126,7 +156,9 @@ function Facts({ overview }: { overview: RegistryOverview }) {
       </Fact>
       <Fact pictogram="domain" label={t("overview.address")}>
         {address === null ? (
-          <span className="text-muted">{t("overview.noAddress")}</span>
+          <span className="text-muted">
+            {t(copyOf === null ? "overview.noAddress" : "overview.copyAddress")}
+          </span>
         ) : (
           <span className="grid gap-0.5 sm:justify-items-end">
             {[address, ...otherAddresses].map((name) => (
@@ -159,9 +191,15 @@ function Facts({ overview }: { overview: RegistryOverview }) {
         )}
       </Fact>
       <Fact pictogram="access" label={t("overview.accesses")}>
-        <Link to="/projects/$project/registry/$service/accesses" params={params} className={LINK}>
-          {accesses.total === 0 ? t("overview.closed") : t("accesses.count", { count: accesses.total })}
-          {accesses.ended > 0 && ` · ${t("accesses.endedCount", { count: accesses.ended })}`}
+        <Link to="/projects/$project/registry/$service/accesses" params={copyOf ?? params} className={LINK}>
+          {copyOf !== null ? (
+            t("overview.ofOriginal", { original: nameIn(project, copyOf) })
+          ) : (
+            <>
+              {accesses.total === 0 ? t("overview.closed") : t("accesses.count", { count: accesses.total })}
+              {accesses.ended > 0 && ` · ${t("accesses.endedCount", { count: accesses.ended })}`}
+            </>
+          )}
         </Link>
       </Fact>
       <Fact pictogram="disk" label={t("overview.disk")}>
@@ -170,6 +208,7 @@ function Facts({ overview }: { overview: RegistryOverview }) {
       <Fact pictogram="backup" label={t("overview.backup")}>
         {t("overview.notBackedUp")}
       </Fact>
+      {copyOf === null && <CopiesFact />}
     </div>
   );
 }
@@ -191,6 +230,7 @@ export function RegistryOverviewTab() {
       <section className="grid grid-cols-[minmax(0,1fr)] gap-4 border-b px-4 py-6 md:px-6 lg:px-8">
         {overview !== undefined ? (
           <>
+            {overview.copyOf !== null && <CopyNotice copyOf={overview.copyOf} />}
             <Problems overview={overview} />
             <Facts overview={overview} />
           </>

@@ -26,7 +26,8 @@ import { writeServerBackup } from "../server-backup/service";
 import { markRestore } from "../server-backup/testing";
 import { AlertBook } from "./book";
 import * as repo from "./repo";
-import { duration, watch } from "./service";
+import { watch } from "./service";
+import { duration } from "./telling";
 
 vi.mock("../certificates/service", { spy: true });
 vi.mock("../server/disk", { spy: true });
@@ -723,6 +724,8 @@ describe("the other servers", () => {
     disks: [],
     lateBackups: [],
     lateServerBackup: null,
+    stalledCleanups: [],
+    registryCopies: [],
   };
   const down = (projectName: string, name: string) => ({
     projectName,
@@ -748,6 +751,54 @@ describe("the other servers", () => {
   it("are believed about the services this panel knows there, and no other", async () => {
     says({ ...fine, services: [down("shop", "web"), down("shop", "made-up"), down("bank", "vault")] });
     expect(await watcher.look(6)).toEqual(["shop/web is down"]);
+  });
+
+  it("say once that a registry is no longer cleaned up, and why", async () => {
+    const stalled = { projectName: "shop", name: "images" };
+    says({ ...fine, stalledCleanups: [{ ...stalled, reason: "skipped", count: 3 }] });
+    expect(await watcher.look()).toEqual(["shop/images has not been cleaned up for 3 days"]);
+    says({ ...fine, stalledCleanups: [{ ...stalled, reason: "skipped", count: 4 }] });
+    expect(await watcher.look(3 * 60)).toEqual([]);
+
+    says({ ...fine, stalledCleanups: [{ ...stalled, reason: "unusual", count: 812 }] });
+    expect(await watcher.look()).toEqual(["The clean-up of shop/images has stopped"]);
+    expect(watcher.last?.body).toContain("812 versions");
+    says(fine);
+    expect(await watcher.look(5)).toEqual([]);
+  });
+
+  it("say once that a copy of a registry is late, or needs somebody, and that it is well again", async () => {
+    const copy = { projectName: "shop", name: "spare", trouble: null, problem: null, count: 0 };
+    const currentAt = new Date(panel.context.deps.now()).toISOString();
+    const copies = (change: object) => says({ ...fine, registryCopies: [{ ...copy, currentAt, ...change }] });
+    copies({});
+    expect(await watcher.look(3)).toEqual([]);
+
+    panel.context.advance(26 * 60 * 60_000);
+    copies({ trouble: "late", problem: "unreachable", count: 12 });
+    expect(await watcher.look()).toEqual(["shop/spare has not been up to date for 26 hours"]);
+    expect(watcher.last?.body).toContain("does not reach the address");
+    expect(watcher.last?.body).toContain("12 versions");
+    // For as long as it lasts, that is one thing to look at, whatever is in the way.
+    copies({ trouble: "full", problem: "full", count: 13 });
+    expect(await watcher.look(3 * 60)).toEqual([]);
+    copies({});
+    expect(await watcher.look(3)).toEqual(["shop/spare is an up-to-date copy again"]);
+    expect(await watcher.look(3 * 60)).toEqual([]);
+
+    copies({ trouble: "full", problem: "full", count: 1 });
+    expect(await watcher.look()).toEqual(["The disk of shop/spare is almost full"]);
+    copies({});
+    expect(await watcher.look(3)).toEqual(["shop/spare is an up-to-date copy again"]);
+    expect(await watcher.look(3 * 60)).toEqual([]);
+
+    copies({ trouble: "unusual", count: 812 });
+    expect(await watcher.look()).toEqual(["shop/spare keeps 812 versions its original no longer has"]);
+    // One that was deleted is not well again: there is nothing to say of it.
+    says(fine);
+    expect(await watcher.look(5)).toEqual([]);
+    copies({ trouble: "late", currentAt: null, count: 9000 });
+    expect(await watcher.look()).toEqual(["shop/spare is not a full copy yet"]);
   });
 
   it("are left alone when their version has nothing to say of it yet", async () => {

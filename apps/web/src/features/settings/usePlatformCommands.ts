@@ -106,6 +106,14 @@ const destinations: readonly Destination[] = [
     pictogram: "metrics",
     keywords: ["retention", "metrics", "logs"],
   },
+  {
+    key: "imageBuilding",
+    label: "settingsNav.imageBuilding",
+    to: "/settings/server/image-building",
+    group: "server",
+    pictogram: "image",
+    keywords: ["build", "builder", "registry", "docker hub", "registre", "constructeur"],
+  },
 ];
 
 /** Puts every settings page, project and service in the palette, and the drill-down into projects. */

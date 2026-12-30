@@ -473,6 +473,7 @@ export function toNodeInfo(raw: RawNode): NodeInfo {
   };
 }
 
+const SWARM_SERVICE_ID_LABEL = "com.docker.swarm.service.id";
 const COMPOSE_PROJECT_LABEL = "com.docker.compose.project";
 const COMPOSE_SERVICE_LABEL = "com.docker.compose.service";
 const COMPOSE_NUMBER_LABEL = "com.docker.compose.container-number";
@@ -681,7 +682,7 @@ export class DockerodeDriver implements DockerDriver {
     return this.call("create service", async () => {
       // Without an explicit first argument dockerode sends the whole spec as the auth header.
       const service = await this.docker.createService(
-        options.registryAuth as Dockerode.AuthConfig,
+        (options.registryAuth ?? undefined) as Dockerode.AuthConfig,
         spec as unknown as Dockerode.ServiceSpec,
       );
       return toServiceInfo((await service.inspect()) as RawService);
@@ -704,7 +705,8 @@ export class DockerodeDriver implements DockerDriver {
       try {
         const current = (await service.inspect()) as RawService;
         await service.update({
-          authconfig: options.registryAuth,
+          // Docker keeps the identity it had when none comes along, so an empty one is what says nobody.
+          authconfig: options.registryAuth === null ? {} : options.registryAuth,
           _query: { version: current.Version.Index },
           _body: spec,
         });
@@ -749,7 +751,29 @@ export class DockerodeDriver implements DockerDriver {
 
   async *serviceLogs(name: string, options: LogOptions = {}): AsyncGenerator<LogLine> {
     assertServiceName(name);
-    yield* this.readLogs("service logs", options, (request) => this.docker.getService(name).logs(request));
+    if (options.follow === true) {
+      yield* this.readLogs("service logs", options, (request) => this.docker.getService(name).logs(request));
+      return;
+    }
+    // Asked for the service as a whole, Docker mixes what its containers said. With some hundreds of lines in
+    // more than one of them it leaves a part out, and never ends its answer.
+    const containers = await this.call("service logs", async () => {
+      const { ID } = (await this.docker.getService(name).inspect()) as RawService;
+      return this.docker.listContainers({
+        all: true,
+        filters: { label: [`${SWARM_SERVICE_ID_LABEL}=${ID}`] },
+      });
+    });
+    for (const { Id } of containers.toSorted((one, other) => other.Created - one.Created)) {
+      try {
+        yield* this.containerLogs(Id, options);
+      } catch (error) {
+        // One that has stopped can be cleaned up in the middle of this.
+        if (!(error instanceof DockerDriverError && error.statusCode === 404)) {
+          throw error;
+        }
+      }
+    }
   }
 
   async *containerLogs(id: string, options: LogOptions = {}): AsyncGenerator<LogLine> {

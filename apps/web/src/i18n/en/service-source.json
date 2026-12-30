@@ -19,6 +19,24 @@
   "password": "Registry password",
   "passwordStored": "A password is stored for this image's repository. Leave this blank to keep it, or clear the username to remove both. Moving to another repository takes the password again.",
   "passwordPlaceholder": "Stored",
+  "panel": {
+    "imageHint": "Choose one of this panel's, or type any other, for example ghcr.io/owner/app:1.2.",
+    "more": "More images match. Type to narrow the list.",
+    "noPassword": "This project can take it with no password.",
+    "clearPassword": "This project can take it with no password. Clear the username and save to do without.",
+    "giveOne": "Use a username and a password",
+    "versions": "Version",
+    "older": "Show older versions",
+    "loading": "Looking for its versions",
+    "none": "This project can't take an image of that name with no password. Choose one of the list, or ask whoever maintains the registry to open it.",
+    "silent": "The registry doesn't answer, so its versions can't be listed. You can still type one after the name.",
+    "aRegistry": "A registry of this panel",
+    "states": {
+      "silent": "{{registry}} doesn't answer: its images are not in the list. You can still type one.",
+      "stopped": "{{registry}} is stopped: its images are not in the list. You can still type one.",
+      "no-address": "{{registry}} has no address in HTTPS: its images can't be taken yet."
+    }
+  },
   "branch": "Branch",
   "branchHint": "A branch, a tag or a full commit hash.",
   "path": "Build path",

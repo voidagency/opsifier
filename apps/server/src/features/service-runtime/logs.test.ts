@@ -661,6 +661,23 @@ describe("searching logs", () => {
     expect(result).toMatchObject({ scanned: 3, truncated: true });
   });
 
+  it("keeps the newest matches when those of a container that was replaced come last", async () => {
+    const said = (line: string, second: number): LogLine => ({
+      stream: "stdout",
+      line,
+      timestamp: `2026-01-01T00:00:0${second}Z`,
+    });
+    const docker = await driverWith(said("c", 3), said("d", 4), said("a", 1), said("b", 2));
+
+    const two = await search(docker, { limit: 2 });
+    expect(two.lines.map(({ line }) => line)).toEqual(["c", "d"]);
+    expect(two).toMatchObject({ scanned: 4, truncated: true });
+
+    const all = await search(docker, { limit: 4 });
+    expect(all.lines.map(({ line }) => line)).toEqual(["a", "b", "c", "d"]);
+    expect(all.truncated).toBe(false);
+  });
+
   it("stops reading at a fixed number of lines", async () => {
     const docker = scriptedDriver(async function* () {
       for (;;) {

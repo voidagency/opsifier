@@ -226,6 +226,7 @@ const CLI_HINTS: Partial<Record<string, MessageKey>> = {
   not_a_box: "hint.notABox",
   node_not_found: "hint.nodeNotFound",
   node_unreachable: "hint.nodeUnreachable",
+  image_not_shared: "hint.imageNotShared",
 };
 
 /**

@@ -67,6 +67,7 @@ const overview = (overrides: Partial<RegistryOverview> = {}): RegistryOverview =
   freeBytes: 900 * MB,
   disk: "server",
   accesses: { total: 2, ended: 0 },
+  copyOf: null,
   ...overrides,
 });
 
@@ -120,6 +121,7 @@ const used = (serviceName: string, overrides: Partial<ImageUsers["users"][number
   projectName: "shop",
   serviceName,
   tag: null,
+  kept: false,
   digest: null,
   node: null,
   ...overrides,
@@ -230,9 +232,10 @@ describe("the page of a registry", () => {
       "Overview",
       "Images",
       "Accesses",
-      "Domains",
-      "Resources",
+      "Copies",
       "Deployments",
+      "Resources",
+      "Domains",
       "Vulnerabilities",
     ]);
   });
@@ -271,7 +274,7 @@ describe("the page of a registry", () => {
     );
     renderApp(PAGE);
 
-    expect(await screen.findByRole("link", { name: "None: closed to everyone" })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "None: closed to the outside" })).toBeTruthy();
     expect(screen.getByText(/Nobody can sign in to it yet/)).toBeTruthy();
   });
 
@@ -521,6 +524,32 @@ describe("one image", () => {
     expect(await screen.findByText("not in the registry any more")).toBeTruthy();
   });
 
+  it("tells a version that is only kept to go back to from one in use, on one line a service", async () => {
+    installFakeServer(
+      base({
+        "GET /image-users": users({
+          users: [
+            used("web", { tag: "1.2.0" }),
+            used("web", { tag: "1.1.0", kept: true }),
+            used("web", { tag: "0.9.0", kept: true }),
+          ],
+        }),
+      }),
+    );
+    renderApp(at);
+
+    expect(await screen.findByText("Kept by 1 service")).toBeTruthy();
+    expect(screen.getByText("Used by 1 service")).toBeTruthy();
+    expect(screen.getAllByRole("link", { name: "shop/web" })).toHaveLength(1);
+    expect(screen.getByText("keeps 1.1.0, 0.9.0 to go back to")).toBeTruthy();
+    // It runs something else: nothing is missing yet.
+    expect(screen.queryByText("not in the registry any more")).toBeNull();
+
+    fireEvent.click(await button("Delete 1.1.0"));
+    const dialog = within(await screen.findByRole("dialog", { name: "Delete this tag?" }));
+    expect(dialog.getByText("1 service keeps it to go back to")).toBeTruthy();
+  });
+
   it("does not call a tag gone when it lists only some of them", async () => {
     installFakeServer(
       base({
@@ -628,7 +657,7 @@ describe("the accesses of a registry", () => {
   it("starts closed to everyone", async () => {
     installFakeServer(base(list()));
     renderApp(accesses);
-    expect(await screen.findByText("Closed to everyone")).toBeTruthy();
+    expect(await screen.findByText("Closed to the outside")).toBeTruthy();
     expect(await button("New access")).toBeTruthy();
   });
 
@@ -837,6 +866,18 @@ describe("the domains of a registry", () => {
         wildcard: false,
       }),
     );
+  });
+});
+
+describe("the domains of a registry, for somebody who doesn't give out its accesses", () => {
+  it("are only to look at, and say why", async () => {
+    installFakeServer(base(memberAs("operator")));
+    renderApp(`${PAGE}/domains`);
+
+    expect(await screen.findByText(/^Every password for this registry goes where/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add domain" })).toBeNull();
+    const row = within(screen.getByText(ADDRESS).closest("li") as HTMLElement);
+    expect(row.getAllByRole("button")).toHaveLength(1);
   });
 });
 

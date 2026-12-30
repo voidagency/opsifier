@@ -26,7 +26,7 @@ Every new app gets a default address straight away: `<project>-<service>.<addres
 
 ## 3. Choose what it runs
 
-The app starts empty, so the panel asks what it should run. Pick **Docker image** and enter an image from any registry. For a first try, `nginx:alpine` answers on port 80:
+The app starts empty, so the panel asks what it should run. Pick **Docker image** and enter an image from any registry. When a [registry of your panel](REGISTRY.md#open-it-to-your-projects) is open to the project, you can pick one of its images from a list instead, then its version. For a first try, `nginx:alpine` answers on port 80:
 
 ```text
 nginx:alpine

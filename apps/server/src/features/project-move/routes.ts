@@ -11,8 +11,9 @@ import { requirePrincipal } from "../../core/auth";
 import type { AppDeps, Feature } from "../../core/context";
 import { errorResponse, jsonBody, jsonResponse } from "../../core/openapi";
 import { requestAccess, requireHostAccess } from "../access/guard";
+import { endWork } from "../nodes/work";
 import { holdMovingProjects } from "./hold";
-import { endMoves, MOVE_PREFIX, registerMoveEngine } from "./link";
+import { MOVE_PREFIX, registerMoveEngine } from "./link";
 import { MoveRecovery } from "./recovery";
 import { previewMove, requestMove } from "./service";
 
@@ -86,7 +87,7 @@ export const feature: Feature = {
 
   shutdown(deps) {
     recoveries.get(deps)?.shutdown();
-    endMoves(deps);
+    endWork(deps);
   },
 
   register(app, deps) {

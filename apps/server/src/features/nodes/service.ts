@@ -19,6 +19,9 @@ import { type Access, canReachHost, canSeeProject } from "../access/rules";
 import { isUnderWay, listOpenMoves, serversOf } from "../project-move/repo";
 import { findProject } from "../projects/repo";
 import { createProject } from "../projects/service";
+import { switchAmong } from "../registry/copies/meanwhile";
+import { registryKeeperOf } from "../registry/projects/keeper";
+import { registrySwitching } from "../registry/record";
 import { sshFingerprint } from "../service-tabs/source/build/ssh-key";
 import { siteRelaysOf } from "../site-relay/panel";
 import { LinkError } from "./client";
@@ -358,6 +361,14 @@ function assertNothingMoves(deps: Pick<AppDeps, "db">, { id, name }: NodeRow, co
   }
 }
 
+/** The same goes for a registry on it that is taking the place of another, or giving its own up. */
+function assertNothingSwitches(deps: Pick<AppDeps, "db">, { id }: NodeRow, connected: boolean): void {
+  const one = switchAmong(deps, ({ server }) => server === id);
+  if (one !== undefined && (connected || isUnderWay(deps.db, one))) {
+    throw registrySwitching(one.from.project, one.from.service);
+  }
+}
+
 export async function removeNode(
   deps: AppDeps,
   name: string,
@@ -373,6 +384,7 @@ export async function removeNode(
   const nodes = nodesOf(deps);
   const remote = nodes.find(row.id);
   assertNothingMoves(deps, row, remote?.connectedNow === true);
+  assertNothingSwitches(deps, row, remote?.connectedNow === true);
   let keyRemoved = false;
   if (remote?.connectedNow === true) {
     try {
@@ -387,7 +399,8 @@ export async function removeNode(
     }
   }
   await nodes.close(row.id);
-  deleteNode(deps.db, row, new Date(deps.now()));
+  deleteNode(deps.db, row, new Date(deps.now()), (tx) => nodes.leaves(tx, row));
+  registryKeeperOf(deps).serverLeft();
   deps.actions.record({
     type: "node.remove",
     title: `Remove the node ${row.name}`,

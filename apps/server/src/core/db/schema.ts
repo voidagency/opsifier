@@ -11,7 +11,13 @@ import type {
   FileComparison,
   FileCopy,
   FileSourceSettings,
+  ImageBuilderPlatform,
+  ImageBuildName,
+  ImagePlatform,
+  ImageProblem,
+  ImageRefKind,
   ImageScanSummary,
+  ImageSource,
   InventoryPackage,
   MaintenanceEvent,
   NodeProblem,
@@ -72,6 +78,8 @@ export interface DeployedImage {
   release: number | null;
   /** The processor it is made for when that isn't the server's own, so that it runs through an emulator. */
   madeFor?: string | null;
+  /** Stands for the name and the password a registry gave an image of this service to last, when they were typed. */
+  acceptedAs?: string;
 }
 
 export const users = sqliteTable(
@@ -1953,4 +1961,266 @@ export const attackAlerts = sqliteTable(
     uniqueIndex("attack_alerts_number_unique").on(table.number, table.at),
     index("attack_alerts_at_idx").on(table.at),
   ],
+);
+
+/** A registry the panel sends images to, or reads private ones from, and the account it uses there. */
+export const imageDestinations = sqliteTable(
+  "image_destinations",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    /** `external` for one that runs elsewhere, whose address and account somebody typed. */
+    kind: text("kind", { enum: ["external"] })
+      .notNull()
+      .default("external"),
+    /** A host name, with its port when it isn't 443. `docker.io` for Docker Hub. */
+    address: text("address").notNull(),
+    username: text("username").notNull(),
+    sealedPassword: text("sealed_password").notNull(),
+    lastCheckAt: millis("last_check_at"),
+    createdAt: millis("created_at").notNull(),
+    updatedAt: millis("updated_at").notNull(),
+  },
+  (table) => [uniqueIndex("image_destinations_name_unique").on(table.name)],
+);
+
+/** What is known of a server's builder since it was last started. */
+export interface ImageBuilderState {
+  status: "idle" | "preparing" | "ready" | "failed";
+  problem: ImageProblem | null;
+  /** The version of BuildKit. */
+  engine: string | null;
+  platforms: ImageBuilderPlatform[];
+  preparedAt: string | null;
+}
+
+/** The servers an administrator lets build images, and what their builder may take of them. */
+export const imageBuilders = sqliteTable(
+  "image_builders",
+  {
+    /** The id of the node, or `main` for the panel's own server. */
+    id: text("id").primaryKey(),
+    nodeId: text("node_id").references(() => nodes.id, { onDelete: "cascade" }),
+    /** Builds the images that name no server. */
+    isDefault: integer("is_default", { mode: "boolean" }).notNull().default(false),
+    cpus: real("cpus").notNull(),
+    memoryMb: integer("memory_mb").notNull(),
+    /** How many builds it runs at the same time. */
+    atOnce: integer("at_once").notNull(),
+    cacheGb: integer("cache_gb").notNull(),
+    /** The registry tried first for what comes from Docker Hub. */
+    mirrorId: text("mirror_id").references(() => imageDestinations.id, { onDelete: "set null" }),
+    state: text("state", { mode: "json" }).$type<ImageBuilderState>().notNull(),
+    createdAt: millis("created_at").notNull(),
+    updatedAt: millis("updated_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("image_builders_one_default").on(table.isDefault).where(sql`${table.isDefault} = 1`),
+  ],
+);
+
+/** A rule as it is kept. Its arguments are sealed like the image's own. */
+export interface StoredImageRule {
+  id: string;
+  on: ImageRefKind;
+  pattern: string;
+  tags: string[];
+  dockerfile: string | null;
+  context: string | null;
+  stage: string | null;
+  sealedArguments: string;
+}
+
+/** What a Git host calls when something is pushed. Its secret can't be hashed: each call is signed with it. */
+export interface StoredImageSignal {
+  sealedSecret: string;
+  /** The repository it was made for: nothing else is heard through it. */
+  repository: string;
+  /** What GitHub calls it, when the panel put it there itself. */
+  githubId: number | null;
+  createdAt: string;
+}
+
+/** An image built from a repository and sent to registries. It runs nothing by itself. */
+export const images = sqliteTable(
+  "images",
+  {
+    id: text("id").primaryKey(),
+    projectName: text("project_name")
+      .notNull()
+      .references(() => projects.name, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    source: text("source", { mode: "json" }).$type<ImageSource>().notNull(),
+    /** Its deploy key, bound to the first repository it was used for. */
+    sshKey: text("ssh_key", { mode: "json" }).$type<{
+      sealedPrivateKey: string;
+      publicKey: string;
+      boundTo: string | null;
+      createdAt: string;
+    } | null>(),
+    dockerfile: text("dockerfile").notNull(),
+    context: text("context").notNull(),
+    stage: text("stage").notNull().default(""),
+    /** Build arguments, as sealed dotenv text. */
+    sealedArguments: text("sealed_arguments").notNull().default(""),
+    /** Build secrets, sealed one by one and only ever replaced. */
+    secrets: text("secrets", { mode: "json" })
+      .$type<Record<string, { sealed: string; updatedAt: string; tagsOnly: boolean }>>()
+      .notNull()
+      .default({}),
+    platform: text("platform").$type<ImagePlatform>().notNull(),
+    /** Null for whichever server is the default at the time. */
+    builderId: text("builder_id").references(() => imageBuilders.id, { onDelete: "set null" }),
+    /** The name of the server it was built on, once that one is gone. Nothing builds it until another is chosen. */
+    lostServer: text("lost_server"),
+    targets: text("targets", { mode: "json" })
+      .$type<Array<{ destinationId: string; repository: string }>>()
+      .notNull(),
+    /** The other destinations whose private images it is built on. */
+    reads: text("reads", { mode: "json" }).$type<string[]>().notNull().default([]),
+    /** The addresses of the registries it takes images from, as its Dockerfile last said. */
+    bases: text("bases", { mode: "json" }).$type<string[]>().notNull().default([]),
+    rules: text("rules", { mode: "json" }).$type<StoredImageRule[]>().notNull().default([]),
+    watch: integer("watch", { mode: "boolean" }).notNull().default(true),
+    /** Names its signal in the address a Git host calls, and proves nothing. */
+    signalId: text("signal_id"),
+    signal: text("signal", { mode: "json" }).$type<StoredImageSignal | null>(),
+    /** The repository whose branches and tags are known. Another one starts again from nothing. */
+    knownRepository: text("known_repository"),
+    watchedAt: millis("watched_at"),
+    /** What kept the repository from being read the last time somebody or something tried. */
+    repositoryProblem: text("repository_problem", { mode: "json" }).$type<ImageProblem | null>(),
+    createdAt: millis("created_at").notNull(),
+    updatedAt: millis("updated_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("images_project_name_unique").on(table.projectName, table.name),
+    uniqueIndex("images_signal_unique").on(table.signalId),
+  ],
+);
+
+/** Where each branch and tag of an image's repository was at the last look, so that a push is seen once. */
+export const imageKnownRefs = sqliteTable(
+  "image_known_refs",
+  {
+    imageId: text("image_id")
+      .notNull()
+      .references(() => images.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<ImageRefKind>().notNull(),
+    name: text("name").notNull(),
+    commit: text("commit").notNull(),
+    /** Where somebody moved a Git tag to since. It is told and never built: a version stays what it was. */
+    movedTo: text("moved_to"),
+  },
+  (table) => [primaryKey({ columns: [table.imageId, table.kind, table.name] })],
+);
+
+/** Every build asked of an image: the queue while it waits, and its history from then on. */
+export const imageBuilds = sqliteTable(
+  "image_builds",
+  {
+    id: text("id").primaryKey(),
+    imageId: text("image_id")
+      .notNull()
+      .references(() => images.id, { onDelete: "cascade" }),
+    /** From 1, for each image. */
+    number: integer("number").notNull(),
+    /** Its place among the image's builds. One done again keeps the place of the first. */
+    rank: integer("rank").notNull(),
+    status: text("status", { enum: ["waiting", "running", "succeeded", "failed", "cancelled"] }).notNull(),
+    trigger: text("trigger", { enum: ["manual", "push", "watch", "retry"] }).notNull(),
+    actorEmail: text("actor_email"),
+    origin: text("origin", { enum: ["session", "api_key", "trigger", "webhook", "system"] }).notNull(),
+    originDetail: text("origin_detail"),
+    /** The repository, as it was written then. */
+    repository: text("repository").notNull(),
+    refKind: text("ref_kind", { enum: ["branch", "tag", "commit"] }).notNull(),
+    refName: text("ref_name").notNull(),
+    commit: text("commit").notNull(),
+    /** The rule whose recipe it follows. Null for the image's own. */
+    ruleId: text("rule_id"),
+    /** Somebody chose its names, in place of those of the rule. */
+    chosen: integer("chosen", { mode: "boolean" }).notNull().default(false),
+    dockerfile: text("dockerfile").notNull(),
+    context: text("context").notNull(),
+    stage: text("stage").notNull(),
+    fresh: integer("fresh", { mode: "boolean" }).notNull().default(false),
+    /** Takes over names a registry gives to an image this panel didn't build. */
+    replace: integer("replace", { mode: "boolean" }).notNull().default(false),
+    names: text("names", { mode: "json" }).$type<ImageBuildName[]>().notNull(),
+    /** Where it goes, by registry and repository. */
+    repositories: text("repositories", { mode: "json" }).$type<string[]>().notNull(),
+    platform: text("platform").$type<ImagePlatform>().notNull(),
+    /** The builder that took it. Kept once the server may no longer build. */
+    builderId: text("builder_id"),
+    /** What that server was called. */
+    server: text("server"),
+    /** A digest of all that decides what is in the image, so that the same is not built twice. */
+    contentKey: text("content_key"),
+    digest: text("digest"),
+    sizeBytes: integer("size_bytes"),
+    /** The number of the build whose image it only gave names to. */
+    reusedBuild: integer("reused_build"),
+    /** How many times it was started: one that a restart cut is started once more. */
+    attempts: integer("attempts").notNull().default(0),
+    /** How many times it went back in line for something that was not its own doing. */
+    returns: integer("returns").notNull().default(0),
+    /** Nothing is built beside it: with others, it filled the server's disk. */
+    alone: integer("alone", { mode: "boolean" }).notNull().default(false),
+    problem: text("problem", { mode: "json" }).$type<ImageProblem | null>(),
+    actionId: text("action_id"),
+    requestedAt: millis("requested_at").notNull(),
+    /** Its place in line: when it was asked for, or when it last went back behind the others. */
+    queuedAt: millis("queued_at").notNull(),
+    startedAt: millis("started_at"),
+    finishedAt: millis("finished_at"),
+  },
+  (table) => [
+    uniqueIndex("image_builds_number_unique").on(table.imageId, table.number),
+    index("image_builds_open_idx").on(table.queuedAt).where(sql`${table.status} IN ('waiting', 'running')`),
+    index("image_builds_content_idx").on(table.imageId, table.contentKey),
+  ],
+);
+
+/** The names of an image as this panel last gave them. The registries are asked before any is given again. */
+export const imageTags = sqliteTable(
+  "image_tags",
+  {
+    imageId: text("image_id")
+      .notNull()
+      .references(() => images.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    /** False for a version, which is given once. */
+    moves: integer("moves", { mode: "boolean" }).notNull(),
+    /** The number of the build it leads to, and that build's place: a name never goes back to an older one. */
+    build: integer("build").notNull(),
+    rank: integer("rank").notNull(),
+    digest: text("digest").notNull(),
+    /** Who gave it by hand. Null when a build did. */
+    actorEmail: text("actor_email"),
+    updatedAt: millis("updated_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.imageId, table.name] }),
+    index("image_tags_updated_idx").on(table.imageId, table.updatedAt),
+  ],
+);
+
+/**
+ * What keeps several images from being built at once: a Git host, a registry or a server. Each is looked at
+ * again now and then, and gone once it works.
+ */
+export const imageTroubles = sqliteTable(
+  "image_troubles",
+  {
+    kind: text("kind", { enum: ["host", "registry", "server"] }).notNull(),
+    /** The name of the host, or the id of the destination or of the builder. */
+    subject: text("subject").notNull(),
+    problem: text("problem", { mode: "json" }).$type<ImageProblem>().notNull(),
+    since: millis("since").notNull(),
+    /** How many times it was looked at in vain, and the last of them. */
+    looks: integer("looks").notNull(),
+    lookedAt: millis("looked_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.kind, table.subject] })],
 );

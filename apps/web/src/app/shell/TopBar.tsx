@@ -4,6 +4,7 @@ import { Check, Copy, Search } from "lucide-react";
 import { type ComponentType, Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import { useCurrentUser } from "../../features/auth/session";
+import { useSeesImages } from "../../features/images/api";
 import { isShown, useChosenNode, useNodes, useServerNode } from "../../features/nodes/chosen";
 import { NodeSwitcher } from "../../features/nodes/NodeSwitcher";
 import { PanelVersion } from "../../features/panel-update/PanelVersion";
@@ -37,22 +38,27 @@ const primaryNav = [
   { to: "/monitor", key: "monitor", exact: false, pictogram: "metrics" },
   { to: "/security", key: "security", exact: false, pictogram: "vulnerability" },
   { to: "/domains", key: "domains", exact: false, pictogram: "domain" },
+  { to: "/images", key: "images", exact: false, pictogram: "image" },
   { to: "/studio", key: "studio", exact: false, pictogram: "editor" },
   { to: "/settings", key: "settings", exact: false, pictogram: "settings" },
 ] as const satisfies ReadonlyArray<{ pictogram: PictogramName } & Record<string, unknown>>;
 
-/** What only the server's administrators see in the bar. The Studio also shows to whoever has a project in it. */
-const ADMIN_ONLY: ReadonlySet<string> = new Set(["monitor", "security", "studio"]);
+/**
+ * What only the server's administrators see in the bar. The Studio also shows to whoever has a project in it,
+ * and the images to whoever has one to see.
+ */
+const ADMIN_ONLY: ReadonlySet<string> = new Set(["monitor", "security", "images", "studio"]);
 
 function PrimaryNav({ className }: { className?: string }) {
   const { t } = useTranslation("shell");
   const user = useCurrentUser();
   const admin = user?.role === "admin";
   const studio = useQuery({ ...studioOverviewQuery, enabled: user !== null && user !== undefined && !admin });
-  const studioShared = (studio.data?.apps.length ?? 0) > 0;
-  const items = primaryNav.filter(
-    (item) => !ADMIN_ONLY.has(item.key) || admin || (item.key === "studio" && studioShared),
-  );
+  const shared: Readonly<Record<string, boolean>> = {
+    studio: (studio.data?.apps.length ?? 0) > 0,
+    images: useSeesImages(),
+  };
+  const items = primaryNav.filter(({ key }) => !ADMIN_ONLY.has(key) || admin || shared[key]);
   return (
     <nav aria-label={t("nav.label")} className={cn("gap-5", className)}>
       {items.map((item) => (
@@ -192,11 +198,11 @@ function PaletteTrigger() {
       aria-label={t("palette.open")}
       onClick={() => setPaletteOpen(true)}
       data-tour="palette"
-      className="flex size-8 items-center justify-center rounded-sm text-sm text-muted hover:text-ink min-[100rem]:h-8 min-[100rem]:w-auto min-[100rem]:justify-start min-[100rem]:gap-2 min-[100rem]:border min-[100rem]:pr-1 min-[100rem]:pl-2 min-[100rem]:hover:bg-wash"
+      className="flex size-8 items-center justify-center rounded-sm text-sm text-muted hover:text-ink min-[110rem]:h-8 min-[110rem]:w-auto min-[110rem]:justify-start min-[110rem]:gap-2 min-[110rem]:border min-[110rem]:pr-1 min-[110rem]:pl-2 min-[110rem]:hover:bg-wash"
     >
       <Search aria-hidden="true" className="size-4" />
-      <span className="hidden min-[100rem]:inline">{t("palette.trigger")}</span>
-      <span className="ml-3 hidden min-[100rem]:inline-flex">
+      <span className="hidden min-[110rem]:inline">{t("palette.trigger")}</span>
+      <span className="ml-3 hidden min-[110rem]:inline-flex">
         <Kbd>{isMac ? "⌘K" : "Ctrl K"}</Kbd>
       </span>
     </button>
@@ -219,7 +225,7 @@ function ServerIpButton() {
         type="button"
         onClick={copy}
         aria-label={copied ? t("common:copy.copied") : t("server.copyIpValue", { ip })}
-        className="hidden h-8 shrink-0 items-center gap-1.5 rounded-sm px-2 text-muted hover:bg-wash hover:text-ink min-[112.5rem]:inline-flex"
+        className="hidden h-8 shrink-0 items-center gap-1.5 rounded-sm px-2 text-muted hover:bg-wash hover:text-ink min-[118.75rem]:inline-flex"
       >
         {copied ? (
           <>
@@ -239,19 +245,20 @@ function ServerIpButton() {
 
 /** From which width everything fits on one row: the choice of a node takes some of it. */
 const oneRow = {
-  bar: "xl:grid xl:grid-cols-[minmax(0,1fr)_auto_auto] xl:gap-6 min-[106.25rem]:grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)]",
-  brand: "xl:hidden min-[90rem]:block",
+  bar: "min-[87.5rem]:grid min-[87.5rem]:grid-cols-[minmax(0,1fr)_auto_auto] min-[87.5rem]:gap-6 min-[125rem]:grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)]",
+  brand: "min-[87.5rem]:hidden min-[110rem]:block",
   crumbs: "",
-  inline: "hidden xl:flex",
-  below: "xl:hidden",
+  // Closer together until there is room for everything else too.
+  inline: "hidden min-[87.5rem]:flex min-[87.5rem]:gap-3 min-[125rem]:gap-5",
+  below: "min-[87.5rem]:hidden",
 };
 const oneRowWithNodes: typeof oneRow = {
-  bar: "min-[125rem]:grid min-[125rem]:grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] min-[125rem]:gap-6",
+  bar: "min-[131.25rem]:grid min-[131.25rem]:grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] min-[131.25rem]:gap-6",
   brand: "",
   // A phone has no room left for them, and each page starts with its own title.
   crumbs: "hidden sm:block",
-  inline: "hidden min-[125rem]:flex",
-  below: "min-[125rem]:hidden",
+  inline: "hidden min-[131.25rem]:flex",
+  below: "min-[131.25rem]:hidden",
 };
 
 export function TopBar() {

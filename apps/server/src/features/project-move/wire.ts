@@ -237,17 +237,3 @@ export const probed = z.object({
   status: z.number().int().nullable(),
 });
 export type Probed = z.infer<typeof probed>;
-
-/** What an operation says while it is at work, and how it ends. */
-export const progressEvent = z.discriminatedUnion("t", [
-  z.object({ t: z.literal("log"), line: z.string() }),
-  z.object({ t: z.literal("beat") }),
-  z.object({ t: z.literal("done"), value: z.unknown() }),
-  z.object({
-    t: z.literal("failed"),
-    message: z.string(),
-    code: z.string().optional(),
-    params: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
-  }),
-]);
-export type ProgressEvent = z.infer<typeof progressEvent>;

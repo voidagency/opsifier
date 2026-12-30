@@ -125,7 +125,7 @@ export const readPanelDisk = (deps: Pick<AppDeps, "config">): Promise<DiskReadin
   readDisk(deps.config.dataDir);
 
 /** The last line of `df -kP`: filesystem, blocks, used, available, percentage and mount point. */
-function parseDiskFree(stdout: string): DiskReading | null {
+export function parseDiskFree(stdout: string): DiskReading | null {
   const line = stdout.trim().split("\n").at(-1) ?? "";
   const match = /\s(\d+)\s+(\d+)\s+(\d+)\s+\d+%\s/.exec(line);
   if (match === null) {

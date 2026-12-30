@@ -48,3 +48,16 @@ export function listAllReleaseKeys(db: DbHandle): Array<Pick<ReleaseRow, "servic
     .from(serviceReleases)
     .all();
 }
+
+/** The image of every kept version on this server, for what must know which of a registry they came from. */
+export function listReleaseImages(db: DbHandle): Array<Pick<ReleaseRow, "serviceId" | "image" | "digest">> {
+  return db
+    .select({
+      serviceId: serviceReleases.serviceId,
+      image: serviceReleases.image,
+      digest: serviceReleases.digest,
+    })
+    .from(serviceReleases)
+    .orderBy(desc(serviceReleases.number))
+    .all();
+}

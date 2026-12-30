@@ -43,6 +43,8 @@ export class FakeTools implements ToolRunner {
   handler: FakeToolHandler | undefined;
   /** Answers for the repositories somebody simulates, before git itself is. */
   repositories: FakeToolHandler | undefined;
+  /** Parts of the panel that stand in for what they run themselves. Asked in turn, before what is below. */
+  readonly standIns: FakeToolHandler[] = [];
   /** How long a simulated build takes. */
   buildMs = 0;
   /** Versioned builder binaries that are not on this simulated server. */
@@ -84,6 +86,12 @@ export class FakeTools implements ToolRunner {
         this.noteBuiltImage(request);
       }
       return handled;
+    }
+    for (const standIn of this.standIns) {
+      const answer = await standIn(request);
+      if (answer !== undefined) {
+        return answer;
+      }
     }
     if (request.command === "ssh-keyscan") {
       return ok([`${request.args.at(-1)} ${FAKE_HOST_KEY}`]);

@@ -37,7 +37,9 @@
     "migrations": "Modifications des données",
     "safety": "La base de données et la clé du panneau sont d'abord sauvegardées. Si la nouvelle version ne démarre pas, Swarm rétablit l'ancienne et les données sauvegardées sont restaurées.",
     "nodes_one": "Votre nœud suit de lui-même une fois cette version installée pour de bon.",
-    "nodes_other": "Vos {{count}} nœuds suivent d'eux-mêmes, l'un après l'autre, une fois cette version installée pour de bon."
+    "nodes_other": "Vos {{count}} nœuds suivent d'eux-mêmes, l'un après l'autre, une fois cette version installée pour de bon.",
+    "builds_one": "Une image est en construction. Elle reprend sa place dans la file, et repart d'elle-même une fois le panneau revenu.",
+    "builds_other": "{{count}} images sont en construction. Elles reprennent leur place dans la file, et repartent d'elles-mêmes une fois le panneau revenu."
   },
   "rollback": {
     "open": "Revenir à {{version}}",

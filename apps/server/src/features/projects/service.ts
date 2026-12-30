@@ -17,6 +17,7 @@ import { DockerDriverError } from "../../core/docker";
 import { badRequest, conflict } from "../../core/errors";
 import { requireHostAccessForProject } from "../access/guard";
 import type { Access } from "../access/rules";
+import { countImages } from "../images/repo";
 import { namesOnNodes, reachesNodeOf } from "../nodes/directory";
 import { remoteSummaries } from "../nodes/summaries";
 import { assertCapacityForNewEphemeral } from "../project-expiry/capacity";
@@ -241,6 +242,15 @@ function assertEmpty(deps: Pick<AppDeps, "db">, name: string): void {
     throw conflict(
       "project_not_empty",
       `This project still holds ${held} service${held === 1 ? "" : "s"}. Delete ${held === 1 ? "it" : "them"} first.`,
+    );
+  }
+  const images = countImages(deps.db, name);
+  if (images > 0) {
+    throw conflict(
+      "project_builds_images",
+      `This project still builds ${images} image${images === 1 ? "" : "s"}. Delete ${images === 1 ? "it" : "them"} first.`,
+      undefined,
+      { count: images },
     );
   }
 }

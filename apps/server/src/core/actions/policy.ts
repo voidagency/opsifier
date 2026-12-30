@@ -31,15 +31,20 @@ export const PANEL_ACTION_TYPES: ReadonlySet<string> = new Set(["panel.update", 
 export interface ActiveWork {
   type: string;
   title: string;
+  /** Stops for the panel to restart, and is begun again afterwards. */
+  yields: boolean;
 }
 
-/** Refuses a panel-wide Action while anything is active, and anything while one is. */
+/**
+ * Refuses a panel-wide Action while anything is active that does not give way to it, and anything while one
+ * is.
+ */
 export function panelRefusal(type: string, active: readonly ActiveWork[]): AppError | null {
   const update = active.find((work) => PANEL_ACTION_TYPES.has(work.type));
   if (update !== undefined) {
     return conflict("panel_updating", "The panel is restarting into another version. Try again afterwards.");
   }
-  const [blocker] = active;
+  const blocker = active.find(({ yields }) => !yields);
   if (PANEL_ACTION_TYPES.has(type) && blocker !== undefined) {
     return conflict(
       "panel_busy",
@@ -50,7 +55,11 @@ export function panelRefusal(type: string, active: readonly ActiveWork[]): AppEr
 }
 
 /** Refuses work on a service that cannot safely follow what is already active on it. */
-export function serviceRefusal(type: string, target: string, active: readonly ActiveWork[]): AppError | null {
+export function serviceRefusal(
+  type: string,
+  target: string,
+  active: ReadonlyArray<Pick<ActiveWork, "type" | "title">>,
+): AppError | null {
   const exclusive = active.find((work) => EXCLUSIVE_VERBS[work.type] !== undefined);
   if (exclusive !== undefined) {
     return conflict(

@@ -10,8 +10,10 @@ import { type HttpAnswer, HttpAnswers } from "./http";
 export class RegistryUnreachableError extends Error {}
 
 export interface RegistryRequest {
-  method: "GET" | "POST" | "DELETE";
+  method: "GET" | "HEAD" | "POST" | "DELETE";
   path: string;
+  /** What kinds of answer will do. JSON when left out. */
+  accept?: string;
   /** JSON. */
   body?: string;
 }
@@ -25,6 +27,8 @@ export interface AskOptions {
   signal?: AbortSignal;
   /** How long all of the requests may take together. */
   seconds?: number;
+  /** Hears each answer as it comes, with the place of its request: the others may never be answered. */
+  onAnswer?: (answer: HttpAnswer, index: number) => void;
 }
 
 const DEFAULT_SECONDS = 20;
@@ -37,7 +41,7 @@ const PRINTABLE = /^[!-~]+$/;
 function written(
   host: string,
   { user, password }: RegistryAccount,
-  { method, path, body }: RegistryRequest,
+  { method, path, body, accept = "application/json" }: RegistryRequest,
   isLast: boolean,
 ): string {
   if (!PRINTABLE.test(path)) {
@@ -48,7 +52,7 @@ function written(
     `Host: ${host}`,
     "User-Agent: opsifier",
     `Authorization: Basic ${Buffer.from(`${user}:${password}`).toString("base64")}`,
-    "Accept: application/json",
+    `Accept: ${accept}`,
     ...(body === undefined
       ? []
       : ["Content-Type: application/json", `Content-Length: ${Buffer.byteLength(body)}`]),
@@ -60,13 +64,12 @@ function written(
 /** Sends each request once the one before it is answered, on the one connection the process holds open. */
 function converse(
   session: ExecSession,
-  requests: readonly string[],
-  seconds: number,
-  signal: AbortSignal | undefined,
+  requests: ReadonlyArray<{ text: string; isHead: boolean }>,
+  { seconds, signal, onAnswer }: AskOptions & { seconds: number },
 ): Promise<HttpAnswer[]> {
-  const reader = new HttpAnswers(MAX_BODY_BYTES);
   const input = new PassThrough();
   const answers: HttpAnswer[] = [];
+  const reader = new HttpAnswers(MAX_BODY_BYTES).expecting(() => requests[answers.length]?.isHead === true);
   const said: string[] = [];
 
   return new Promise((resolve, reject) => {
@@ -74,6 +77,7 @@ function converse(
       if (answer === null) {
         return;
       }
+      onAnswer?.(answer, answers.length);
       answers.push(answer);
       const next = requests[answers.length];
       if (next === undefined) {
@@ -81,7 +85,7 @@ function converse(
         input.end();
         resolve(answers);
       } else {
-        input.write(next);
+        input.write(next.text);
       }
     };
     const fail = (error: Error): void => {
@@ -99,7 +103,7 @@ function converse(
       },
     });
 
-    input.write(requests[0]);
+    input.write(requests[0]?.text ?? "");
     driveSession(session, {
       stdin: input,
       stdout: output,
@@ -125,14 +129,15 @@ export async function askRegistry(
   at: { host: string; port: number },
   as: RegistryAccount,
   requests: readonly RegistryRequest[],
-  { seconds = DEFAULT_SECONDS, signal }: AskOptions = {},
+  { seconds = DEFAULT_SECONDS, ...options }: AskOptions = {},
 ): Promise<HttpAnswer[]> {
   if (requests.length === 0) {
     return [];
   }
-  const texts = requests.map((request, index) =>
-    written(at.host, as, request, index === requests.length - 1),
-  );
+  const texts = requests.map((request, index) => ({
+    text: written(at.host, as, request, index === requests.length - 1),
+    isHead: request.method === "HEAD",
+  }));
   try {
     const proxy = await deps.docker.inspectPlainContainer(PROXY_CONTAINER);
     const session = await deps.docker.execAttach({
@@ -142,7 +147,7 @@ export async function askRegistry(
       tty: false,
       ...(proxy?.state === "running" ? { containerId: PROXY_CONTAINER } : {}),
     });
-    return await converse(session, texts, seconds, signal);
+    return await converse(session, texts, { ...options, seconds });
   } catch (error) {
     if (error instanceof DockerDriverError) {
       throw new RegistryUnreachableError(error.message);

@@ -41,7 +41,7 @@ function Purpose({ state }: { state: ServerPurposeState }) {
     return (
       <>
         <Lamp state="unknown" size="xs" decorative />
-        <span className="hidden font-medium sm:inline xl:hidden min-[90rem]:inline">
+        <span className="hidden font-medium sm:inline xl:hidden min-[97.5rem]:inline">
           {t("purposes.unset")}
         </span>
       </>
@@ -53,7 +53,7 @@ function Purpose({ state }: { state: ServerPurposeState }) {
       <span style={{ color: look.color }} className="flex">
         <Pictogram name={look.pictogram} size={16} />
       </span>
-      <span className="hidden font-medium sm:inline xl:hidden min-[90rem]:inline">
+      <span className="hidden font-medium sm:inline xl:hidden min-[97.5rem]:inline">
         {t(`purposes.${state.purpose}`)}
       </span>
     </>

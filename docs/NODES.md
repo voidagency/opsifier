@@ -177,7 +177,7 @@ Until that last step, anything that goes wrong puts everything back as it was, w
 
 The copies are then deleted from the other server, except what may have been written to there before the move went back. The panel says what it kept: delete it from **Monitor** once nobody needs it.
 
-What moves is away for as long as the copy takes: count the size of its files over the speed between the two servers, and a few minutes to export and load a large database.
+What moves is away for as long as the copy takes: count the size of its files over the speed between the two servers, and a few minutes to export and load a large database. An image registry can go without being away: [make a copy of it there, then put it in its place](REGISTRY.md#keep-a-copy-on-another-server).
 
 Domains that lead to the panel's own server go on working by themselves. One that leads straight to the node it leaves is brought back to the panel's server first, when the panel can change its DNS record: the plan says so, and it takes about ten minutes more, with the site up. Otherwise you have to point it at the other server, and the panel names it.
 
@@ -245,7 +245,7 @@ Until a node has the panel's version, its services can be started, stopped, rest
 
 ## Remove a node
 
-Under **Settings, Nodes**, **Remove** takes a server out of the panel, unless it has a part in a move that is under way. Its sites, databases and schedules go on, and so do the backups on its own disk. The server drops the panel's key and the access you had given it: backups that went to the panel's destinations stop.
+Under **Settings, Nodes**, **Remove** takes a server out of the panel, unless it has a part in a move that is under way. Its sites, databases and schedules go on, and so do the backups on its own disk. The server drops the panel's key and the access you had given it: backups that went to the panel's destinations stop. If its services use images of a [registry of the panel](REGISTRY.md#what-it-cant-know), write a rule that keeps these first: the registry's clean-up won't know of them any more. Those that took them [with no password](REGISTRY.md#open-it-to-your-projects) go on running, and need an access of the registry for their next deployment. A copy of a registry that runs there gets nothing new from then on. If it [builds images](IMAGES.md), the window says which server takes its place, and how many images wait until you choose another one for them.
 
 If the server can't be told, the panel says so, and what it was given stays there until you run the command below on it. If you no longer control that server, change those passwords and that token instead.
 
@@ -270,7 +270,7 @@ You can also add it again, to the same panel or to another one. A panel takes in
 ## Security
 
 - **Whoever controls the panel controls its nodes.** They hold whatever its administrators put on them, and do what it asks.
-- **Whoever controls a node holds what you gave it**, and nothing else of the panel's: the variables and the members' addresses of the projects brought there, the GitHub account and the backup destinations you ticked. What a node says is believed about its own services only. If one falls into other hands, remove it, then change what it held.
+- **Whoever controls a node holds what you gave it**, and nothing else of the panel's: the variables and the members' addresses of the projects brought there, the GitHub account and the backup destinations you ticked. A node you let [build images](IMAGES.md) is sent, for each build, the files of that commit, the image's arguments and secrets, and the accounts of its registries, with the account of the registry that stands in for Docker Hub. It never gets what opens the repository. What a node says is believed about its own services only. If one falls into other hands, remove it, then change what it held.
 - **On the private network, a server only reaches what it shares.** Each has a key of its own, which never leaves it. One meets only the servers it shares a connected project with, and what comes in is only let through to the services of the projects the two share. Whoever controls a node can therefore call those services too, databases included, and still needs their passwords.
 - **The panel's key opens one thing.** It signs in to an account of its own, `opsifier-link`, with no password, no shell and no right on Docker, and can only open Opsifier's private socket. For [a server closed to visitors](#a-server-closed-to-visitors), Opsifier joins that socket to the server's own proxy, and to nothing else on the server or behind it. The key is sealed in the panel's database.
 - **The server's SSH settings gain one file**, `/etc/ssh/sshd_config.d/00-opsifier-link.conf`. It is only about that account: it holds it to that socket whatever the key says, and lets it in on a server whose settings allow other accounts only. The command says when it writes it, checks the settings before and after, and takes the file out if the SSH server refuses it. `--leave` removes the file, the key and the account.

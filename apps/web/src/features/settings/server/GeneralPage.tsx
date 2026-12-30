@@ -9,6 +9,7 @@ import type {
 import {
   actionsTopic,
   dockerCleanupKinds,
+  imageBuilderCacheItem,
   panelUpdateStatus,
   serverConfirmWords,
   systemLogsTopic,
@@ -400,7 +401,13 @@ function CleanupDialog({ kind, onClose }: { kind: DockerCleanupKind | null; onCl
                 {data.items.map((item) => (
                   <li key={item.id} className="flex items-center justify-between gap-3">
                     <Checkbox
-                      label={<span className="font-mono text-xs">{item.label}</span>}
+                      label={
+                        item.id === imageBuilderCacheItem ? (
+                          t("cleanup.imageBuilder")
+                        ) : (
+                          <span className="font-mono text-xs">{item.label}</span>
+                        )
+                      }
                       checked={!unchecked.has(item.id)}
                       onChange={(event) => {
                         const checked = event.currentTarget.checked;

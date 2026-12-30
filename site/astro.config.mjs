@@ -53,6 +53,7 @@ export default defineConfig({
           items: [
             { label: "Databases", slug: "docs/databases" },
             { label: "Image registry", slug: "docs/registry" },
+            { label: "Building images", slug: "docs/images" },
             { label: "Domains and HTTPS", slug: "docs/domains" },
             { label: "Backups", slug: "docs/backups" },
             { label: "Several servers", slug: "docs/nodes" },

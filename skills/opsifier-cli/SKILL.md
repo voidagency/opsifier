@@ -41,6 +41,7 @@ A secret is never yours to type: for `opsifier login` with a key, and for `opsif
 | Where names lead, and what answers on them | `opsifier dns --text`, `opsifier dns show shop.example.com --text` |
 | Send a name to this panel | `opsifier dns point shop.example.com --check --text`, then the same with `--yes --wait` |
 | Put it back | `opsifier dns undo shop.example.com --yes --wait --text` |
+| Images of the panel's registries a project can take, and the versions of one | `opsifier images shop --text`, `opsifier images shop registry.example.com/team/site --text` |
 | Read logs | `opsifier logs shop/web --since 1h --level error --text` |
 | Deploy, and know how it ended | `opsifier deploy shop/web --wait --text` |
 | Send the code of this folder, and deploy it | `opsifier push shop/web --wait --text` |

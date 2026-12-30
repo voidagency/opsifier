@@ -1,5 +1,5 @@
 import type { ActionEntry, ServiceDetail } from "@opsifier/contract";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Outlet, useNavigate } from "@tanstack/react-router";
 import { MoreHorizontal, Play, Square } from "lucide-react";
 import { useState } from "react";
@@ -14,6 +14,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   ErrorState,
+  FormBanner,
   MonoValue,
   RetentionSummary,
   Skeleton,
@@ -30,6 +31,30 @@ import { NotesDialog } from "../services/NotesDialog";
 import { RenameDialog } from "../services/RenameDialog";
 import { ServiceHeader } from "../services/ServiceHeader";
 import { awayReason } from "../services/serviceState";
+import { copiesQuery } from "./api";
+import { nameIn } from "./copies-values";
+
+/** What a deletion takes, and what it leaves on the other servers that have the same images. */
+function DestroyEffects() {
+  const { t } = useTranslation("registry");
+  const { project, service } = useServiceParams();
+  const { data } = useQuery(copiesQuery(project, service));
+  const isCopy = data?.role === "copy";
+  const copies = data === undefined || isCopy ? 0 : data.copies.length + data.hidden;
+  return (
+    <div className="grid gap-3">
+      <RetentionSummary
+        removed={
+          isCopy
+            ? t("destroy.removedCopy", { original: nameIn(project, data.original) })
+            : t("destroy.removed")
+        }
+        kept={t("destroy.kept")}
+      />
+      {copies > 0 && <FormBanner tone="info">{t("destroy.copies", { count: copies })}</FormBanner>}
+    </div>
+  );
+}
 
 function RegistryToolbar({ detail }: { detail: ServiceDetail }) {
   const { t } = useTranslation(["registry", "services", "nodes", "common"]);
@@ -126,7 +151,7 @@ function RegistryToolbar({ detail }: { detail: ServiceDetail }) {
         confirmText={service}
         onConfirm={destroy}
       >
-        <RetentionSummary removed={t("destroy.removed")} kept={t("destroy.kept")} />
+        <DestroyEffects />
       </ConfirmDialog>
     </>
   );

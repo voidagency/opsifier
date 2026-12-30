@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DockerodeDriver } from "./dockerode";
-import { DockerDriverError, type ImageContents, OtherProcessorError } from "./driver";
+import { DockerDriverError, type ImageContents, type LogOptions, OtherProcessorError } from "./driver";
 
 /** Answers the Docker API's HTTP over a throwaway socket. No daemon is involved. */
 type Responder = (request: IncomingMessage, response: ServerResponse) => void;
@@ -83,6 +83,71 @@ describe("listComposeContainers", () => {
     ]);
     expect(container?.volumes).toEqual([{ name: "shop_stack_db", target: "/db" }]);
     expect(requests[0]).toMatch(/^GET \/containers\/json\?all=true&filters=/);
+  });
+});
+
+describe("serviceLogs", () => {
+  /** A line as Docker sends it, with the stream it was printed on before it. */
+  const frame = (line: string): Buffer => {
+    const text = Buffer.from(`${line}\n`);
+    const header = Buffer.alloc(8);
+    header.writeUInt8(1, 0);
+    header.writeUInt32BE(text.length, 4);
+    return Buffer.concat([header, text]);
+  };
+  const said: Record<string, string[]> = { first: ["one", "two"], last: ["three", "four"] };
+  const read = async (options?: LogOptions): Promise<string[]> => {
+    const lines: string[] = [];
+    for await (const { line } of driver.serviceLogs("shop_web", options)) {
+      lines.push(line);
+    }
+    return lines;
+  };
+
+  beforeEach(() => {
+    respond = ({ url = "" }, response) => {
+      const container = /^\/containers\/(\w+)\/logs/.exec(url)?.[1];
+      if (url === "/services/shop_web") {
+        json(response, 200, { ID: "s1", Version: { Index: 1 }, Spec: { Name: "shop_web" } });
+      } else if (url.startsWith("/containers/json")) {
+        json(response, 200, [
+          { Id: "first", Created: 1 },
+          { Id: "last", Created: 3 },
+          { Id: "cleaned", Created: 2 },
+        ]);
+      } else if (container !== undefined && said[container] !== undefined) {
+        response.end(Buffer.concat(said[container].map(frame)));
+      } else if (container !== undefined) {
+        json(response, 404, { message: `No such container: ${container}` });
+      } else {
+        response.end(frame("all of them"));
+      }
+    };
+  });
+
+  it("reads each container on its own, the last one made first, whatever was cleaned up meanwhile", async () => {
+    expect(await read({ tail: 50, timestamps: true })).toEqual(["three", "four", "one", "two"]);
+
+    const [, list, ...logs] = requests;
+    expect(decodeURIComponent(list ?? "")).toBe(
+      'GET /containers/json?all=true&filters={"label":["com.docker.swarm.service.id=s1"]}',
+    );
+    expect(logs.map((request) => request.split("?")[0])).toEqual([
+      "GET /containers/last/logs",
+      "GET /containers/cleaned/logs",
+      "GET /containers/first/logs",
+    ]);
+    expect(logs[0]).toContain("follow=false&tail=50");
+  });
+
+  it("follows the service as a whole", async () => {
+    expect(await read({ follow: true })).toEqual(["all of them"]);
+    expect(requests).toEqual([expect.stringMatching(/^GET \/services\/shop_web\/logs\?.*follow=true/)]);
+  });
+
+  it("says that a service is not there", async () => {
+    respond = (_request, response) => json(response, 404, { message: "service shop_web not found" });
+    await expect(read()).rejects.toMatchObject({ statusCode: 404 });
   });
 });
 
@@ -1062,5 +1127,32 @@ describe("the proxy's plain container", () => {
 
     expect(failure).toBeInstanceOf(DockerDriverError);
     expect(failure).toMatchObject({ statusCode: 404 });
+  });
+});
+
+describe("updateService", () => {
+  const spec = {
+    Name: "site_web",
+    Labels: {},
+    TaskTemplate: { ContainerSpec: { Image: "registry.example.com/site/web:1" } },
+    Mode: { Replicated: { Replicas: 1 } },
+  } as unknown as Parameters<typeof driver.updateService>[1];
+
+  /** Who Docker is told to ask for the image as. */
+  async function toldFor(options?: Parameters<typeof driver.updateService>[2]) {
+    let header: string | undefined;
+    respond = (request, response) => {
+      if (request.method === "POST") header = request.headers["x-registry-auth"] as string | undefined;
+      json(response, 200, { ID: "s1", Version: { Index: 7 }, Spec: spec });
+    };
+    await driver.updateService("site_web", spec, options);
+    return header === undefined ? undefined : JSON.parse(Buffer.from(header, "base64").toString("utf8"));
+  }
+
+  it("says nobody in so many words, since Docker told nothing keeps who it asked as before", async () => {
+    expect(await toldFor()).toBeUndefined();
+    expect(await toldFor({ registryAuth: null })).toEqual({});
+    const somebody = { username: "ci", password: "a", serveraddress: "registry.example.com" };
+    expect(await toldFor({ registryAuth: somebody })).toEqual(somebody);
   });
 });

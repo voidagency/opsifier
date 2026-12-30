@@ -11,6 +11,7 @@ import { makeCertificate } from "../certificates/testing";
 import { findNodeService } from "../nodes/directory";
 import { nodesOf } from "../nodes/manager";
 import { listNodeRows } from "../nodes/repo";
+import { endWork } from "../nodes/work";
 import { listRetainedVolumes } from "../retained-volumes/repo";
 import { rewriteAllRoutes } from "../service-tabs/domains/changes";
 import { insertDomain } from "../service-tabs/domains/repo";
@@ -403,6 +404,28 @@ describe("a move that is cut short", () => {
     );
     await expectAllAt("south", "main");
     await until(summary, ({ web }) => web?.node === "south" && web.status === "running");
+  });
+
+  it("is undone at once when the node that has the project tells it stops, and is still there for that", async () => {
+    await makeShop("south");
+    const engine = databases.south;
+    const south = servers.engines.get("south");
+    if (engine === undefined || south === undefined) {
+      throw new Error("No node");
+    }
+    engine.holdDumps = true;
+    const { id } = await servers.ask<ActionEntry>("POST", "/projects/shop/move", {
+      to: "main",
+      confirm: "shop",
+    });
+    await until(engine.held, (held) => held === 1);
+    endWork(south.context.deps);
+    const action = await servers.finished(id);
+    engine.holdDumps = false;
+    engine.release();
+    expect(action.status).toBe("failed");
+    expect(action.error).toContain("Everything runs again where it was.");
+    await expectAllAt("south", "main");
   });
 
   it("leaves the copies to go once the other node is back", async () => {

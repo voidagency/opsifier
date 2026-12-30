@@ -96,6 +96,11 @@ export class AlertBook {
     return overAfterMs > OVER_AFTER_MS ? overAfterMs : null;
   }
 
+  /** What is held to be wrong, of everything whose name begins this way. */
+  known(prefix: string): string[] {
+    return [...this.entries.keys()].filter((id) => id.startsWith(prefix));
+  }
+
   /** Nobody can say at this moment: it stays as it is. */
   keep(id: string): void {
     this.spokenOf.add(id);

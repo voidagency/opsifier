@@ -70,23 +70,45 @@ function proxiesOf(config: unknown): Record<string, Record<string, string>> | nu
   return Object.keys(kept).length > 0 ? kept : null;
 }
 
+/** An account at a registry, for a build that was given one. */
+export interface BuildRegistryAccount {
+  address: string;
+  username: string;
+  password: string;
+}
+
+/** The Docker CLI knows Docker Hub by this one address, whatever an image's name says. */
+const DOCKER_HUB_ENTRY = "https://index.docker.io/v1/";
+
 /**
  * A build's own Docker configuration, in `dir`: the CLI and pack would otherwise sign in to registries
  * with whatever the panel's own holds, so a build gets one with nothing but the proxies of the panel's
  * (`.docker/config.json` under `home`), and what it pulls is what a registry gives anyone. Its
- * credentials, credential helpers and contexts stay out.
+ * credentials, credential helpers and contexts stay out. The only accounts in it are those the build was
+ * given for itself.
  */
-export async function writeBuildDockerConfig(dir: string, home: string): Promise<void> {
+export async function writeBuildDockerConfig(
+  dir: string,
+  home: string,
+  accounts: readonly BuildRegistryAccount[] = [],
+): Promise<void> {
   await mkdir(dir, { mode: 0o700 });
-  let config: unknown = null;
-  try {
-    config = JSON.parse(await readFile(join(home, ".docker", "config.json"), "utf8"));
-  } catch {
-    return;
-  }
-  const proxies = proxiesOf(config);
-  if (proxies !== null) {
-    await writeFile(join(dir, "config.json"), JSON.stringify({ proxies }), { mode: 0o600 });
+  const own = await readFile(join(home, ".docker", "config.json"), "utf8")
+    .then((text): unknown => JSON.parse(text))
+    .catch(() => null);
+  const proxies = proxiesOf(own);
+  const auths = Object.fromEntries(
+    accounts.map(({ address, username, password }) => [
+      address === "docker.io" ? DOCKER_HUB_ENTRY : address,
+      { auth: Buffer.from(`${username}:${password}`, "utf8").toString("base64") },
+    ]),
+  );
+  const config = {
+    ...(proxies === null ? {} : { proxies }),
+    ...(accounts.length === 0 ? {} : { auths }),
+  };
+  if (Object.keys(config).length > 0) {
+    await writeFile(join(dir, "config.json"), JSON.stringify(config), { mode: 0o600 });
   }
 }
 

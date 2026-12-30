@@ -1,6 +1,5 @@
 import { type ServiceSource, saveSourceRequest } from "@opsifier/contract";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { cn } from "../../../../lib/cn";
 import { schemaErrors, useForm } from "../../../../lib/forms";
@@ -15,19 +14,9 @@ import {
   useSaveSource,
   usesSharedSave,
 } from "./SourceFormShared";
+import { useDebounced } from "./useDebounced";
 
 type GithubSource = Extract<ServiceSource, { type: "github" }>;
-
-const SEARCH_DELAY_MS = 200;
-
-function useDebounced(value: string, delay: number): string {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), delay);
-    return () => clearTimeout(timer);
-  }, [value, delay]);
-  return debounced;
-}
 
 /** With a token the repository and branch are searched for. Without one they are typed by hand. */
 export function GithubSourceForm({
@@ -74,7 +63,7 @@ export function GithubSourceForm({
   });
 
   const { repository } = form.values;
-  const search = useDebounced(repository.trim(), SEARCH_DELAY_MS);
+  const search = useDebounced(repository.trim());
   const repositories = useQuery({ ...githubRepositoriesQuery(search), enabled: githubConfigured });
   const fullName = /^[^/\s]+\/[^/\s]+$/.test(repository.trim()) ? repository.trim() : null;
   const branches = useQuery({

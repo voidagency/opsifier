@@ -150,13 +150,14 @@ function NoImages() {
   const { t } = useTranslation("registry");
   const { project, service } = useServiceParams();
   const { data: overview } = useQuery(registryQuery(project, service));
-  const closed = overview?.accesses.total === 0;
+  const isCopy = (overview?.copyOf ?? null) !== null;
+  const closed = !isCopy && overview?.accesses.total === 0;
   return (
     <div className="grid gap-6">
       <EmptyState
         illustration="no-services"
         title={t("images.empty.title")}
-        description={t(closed ? "images.empty.closed" : "images.empty.open")}
+        description={t(`images.empty.${isCopy ? "copy" : closed ? "closed" : "open"}`)}
         action={
           closed && (
             <Link

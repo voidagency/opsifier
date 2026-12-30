@@ -7,7 +7,7 @@ import { ConfigError, loadConfig, REQUEST_TIMEOUT_MS } from "./core/config";
 import { endPassages, listenOnLink } from "./core/link/server";
 import { createLogger } from "./core/logger";
 import { SecretsError } from "./core/secrets";
-import { endStreams } from "./features/nodes/engine";
+import { endAnswers } from "./features/nodes/work";
 import { createRuntime, type Runtime } from "./runtime";
 import { OpenConnections } from "./shutdown";
 
@@ -37,10 +37,10 @@ function closeOnSignal(open: readonly OpenConnections[], runtime: Runtime, logge
     }, FORCED_EXIT_MS);
     forced.unref();
 
-    // Open WebSockets count as connections, and so does what a node tells its panel for as long as that one
-    // listens: both are told first, so that they leave by themselves.
+    // Open WebSockets count as connections, and so does what a node tells its panel, for as long as that one
+    // listens or until the work it asked for is over: all are told first, so that they leave by themselves.
     runtime.deps.realtime.close();
-    endStreams(runtime.deps);
+    endAnswers(runtime.deps);
     const closed = open.map((connections) => connections.close(REQUESTS_MS));
     for (const { server } of open) {
       endPassages(server);

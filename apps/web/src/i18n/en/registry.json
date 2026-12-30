@@ -4,6 +4,8 @@
     "overview": "Overview",
     "images": "Images",
     "accesses": "Accesses",
+    "cleanup": "Clean-up",
+    "copies": "Copies",
     "domains": "Domains",
     "resources": "Resources",
     "deployments": "Deployments",
@@ -12,7 +14,7 @@
   "copy": "Copy {{what}}",
   "create": {
     "title": "Add an image registry",
-    "description": "It keeps the container images your servers download, in {{project}}. It starts closed to everyone: you then give each server an access of its own.",
+    "description": "It keeps the container images your servers download, in {{project}}. It starts closed to everyone: you then open it to your projects, and give an access to each server or build outside this panel.",
     "nodeHint": "Where its images are kept. Leave room: they grow with every version.",
     "notBackedUp": "Its images are not in the server's backup, for the room they take.",
     "submit": "Add registry",
@@ -42,7 +44,10 @@
     "copyName": "Copy the name",
     "started": "Destroying {{name}}",
     "removed": "The registry, its accesses and its domains. No server can download an image from it any more.",
-    "kept": "Its images, in their volume. Delete it later under Monitor, Storage. A new registry never reuses it."
+    "removedCopy": "This copy. {{original}} goes on without it.",
+    "kept": "Its images, in their volume. Delete it later under Monitor, Storage. A new registry never reuses it.",
+    "copies_one": "Its copy stays as it is, with its own images. It can take its place, from its Copies tab.",
+    "copies_other": "Its {{count}} copies stay as they are, each with its own images. One of them can take its place, from its Copies tab."
   },
   "problems": {
     "disk": {
@@ -77,20 +82,23 @@
     },
     "address": "Address",
     "noAddress": "None yet",
+    "copyAddress": "None: it is a copy",
     "images": "Images",
     "lastPush": "last sent {{when}}",
     "unknown": "Not known for now",
     "accesses": "Accesses",
-    "closed": "None: closed to everyone",
+    "closed": "None: closed to the outside",
+    "ofOriginal": "Those of {{original}}",
     "disk": "Disk",
     "diskUse": "{{used}} used, {{free}} free",
     "ownDisk": "Its own disk",
     "backup": "Server backup",
-    "notBackedUp": "Without its images"
+    "notBackedUp": "Without its images",
+    "copies": "Copies"
   },
   "use": {
     "title": "Use it",
-    "description": "An image's whole name starts with the registry's address. The user and the password are those of an access, made on the Accesses tab. For a service of this panel, enter that whole name as its image, with the same user and password.",
+    "description": "An image's whole name starts with the registry's address. For a service of this panel, open the registry to its project on the Accesses tab, then choose the image on the Source tab of the service: there is no password to type. Anywhere else, sign in with the user and the password of an access, made on the same tab.",
     "closed": "Nobody can sign in to it yet.",
     "send": "Send an image, from the machine that builds it",
     "download": "Download it, on a server"
@@ -128,6 +136,7 @@
       "title": "No image yet",
       "closed": "Nobody can send one for now. Start with an access that can download and send.",
       "open": "The first one shows here once it has been sent.",
+      "copy": "What it copies will appear here.",
       "give": "Give an access"
     },
     "stopped": {
@@ -155,6 +164,8 @@
     "builtAt": "Built {{when}}",
     "used_one": "Used by {{count}} service",
     "used_other": "Used by {{count}} services",
+    "kept_one": "Kept by {{count}} service",
+    "kept_other": "Kept by {{count}} services",
     "copyDigest": "Copy the digest of {{tag}}",
     "copyTag": "Copy the whole name of {{tag}}",
     "more": "{{shown}} of {{count}} tags are listed.",
@@ -167,6 +178,7 @@
       "open": "Delete {{tag}}",
       "action": "Delete",
       "viewer": "Deleting a tag takes the operator role on this project.",
+      "copy": "This registry is a copy. Only a version its original never had is deleted here. Delete the others in the original: they leave this copy {{count}} days later.",
       "title": "Delete this tag?",
       "about": "You are about to delete",
       "confirm": "Delete tag",
@@ -174,6 +186,9 @@
       "used_one": "{{count}} service uses it",
       "used_other": "{{count}} services use it",
       "usedWhy": "What runs goes on running, but can't be deployed again nor moved to another server.",
+      "keeping_one": "{{count}} service keeps it to go back to",
+      "keeping_other": "{{count}} services keep it to go back to",
+      "keepingWhy": "What runs there now is another version, but there would be no going back to this one.",
       "removed": "This tag: no server can download it any more. Its room on the disk is freed later, within a day or two.",
       "kept": "The image's other tags, and what servers have already downloaded.",
       "unsure": "The panel couldn't ask every server who uses it. Check them before you delete it.",
@@ -184,6 +199,7 @@
     "title": "Used by",
     "none": "No service of this panel uses it.",
     "on": "on {{node}}",
+    "keeps": "keeps {{tags}} to go back to",
     "gone": "not in the registry any more",
     "goneWhy": "What runs goes on running, but can't be deployed again nor moved to another server.",
     "hidden_one": "{{count}} more service uses it, in a project you have no part in.",
@@ -195,7 +211,7 @@
   },
   "accesses": {
     "title": "Accesses",
-    "description": "Give one to each server and each build. It opens only the images you name, and you can take it back without touching the others. A change counts within seconds.",
+    "description": "For what is outside this panel: give one to each server and each build. It opens only the images you name, and you can take it back without touching the others. A change counts within seconds.",
     "new": "New access",
     "count_one": "{{count}} access",
     "count_other": "{{count}} accesses",
@@ -239,12 +255,62 @@
       }
     },
     "empty": {
-      "title": "Closed to everyone",
-      "description": "Nobody can download or send an image until you give an access: one for each server, one for each build."
+      "title": "Closed to the outside",
+      "description": "No server nor build outside this panel can download or send an image until you give it an access."
     },
     "reserved": {
       "title": "For maintainers",
       "description": "An administrator or a maintainer of this project gives the accesses, and sees them."
+    }
+  },
+  "shares": {
+    "title": "Projects of this panel",
+    "description": "Their services take the images you open to them with no password to type: each is chosen on the Source tab of its service. The panel checks that right again at each deployment.",
+    "new": "Open to a project",
+    "none": "It is open to none of them yet. Until then, a service needs the username and the password of an access.",
+    "everyProject": "Every project",
+    "columns": {
+      "project": "Project",
+      "images": "Images",
+      "services": "Services that count on it",
+      "actions": "Actions"
+    },
+    "count_one": "{{count}} service",
+    "count_other": "{{count}} services",
+    "noService": "None yet",
+    "hidden_one": "It is also open to {{count}} project you have no part in.",
+    "hidden_other": "It is also open to {{count}} projects you have no part in.",
+    "missing": "No answer from {{servers}}: the services there are not counted.",
+    "actionsFor": "Actions for {{project}}",
+    "change": "Change",
+    "noProject": "It is open to every project you can open it to. Change one of the list instead.",
+    "form": {
+      "new": "Open to a project",
+      "newDescription": "Its services can then take these images with no password to type.",
+      "change": "What {{project}} can take",
+      "changeDescription": "What runs already keeps running. A service whose image is not listed here any more can't be deployed again.",
+      "project": "Project",
+      "choose": "Choose a project",
+      "projectNone": "Choose a project, or all of them.",
+      "everyHint": "Those made later included.",
+      "submit": "Open",
+      "save": "Save",
+      "saved": {
+        "applied": "{{project}} can take these images",
+        "pending": "{{project}} can take these images as soon as the registry has taken it in: see its Overview.",
+        "stopped": "{{project}} can take these images when the registry starts"
+      }
+    },
+    "takeBack": {
+      "action": "Take back",
+      "title": "Take this registry back from {{project}}?",
+      "everyTitle": "Take this registry back from every project?",
+      "everyDescription": "Those that are in the list by name keep what they have.",
+      "confirm": "Take back",
+      "done": "{{project}} can't take its images any more",
+      "relying_one": "{{count}} service has no other way to take its image. It keeps running, but its next deployment will be refused.",
+      "relying_other": "{{count}} services have no other way to take their image. They keep running, but their next deployment will be refused.",
+      "notRelying": "No service depends on it to take its image."
     }
   },
   "levels": {
@@ -304,12 +370,359 @@
       "stopped": "The registry is stopped. It works as soon as it starts."
     }
   },
+  "cleanup": {
+    "title": "Clean-up",
+    "description": "Old versions leave by the rules you write here. The first rule that covers a version decides, and a version that no rule covers stays for good. Nothing leaves before somebody has seen the list and agreed to it.",
+    "reserved": "An administrator or a maintainer of this project writes the rules.",
+    "state": {
+      "off": "No rule: every version stays",
+      "waiting": "Nothing is deleted yet: somebody has to see what the rules take away, and agree to it",
+      "on": "Old versions leave every night",
+      "stopped": "Stopped: nothing is deleted"
+    },
+    "next": "Next time on {{when}}",
+    "accepted": "Agreed to on {{when}}",
+    "acceptedBy": "Agreed to by {{who}} on {{when}}",
+    "stopped": {
+      "title": "The clean-up stopped by itself on {{when}}",
+      "what_one": "Its rules would have taken {{count}} version away in one night, far more than usual, so none was. See which below, and agree to it if it is right.",
+      "what_other": "Its rules would have taken {{count}} versions away in one night, far more than usual, so none was. See which below, and agree to it if it is right.",
+      "whatAll_one": "It would have deleted {{count}} image in one night, far more than usual, so it was not. See which below, and agree to it if it is right.",
+      "whatAll_other": "It would have deleted {{count}} images in one night, {{untagged}} of them without a tag. That is far more than usual, so none was. See which below, and agree to it if it is right."
+    },
+    "skipped": {
+      "title_one": "Not cleaned up for {{count}} day",
+      "title_other": "Not cleaned up for {{count}} days",
+      "what": "Nothing is deleted while the panel can't tell what is used. It tries again every night."
+    },
+    "last": {
+      "cleaned_one": "Last time, on {{when}}: {{count}} version deleted, {{size}} given back",
+      "cleaned_other": "Last time, on {{when}}: {{count}} versions deleted, {{size}} given back",
+      "nothing": "Last time, on {{when}}: nothing to delete",
+      "skipped": "Skipped on {{when}}: the registry didn't answer",
+      "silent_one": "Skipped on {{when}}: {{servers}} didn't say what it uses",
+      "silent_other": "Skipped on {{when}}: {{servers}} didn't say what they use",
+      "silentUnnamed_one": "Skipped on {{when}}: a server of the panel didn't say what it uses",
+      "silentUnnamed_other": "Skipped on {{when}}: {{count}} servers of the panel didn't say what they use",
+      "failed": "It failed on {{when}}. The activity says why.",
+      "cleanedAll_one": "Last time, on {{when}}: {{count}} image without a tag deleted, {{size}} given back",
+      "cleanedAll_other": "Last time, on {{when}}: {{count}} images deleted, {{untagged}} of them without a tag, {{size}} given back"
+    },
+    "stop": {
+      "action": "Stop the clean-up",
+      "title": "Stop the clean-up?",
+      "description": "Nothing leaves by itself any more. The rules stay, for when somebody agrees to what they take away again.",
+      "confirm": "Stop the clean-up",
+      "done": "The clean-up is stopped"
+    },
+    "rules": {
+      "title": "Rules",
+      "none": "No rule yet. Write one for the tags that should not stay for good.",
+      "add": "Add a rule",
+      "addFor": "Add a rule for {{tags}}",
+      "tooMany": "A registry has {{count}} rules at most.",
+      "starts": "How the tags of this registry start. Choose one to write a rule for it:",
+      "others": "the other tags",
+      "family_one": "{{count}} version, {{size}}",
+      "family_other": "{{count}} versions, {{size}}",
+      "tags": "Tags",
+      "tagsOf": "Tags of rule {{number}}",
+      "images": "Images",
+      "imagesOf": "Images of rule {{number}}",
+      "keep": "Stays",
+      "keepOf": "What stays by rule {{number}}",
+      "keeps": {
+        "days": "For",
+        "latest": "The last",
+        "always": "For good"
+      },
+      "amounts": {
+        "days": "days",
+        "latest": "of each image"
+      },
+      "amountsOf": {
+        "days": "Days of rule {{number}}",
+        "latest": "Versions of rule {{number}}"
+      },
+      "up": "Move rule {{number}} up",
+      "down": "Move rule {{number}} down",
+      "remove": "Remove rule {{number}}",
+      "wrong": {
+        "tags": "Enter a whole tag, such as 1.2.0, or the start of one, such as review-*. A single * takes them all.",
+        "images": "Enter a whole image name, such as team/site, or the start of one, such as team/*. A single * takes them all.",
+        "days": "Enter a number of days from 1 to 3650.",
+        "latest": "Enter a number of versions from 1 to 1000."
+      }
+    },
+    "stays": {
+      "title": "Never deleted",
+      "used": "Whatever the rules say, a version stays while a service of this panel is set to it, runs it or keeps it to go back to.",
+      "production": "Tags of production",
+      "productionHint": "Separated by spaces. The last version of each image under these tags always stays.",
+      "productionWrong": {
+        "wrong": "Enter whole tags, or the start of some followed by *, separated by spaces.",
+        "tooMany": "Enter 20 at most."
+      },
+      "downloaded": "Older ones stay if downloaded within",
+      "downloadedHint": "A download is how a server outside this panel shows that it still needs one. 0 lets them go.",
+      "downloadedWrong": "Enter a number of days from 0 to 3650."
+    },
+    "words": {
+      "in": "in {{images}}",
+      "always": "all stay",
+      "days_one": "stays {{count}} day",
+      "days_other": "stays {{count}} days",
+      "latest_one": "the last one of each image stays",
+      "latest_other": "the last {{count}} of each image stay",
+      "production_one": "The last version of each image under {{tags}} always stays, and an older one while it was downloaded within {{count}} day.",
+      "production_other": "The last version of each image under {{tags}} always stays, and an older one while it was downloaded within {{count}} days.",
+      "untaggedAlways": "An image that no longer has a tag stays for good.",
+      "untagged_one": "An image that no longer has a tag stays {{count}} day.",
+      "untagged_other": "An image that no longer has a tag stays {{count}} days."
+    },
+    "look": {
+      "action": "See what would leave",
+      "hint": "This deletes nothing.",
+      "noRule": "Write a rule first, or choose a number of days for images without a tag."
+    },
+    "save": "Save without deleting",
+    "saved": "The rules are saved",
+    "notSaved": "The rules were not saved",
+    "reading": {
+      "start": "Reading what the registry has…",
+      "at_one": "Reading what the registry has: {{read}} of {{count}} image…",
+      "at_other": "Reading what the registry has: {{read}} of {{count}} images…"
+    },
+    "silent": {
+      "title": "Nothing can be deleted for now",
+      "named_one": "{{servers}} doesn't say which images it uses. What leaves below may be running there.",
+      "named_other": "{{servers}} don't say which images they use. What leaves below may be running there.",
+      "unnamed_one": "A server of this panel doesn't say which images it uses. What leaves below may be running there.",
+      "unnamed_other": "{{count}} servers of this panel don't say which images they use. What leaves below may be running there."
+    },
+    "list": {
+      "title": "What would leave",
+      "leaving": "Versions that leave",
+      "of_one": "of the {{count}} there is",
+      "of_other": "of the {{count}} there are",
+      "freed": "Room given back",
+      "used": "of the {{size}} the registry uses, within about a day",
+      "shared": "Added up one by one, they are {{size}}. Images share most of their layers, which stay as long as one version needs them.",
+      "partial": "This registry holds more images than the panel reads. The ones sent longest ago are not in this list, and stay.",
+      "version": "Version",
+      "rule": "Rule",
+      "showAll": "Show all {{count}}",
+      "more": "{{shown}} of {{count}} are listed."
+    },
+    "kept": {
+      "title": "What stays all the same",
+      "about_one": "{{count}} version would leave by its rule, and stays for another reason.",
+      "about_other": "{{count}} versions would leave by their rule, and stay for another reason.",
+      "show": "Show which",
+      "hide": "Hide them",
+      "why": "Why it stays",
+      "reasons": {
+        "used": "A service uses it, or keeps it to go back to",
+        "production": "The last one of production",
+        "downloaded": "Production, downloaded lately",
+        "undated": "Nobody knows when it was sent"
+      }
+    },
+    "agree": {
+      "action_one": "Delete this version",
+      "action_other": "Delete these {{count}} versions",
+      "nights": "Go by these rules every night",
+      "already": "Nothing to delete today. These rules already apply every night.",
+      "changed": "The rules have changed since this list. Look again to go on.",
+      "silent": "Every server of the panel has to answer first.",
+      "title_one": "Delete this version?",
+      "title_other": "Delete these {{count}} versions?",
+      "nightsTitle": "Go by these rules every night?",
+      "description": "From now on, what these rules let go is deleted every night without asking again. The panel stops and tells you before it deletes far more than usual.",
+      "confirm": "Delete",
+      "nightsConfirm": "Agree",
+      "removed": "What is on the list. No server can download it any more. Its room on the disk comes back within about a day.",
+      "kept": "Everything else, and what servers have already downloaded.",
+      "outside": "Servers outside this panel may still use some of them. The panel can't see them.",
+      "done": "The clean-up is done",
+      "failed": "The clean-up didn't finish",
+      "actionAll_one": "Delete this image",
+      "actionAll_other": "Delete these {{count}} images",
+      "titleAll_one": "Delete this image?",
+      "titleAll_other": "Delete these {{count}} images?"
+    },
+    "untagged": {
+      "title": "Images without a tag",
+      "what": "A tag that is sent again leaves behind the image it named before. No tag leads to it any more, and only a server that asks for it by its digest can still download it.",
+      "keep": "What becomes of images without a tag",
+      "days": "Days that images without a tag stay",
+      "hint": "Counted from the day the panel first sees an image without a tag. What was sent in the last day stays in any case.",
+      "wrong": "Enter a number of days from 0 to 3650.",
+      "leaving": "Images without a tag that leave",
+      "of_one": "of the {{count}} there is, which takes {{size}}",
+      "of_other": "of the {{count}} there are, which take {{size}}",
+      "since": "Without a tag since",
+      "short": "Sent {{sent}}, first seen without a tag {{since}}",
+      "never": "Images without a tag stay for good, unless you choose a number of days for them above.",
+      "staying": "Those that stay have not been without a tag for long enough, or a service can ask for them by their digest."
+    }
+  },
   "domains": {
     "copy": "Copy the address",
     "hint": "Docker takes the name alone, without https://. It goes in front of every image's name, so choose it before other servers use it.",
     "hostHint": "The name given to Docker, such as registry.example.com. It is needed whole: Docker looks for a registry nowhere else than at its root.",
     "httpOnly": "Docker refuses to sign in to a registry without HTTPS.",
     "primary": "{{host}} becomes the address the panel shows for this registry. The others go on working.",
-    "delete": "{{url}} stops answering right away. Servers that download images under this name can't any more."
+    "delete": "{{url}} stops answering right away. Servers that download images under this name can't any more.",
+    "used_one": "{{count}} service of this panel takes its image under this name. It keeps running, but its next deployment will fail until its image is written with another name.",
+    "used_other": "{{count}} services of this panel take their image under this name. They keep running, but their next deployment will fail until their image is written with another name.",
+    "keepers": "Every password for this registry goes where its addresses lead, so only an administrator or a maintainer of this project can change them."
+  },
+  "copies": {
+    "title": "Copies",
+    "description": "A copy takes everything this registry has, every five minutes, and answers nobody. If this registry is lost, it takes its place, with the same address and the same passwords. That is also how a registry changes server without a cut.",
+    "make": "Make a copy",
+    "tooMany": "A registry has {{count}} copies at most. Delete one first.",
+    "reserved": "An administrator or a maintainer of this project makes copies, and puts one in the place of the original.",
+    "empty": {
+      "title": "No copy yet",
+      "description": "If this registry is lost, so are its images. A copy on another server takes everything it has, every five minutes, and can take its place with the same address and the same passwords."
+    },
+    "none": "None",
+    "count_one": "{{count}} copy",
+    "count_other": "{{count}} copies",
+    "hidden_one": "{{count}} more copy is in a project you have no part in.",
+    "hidden_other": "{{count}} more copies are in projects you have no part in.",
+    "original": "Original",
+    "originalStates": {
+      "answering": "Running",
+      "silent": "Not answering",
+      "gone": "Deleted"
+    },
+    "versions_one": "{{count}} version",
+    "versions_other": "{{count}} versions",
+    "holds_one": "{{count}} version, {{size}}",
+    "holds_other": "{{count}} versions, {{size}}",
+    "on": "on {{server}}",
+    "thisOne": "This registry",
+    "sameServer": "Same server",
+    "sameServerWhy": "It only protects from a mistake: if this server is lost, both are.",
+    "states": {
+      "waiting": "Starting",
+      "copying": "Copying",
+      "current": "Up to date",
+      "late": "Late"
+    },
+    "progress": {
+      "waiting": "It has not been compared with its original yet.",
+      "copying_one": "{{count}} version to copy ({{size}})",
+      "copying_other": "{{count}} versions to copy ({{size}})",
+      "current": "It has everything. Compared {{when}}.",
+      "late": "It last had everything {{when}}.",
+      "never": "It never had everything yet."
+    },
+    "leaving_one": "{{count}} version is no longer in the original. The copy keeps it for {{days}} days.",
+    "leaving_other": "{{count}} versions are no longer in the original. The copy keeps each for {{days}} days.",
+    "check": "Compare now",
+    "notChecked": "The copy could not be compared",
+    "problems": {
+      "original-silent": "{{original}} does not answer. The copy keeps all it has, and goes on once it is back.",
+      "original-gone": "{{original}} was deleted. The copy keeps all it has, and can take its place.",
+      "original-empty": "{{original}} has no image any more. The copy takes nothing away for that. If it was meant, delete the copy and make another.",
+      "too-many": "{{original}} has too many versions to be compared: well over a hundred thousand. The copy keeps all it has, and goes on once there are fewer. Rules on the Clean-up tab of {{original}} can see to that.",
+      "no-address": "A copy reads the original on its address, and {{original}} has none in HTTPS. Give it one on its Domains tab.",
+      "unreachable": "The server of the copy does not reach {{original}} on its address. Check where this address leads, and that this server gets out in HTTPS.",
+      "refused": "What answers on the address of {{original}} does not let this copy in. Check where this address leads. If the panel was put back from a backup, make another copy and delete this one.",
+      "full": "The disk of the copy is almost full. Make room there: it goes on by itself.",
+      "silent": "The copy does not answer, or its server does not. The logs on its Overview tab say why.",
+      "outdated": "One of the two servers runs another version of the panel. Update it: the copy goes on by itself.",
+      "failed": "Some versions still have not come after several tries, or the panel can't write beside the images of the copy. The logs on the Overview tab of the copy say why, or else those of the panel."
+    },
+    "stopped": {
+      "title_one": "{{count}} version left the original at once",
+      "title_other": "{{count}} versions left the original at once",
+      "what": "That is far more than usual, so the copy keeps them all. Let them go only if it was meant.",
+      "action": "Let them go",
+      "dialog_one": "Let {{count}} version leave the copy?",
+      "dialog_other": "Let {{count}} versions leave the copy?",
+      "description": "{{original}} has not had them for more than {{days}} days. Once the copy has let them go, nothing brings them back.",
+      "confirm": "Let them go",
+      "done": "They leave the copy"
+    },
+    "onlyHere": {
+      "title": "Only in this copy",
+      "about_one": "{{count}} version was never in {{original}}: it was sent here while this registry had the place. Nothing takes it away. Send it to {{original}} if it is still of use, or delete it on the page of its image.",
+      "about_other": "{{count}} versions were never in {{original}}: they were sent here while this registry had the place. Nothing takes them away. Send them to {{original}} if they are still of use, or delete them on the page of their image.",
+      "differing_one": "Under {{count}} tag, {{original}} has another version. The copy takes that one once the one here is deleted.",
+      "differing_other": "Under {{count}} tags, {{original}} has another version. The copy takes those once the ones here are deleted.",
+      "differs": "{{original}} has another version under this tag.",
+      "more": "{{shown}} of {{count}} are listed."
+    },
+    "form": {
+      "title": "Make a copy of {{original}}",
+      "description": "It takes everything {{original}} has, and answers nobody until it takes its place.",
+      "server": "Server",
+      "serverHint": "Its images take as much room there as here: {{size}} today.",
+      "serverHintUnknown": "Its images take as much room there as here.",
+      "place": "{{server}}, {{free}} free",
+      "obstacles": {
+        "closed": "{{server}}: takes nothing new",
+        "silent": "{{server}}: does not answer",
+        "outdated": "{{server}}: runs another version of the panel",
+        "no-address": "{{server}}: {{original}} needs an address in HTTPS first"
+      },
+      "sameServer": "On the same server, a copy only protects from a mistake: if this server is lost, both are.",
+      "tight": "There are {{free}} left there, and the images take {{size}}.",
+      "noAddress": "A copy on another server reads {{original}} on its address, and it has none in HTTPS yet.",
+      "nowhere": "No server can take a copy for now.",
+      "submit": "Make the copy",
+      "done": "{{name}} is starting, then takes all {{original}} has"
+    },
+    "switch": {
+      "action": "Put in the place of {{original}}",
+      "silent": "The copy does not answer. Start it first.",
+      "behind": "Wait until it has had everything once.",
+      "title": "Put {{copy}} in the place of {{original}}?",
+      "description": "{{copy}} takes its address, its accesses with their passwords, what it opens to the projects of this panel, and its clean-up rules. {{original}} becomes its copy.",
+      "descriptionGone": "{{copy}} takes its address, its accesses with their passwords, what it opens to the projects of this panel, and its clean-up rules.",
+      "pulls": "Images can be downloaded all along.",
+      "pushes": "Nobody can send one for a moment, a minute at most as a rule. What is refused meanwhile has to be sent again.",
+      "back": "If the copy does not answer on the address, everything is put back as it was.",
+      "differing": "Under {{tags}}, {{copy}} has another version than {{original}}. That is the one people get from then on.",
+      "more_one": "{{count}} more tag",
+      "more_other": "{{count}} more tags",
+      "lost": "{{original}} does not answer",
+      "gone": "{{original}} was deleted",
+      "had": "{{copy}} last had everything {{when}}. What was sent since is not in it.",
+      "hadNever": "{{copy}} never had everything {{original}} has. What is missing is lost.",
+      "returns": "If {{original}} comes back, it becomes a copy, and what only it has is shown on this page.",
+      "confirm": "Put it in its place",
+      "confirmLost": "Put it in its place all the same",
+      "done": "{{copy}} has the place of {{original}}",
+      "failed": "{{copy}} did not take the place of {{original}}",
+      "running": "A copy is taking the place of {{original}}",
+      "runningWhat": "Accesses, rules and domains can be changed again once it is done.",
+      "follow": "See how far it is"
+    },
+    "notice": {
+      "title": "This registry is a copy of {{original}}",
+      "what": "It answers nobody until it takes its place.",
+      "open": "See how far it is",
+      "accesses": {
+        "title": "The accesses are those of the original",
+        "description": "Nobody signs in to this copy until it takes the place of {{original}}, and then with the same passwords.",
+        "open": "Open the accesses of {{original}}"
+      },
+      "cleanup": {
+        "title": "The clean-up is that of the original",
+        "description": "What leaves {{original}} leaves this copy {{days}} days later.",
+        "open": "Open the clean-up of {{original}}"
+      },
+      "domains": {
+        "title": "A copy has no address",
+        "description": "It answers nobody until it takes the place of {{original}}, and then on the same addresses.",
+        "open": "Open the domains of {{original}}"
+      }
+    }
   }
 }

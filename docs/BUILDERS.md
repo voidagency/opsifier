@@ -29,7 +29,7 @@ Every builder needs the same Docker as the rest of the panel: Docker 26.0 or lat
 
 Every Dockerfile, and the one Nixpacks writes, is read by the same frontend: Docker's stable `docker/dockerfile`, at the version the panel pins, whatever the file's `# syntax=` line says. A line asking for the labs frontend (`docker/dockerfile:1-labs` and the like) is not refused but has no effect, so an instruction or a flag only labs knows fails the build. BuildKit fetches the pinned frontend from Docker Hub the first time a server builds a Dockerfile and keeps it from then on, until its build cache is cleared: a server that can't reach Docker Hub can't build one.
 
-A build signs in to no registry with the panel's own Docker credentials, which every project would share: its Docker configuration is one of its own, with nothing but the `proxies` of the panel's (`~/.docker/config.json` of the panel's user), which the Docker CLI hands to every build and container it starts. A base image only those credentials could pull fails the build.
+A build signs in to no registry with the panel's own Docker credentials, which every project would share: its Docker configuration is one of its own, with nothing but the `proxies` of the panel's (`~/.docker/config.json` of the panel's user), which the Docker CLI hands to every build and container it starts. A base image only those credentials could pull fails the build, and so does one of a [registry of this panel](REGISTRY.md#open-it-to-your-projects), even when it is open to the project.
 
 ### Nixpacks
 

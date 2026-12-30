@@ -2,6 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { Compass, Languages, LogOut } from "lucide-react";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { useSeesImages } from "../../features/images/api";
 import { startTour } from "../../features/onboarding/tours";
 import { languages, setLanguage } from "../../i18n";
 import { setThemePreference, themePreferences } from "../../lib/theme";
@@ -14,6 +15,7 @@ export function useAppCommands(): void {
   const { t } = useTranslation(["shell", "onboarding"]);
   const navigate = useNavigate();
   const signOut = useSignOut();
+  const seesImages = useSeesImages();
 
   const commands = useMemo<PaletteCommand[]>(() => {
     const navigation = t("palette.groups.navigation");
@@ -52,6 +54,18 @@ export function useAppCommands(): void {
         keywords: ["dns", "routes", "certificates"],
         run: () => navigate({ to: "/domains" }),
       },
+      ...(seesImages
+        ? [
+            {
+              id: "go.images",
+              group: navigation,
+              title: t("nav.images"),
+              pictogram: "image" as const,
+              keywords: ["build", "registry", "tag", "construction", "registre"],
+              run: () => navigate({ to: "/images" }),
+            },
+          ]
+        : []),
       {
         id: "tour.panel",
         group: navigation,
@@ -94,7 +108,7 @@ export function useAppCommands(): void {
         run: () => void signOut(),
       },
     ];
-  }, [t, navigate, signOut]);
+  }, [t, navigate, signOut, seesImages]);
 
   useRegisterCommands(commands);
 }

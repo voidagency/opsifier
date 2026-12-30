@@ -18,23 +18,35 @@ export type AskRegistry = (
 
 /** How many images one answer lists. */
 const IMAGES_AT_ONCE = 200;
-const DIGEST = /^sha(?:256:[0-9a-f]{64}|512:[0-9a-f]{128})$/;
+export const DIGEST = /^sha(?:256:[0-9a-f]{64}|512:[0-9a-f]{128})$/;
 const PLATFORM_PART = /^[a-z0-9][a-z0-9._-]{0,31}$/;
 
 /**
  * What a registry says is somebody else's: the names, the dates and the sizes of an image come from whoever
  * pushed it. So each value is taken for what it should be or left out, and none is ever shown as a page.
  */
-const amount = z
+export const amount = z
   .union([z.string().regex(/^\d{1,15}$/), z.number().int().min(0).max(Number.MAX_SAFE_INTEGER)])
   .transform(Number)
   .catch(0);
 
 /** A date to the millisecond. An image that was given none says the year 1, which is no date. */
-const moment = z.unknown().transform((value): string | null => {
+export const moment = z.unknown().transform((value): string | null => {
   const at = typeof value === "string" ? Date.parse(value) : Number.NaN;
   return Number.isNaN(at) || at <= 0 ? null : new Date(at).toISOString();
 });
+
+/** The two dates Zot has for a tag, to ask for and to read. */
+export const SENT = "PushTimestamp TaggedTimestamp";
+export const sent = { PushTimestamp: moment, TaggedTimestamp: moment };
+
+/**
+ * When a tag was sent. One date says when what it names was first there, the other when the image first had
+ * a tag of that name. So an image given a second tag is as new as that tag, and a tag sent again as new as
+ * what it names since. The same sent again under the same tag changes neither.
+ */
+export const sentAt = ({ PushTimestamp, TaggedTimestamp }: Record<keyof typeof sent, string | null>) =>
+  (TaggedTimestamp ?? "") > (PushTimestamp ?? "") ? TaggedTimestamp : PushTimestamp;
 
 const tagName = registryTagName.nullish().catch(null);
 
@@ -63,7 +75,7 @@ const listedTags = z.object({
           Tag: z.string(),
           Digest: z.string(),
           Size: amount,
-          PushTimestamp: moment,
+          ...sent,
           LastUpdated: moment,
           DownloadCount: amount,
           Manifests: z
@@ -76,7 +88,7 @@ const listedTags = z.object({
   }),
 });
 
-const tagNames = z.object({ tags: z.array(z.string()).nullable() });
+export const tagNames = z.object({ tags: z.array(z.string()).nullable() });
 
 function jsonOf({ status, body }: HttpAnswer): unknown {
   if (status !== 200) {
@@ -89,7 +101,7 @@ function jsonOf({ status, body }: HttpAnswer): unknown {
   }
 }
 
-function readAs<T>(schema: z.ZodType<T>, answer: HttpAnswer): T {
+export function readAs<T>(schema: z.ZodType<T>, answer: HttpAnswer): T {
   const read = schema.safeParse(jsonOf(answer));
   if (!read.success) {
     throw new RegistryUnreachableError("The registry's answer is not what was asked for.");
@@ -97,7 +109,11 @@ function readAs<T>(schema: z.ZodType<T>, answer: HttpAnswer): T {
   return read.data;
 }
 
-async function askOne(ask: AskRegistry, request: RegistryRequest, options?: AskOptions): Promise<HttpAnswer> {
+export async function askOne(
+  ask: AskRegistry,
+  request: RegistryRequest,
+  options?: AskOptions,
+): Promise<HttpAnswer> {
   const [answer] = await ask([request], options);
   if (answer === undefined) {
     throw new RegistryUnreachableError("The registry did not answer.");
@@ -105,7 +121,7 @@ async function askOne(ask: AskRegistry, request: RegistryRequest, options?: AskO
   return answer;
 }
 
-const search = (query: string): RegistryRequest => ({
+export const search = (query: string): RegistryRequest => ({
   method: "POST",
   path: "/v2/_zot/ext/search",
   body: JSON.stringify({ query }),
@@ -115,7 +131,7 @@ const imagesQuery = (limit: number, offset: number): string =>
   `{RepoListWithNewestImage(requestedPage:{limit:${limit},offset:${offset},sortBy:UPDATE_TIME}){Page{TotalCount} Results{Name LastUpdated Size DownloadCount NewestImage{Tag}}}}`;
 
 const tagsQuery = (image: string): string =>
-  `{ImageList(repo:"${image}"){Results{Tag Digest Size PushTimestamp LastUpdated DownloadCount Manifests{Platform{Os Arch}}}}}`;
+  `{ImageList(repo:"${image}"){Results{Tag Digest Size ${SENT} LastUpdated DownloadCount Manifests{Platform{Os Arch}}}}}`;
 
 /** An image without the number of its tags, which takes a question of its own. */
 export type ListedImage = Omit<RegistryImage, "tags">;
@@ -139,16 +155,17 @@ async function listPage(ask: AskRegistry, limit: number, offset: number, options
   };
 }
 
-/** The images there are, the last to be pushed first, up to as many as the panel takes. */
+/** The images there are, the last to be pushed first, up to as many as a page of the panel goes through. */
 export async function listImages(
   ask: AskRegistry,
   options?: AskOptions,
+  atMost = MAX_REGISTRY_IMAGES,
 ): Promise<{ images: ListedImage[]; total: number }> {
   // By name: one pushed while the list is read moves to its start, and would be there twice.
   const images = new Map<string, ListedImage>();
   let offset = 0;
   let total = 0;
-  while (offset < MAX_REGISTRY_IMAGES) {
+  while (offset < atMost) {
     const page = await listPage(ask, IMAGES_AT_ONCE, offset, options);
     for (const image of page.images) {
       images.set(image.name, images.get(image.name) ?? image);
@@ -203,11 +220,12 @@ function platformsOf(
 const latestFirst = (a: RegistryTag, b: RegistryTag): number =>
   (b.pushedAt ?? "").localeCompare(a.pushedAt ?? "") || a.tag.localeCompare(b.tag);
 
-/** The tags of one image, the latest first. None for an image that is not there. */
+/** The tags of one image, the latest first by the dates they are to have. None for an image that is not there. */
 export async function listTags(
   ask: AskRegistry,
   image: string,
   options?: AskOptions,
+  redate: (tag: RegistryTag) => RegistryTag = (tag) => tag,
 ): Promise<{ tags: RegistryTag[]; total: number }> {
   if (!isRegistryImageName(image)) {
     return { tags: [], total: 0 };
@@ -216,34 +234,18 @@ export async function listTags(
   const tags = Results.filter(
     ({ Tag, Digest }) => registryTagName.safeParse(Tag).success && DIGEST.test(Digest),
   ).map(
-    (tag): RegistryTag => ({
-      tag: tag.Tag,
-      digest: tag.Digest,
-      bytes: tag.Size,
-      pushedAt: tag.PushTimestamp,
-      builtAt: tag.LastUpdated,
-      downloads: tag.DownloadCount,
-      platforms: platformsOf(tag.Manifests),
-    }),
+    (tag): RegistryTag =>
+      redate({
+        tag: tag.Tag,
+        digest: tag.Digest,
+        bytes: tag.Size,
+        pushedAt: sentAt(tag),
+        builtAt: tag.LastUpdated,
+        downloads: tag.DownloadCount,
+        platforms: platformsOf(tag.Manifests),
+      }),
   );
   return { tags: tags.sort(latestFirst).slice(0, MAX_REGISTRY_TAGS), total: tags.length };
-}
-
-/** Takes one tag away, and leaves the others of the image, even those of the same digest. */
-export async function deleteTag(
-  ask: AskRegistry,
-  image: string,
-  tag: string,
-  options?: AskOptions,
-): Promise<"deleted" | "missing"> {
-  const { status } = await askOne(ask, { method: "DELETE", path: `/v2/${image}/manifests/${tag}` }, options);
-  if (status === 202 || status === 200) {
-    return "deleted";
-  }
-  if (status === 404) {
-    return "missing";
-  }
-  throw new RegistryUnreachableError(`The registry answered ${status} to a deletion.`);
 }
 
 /**

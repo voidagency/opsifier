@@ -1,4 +1,4 @@
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readFile, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { RegistrySettingsState } from "@opsifier/contract";
@@ -9,16 +9,21 @@ import { qualifiedName } from "../services/compile";
 import {
   CONFIG_FILE,
   compileRegistrySettings,
+  copyUser,
   PASSWORDS_FILE,
+  REGISTRY_SERVICES_USER,
   type RegistrySettings,
+  type RegistrySource,
   registrySettingsDir,
+  SOURCE_FILE,
+  TRY_USER,
 } from "../services/compile/registry";
 import { findService } from "../services/repo";
 import { type ServiceTarget, serviceDir } from "../services/service";
 import { goesBySettings } from "./client";
 import { findImages } from "./images-folder";
 import { askingAs, isRegistryRecord, listRegistries, type RegistryRecord, targetOf } from "./record";
-import { hasEnded } from "./spec";
+import { hasEnded, isHeldAt, REGISTRY_COPY_PASSWORD_CONTEXT, sharesNow } from "./spec";
 import { type AskOptions, RegistryUnreachableError } from "./transport";
 
 const FILE_MODE = 0o600;
@@ -31,15 +36,66 @@ const registryAt = (deps: Pick<AppDeps, "db">, target: ServiceTarget): RegistryR
   return record !== undefined && isRegistryRecord(record) ? record : null;
 };
 
-/** What a registry has to go by at this moment. An access whose end has passed is not in it any more. */
-export function settingsOf(
-  deps: Pick<AppDeps, "now">,
-  { spec: { registry } }: RegistryRecord,
-): RegistrySettings {
+/** Where a copy takes its images from. Null for any other registry, and for a copy that takes none now. */
+export function sourceOf(
+  deps: Pick<AppDeps, "secrets">,
+  { id, spec: { registry } }: RegistryRecord,
+): RegistrySource | null {
+  const { copyOf } = registry;
+  if (id === null || copyOf === null || copyOf.url === null || copyOf.serving !== null) {
+    return null;
+  }
+  return {
+    url: copyOf.url,
+    user: copyUser(id),
+    password: deps.secrets.unseal(copyOf.sealedPassword, REGISTRY_COPY_PASSWORD_CONTEXT),
+    passwordHash: copyOf.passwordHash,
+  };
+}
+
+/** The same images with nothing said twice: hundreds of projects can be open to what one of them covers. */
+export function widest(patterns: readonly string[]): string[] {
+  const all = [...new Set(patterns)];
+  const starts = all.filter((pattern) => pattern.endsWith("*")).map((pattern) => pattern.slice(0, -1));
+  return all.filter(
+    (pattern) => !starts.some((start) => `${start}*` !== pattern && pattern.startsWith(start)),
+  );
+}
+
+/**
+ * What a registry has to go by at this moment. An access whose end has passed is not in it any more, and
+ * nobody pushes while a copy is taking its place. A copy lets nobody in until it is the one that does.
+ */
+export function settingsOf(deps: Pick<AppDeps, "now" | "secrets">, record: RegistryRecord): RegistrySettings {
   const now = deps.now();
+  const { registry } = record.spec;
+  const { copyOf, copies } = registry;
+  const trying = copyOf?.serving ?? null;
+  // Nothing is taken in that would be lost if the other one stays in its place after all.
+  const isHeld = trying !== null || isHeldAt(registry, now);
+  const people = trying === null ? registry.accesses : (copyOf?.standby?.accesses ?? []);
+  const shared = widest(sharesNow(registry).flatMap(({ images }) => images));
+  const everything = { images: ["*"], level: "pull" as const };
   return compileRegistrySettings({
     panelPasswordHash: registry.panelPasswordHash,
-    accesses: registry.accesses.filter((access) => !hasEnded(access, now)),
+    accesses: [
+      ...people
+        .filter((access) => !hasEnded(access, now))
+        .map((access) => (isHeld ? { ...access, level: "pull" as const } : access)),
+      ...copies.map(({ id, passwordHash }) => ({ ...everything, name: copyUser(id), passwordHash })),
+      ...(registry.services === null || shared.length === 0
+        ? []
+        : [
+            {
+              images: shared,
+              level: "pull" as const,
+              name: REGISTRY_SERVICES_USER,
+              passwordHash: registry.services.passwordHash,
+            },
+          ]),
+      ...(trying === null ? [] : [{ ...everything, name: TRY_USER, passwordHash: trying.tryHash }]),
+    ],
+    source: sourceOf(deps, record),
   });
 }
 
@@ -99,7 +155,7 @@ function inTurn<T>(db: AppDeps["db"], key: string, work: () => Promise<T>): Prom
  * be in the way of the one that is on its way.
  */
 export function writeRegistrySettings(
-  deps: Pick<AppDeps, "db" | "config" | "now">,
+  deps: Pick<AppDeps, "db" | "config" | "now" | "secrets">,
   target: ServiceTarget,
 ): Promise<Written | null> {
   return inTurn(deps.db, `${target.projectName}/${target.serviceName}`, async () => {
@@ -115,7 +171,15 @@ export function writeRegistrySettings(
     // Who gets in, before what they may do: one that is taken out is out at once, and a password that was
     // replaced never has the rights that came with the new one.
     const before = await replaceFile(join(folder, PASSWORDS_FILE), settings.passwords);
+    // What a copy signs in with is there before the settings that name it, and gone after they no longer do.
+    const source = join(folder, SOURCE_FILE);
+    if (settings.source !== null) {
+      await replaceFile(source, settings.source);
+    }
     await replaceFile(join(folder, CONFIG_FILE), settings.config);
+    if (settings.source === null) {
+      await rm(source, { force: true });
+    }
     const left = new Set(namesIn(settings.passwords));
     return { record, settings, shutOut: namesIn(before).filter((name) => !left.has(name)) };
   });

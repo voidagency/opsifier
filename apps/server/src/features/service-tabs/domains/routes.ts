@@ -8,9 +8,13 @@ import {
   saveDomainRequest,
   servicePath,
 } from "@opsifier/contract";
+import type { Context } from "hono";
 import { requirePrincipal } from "../../../core/auth";
-import type { Feature } from "../../../core/context";
+import type { AppDeps, AppEnv, Feature } from "../../../core/context";
 import { errorResponse, jsonBody, jsonResponse } from "../../../core/openapi";
+import { requestAccess } from "../../access/guard";
+import { assertNoOtherRegistry, requireAddressRight } from "../../registry/projects/addresses";
+import type { ServiceRecord } from "../../services/repo";
 import { requireService } from "../../services/service";
 import {
   createDomain,
@@ -20,6 +24,7 @@ import {
   rewriteAllRoutes,
   updateDomain,
 } from "./changes";
+import { findDomain } from "./repo";
 import { listDomainEntries } from "./service";
 
 const tags = ["Service domains"];
@@ -123,6 +128,17 @@ const target = (params: { project: string; service: string }) => ({
 const actorEmailOf = (principal: ReturnType<typeof requirePrincipal>) =>
   principal.kind === "session" ? principal.user.email : undefined;
 
+/** The service, for somebody who may change where it answers. */
+function requireChangeable(
+  deps: AppDeps,
+  c: Context<AppEnv>,
+  params: { project: string; service: string },
+): ServiceRecord {
+  const service = requireService(deps, target(params));
+  requireAddressRight(requestAccess(deps, c), c.req.method, service);
+  return service;
+}
+
 export const feature: Feature = {
   boot: rewriteAllRoutes,
 
@@ -148,20 +164,28 @@ export const feature: Feature = {
 
     app.openapi(createDomainRoute, async (c) => {
       const params = c.req.valid("param");
-      const entry = await createDomain(deps, target(params), c.req.valid("json"));
+      const fields = c.req.valid("json");
+      await assertNoOtherRegistry(deps, requireChangeable(deps, c, params), fields.host);
+      const entry = await createDomain(deps, target(params), fields);
       record(params, `Add the domain ${entry.host}`, requirePrincipal(c));
       return c.json(entry, 201);
     });
 
     app.openapi(updateDomainRoute, async (c) => {
       const params = c.req.valid("param");
-      const entry = await updateDomain(deps, target(params), params.domain, c.req.valid("json"));
+      const fields = c.req.valid("json");
+      const service = requireChangeable(deps, c, params);
+      if (findDomain(deps.db, params.domain)?.host !== fields.host) {
+        await assertNoOtherRegistry(deps, service, fields.host);
+      }
+      const entry = await updateDomain(deps, target(params), params.domain, fields);
       record(params, `Update the domain ${entry.host}`, requirePrincipal(c));
       return c.json(entry, 200);
     });
 
     app.openapi(deleteDomainRoute, async (c) => {
       const params = c.req.valid("param");
+      requireChangeable(deps, c, params);
       await deleteDomain(deps, target(params), params.domain);
       record(params, `Remove a domain of ${params.project}/${params.service}`, requirePrincipal(c));
       return c.json({ id: params.domain }, 200);
@@ -169,6 +193,7 @@ export const feature: Feature = {
 
     app.openapi(makePrimaryRoute, (c) => {
       const params = c.req.valid("param");
+      requireChangeable(deps, c, params);
       const entry = makeDomainPrimary(deps, target(params), params.domain);
       record(params, `Make ${entry.host} the primary domain`, requirePrincipal(c));
       return c.json(entry, 200);

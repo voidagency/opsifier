@@ -18,6 +18,8 @@ export interface ComboboxProps extends Omit<ComponentProps<typeof Input>, "value
   filter?: boolean;
   /** Shown in place of the list when there is nothing to offer. */
   emptyText?: string;
+  /** Shown under the list when it is not all there is. */
+  moreText?: string;
 }
 
 const normalized = (option: ComboboxOption | string): ComboboxOption =>
@@ -30,6 +32,7 @@ export function Combobox({
   options,
   filter = true,
   emptyText,
+  moreText,
   onFocus,
   onBlur,
   onKeyDown,
@@ -147,6 +150,9 @@ export function Combobox({
             </div>
           ))}
           {visible.length === 0 && <p className="px-2 py-1.5 text-sm text-muted">{emptyText}</p>}
+          {visible.length > 0 && moreText !== undefined && (
+            <p className="px-2 py-1.5 text-xs text-muted">{moreText}</p>
+          )}
         </div>
       )}
     </div>

@@ -2,11 +2,12 @@ import type { AppDeps } from "../../core/context";
 import type { MovingUser } from "../../core/db/schema";
 import { nodesOf } from "../nodes/manager";
 import { findNode } from "../nodes/repo";
+import { isAway } from "../nodes/work";
 import { namesOf, type PlacedService, readProject } from "../private-network/plan";
 import { isNetworked } from "../private-network/repo";
 import type { MoveContext } from "./context";
 import type { ServerId } from "./repo";
-import { isAway, sideOf } from "./side";
+import { sideOf } from "./side";
 import type { AskedUses, UsingService } from "./wire";
 
 /** Answered by every engine without looking anything up. */

@@ -6,6 +6,7 @@ import {
   privateNetworkProblemCode,
   projectName,
   projectRole,
+  registryCopyProblem,
   serviceSummary,
 } from "@opsifier/contract";
 import { z } from "zod";
@@ -238,6 +239,24 @@ export const linkCertificatesGiven = z.object({
 export const linkCertificatesWanted = z.object({ hosts: handedHosts });
 export const linkCertificates = linkCertificatesGiven.pick({ certificates: true });
 
+/**
+ * A registry of another server of the panel: where it answers, and what it opens to the projects this node
+ * holds a part of. The password their services take their images with comes with that and not without.
+ */
+const linkRegistry = z.object({
+  id: serviceId,
+  project: linkName,
+  service: linkName,
+  /** Its main one first. */
+  addresses: z.array(z.object({ host: z.string().min(1).max(253), https: z.boolean() })),
+  shares: z.array(
+    z.object({ project: linkName.nullable(), images: z.array(text(255)), since: z.iso.datetime() }),
+  ),
+  /** In the clear, as the variables of a project are. */
+  password: z.string().nullable(),
+});
+export type LinkRegistry = z.infer<typeof linkRegistry>;
+
 /** GET /api/v1/link/gate: whether this server asks the visitors that come straight to it for a password. */
 export const linkGate = z.object({ protected: z.boolean() });
 
@@ -261,6 +280,7 @@ export const linkState = z.object({
   closed: z.array(text(128)).default([]),
   /** Null for a server that shares no project whose services call each other. */
   network: linkNetwork.nullable().default(null),
+  registries: z.array(linkRegistry).default([]),
 });
 export type LinkState = z.infer<typeof linkState>;
 
@@ -364,8 +384,75 @@ export const linkHealth = z.object({
     .transform((backups) => backups.slice(0, MAX_LINK_LATE_BACKUPS)),
   /** When the backup of the whole server should have started, long ago, if it has not. */
   lateServerBackup: z.iso.datetime().nullable(),
+  /**
+   * The registries that no longer clean up after themselves. `skipped`: for so many days in a row, nothing
+   * could be told of what is used. `unusual`: so many versions were to go, far more than on other nights.
+   */
+  stalledCleanups: z
+    .array(
+      z.object({
+        projectName: linkName,
+        name: linkName,
+        reason: z.enum(["skipped", "unusual"]),
+        count: z.number().int().min(0),
+      }),
+    )
+    .transform((cleanups) => cleanups.slice(0, MAX_LINK_LATE_BACKUPS))
+    .default([]),
+  /**
+   * Every registry of this server that copies another, those that are well included: one that no longer is on
+   * the list is gone, and not well again. `late`: for over a day, it lacks something. `full`: its disk has no
+   * room for what it lacks. `unusual`: so many versions were to leave it, far more than on other days.
+   */
+  registryCopies: z
+    .array(
+      z.object({
+        projectName: linkName,
+        name: linkName,
+        trouble: z.enum(["late", "full", "unusual"]).nullable(),
+        problem: registryCopyProblem.nullable(),
+        count: z.number().int().min(0),
+        /** The last time it had everything. Null for one that never did. */
+        currentAt: z.iso.datetime().nullable(),
+      }),
+    )
+    .transform((copies) => copies.slice(0, MAX_LINK_LATE_BACKUPS))
+    .default([]),
 });
 export type LinkHealth = z.infer<typeof linkHealth>;
+
+/** A name as servers tell it to each other: one that has it too knows it again, and any other learns nothing. */
+const fingerprint = z.string().regex(/^[\w-]{22}$/);
+
+/** An image that services need to find in a registry. */
+export const linkImageUse = z.object({
+  image: fingerprint,
+  /** Which of its versions, each by its tag or its digest. Null for any of them. */
+  versions: z.array(fingerprint).nullable(),
+});
+export type LinkImageUse = z.infer<typeof linkImageUse>;
+
+/** What is left out would pass for something nobody needs. So a list that is too long is no answer at all. */
+const imageUses = z.array(linkImageUse).max(50_000);
+export const MAX_IMAGE_USES_BYTES = 32 * 1024 * 1024;
+
+/** GET /api/v1/link/image-uses: what the services of the node need, whichever registry it is in. */
+export const linkImageUses = z.object({ uses: imageUses });
+
+/** POST /api/v1/link/image-uses: what those of all the other servers do, for the registries of the node. */
+export const linkOtherUses = z.object({
+  uses: imageUses,
+  /** The servers that did not say. */
+  silent: z.array(text(64)),
+  /** Whether the registries of the node are to clean up now, those that have not today. */
+  clean: z.boolean(),
+  /** How long ago they were asked. */
+  agoMs: z.number().int().min(0).default(0),
+});
+export type LinkOtherUses = z.infer<typeof linkOtherUses>;
+
+/** GET /api/v1/link/registry-cleanup: whether a registry of the node has yet to clean up today. */
+export const linkCleanup = z.object({ due: z.boolean() });
 
 /**
  * POST /api/v1/link/expire: one step in removing what the node holds of a project whose date has come.

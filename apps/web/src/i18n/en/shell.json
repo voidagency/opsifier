@@ -11,6 +11,8 @@
     "servers": "Servers",
     "security": "Security",
     "domains": "Domains",
+    "images": "Images",
+    "newImage": "New image",
     "studio": "Studio",
     "settings": "Settings"
   },
@@ -38,6 +40,7 @@
     "knownHosts": "Known hosts",
     "backup": "Server backup",
     "studio": "Studio",
+    "imageBuilding": "Image building",
     "about": "About",
     "nodes": "Nodes"
   },

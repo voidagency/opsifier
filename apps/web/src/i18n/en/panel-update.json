@@ -37,7 +37,9 @@
     "migrations": "Data changes",
     "safety": "The panel's database and key are saved first. If the new version does not start, Swarm brings the old one back and the saved data is restored.",
     "nodes_one": "Your node follows by itself once this version is running for good.",
-    "nodes_other": "Your {{count}} nodes follow by themselves, one after the other, once this version is running for good."
+    "nodes_other": "Your {{count}} nodes follow by themselves, one after the other, once this version is running for good.",
+    "builds_one": "An image is being built. It goes back to its place in line, and starts again by itself once the panel is back.",
+    "builds_other": "{{count}} images are being built. They go back to their place in line, and start again by themselves once the panel is back."
   },
   "rollback": {
     "open": "Go back to {{version}}",

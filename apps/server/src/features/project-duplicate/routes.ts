@@ -12,7 +12,7 @@ const duplicateRoute = createRoute({
   path: "/api/v1/projects/{project}/duplicate",
   tags: ["Projects"],
   description:
-    "Makes a new project with this one's variables, members and services, their settings, passwords and keys included. With `data: copy`, each database is exported while it runs and loaded into the copy, and each volume is copied. Then the services that ran are deployed, databases first. The copy gets default domains, publishes no ports, and issues its own deploy tokens and webhooks. A box keeps the address of its repository, without its key or token.",
+    "Makes a new project with this one's variables, members and services, their settings, passwords and keys included. With `data: copy`, each database is exported while it runs and loaded into the copy, and each volume is copied. Then the services that ran are deployed, databases first. The copy gets default domains, publishes no ports, and issues its own deploy tokens and webhooks. A box keeps the address of its repository, without its key or token. What a registry of the panel opens to the project by its name is opened to the copy as well: when a service counts on that, it takes somebody signed in.",
   request: { params: projectPath, body: jsonBody(duplicateProjectRequest) },
   responses: {
     202: jsonResponse(actionEntry, "The Action that copies the data and deploys the copy."),

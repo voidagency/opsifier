@@ -1,6 +1,6 @@
 # The public API, one fact per line. Generated: see apps/server/src/api-surface.test.ts.
 # Operation, then its inputs and each field of its answers (`!` means required).
-# documented-changes: 129
+# documented-changes: 137
 GET /api/v1/actions
   200 items![].actorEmail!: null|string
   200 items![].createdAt!: string
@@ -1017,11 +1017,172 @@ GET /api/v1/ide/{project}/{service}/tree
   path project!: string
   path service!: string
   query path: any
+GET /api/v1/image-builders
+  200 items![].atOnce!: integer
+  200 items![].cacheGb!: integer
+  200 items![].cpus!: number
+  200 items![].engine!: null|string
+  200 items![].heir!: null|string
+  200 items![].images!: integer
+  200 items![].isDefault!: boolean
+  200 items![].memoryMb!: integer
+  200 items![].mirror!.address!: string
+  200 items![].mirror!.id!: string
+  200 items![].mirror!.name!: string
+  200 items![].platforms![].bundledMs!: integer|null
+  200 items![].platforms![].kernelMs!: integer|null
+  200 items![].platforms![].ownMs!: integer|null
+  200 items![].platforms![].platform!: enum(linux/amd64|linux/arm64)
+  200 items![].platforms![].way!: enum(bundled|kernel|own)
+  200 items![].preparedAt!: null|string
+  200 items![].problem!.code!: string
+  200 items![].problem!.message!: string
+  200 items![].problem!.params: object
+  200 items![].running!: integer
+  200 items![].server!: string
+  200 items![].status!: enum(failed|idle|preparing|ready)
+  200 items![].waiting!: integer
+  401
+  403
+DELETE /api/v1/image-builders/{server}
+  202 actorEmail!: null|string
+  202 createdAt!: string
+  202 error!: null|string
+  202 finishedAt!: null|string
+  202 hasLog!: boolean
+  202 id!: string
+  202 node: null|string
+  202 origin: enum(api_key|session|system|trigger|webhook)
+  202 originDetail: null|string
+  202 phase: null|string
+  202 projectName!: null|string
+  202 serviceName!: null|string
+  202 startedAt!: null|string
+  202 status!: enum(cancelled|failed|queued|running|succeeded|uncertain)
+  202 title!: string
+  202 type!: string
+  400
+  401
+  403
+  404
+  409
+  path server!: string
+PUT /api/v1/image-builders/{server}
+  202 actorEmail!: null|string
+  202 createdAt!: string
+  202 error!: null|string
+  202 finishedAt!: null|string
+  202 hasLog!: boolean
+  202 id!: string
+  202 node: null|string
+  202 origin: enum(api_key|session|system|trigger|webhook)
+  202 originDetail: null|string
+  202 phase: null|string
+  202 projectName!: null|string
+  202 serviceName!: null|string
+  202 startedAt!: null|string
+  202 status!: enum(cancelled|failed|queued|running|succeeded|uncertain)
+  202 title!: string
+  202 type!: string
+  400
+  401
+  403
+  404
+  409
+  body atOnce!: integer
+  body cacheGb!: integer
+  body cpus!: number
+  body isDefault: boolean
+  body memoryMb!: integer
+  body mirror: null|string
+  path server!: string
+GET /api/v1/image-destinations
+  200 items![].address!: string
+  200 items![].createdAt!: string
+  200 items![].id!: string
+  200 items![].images!: integer
+  200 items![].kind!: enum(external)
+  200 items![].lastCheckAt!: null|string
+  200 items![].name!: string
+  200 items![].problem!.code!: string
+  200 items![].problem!.message!: string
+  200 items![].problem!.params: object
+  200 items![].username!: string
+  401
+  403
+POST /api/v1/image-destinations
+  201 address!: string
+  201 createdAt!: string
+  201 id!: string
+  201 images!: integer
+  201 kind!: enum(external)
+  201 lastCheckAt!: null|string
+  201 name!: string
+  201 problem!.code!: string
+  201 problem!.message!: string
+  201 problem!.params: object
+  201 username!: string
+  400
+  401
+  403
+  409
+  body address!: string
+  body name!: string
+  body password!: string
+  body username!: string
+DELETE /api/v1/image-destinations/{id}
+  204
+  400
+  401
+  403
+  404
+  409
+  path id!: string
+PUT /api/v1/image-destinations/{id}
+  200 address!: string
+  200 createdAt!: string
+  200 id!: string
+  200 images!: integer
+  200 kind!: enum(external)
+  200 lastCheckAt!: null|string
+  200 name!: string
+  200 problem!.code!: string
+  200 problem!.message!: string
+  200 problem!.params: object
+  200 username!: string
+  400
+  401
+  403
+  404
+  409
+  body address!: string
+  body name!: string
+  body password: string
+  body username!: string
+  path id!: string
+POST /api/v1/image-destinations/{id}/check
+  200 address!: string
+  200 createdAt!: string
+  200 id!: string
+  200 images!: integer
+  200 kind!: enum(external)
+  200 lastCheckAt!: null|string
+  200 name!: string
+  200 problem!.code!: string
+  200 problem!.message!: string
+  200 problem!.params: object
+  200 username!: string
+  400
+  401
+  403
+  404
+  path id!: string
 GET /api/v1/image-users
   200 hidden!: integer
   200 missing![]: string
   200 unasked!: boolean
   200 users![].digest!: null|string
+  200 users![].kept: boolean
   200 users![].node!: null|string
   200 users![].projectName!: string
   200 users![].serviceName!: string
@@ -1029,6 +1190,127 @@ GET /api/v1/image-users
   400
   401
   query image!: string
+GET /api/v1/images
+  200 canCreate!: boolean
+  200 items![].createdAt!: string
+  200 items![].followed!: boolean
+  200 items![].lastBuild!.actionId!: null|string
+  200 items![].lastBuild!.actorEmail!: null|string
+  200 items![].lastBuild!.chosen!: boolean
+  200 items![].lastBuild!.commit!: string
+  200 items![].lastBuild!.digest!: null|string
+  200 items![].lastBuild!.finishedAt!: null|string
+  200 items![].lastBuild!.fresh!: boolean
+  200 items![].lastBuild!.imageName!: string
+  200 items![].lastBuild!.names![].moves!: boolean
+  200 items![].lastBuild!.names![].name!: string
+  200 items![].lastBuild!.names![].outcomes!: object
+  200 items![].lastBuild!.number!: integer
+  200 items![].lastBuild!.origin!: enum(api_key|session|system|trigger|webhook)
+  200 items![].lastBuild!.originDetail!: null|string
+  200 items![].lastBuild!.platform!: enum(linux/amd64|linux/arm64)
+  200 items![].lastBuild!.problem!.code!: string
+  200 items![].lastBuild!.problem!.message!: string
+  200 items![].lastBuild!.problem!.params: object
+  200 items![].lastBuild!.projectName!: string
+  200 items![].lastBuild!.recipe!.context!: string
+  200 items![].lastBuild!.recipe!.dockerfile!: string
+  200 items![].lastBuild!.recipe!.stage!: string
+  200 items![].lastBuild!.ref!.kind!: enum(branch|commit|tag)
+  200 items![].lastBuild!.ref!.name!: string
+  200 items![].lastBuild!.repositories![]: string
+  200 items![].lastBuild!.repository!: null|string
+  200 items![].lastBuild!.requestedAt!: string
+  200 items![].lastBuild!.returns!: integer
+  200 items![].lastBuild!.reusedBuild!: integer|null
+  200 items![].lastBuild!.server!: null|string
+  200 items![].lastBuild!.sizeBytes!: null|number
+  200 items![].lastBuild!.startedAt!: null|string
+  200 items![].lastBuild!.status!: enum(cancelled|failed|running|succeeded|waiting)
+  200 items![].lastBuild!.trigger!: enum(manual|push|retry|watch)
+  200 items![].lastBuild!.wait!.ahead!: integer
+  200 items![].lastBuild!.wait!.problem!.code!: string
+  200 items![].lastBuild!.wait!.problem!.message!: string
+  200 items![].lastBuild!.wait!.problem!.params: object
+  200 items![].lastBuild!.wait!.reason!: enum(no_server|server_gone|trouble|turn)
+  200 items![].lostServer!: null|string
+  200 items![].name!: string
+  200 items![].platform!: enum(linux/amd64|linux/arm64)
+  200 items![].projectName!: string
+  200 items![].repositories![]: string
+  200 items![].repository!: null|string
+  200 items![].repositoryProblem!.code!: string
+  200 items![].repositoryProblem!.message!: string
+  200 items![].repositoryProblem!.params: object
+  200 items![].server!: null|string
+  200 items![].tags![].actorEmail!: null|string
+  200 items![].tags![].build!: integer
+  200 items![].tags![].digest!: string
+  200 items![].tags![].movedTo!: null|string
+  200 items![].tags![].moves!: boolean
+  200 items![].tags![].name!: string
+  200 items![].tags![].updatedAt!: string
+  200 items![].troubles![]: string
+  200 items![].waiting!: integer
+  200 items![].watch!: boolean
+  200 items![].watchedAt!: null|string
+  200 queue![].actionId!: null|string
+  200 queue![].actorEmail!: null|string
+  200 queue![].chosen!: boolean
+  200 queue![].commit!: string
+  200 queue![].digest!: null|string
+  200 queue![].finishedAt!: null|string
+  200 queue![].fresh!: boolean
+  200 queue![].imageName!: string
+  200 queue![].names![].moves!: boolean
+  200 queue![].names![].name!: string
+  200 queue![].names![].outcomes!: object
+  200 queue![].number!: integer
+  200 queue![].origin!: enum(api_key|session|system|trigger|webhook)
+  200 queue![].originDetail!: null|string
+  200 queue![].platform!: enum(linux/amd64|linux/arm64)
+  200 queue![].problem!.code!: string
+  200 queue![].problem!.message!: string
+  200 queue![].problem!.params: object
+  200 queue![].projectName!: string
+  200 queue![].recipe!.context!: string
+  200 queue![].recipe!.dockerfile!: string
+  200 queue![].recipe!.stage!: string
+  200 queue![].ref!.kind!: enum(branch|commit|tag)
+  200 queue![].ref!.name!: string
+  200 queue![].repositories![]: string
+  200 queue![].repository!: null|string
+  200 queue![].requestedAt!: string
+  200 queue![].returns!: integer
+  200 queue![].reusedBuild!: integer|null
+  200 queue![].server!: null|string
+  200 queue![].sizeBytes!: null|number
+  200 queue![].startedAt!: null|string
+  200 queue![].status!: enum(cancelled|failed|running|succeeded|waiting)
+  200 queue![].trigger!: enum(manual|push|retry|watch)
+  200 queue![].wait!.ahead!: integer
+  200 queue![].wait!.problem!.code!: string
+  200 queue![].wait!.problem!.message!: string
+  200 queue![].wait!.problem!.params: object
+  200 queue![].wait!.reason!: enum(no_server|server_gone|trouble|turn)
+  200 ready!.destination!: boolean
+  200 ready!.server!: boolean
+  200 troubles![].id!: string
+  200 troubles![].images!: integer
+  200 troubles![].kind!: enum(host|registry|server)
+  200 troubles![].name!: string
+  200 troubles![].problem!.code!: string
+  200 troubles![].problem!.message!: string
+  200 troubles![].problem!.params: object
+  200 troubles![].since!: string
+  401
+POST /api/v1/images/hook/{id}
+  202 looking!: boolean
+  401
+  404
+  409
+  413
+  path id!: string
 GET /api/v1/inventory
   200 items![].branch!: string
   200 items![].checkedAt!: string
@@ -1773,6 +2055,7 @@ GET /api/v1/notifications/channels
   200 channels![].events!.diskUsage!.enabled!: boolean
   200 channels![].events!.diskUsage!.minPercent!: integer
   200 channels![].events!.dockerCleanup!: boolean
+  200 channels![].events!.imageBuildFailed: boolean
   200 channels![].events!.projectExpiry: boolean
   200 channels![].events!.scanFailed: boolean
   200 channels![].events!.scheduleMissed: boolean
@@ -1804,6 +2087,7 @@ POST /api/v1/notifications/channels
   201 events!.diskUsage!.enabled!: boolean
   201 events!.diskUsage!.minPercent!: integer
   201 events!.dockerCleanup!: boolean
+  201 events!.imageBuildFailed: boolean
   201 events!.projectExpiry: boolean
   201 events!.scanFailed: boolean
   201 events!.scheduleMissed: boolean
@@ -1848,6 +2132,7 @@ POST /api/v1/notifications/channels
   body events!.diskUsage!.enabled!: boolean
   body events!.diskUsage!.minPercent!: integer
   body events!.dockerCleanup!: boolean
+  body events!.imageBuildFailed: boolean
   body events!.projectExpiry: boolean
   body events!.scanFailed: boolean
   body events!.scheduleMissed: boolean
@@ -1877,6 +2162,7 @@ PUT /api/v1/notifications/channels/{channel}
   200 events!.diskUsage!.enabled!: boolean
   200 events!.diskUsage!.minPercent!: integer
   200 events!.dockerCleanup!: boolean
+  200 events!.imageBuildFailed: boolean
   200 events!.projectExpiry: boolean
   200 events!.scanFailed: boolean
   200 events!.scheduleMissed: boolean
@@ -1922,6 +2208,7 @@ PUT /api/v1/notifications/channels/{channel}
   body events!.diskUsage!.enabled!: boolean
   body events!.diskUsage!.minPercent!: integer
   body events!.dockerCleanup!: boolean
+  body events!.imageBuildFailed: boolean
   body events!.projectExpiry: boolean
   body events!.scanFailed: boolean
   body events!.scheduleMissed: boolean
@@ -2930,6 +3217,924 @@ PUT /api/v1/projects/{project}/expiry
   404
   body deleteVolumes: boolean
   body expiresAt!: string
+  path project!: string
+POST /api/v1/projects/{project}/images
+  201 arguments![]: string
+  201 context!: string
+  201 deployKey!.boundTo!: null|string
+  201 deployKey!.createdAt!: string
+  201 deployKey!.fingerprint!: string
+  201 deployKey!.publicKey!: string
+  201 dockerfile!: string
+  201 githubConfigured!: boolean
+  201 lostServer!: null|string
+  201 name!: string
+  201 platform!: enum(linux/amd64|linux/arm64)
+  201 projectName!: string
+  201 reads![].address!: string
+  201 reads![].id!: string
+  201 reads![].name!: string
+  201 rules![].arguments![]: string
+  201 rules![].context!: null|string
+  201 rules![].dockerfile!: null|string
+  201 rules![].id!: string
+  201 rules![].on!: enum(branch|tag)
+  201 rules![].pattern!: string
+  201 rules![].stage!: null|string
+  201 rules![].tags![]: string
+  201 secrets![].name!: string
+  201 secrets![].tagsOnly!: boolean
+  201 secrets![].updatedAt!: string
+  201 server!: null|string
+  201 signal!.createdAt!: string
+  201 signal!.managed!: boolean
+  201 signal!.path!: string
+  201 signal!.paused!: boolean
+  201 source!.repository!: string
+  201 source!.type!: enum(git)
+  201 source!.type!: enum(github)
+  201 source!.url!: string
+  201 stage!: string
+  201 targets![].destination!.address!: string
+  201 targets![].destination!.id!: string
+  201 targets![].destination!.name!: string
+  201 targets![].repository!: string
+  201 watch!: boolean
+  400
+  401
+  403
+  404
+  409
+  body arguments: string
+  body context: string
+  body dockerfile: string
+  body name!: string
+  body platform: enum(linux/amd64|linux/arm64)
+  body reads[]: string
+  body rules[].arguments: string
+  body rules[].context: null|string
+  body rules[].dockerfile: null|string
+  body rules[].id: string
+  body rules[].on!: enum(branch|tag)
+  body rules[].pattern!: string
+  body rules[].stage: null|string
+  body rules[].tags![]: string
+  body server: null|string
+  body source!.repository!: string
+  body source!.type!: enum(git)
+  body source!.type!: enum(github)
+  body source!.url!: string
+  body stage: string
+  body targets![].destination!: string
+  body targets![].repository!: string
+  body watch: boolean
+  path project!: string
+GET /api/v1/projects/{project}/images-to-pull
+  200 found!: integer
+  200 images![].image!: string
+  200 images![].newestTag!: null|string
+  200 images![].pushedAt!: null|string
+  200 page!: integer
+  200 partial!: boolean
+  200 registries![].address!: null|string
+  200 registries![].project!: null|string
+  200 registries![].service!: null|string
+  200 registries![].state!: enum(answering|no-address|silent|stopped)
+  200 total!: integer
+  400
+  401
+  404
+  path project!: string
+  query page: integer
+  query search: string
+GET /api/v1/projects/{project}/images-to-pull/tags
+  200 found!: integer
+  200 image!: string
+  200 page!: integer
+  200 tags![].bytes!: integer
+  200 tags![].digest!: string
+  200 tags![].platforms![]: string
+  200 tags![].pushedAt!: null|string
+  200 tags![].tag!: string
+  200 total!: integer
+  400
+  401
+  404
+  503
+  path project!: string
+  query image!: string
+  query page: integer
+POST /api/v1/projects/{project}/images/preview
+  200 clashes![].name!: string
+  200 clashes![].refs![]: string
+  200 left!.branches!: integer
+  200 left!.examples![].commit!: string
+  200 left!.examples![].kind!: enum(branch|tag)
+  200 left!.examples![].name!: string
+  200 left!.tags!: integer
+  200 refs!.cut!: boolean
+  200 refs!.items![].commit!: string
+  200 refs!.items![].kind!: enum(branch|tag)
+  200 refs!.items![].name!: string
+  200 rules![].latest![].commit!: string
+  200 rules![].latest![].kind!: enum(branch|tag)
+  200 rules![].latest![].name!: string
+  200 rules![].latest![].names![].moves!: boolean
+  200 rules![].latest![].names![].name!: string
+  200 rules![].latest![].unusable![]: string
+  200 rules![].recipe!.context: string
+  200 rules![].recipe!.dockerfile: string
+  200 rules![].recipe!.stage: string
+  200 rules![].takes!: integer
+  400
+  401
+  403
+  404
+  409
+  body context: string
+  body dockerfile: string
+  body image: string
+  body rules![].arguments: string
+  body rules![].context: null|string
+  body rules![].dockerfile: null|string
+  body rules![].id: string
+  body rules![].on!: enum(branch|tag)
+  body rules![].pattern!: string
+  body rules![].stage: null|string
+  body rules![].tags![]: string
+  body source.repository!: string
+  body source.type!: enum(git)
+  body source.type!: enum(github)
+  body source.url!: string
+  body stage: string
+  path project!: string
+DELETE /api/v1/projects/{project}/images/{image}
+  204
+  400
+  401
+  403
+  404
+  409
+  body confirm!: string
+  path image!: string
+  path project!: string
+GET /api/v1/projects/{project}/images/{image}
+  200 createdAt!: string
+  200 followed!: boolean
+  200 lastBuild!.actionId!: null|string
+  200 lastBuild!.actorEmail!: null|string
+  200 lastBuild!.chosen!: boolean
+  200 lastBuild!.commit!: string
+  200 lastBuild!.digest!: null|string
+  200 lastBuild!.finishedAt!: null|string
+  200 lastBuild!.fresh!: boolean
+  200 lastBuild!.imageName!: string
+  200 lastBuild!.names![].moves!: boolean
+  200 lastBuild!.names![].name!: string
+  200 lastBuild!.names![].outcomes!: object
+  200 lastBuild!.number!: integer
+  200 lastBuild!.origin!: enum(api_key|session|system|trigger|webhook)
+  200 lastBuild!.originDetail!: null|string
+  200 lastBuild!.platform!: enum(linux/amd64|linux/arm64)
+  200 lastBuild!.problem!.code!: string
+  200 lastBuild!.problem!.message!: string
+  200 lastBuild!.problem!.params: object
+  200 lastBuild!.projectName!: string
+  200 lastBuild!.recipe!.context!: string
+  200 lastBuild!.recipe!.dockerfile!: string
+  200 lastBuild!.recipe!.stage!: string
+  200 lastBuild!.ref!.kind!: enum(branch|commit|tag)
+  200 lastBuild!.ref!.name!: string
+  200 lastBuild!.repositories![]: string
+  200 lastBuild!.repository!: null|string
+  200 lastBuild!.requestedAt!: string
+  200 lastBuild!.returns!: integer
+  200 lastBuild!.reusedBuild!: integer|null
+  200 lastBuild!.server!: null|string
+  200 lastBuild!.sizeBytes!: null|number
+  200 lastBuild!.startedAt!: null|string
+  200 lastBuild!.status!: enum(cancelled|failed|running|succeeded|waiting)
+  200 lastBuild!.trigger!: enum(manual|push|retry|watch)
+  200 lastBuild!.wait!.ahead!: integer
+  200 lastBuild!.wait!.problem!.code!: string
+  200 lastBuild!.wait!.problem!.message!: string
+  200 lastBuild!.wait!.problem!.params: object
+  200 lastBuild!.wait!.reason!: enum(no_server|server_gone|trouble|turn)
+  200 lostServer!: null|string
+  200 name!: string
+  200 platform!: enum(linux/amd64|linux/arm64)
+  200 projectName!: string
+  200 repositories![]: string
+  200 repository!: null|string
+  200 repositoryProblem!.code!: string
+  200 repositoryProblem!.message!: string
+  200 repositoryProblem!.params: object
+  200 server!: null|string
+  200 tags![].actorEmail!: null|string
+  200 tags![].build!: integer
+  200 tags![].digest!: string
+  200 tags![].movedTo!: null|string
+  200 tags![].moves!: boolean
+  200 tags![].name!: string
+  200 tags![].updatedAt!: string
+  200 troubles![]: string
+  200 waiting!: integer
+  200 watch!: boolean
+  200 watchedAt!: null|string
+  400
+  401
+  404
+  path image!: string
+  path project!: string
+PUT /api/v1/projects/{project}/images/{image}
+  200 arguments![]: string
+  200 context!: string
+  200 deployKey!.boundTo!: null|string
+  200 deployKey!.createdAt!: string
+  200 deployKey!.fingerprint!: string
+  200 deployKey!.publicKey!: string
+  200 dockerfile!: string
+  200 githubConfigured!: boolean
+  200 lostServer!: null|string
+  200 name!: string
+  200 platform!: enum(linux/amd64|linux/arm64)
+  200 projectName!: string
+  200 reads![].address!: string
+  200 reads![].id!: string
+  200 reads![].name!: string
+  200 rules![].arguments![]: string
+  200 rules![].context!: null|string
+  200 rules![].dockerfile!: null|string
+  200 rules![].id!: string
+  200 rules![].on!: enum(branch|tag)
+  200 rules![].pattern!: string
+  200 rules![].stage!: null|string
+  200 rules![].tags![]: string
+  200 secrets![].name!: string
+  200 secrets![].tagsOnly!: boolean
+  200 secrets![].updatedAt!: string
+  200 server!: null|string
+  200 signal!.createdAt!: string
+  200 signal!.managed!: boolean
+  200 signal!.path!: string
+  200 signal!.paused!: boolean
+  200 source!.repository!: string
+  200 source!.type!: enum(git)
+  200 source!.type!: enum(github)
+  200 source!.url!: string
+  200 stage!: string
+  200 targets![].destination!.address!: string
+  200 targets![].destination!.id!: string
+  200 targets![].destination!.name!: string
+  200 targets![].repository!: string
+  200 watch!: boolean
+  400
+  401
+  403
+  404
+  body arguments: string
+  body context: string
+  body dockerfile: string
+  body platform: enum(linux/amd64|linux/arm64)
+  body reads[]: string
+  body rules[].arguments: string
+  body rules[].context: null|string
+  body rules[].dockerfile: null|string
+  body rules[].id: string
+  body rules[].on!: enum(branch|tag)
+  body rules[].pattern!: string
+  body rules[].stage: null|string
+  body rules[].tags![]: string
+  body server: null|string
+  body source!.repository!: string
+  body source!.type!: enum(git)
+  body source!.type!: enum(github)
+  body source!.url!: string
+  body stage: string
+  body targets![].destination!: string
+  body targets![].repository!: string
+  body watch: boolean
+  path image!: string
+  path project!: string
+POST /api/v1/projects/{project}/images/{image}/arguments/reveal
+  200 arguments!: string
+  200 rules!: object
+  400
+  401
+  403
+  404
+  path image!: string
+  path project!: string
+GET /api/v1/projects/{project}/images/{image}/builds
+  200 items![].actionId!: null|string
+  200 items![].actorEmail!: null|string
+  200 items![].chosen!: boolean
+  200 items![].commit!: string
+  200 items![].digest!: null|string
+  200 items![].finishedAt!: null|string
+  200 items![].fresh!: boolean
+  200 items![].imageName!: string
+  200 items![].names![].moves!: boolean
+  200 items![].names![].name!: string
+  200 items![].names![].outcomes!: object
+  200 items![].number!: integer
+  200 items![].origin!: enum(api_key|session|system|trigger|webhook)
+  200 items![].originDetail!: null|string
+  200 items![].platform!: enum(linux/amd64|linux/arm64)
+  200 items![].problem!.code!: string
+  200 items![].problem!.message!: string
+  200 items![].problem!.params: object
+  200 items![].projectName!: string
+  200 items![].recipe!.context!: string
+  200 items![].recipe!.dockerfile!: string
+  200 items![].recipe!.stage!: string
+  200 items![].ref!.kind!: enum(branch|commit|tag)
+  200 items![].ref!.name!: string
+  200 items![].repositories![]: string
+  200 items![].repository!: null|string
+  200 items![].requestedAt!: string
+  200 items![].returns!: integer
+  200 items![].reusedBuild!: integer|null
+  200 items![].server!: null|string
+  200 items![].sizeBytes!: null|number
+  200 items![].startedAt!: null|string
+  200 items![].status!: enum(cancelled|failed|running|succeeded|waiting)
+  200 items![].trigger!: enum(manual|push|retry|watch)
+  200 items![].wait!.ahead!: integer
+  200 items![].wait!.problem!.code!: string
+  200 items![].wait!.problem!.message!: string
+  200 items![].wait!.problem!.params: object
+  200 items![].wait!.reason!: enum(no_server|server_gone|trouble|turn)
+  200 next!: integer|null
+  400
+  401
+  404
+  path image!: string
+  path project!: string
+  query before: integer
+  query limit: integer
+POST /api/v1/projects/{project}/images/{image}/builds
+  202 actionId!: null|string
+  202 actorEmail!: null|string
+  202 chosen!: boolean
+  202 commit!: string
+  202 digest!: null|string
+  202 finishedAt!: null|string
+  202 fresh!: boolean
+  202 imageName!: string
+  202 names![].moves!: boolean
+  202 names![].name!: string
+  202 names![].outcomes!: object
+  202 number!: integer
+  202 origin!: enum(api_key|session|system|trigger|webhook)
+  202 originDetail!: null|string
+  202 platform!: enum(linux/amd64|linux/arm64)
+  202 problem!.code!: string
+  202 problem!.message!: string
+  202 problem!.params: object
+  202 projectName!: string
+  202 recipe!.context!: string
+  202 recipe!.dockerfile!: string
+  202 recipe!.stage!: string
+  202 ref!.kind!: enum(branch|commit|tag)
+  202 ref!.name!: string
+  202 repositories![]: string
+  202 repository!: null|string
+  202 requestedAt!: string
+  202 returns!: integer
+  202 reusedBuild!: integer|null
+  202 server!: null|string
+  202 sizeBytes!: null|number
+  202 startedAt!: null|string
+  202 status!: enum(cancelled|failed|running|succeeded|waiting)
+  202 trigger!: enum(manual|push|retry|watch)
+  202 wait!.ahead!: integer
+  202 wait!.problem!.code!: string
+  202 wait!.problem!.message!: string
+  202 wait!.problem!.params: object
+  202 wait!.reason!: enum(no_server|server_gone|trouble|turn)
+  400
+  401
+  403
+  404
+  409
+  body fresh: boolean
+  body names[]: string
+  body ref!.kind!: enum(branch|commit|tag)
+  body ref!.name!: string
+  body replace: boolean
+  path image!: string
+  path project!: string
+GET /api/v1/projects/{project}/images/{image}/builds/{number}
+  200 actionId!: null|string
+  200 actorEmail!: null|string
+  200 chosen!: boolean
+  200 commit!: string
+  200 digest!: null|string
+  200 finishedAt!: null|string
+  200 fresh!: boolean
+  200 imageName!: string
+  200 names![].moves!: boolean
+  200 names![].name!: string
+  200 names![].outcomes!: object
+  200 number!: integer
+  200 origin!: enum(api_key|session|system|trigger|webhook)
+  200 originDetail!: null|string
+  200 platform!: enum(linux/amd64|linux/arm64)
+  200 problem!.code!: string
+  200 problem!.message!: string
+  200 problem!.params: object
+  200 projectName!: string
+  200 recipe!.context!: string
+  200 recipe!.dockerfile!: string
+  200 recipe!.stage!: string
+  200 ref!.kind!: enum(branch|commit|tag)
+  200 ref!.name!: string
+  200 repositories![]: string
+  200 repository!: null|string
+  200 requestedAt!: string
+  200 returns!: integer
+  200 reusedBuild!: integer|null
+  200 server!: null|string
+  200 sizeBytes!: null|number
+  200 startedAt!: null|string
+  200 status!: enum(cancelled|failed|running|succeeded|waiting)
+  200 trigger!: enum(manual|push|retry|watch)
+  200 wait!.ahead!: integer
+  200 wait!.problem!.code!: string
+  200 wait!.problem!.message!: string
+  200 wait!.problem!.params: object
+  200 wait!.reason!: enum(no_server|server_gone|trouble|turn)
+  400
+  401
+  404
+  path image!: string
+  path number!: integer
+  path project!: string
+POST /api/v1/projects/{project}/images/{image}/builds/{number}/cancel
+  200 actionId!: null|string
+  200 actorEmail!: null|string
+  200 chosen!: boolean
+  200 commit!: string
+  200 digest!: null|string
+  200 finishedAt!: null|string
+  200 fresh!: boolean
+  200 imageName!: string
+  200 names![].moves!: boolean
+  200 names![].name!: string
+  200 names![].outcomes!: object
+  200 number!: integer
+  200 origin!: enum(api_key|session|system|trigger|webhook)
+  200 originDetail!: null|string
+  200 platform!: enum(linux/amd64|linux/arm64)
+  200 problem!.code!: string
+  200 problem!.message!: string
+  200 problem!.params: object
+  200 projectName!: string
+  200 recipe!.context!: string
+  200 recipe!.dockerfile!: string
+  200 recipe!.stage!: string
+  200 ref!.kind!: enum(branch|commit|tag)
+  200 ref!.name!: string
+  200 repositories![]: string
+  200 repository!: null|string
+  200 requestedAt!: string
+  200 returns!: integer
+  200 reusedBuild!: integer|null
+  200 server!: null|string
+  200 sizeBytes!: null|number
+  200 startedAt!: null|string
+  200 status!: enum(cancelled|failed|running|succeeded|waiting)
+  200 trigger!: enum(manual|push|retry|watch)
+  200 wait!.ahead!: integer
+  200 wait!.problem!.code!: string
+  200 wait!.problem!.message!: string
+  200 wait!.problem!.params: object
+  200 wait!.reason!: enum(no_server|server_gone|trouble|turn)
+  400
+  401
+  404
+  409
+  path image!: string
+  path number!: integer
+  path project!: string
+POST /api/v1/projects/{project}/images/{image}/builds/{number}/retry
+  202 actionId!: null|string
+  202 actorEmail!: null|string
+  202 chosen!: boolean
+  202 commit!: string
+  202 digest!: null|string
+  202 finishedAt!: null|string
+  202 fresh!: boolean
+  202 imageName!: string
+  202 names![].moves!: boolean
+  202 names![].name!: string
+  202 names![].outcomes!: object
+  202 number!: integer
+  202 origin!: enum(api_key|session|system|trigger|webhook)
+  202 originDetail!: null|string
+  202 platform!: enum(linux/amd64|linux/arm64)
+  202 problem!.code!: string
+  202 problem!.message!: string
+  202 problem!.params: object
+  202 projectName!: string
+  202 recipe!.context!: string
+  202 recipe!.dockerfile!: string
+  202 recipe!.stage!: string
+  202 ref!.kind!: enum(branch|commit|tag)
+  202 ref!.name!: string
+  202 repositories![]: string
+  202 repository!: null|string
+  202 requestedAt!: string
+  202 returns!: integer
+  202 reusedBuild!: integer|null
+  202 server!: null|string
+  202 sizeBytes!: null|number
+  202 startedAt!: null|string
+  202 status!: enum(cancelled|failed|running|succeeded|waiting)
+  202 trigger!: enum(manual|push|retry|watch)
+  202 wait!.ahead!: integer
+  202 wait!.problem!.code!: string
+  202 wait!.problem!.message!: string
+  202 wait!.problem!.params: object
+  202 wait!.reason!: enum(no_server|server_gone|trouble|turn)
+  400
+  401
+  404
+  409
+  path image!: string
+  path number!: integer
+  path project!: string
+POST /api/v1/projects/{project}/images/{image}/look
+  200 builds!: integer
+  200 moved![]: string
+  200 tooMany!: integer|null
+  400
+  401
+  403
+  404
+  409
+  path image!: string
+  path project!: string
+GET /api/v1/projects/{project}/images/{image}/refs
+  200 cut!: boolean
+  200 items![].commit!: string
+  200 items![].kind!: enum(branch|tag)
+  200 items![].name!: string
+  400
+  401
+  404
+  409
+  path image!: string
+  path project!: string
+DELETE /api/v1/projects/{project}/images/{image}/secrets/{name}
+  200 arguments![]: string
+  200 context!: string
+  200 deployKey!.boundTo!: null|string
+  200 deployKey!.createdAt!: string
+  200 deployKey!.fingerprint!: string
+  200 deployKey!.publicKey!: string
+  200 dockerfile!: string
+  200 githubConfigured!: boolean
+  200 lostServer!: null|string
+  200 name!: string
+  200 platform!: enum(linux/amd64|linux/arm64)
+  200 projectName!: string
+  200 reads![].address!: string
+  200 reads![].id!: string
+  200 reads![].name!: string
+  200 rules![].arguments![]: string
+  200 rules![].context!: null|string
+  200 rules![].dockerfile!: null|string
+  200 rules![].id!: string
+  200 rules![].on!: enum(branch|tag)
+  200 rules![].pattern!: string
+  200 rules![].stage!: null|string
+  200 rules![].tags![]: string
+  200 secrets![].name!: string
+  200 secrets![].tagsOnly!: boolean
+  200 secrets![].updatedAt!: string
+  200 server!: null|string
+  200 signal!.createdAt!: string
+  200 signal!.managed!: boolean
+  200 signal!.path!: string
+  200 signal!.paused!: boolean
+  200 source!.repository!: string
+  200 source!.type!: enum(git)
+  200 source!.type!: enum(github)
+  200 source!.url!: string
+  200 stage!: string
+  200 targets![].destination!.address!: string
+  200 targets![].destination!.id!: string
+  200 targets![].destination!.name!: string
+  200 targets![].repository!: string
+  200 watch!: boolean
+  400
+  401
+  403
+  404
+  path image!: string
+  path name!: string
+  path project!: string
+PUT /api/v1/projects/{project}/images/{image}/secrets/{name}
+  200 arguments![]: string
+  200 context!: string
+  200 deployKey!.boundTo!: null|string
+  200 deployKey!.createdAt!: string
+  200 deployKey!.fingerprint!: string
+  200 deployKey!.publicKey!: string
+  200 dockerfile!: string
+  200 githubConfigured!: boolean
+  200 lostServer!: null|string
+  200 name!: string
+  200 platform!: enum(linux/amd64|linux/arm64)
+  200 projectName!: string
+  200 reads![].address!: string
+  200 reads![].id!: string
+  200 reads![].name!: string
+  200 rules![].arguments![]: string
+  200 rules![].context!: null|string
+  200 rules![].dockerfile!: null|string
+  200 rules![].id!: string
+  200 rules![].on!: enum(branch|tag)
+  200 rules![].pattern!: string
+  200 rules![].stage!: null|string
+  200 rules![].tags![]: string
+  200 secrets![].name!: string
+  200 secrets![].tagsOnly!: boolean
+  200 secrets![].updatedAt!: string
+  200 server!: null|string
+  200 signal!.createdAt!: string
+  200 signal!.managed!: boolean
+  200 signal!.path!: string
+  200 signal!.paused!: boolean
+  200 source!.repository!: string
+  200 source!.type!: enum(git)
+  200 source!.type!: enum(github)
+  200 source!.url!: string
+  200 stage!: string
+  200 targets![].destination!.address!: string
+  200 targets![].destination!.id!: string
+  200 targets![].destination!.name!: string
+  200 targets![].repository!: string
+  200 watch!: boolean
+  400
+  401
+  403
+  404
+  409
+  body tagsOnly: boolean
+  body value: string
+  path image!: string
+  path name!: string
+  path project!: string
+GET /api/v1/projects/{project}/images/{image}/settings
+  200 arguments![]: string
+  200 context!: string
+  200 deployKey!.boundTo!: null|string
+  200 deployKey!.createdAt!: string
+  200 deployKey!.fingerprint!: string
+  200 deployKey!.publicKey!: string
+  200 dockerfile!: string
+  200 githubConfigured!: boolean
+  200 lostServer!: null|string
+  200 name!: string
+  200 platform!: enum(linux/amd64|linux/arm64)
+  200 projectName!: string
+  200 reads![].address!: string
+  200 reads![].id!: string
+  200 reads![].name!: string
+  200 rules![].arguments![]: string
+  200 rules![].context!: null|string
+  200 rules![].dockerfile!: null|string
+  200 rules![].id!: string
+  200 rules![].on!: enum(branch|tag)
+  200 rules![].pattern!: string
+  200 rules![].stage!: null|string
+  200 rules![].tags![]: string
+  200 secrets![].name!: string
+  200 secrets![].tagsOnly!: boolean
+  200 secrets![].updatedAt!: string
+  200 server!: null|string
+  200 signal!.createdAt!: string
+  200 signal!.managed!: boolean
+  200 signal!.path!: string
+  200 signal!.paused!: boolean
+  200 source!.repository!: string
+  200 source!.type!: enum(git)
+  200 source!.type!: enum(github)
+  200 source!.url!: string
+  200 stage!: string
+  200 targets![].destination!.address!: string
+  200 targets![].destination!.id!: string
+  200 targets![].destination!.name!: string
+  200 targets![].repository!: string
+  200 watch!: boolean
+  400
+  401
+  404
+  path image!: string
+  path project!: string
+DELETE /api/v1/projects/{project}/images/{image}/signal
+  200 arguments![]: string
+  200 context!: string
+  200 deployKey!.boundTo!: null|string
+  200 deployKey!.createdAt!: string
+  200 deployKey!.fingerprint!: string
+  200 deployKey!.publicKey!: string
+  200 dockerfile!: string
+  200 githubConfigured!: boolean
+  200 lostServer!: null|string
+  200 name!: string
+  200 platform!: enum(linux/amd64|linux/arm64)
+  200 projectName!: string
+  200 reads![].address!: string
+  200 reads![].id!: string
+  200 reads![].name!: string
+  200 rules![].arguments![]: string
+  200 rules![].context!: null|string
+  200 rules![].dockerfile!: null|string
+  200 rules![].id!: string
+  200 rules![].on!: enum(branch|tag)
+  200 rules![].pattern!: string
+  200 rules![].stage!: null|string
+  200 rules![].tags![]: string
+  200 secrets![].name!: string
+  200 secrets![].tagsOnly!: boolean
+  200 secrets![].updatedAt!: string
+  200 server!: null|string
+  200 signal!.createdAt!: string
+  200 signal!.managed!: boolean
+  200 signal!.path!: string
+  200 signal!.paused!: boolean
+  200 source!.repository!: string
+  200 source!.type!: enum(git)
+  200 source!.type!: enum(github)
+  200 source!.url!: string
+  200 stage!: string
+  200 targets![].destination!.address!: string
+  200 targets![].destination!.id!: string
+  200 targets![].destination!.name!: string
+  200 targets![].repository!: string
+  200 watch!: boolean
+  400
+  401
+  403
+  404
+  path image!: string
+  path project!: string
+POST /api/v1/projects/{project}/images/{image}/signal
+  200 refusal!: null|string
+  200 secret!: null|string
+  200 signal!.createdAt!: string
+  200 signal!.managed!: boolean
+  200 signal!.path!: string
+  200 signal!.paused!: boolean
+  400
+  401
+  403
+  404
+  409
+  path image!: string
+  path project!: string
+DELETE /api/v1/projects/{project}/images/{image}/ssh-key
+  200 arguments![]: string
+  200 context!: string
+  200 deployKey!.boundTo!: null|string
+  200 deployKey!.createdAt!: string
+  200 deployKey!.fingerprint!: string
+  200 deployKey!.publicKey!: string
+  200 dockerfile!: string
+  200 githubConfigured!: boolean
+  200 lostServer!: null|string
+  200 name!: string
+  200 platform!: enum(linux/amd64|linux/arm64)
+  200 projectName!: string
+  200 reads![].address!: string
+  200 reads![].id!: string
+  200 reads![].name!: string
+  200 rules![].arguments![]: string
+  200 rules![].context!: null|string
+  200 rules![].dockerfile!: null|string
+  200 rules![].id!: string
+  200 rules![].on!: enum(branch|tag)
+  200 rules![].pattern!: string
+  200 rules![].stage!: null|string
+  200 rules![].tags![]: string
+  200 secrets![].name!: string
+  200 secrets![].tagsOnly!: boolean
+  200 secrets![].updatedAt!: string
+  200 server!: null|string
+  200 signal!.createdAt!: string
+  200 signal!.managed!: boolean
+  200 signal!.path!: string
+  200 signal!.paused!: boolean
+  200 source!.repository!: string
+  200 source!.type!: enum(git)
+  200 source!.type!: enum(github)
+  200 source!.url!: string
+  200 stage!: string
+  200 targets![].destination!.address!: string
+  200 targets![].destination!.id!: string
+  200 targets![].destination!.name!: string
+  200 targets![].repository!: string
+  200 watch!: boolean
+  400
+  401
+  403
+  404
+  path image!: string
+  path project!: string
+POST /api/v1/projects/{project}/images/{image}/ssh-key
+  200 arguments![]: string
+  200 context!: string
+  200 deployKey!.boundTo!: null|string
+  200 deployKey!.createdAt!: string
+  200 deployKey!.fingerprint!: string
+  200 deployKey!.publicKey!: string
+  200 dockerfile!: string
+  200 githubConfigured!: boolean
+  200 lostServer!: null|string
+  200 name!: string
+  200 platform!: enum(linux/amd64|linux/arm64)
+  200 projectName!: string
+  200 reads![].address!: string
+  200 reads![].id!: string
+  200 reads![].name!: string
+  200 rules![].arguments![]: string
+  200 rules![].context!: null|string
+  200 rules![].dockerfile!: null|string
+  200 rules![].id!: string
+  200 rules![].on!: enum(branch|tag)
+  200 rules![].pattern!: string
+  200 rules![].stage!: null|string
+  200 rules![].tags![]: string
+  200 secrets![].name!: string
+  200 secrets![].tagsOnly!: boolean
+  200 secrets![].updatedAt!: string
+  200 server!: null|string
+  200 signal!.createdAt!: string
+  200 signal!.managed!: boolean
+  200 signal!.path!: string
+  200 signal!.paused!: boolean
+  200 source!.repository!: string
+  200 source!.type!: enum(git)
+  200 source!.type!: enum(github)
+  200 source!.url!: string
+  200 stage!: string
+  200 targets![].destination!.address!: string
+  200 targets![].destination!.id!: string
+  200 targets![].destination!.name!: string
+  200 targets![].repository!: string
+  200 watch!: boolean
+  400
+  401
+  403
+  404
+  path image!: string
+  path project!: string
+GET /api/v1/projects/{project}/images/{image}/tags
+  200 items![].actorEmail!: null|string
+  200 items![].build!: integer
+  200 items![].digest!: string
+  200 items![].movedTo!: null|string
+  200 items![].moves!: boolean
+  200 items![].name!: string
+  200 items![].updatedAt!: string
+  200 total!: integer
+  400
+  401
+  404
+  path image!: string
+  path project!: string
+  query limit: integer
+  query q: string
+POST /api/v1/projects/{project}/images/{image}/tags
+  202 actorEmail!: null|string
+  202 createdAt!: string
+  202 error!: null|string
+  202 finishedAt!: null|string
+  202 hasLog!: boolean
+  202 id!: string
+  202 node: null|string
+  202 origin: enum(api_key|session|system|trigger|webhook)
+  202 originDetail: null|string
+  202 phase: null|string
+  202 projectName!: null|string
+  202 serviceName!: null|string
+  202 startedAt!: null|string
+  202 status!: enum(cancelled|failed|queued|running|succeeded|uncertain)
+  202 title!: string
+  202 type!: string
+  400
+  401
+  403
+  404
+  409
+  body build!: integer
+  body name!: string
+  body replace: boolean
+  path image!: string
   path project!: string
 POST /api/v1/projects/{project}/maintenance
   200 copies![].actionId!: null|string
@@ -6498,6 +7703,8 @@ GET /api/v1/projects/{project}/services/{service}/registry
   200 accesses!.ended!: integer
   200 accesses!.total!: integer
   200 address!: null|string
+  200 copyOf.project!: string
+  200 copyOf.service!: string
   200 disk!: enum(missing|null|own|server)
   200 freeBytes!: integer|null
   200 https!: boolean
@@ -6603,6 +7810,402 @@ POST /api/v1/projects/{project}/services/{service}/registry/accesses/{access}/pa
   path access!: string
   path project!: string
   path service!: string
+GET /api/v1/projects/{project}/services/{service}/registry/cleanup
+  200 accepted!.at!: string
+  200 accepted!.by!: null|string
+  200 downloadedDays!: integer
+  200 last!.at!: string
+  200 last!.freedBytes!: integer
+  200 last!.outcome!: enum(cleaned|failed|nothing|skipped|stopped)
+  200 last!.silent!.count!: integer
+  200 last!.silent!.names![]: string
+  200 last!.untagged!: integer
+  200 last!.versions!: integer
+  200 nextAt!: null|string
+  200 production![]: string
+  200 rules![].images!: string
+  200 rules![].keep!.count!: integer
+  200 rules![].keep!.days!: integer
+  200 rules![].keep!.type!: enum(always)
+  200 rules![].keep!.type!: enum(days)
+  200 rules![].keep!.type!: enum(latest)
+  200 rules![].tags!: string
+  200 skippedDays!: integer
+  200 state!: enum(off|on|stopped|waiting)
+  200 untaggedDays!: integer|null
+  401
+  404
+  path project!: string
+  path service!: string
+PUT /api/v1/projects/{project}/services/{service}/registry/cleanup
+  200 accepted!.at!: string
+  200 accepted!.by!: null|string
+  200 downloadedDays!: integer
+  200 last!.at!: string
+  200 last!.freedBytes!: integer
+  200 last!.outcome!: enum(cleaned|failed|nothing|skipped|stopped)
+  200 last!.silent!.count!: integer
+  200 last!.silent!.names![]: string
+  200 last!.untagged!: integer
+  200 last!.versions!: integer
+  200 nextAt!: null|string
+  200 production![]: string
+  200 rules![].images!: string
+  200 rules![].keep!.count!: integer
+  200 rules![].keep!.days!: integer
+  200 rules![].keep!.type!: enum(always)
+  200 rules![].keep!.type!: enum(days)
+  200 rules![].keep!.type!: enum(latest)
+  200 rules![].tags!: string
+  200 skippedDays!: integer
+  200 state!: enum(off|on|stopped|waiting)
+  200 untaggedDays!: integer|null
+  400
+  401
+  403
+  404
+  body downloadedDays: integer
+  body production[]: string
+  body rules![].images!: string
+  body rules![].keep!.count!: integer
+  body rules![].keep!.days!: integer
+  body rules![].keep!.type!: enum(always)
+  body rules![].keep!.type!: enum(days)
+  body rules![].keep!.type!: enum(latest)
+  body rules![].tags!: string
+  body untaggedDays: integer|null
+  path project!: string
+  path service!: string
+DELETE /api/v1/projects/{project}/services/{service}/registry/cleanup/acceptance
+  200 accepted!.at!: string
+  200 accepted!.by!: null|string
+  200 downloadedDays!: integer
+  200 last!.at!: string
+  200 last!.freedBytes!: integer
+  200 last!.outcome!: enum(cleaned|failed|nothing|skipped|stopped)
+  200 last!.silent!.count!: integer
+  200 last!.silent!.names![]: string
+  200 last!.untagged!: integer
+  200 last!.versions!: integer
+  200 nextAt!: null|string
+  200 production![]: string
+  200 rules![].images!: string
+  200 rules![].keep!.count!: integer
+  200 rules![].keep!.days!: integer
+  200 rules![].keep!.type!: enum(always)
+  200 rules![].keep!.type!: enum(days)
+  200 rules![].keep!.type!: enum(latest)
+  200 rules![].tags!: string
+  200 skippedDays!: integer
+  200 state!: enum(off|on|stopped|waiting)
+  200 untaggedDays!: integer|null
+  401
+  403
+  404
+  path project!: string
+  path service!: string
+POST /api/v1/projects/{project}/services/{service}/registry/cleanup/acceptance
+  202 actorEmail!: null|string
+  202 createdAt!: string
+  202 error!: null|string
+  202 finishedAt!: null|string
+  202 hasLog!: boolean
+  202 id!: string
+  202 node: null|string
+  202 origin: enum(api_key|session|system|trigger|webhook)
+  202 originDetail: null|string
+  202 phase: null|string
+  202 projectName!: null|string
+  202 serviceName!: null|string
+  202 startedAt!: null|string
+  202 status!: enum(cancelled|failed|queued|running|succeeded|uncertain)
+  202 title!: string
+  202 type!: string
+  400
+  401
+  403
+  404
+  409
+  body list!: string
+  path project!: string
+  path service!: string
+POST /api/v1/projects/{project}/services/{service}/registry/cleanup/preview
+  200 freedBytes!: integer
+  200 id!: null|string
+  200 kept![].bytes!: integer
+  200 kept![].downloadedAt!: null|string
+  200 kept![].image!: string
+  200 kept![].keptFor!: enum(downloaded|production|undated|used)
+  200 kept![].pushedAt!: null|string
+  200 kept![].rule!: integer
+  200 kept![].tag!: string
+  200 keptTotal!: integer
+  200 leaving![].bytes!: integer
+  200 leaving![].downloadedAt!: null|string
+  200 leaving![].image!: string
+  200 leaving![].pushedAt!: null|string
+  200 leaving![].rule!: integer
+  200 leaving![].tag!: string
+  200 leavingBytes!: integer
+  200 leavingTotal!: integer
+  200 partial!: boolean
+  200 read!: integer
+  200 rules![].leaving!: integer
+  200 rules![].versions!: integer
+  200 silent!.count!: integer
+  200 silent!.names![]: string
+  200 status!: enum(reading)
+  200 status!: enum(ready)
+  200 total!: integer|null
+  200 untagged!.bytes!: integer
+  200 untagged!.leaving![].bytes!: integer
+  200 untagged!.leaving![].digest!: string
+  200 untagged!.leaving![].image!: string
+  200 untagged!.leaving![].sentAt!: string
+  200 untagged!.leaving![].since!: string
+  200 untagged!.leavingTotal!: integer
+  200 untagged!.staying!: integer
+  200 usedBytes!: integer
+  200 versions!: integer
+  400
+  401
+  403
+  404
+  503
+  body downloadedDays: integer
+  body production[]: string
+  body rules![].images!: string
+  body rules![].keep!.count!: integer
+  body rules![].keep!.days!: integer
+  body rules![].keep!.type!: enum(always)
+  body rules![].keep!.type!: enum(days)
+  body rules![].keep!.type!: enum(latest)
+  body rules![].tags!: string
+  body untaggedDays: integer|null
+  path project!: string
+  path service!: string
+GET /api/v1/projects/{project}/services/{service}/registry/cleanup/tags
+  200 families![].bytes!: integer
+  200 families![].images!: integer
+  200 families![].lastPushedAt!: null|string
+  200 families![].pattern!: string
+  200 families![].versions!: integer
+  200 images!: integer
+  200 read!: integer
+  200 status!: enum(reading)
+  200 status!: enum(ready)
+  200 total!: integer|null
+  200 versions!: integer
+  401
+  404
+  503
+  path project!: string
+  path service!: string
+GET /api/v1/projects/{project}/services/{service}/registry/copies
+  200 copies![].comparedAt!: null|string
+  200 copies![].currentAt!: null|string
+  200 copies![].leaving!: integer
+  200 copies![].missing!.bytes!: integer
+  200 copies![].missing!.versions!: integer
+  200 copies![].node!: null|string
+  200 copies![].onlyHere![].bytes!: integer
+  200 copies![].onlyHere![].differs!: boolean
+  200 copies![].onlyHere![].image!: string
+  200 copies![].onlyHere![].pushedAt!: null|string
+  200 copies![].onlyHere![].tag!: string
+  200 copies![].onlyHereDiffering!: integer
+  200 copies![].onlyHereTotal!: integer
+  200 copies![].problem!: enum(failed|full|no-address|null|original-empty|original-gone|original-silent|outdated|refused|silent|too-many|unreachable)
+  200 copies![].project!: string
+  200 copies![].sameServer!: boolean
+  200 copies![].service!: string
+  200 copies![].state!: enum(copying|current|late|waiting)
+  200 copies![].stopped!: integer|null
+  200 copies![].versions!: integer|null
+  200 hidden!: integer
+  200 original!.address!: null|string
+  200 original!.bytes!: integer|null
+  200 original!.https!: boolean
+  200 original!.node!: null|string
+  200 original!.project!: string
+  200 original!.service!: string
+  200 original!.state!: enum(answering|gone|silent)
+  200 original!.versions!: integer|null
+  200 places![].freeBytes!: integer|null
+  200 places![].label!: null|string
+  200 places![].node!: string
+  200 places![].obstacle!: enum(closed|no-address|null|outdated|silent)
+  200 places![].sameServer!: boolean
+  200 role!: enum(copy|original)
+  200 switching!: null|string
+  401
+  404
+  503
+  path project!: string
+  path service!: string
+POST /api/v1/projects/{project}/services/{service}/registry/copies
+  201 copies![].comparedAt!: null|string
+  201 copies![].currentAt!: null|string
+  201 copies![].leaving!: integer
+  201 copies![].missing!.bytes!: integer
+  201 copies![].missing!.versions!: integer
+  201 copies![].node!: null|string
+  201 copies![].onlyHere![].bytes!: integer
+  201 copies![].onlyHere![].differs!: boolean
+  201 copies![].onlyHere![].image!: string
+  201 copies![].onlyHere![].pushedAt!: null|string
+  201 copies![].onlyHere![].tag!: string
+  201 copies![].onlyHereDiffering!: integer
+  201 copies![].onlyHereTotal!: integer
+  201 copies![].problem!: enum(failed|full|no-address|null|original-empty|original-gone|original-silent|outdated|refused|silent|too-many|unreachable)
+  201 copies![].project!: string
+  201 copies![].sameServer!: boolean
+  201 copies![].service!: string
+  201 copies![].state!: enum(copying|current|late|waiting)
+  201 copies![].stopped!: integer|null
+  201 copies![].versions!: integer|null
+  201 hidden!: integer
+  201 original!.address!: null|string
+  201 original!.bytes!: integer|null
+  201 original!.https!: boolean
+  201 original!.node!: null|string
+  201 original!.project!: string
+  201 original!.service!: string
+  201 original!.state!: enum(answering|gone|silent)
+  201 original!.versions!: integer|null
+  201 places![].freeBytes!: integer|null
+  201 places![].label!: null|string
+  201 places![].node!: string
+  201 places![].obstacle!: enum(closed|no-address|null|outdated|silent)
+  201 places![].sameServer!: boolean
+  201 role!: enum(copy|original)
+  201 switching!: null|string
+  400
+  401
+  403
+  404
+  409
+  503
+  body name!: string
+  body node: string
+  path project!: string
+  path service!: string
+POST /api/v1/projects/{project}/services/{service}/registry/copy/check
+  200 copies![].comparedAt!: null|string
+  200 copies![].currentAt!: null|string
+  200 copies![].leaving!: integer
+  200 copies![].missing!.bytes!: integer
+  200 copies![].missing!.versions!: integer
+  200 copies![].node!: null|string
+  200 copies![].onlyHere![].bytes!: integer
+  200 copies![].onlyHere![].differs!: boolean
+  200 copies![].onlyHere![].image!: string
+  200 copies![].onlyHere![].pushedAt!: null|string
+  200 copies![].onlyHere![].tag!: string
+  200 copies![].onlyHereDiffering!: integer
+  200 copies![].onlyHereTotal!: integer
+  200 copies![].problem!: enum(failed|full|no-address|null|original-empty|original-gone|original-silent|outdated|refused|silent|too-many|unreachable)
+  200 copies![].project!: string
+  200 copies![].sameServer!: boolean
+  200 copies![].service!: string
+  200 copies![].state!: enum(copying|current|late|waiting)
+  200 copies![].stopped!: integer|null
+  200 copies![].versions!: integer|null
+  200 hidden!: integer
+  200 original!.address!: null|string
+  200 original!.bytes!: integer|null
+  200 original!.https!: boolean
+  200 original!.node!: null|string
+  200 original!.project!: string
+  200 original!.service!: string
+  200 original!.state!: enum(answering|gone|silent)
+  200 original!.versions!: integer|null
+  200 places![].freeBytes!: integer|null
+  200 places![].label!: null|string
+  200 places![].node!: string
+  200 places![].obstacle!: enum(closed|no-address|null|outdated|silent)
+  200 places![].sameServer!: boolean
+  200 role!: enum(copy|original)
+  200 switching!: null|string
+  401
+  403
+  404
+  503
+  path project!: string
+  path service!: string
+POST /api/v1/projects/{project}/services/{service}/registry/copy/removals
+  200 copies![].comparedAt!: null|string
+  200 copies![].currentAt!: null|string
+  200 copies![].leaving!: integer
+  200 copies![].missing!.bytes!: integer
+  200 copies![].missing!.versions!: integer
+  200 copies![].node!: null|string
+  200 copies![].onlyHere![].bytes!: integer
+  200 copies![].onlyHere![].differs!: boolean
+  200 copies![].onlyHere![].image!: string
+  200 copies![].onlyHere![].pushedAt!: null|string
+  200 copies![].onlyHere![].tag!: string
+  200 copies![].onlyHereDiffering!: integer
+  200 copies![].onlyHereTotal!: integer
+  200 copies![].problem!: enum(failed|full|no-address|null|original-empty|original-gone|original-silent|outdated|refused|silent|too-many|unreachable)
+  200 copies![].project!: string
+  200 copies![].sameServer!: boolean
+  200 copies![].service!: string
+  200 copies![].state!: enum(copying|current|late|waiting)
+  200 copies![].stopped!: integer|null
+  200 copies![].versions!: integer|null
+  200 hidden!: integer
+  200 original!.address!: null|string
+  200 original!.bytes!: integer|null
+  200 original!.https!: boolean
+  200 original!.node!: null|string
+  200 original!.project!: string
+  200 original!.service!: string
+  200 original!.state!: enum(answering|gone|silent)
+  200 original!.versions!: integer|null
+  200 places![].freeBytes!: integer|null
+  200 places![].label!: null|string
+  200 places![].node!: string
+  200 places![].obstacle!: enum(closed|no-address|null|outdated|silent)
+  200 places![].sameServer!: boolean
+  200 role!: enum(copy|original)
+  200 switching!: null|string
+  400
+  401
+  403
+  404
+  409
+  503
+  body versions!: integer
+  path project!: string
+  path service!: string
+POST /api/v1/projects/{project}/services/{service}/registry/copy/switch
+  202 actorEmail!: null|string
+  202 createdAt!: string
+  202 error!: null|string
+  202 finishedAt!: null|string
+  202 hasLog!: boolean
+  202 id!: string
+  202 node: null|string
+  202 origin: enum(api_key|session|system|trigger|webhook)
+  202 originDetail: null|string
+  202 phase: null|string
+  202 projectName!: null|string
+  202 serviceName!: null|string
+  202 startedAt!: null|string
+  202 status!: enum(cancelled|failed|queued|running|succeeded|uncertain)
+  202 title!: string
+  202 type!: string
+  400
+  401
+  403
+  404
+  409
+  503
+  body confirm!: string
+  body withoutOriginal: boolean
+  path project!: string
+  path service!: string
 GET /api/v1/projects/{project}/services/{service}/registry/image
   200 name!: string
   200 tags![].builtAt!: null|string
@@ -6640,6 +8243,44 @@ GET /api/v1/projects/{project}/services/{service}/registry/images
   query page: integer
   query search: string
   query sort: enum(downloads|name|pushed|size)
+GET /api/v1/projects/{project}/services/{service}/registry/projects
+  200 addresses![].host!: string
+  200 addresses![].services!: integer
+  200 everywhere!: boolean
+  200 hidden!: integer
+  200 missing![]: string
+  200 projects![]: string
+  200 shares![].images![]: string
+  200 shares![].project!: null|string
+  200 shares![].relying!: integer
+  200 shares![].services!: integer
+  401
+  404
+  503
+  path project!: string
+  path service!: string
+PUT /api/v1/projects/{project}/services/{service}/registry/projects
+  200 addresses![].host!: string
+  200 addresses![].services!: integer
+  200 everywhere!: boolean
+  200 hidden!: integer
+  200 missing![]: string
+  200 projects![]: string
+  200 settings!: enum(applied|pending|stopped)
+  200 shares![].images![]: string
+  200 shares![].project!: null|string
+  200 shares![].relying!: integer
+  200 shares![].services!: integer
+  400
+  401
+  403
+  404
+  409
+  503
+  body images![]: string
+  body project!: null|string
+  path project!: string
+  path service!: string
 DELETE /api/v1/projects/{project}/services/{service}/registry/tags
   200 image!: string
   200 tag!: string

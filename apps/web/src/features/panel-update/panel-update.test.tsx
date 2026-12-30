@@ -4,6 +4,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { installFakeServer, renderApp, resetApp, SIGNED_IN, withStatus } from "../../testing/appHarness";
 import { managedNode } from "../../testing/nodes";
+import { buildOf, entryOf, listOf } from "../images/testing";
 
 const status = (overrides: Record<string, unknown> = {}) => ({
   activeVersion: "1.0.0",
@@ -222,6 +223,21 @@ describe("the panel's version", () => {
 
     expect(await screen.findByText(/changes made in the panel since then are lost/)).toBeTruthy();
     expect(screen.queryByText(/nodes? keep/)).toBeNull();
+  });
+
+  it("says that the images being built start again after it", async () => {
+    const queue = [
+      buildOf({ number: 8, status: "running" }),
+      buildOf({ number: 9, status: "waiting", actionId: null }),
+    ];
+    installFakeServer({
+      ...base,
+      "GET /system/update": status({ latest: release, updateAvailable: true }),
+      "GET /images": listOf({ items: [entryOf()], queue }),
+    });
+    renderApp("/");
+    fireEvent.click(await screen.findByRole("button", { name: "Update to 1.1.0" }));
+    expect(await screen.findByText(/^An image is being built\. It goes back to its place/)).toBeTruthy();
   });
 
   it("says what becomes of the nodes, forward and back", async () => {

@@ -417,12 +417,15 @@ describe("the password visitors are asked for", () => {
     expect(recordsOf("own.example.com")).toEqual({ A: [HERE] });
     // Some are still sent there for a while, and gave this password a moment ago.
     await later();
-    nodesOf(context.deps).changed();
-    await heard();
+    await giveUser("latecomer");
+    await until(usersThere, (text) => text.includes("latecomer:"));
     expect(await usersThere()).toContain("visitor:");
+    // A day later nobody is any more: it goes with the next thing that is written on the panel.
     context.advance(24 * 60 * 60_000);
+    context.deps.actions.record({ type: "backup.volume", title: "Anything" });
     nodesOf(context.deps).changed();
     await until(usersThere, (text) => !text.includes("visitor:"));
+    expect(await usersThere()).not.toMatch(/(another|latecomer):/);
   });
 
   it("is never lost by surprise", async () => {

@@ -4,6 +4,7 @@ import type { ActionRow } from "../../core/actions/engine";
 import type { AppDeps } from "../../core/context";
 import { conflict } from "../../core/errors";
 import { findAction } from "../actions/repo";
+import { countImages } from "../images/repo";
 import { removeProjectNetwork } from "../projects/network";
 import { deleteProject } from "../projects/repo";
 import { enqueueDestroy } from "../services/lifecycle";
@@ -130,11 +131,13 @@ export async function removeStudioProject(
         throw new Error("A service of the project could not be deleted: see its own Action.");
       }
       const project = removal.project;
-      if (project !== null && listServiceRecords(deps.db, project).length === 0) {
+      const isEmpty = (name: string) =>
+        listServiceRecords(deps.db, name).length === 0 && countImages(deps.db, name) === 0;
+      if (project !== null && isEmpty(project)) {
         ctx.log(`Removing the project ${project} and its network`);
         await removeProjectNetwork(deps, project, ctx.log, ctx.signal);
         // Nothing awaits between this check and the delete, so a service made meanwhile can't go with it.
-        if (listServiceRecords(deps.db, project).length === 0) {
+        if (isEmpty(project)) {
           deleteProject(deps.db, project);
           await rmdir(join(deps.config.dataDir, "projects", project)).catch(() => undefined);
         }

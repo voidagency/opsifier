@@ -33,6 +33,7 @@ import {
   SendOnFields,
   UpstreamCertificateFields,
 } from "../../../domains/DomainPrerequisites";
+import { AddressUse } from "../../../registry/projects/AddressUse";
 import { useServiceNode } from "../../detail";
 import { domainsApi, domainTlsQuery, exposedPortsQuery } from "./api";
 
@@ -346,6 +347,9 @@ function DomainForm({
                 autoCapitalize="none"
               />
             </Field>
+            {registry && domain !== undefined && form.values.host.trim().toLowerCase() !== domain.host && (
+              <AddressUse project={project} service={service} host={domain.host} />
+            )}
             {dropsException && <FormBanner tone="warning">{t("dialog.exceptionDropped")}</FormBanner>}
             {!registry && (
               <>
@@ -536,6 +540,9 @@ function DomainForm({
             )}
             {form.values.wildcard && form.values.https && (
               <FormBanner tone="warning">{t("dialog.wildcardUnverified")}</FormBanner>
+            )}
+            {registry && domain !== undefined && form.values.host.trim().toLowerCase() !== domain.host && (
+              <AddressUse project={project} service={service} host={domain.host} />
             )}
             {dropsException && <FormBanner tone="warning">{t("dialog.exceptionDropped")}</FormBanner>}
           </TabsContent>

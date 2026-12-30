@@ -23,12 +23,13 @@ import { isDatabaseRecord } from "../databases/service";
 import { certificateCovers } from "../domains/service";
 import { listFileSources } from "../file-sources/repo";
 import { emulatorsOf } from "../processors/emulators";
+import { registryAuthFor } from "../registry/projects/right";
 import { listExceptions } from "../security-watch/repo";
 import { readProtection } from "../server-purpose/repo";
 import { listDomainRows } from "../service-tabs/domains/service";
 import { uploadedArchive } from "../service-tabs/source/build/pipeline";
 import { hasPendingChanges } from "../services/applied";
-import { registryAuthFor, removeServiceEverywhere, runStart, runStop } from "../services/lifecycle";
+import { removeServiceEverywhere, runStart, runStop } from "../services/lifecycle";
 import { inspectOwnedService } from "../services/ownership";
 import { anyTaskReachesServer, reachesServer } from "../services/reach";
 import { findService, listServiceRecords, type ServiceRecord, saveServiceSpec } from "../services/repo";
@@ -281,9 +282,10 @@ export async function readPlatforms(
       if (source?.type !== "image") {
         return [];
       }
+      const asked = record?.deployed?.digest ?? source.image;
       const platforms = await deps.docker
-        .publishedPlatforms(record?.deployed?.digest ?? source.image, {
-          registryAuth: registryAuthFor(deps, source),
+        .publishedPlatforms(asked, {
+          registryAuth: registryAuthFor(deps, { projectName: project }, source, asked),
           signal: limit,
         })
         .catch(() => null);

@@ -36,31 +36,13 @@ import { useServiceParams } from "../services/api";
 import { AccessDialog } from "./AccessDialog";
 import { accessesQuery, registryApi, registryKey, registryQuery } from "./api";
 import { formatDay } from "./dates";
+import { ImageNames } from "./ImageNames";
 import { PasswordDialog } from "./PasswordDialog";
+import { SharedProjects } from "./projects/SharedProjects";
 
 const PAGE = "px-4 py-6 md:px-6 lg:px-8";
-const SHOWN_IMAGES = 3;
 
 type Asked = { access: RegistryAccess; to: "change" | "renew" | "remove" };
-
-function Images({ images }: { images: readonly string[] }) {
-  const { t } = useTranslation("registry");
-  const more = images.slice(SHOWN_IMAGES);
-  return (
-    <span className="grid gap-0.5 font-mono text-xs">
-      {images.slice(0, SHOWN_IMAGES).map((image) => (
-        <span key={image} className={image === "*" ? "font-sans" : "[overflow-wrap:anywhere]"}>
-          {image === "*" ? t("accesses.everyImage") : image}
-        </span>
-      ))}
-      {more.length > 0 && (
-        <span className="font-sans text-muted" title={more.join("\n")}>
-          {t("accesses.moreImages", { count: more.length })}
-        </span>
-      )}
-    </span>
-  );
-}
 
 function AccessRow({ access, ask }: { access: RegistryAccess; ask: (to: Asked["to"]) => void }) {
   const { t, i18n } = useTranslation("registry");
@@ -84,12 +66,12 @@ function AccessRow({ access, ask }: { access: RegistryAccess; ask: (to: Asked["t
         </span>
         <span className="mt-1 grid gap-0.5 pl-4.5 text-xs text-muted md:hidden">
           <span>{t(`levels.${level}`)}</span>
-          <Images images={images} />
+          <ImageNames images={images} />
           <span>{until}</span>
         </span>
       </TD>
       <TD className="py-2 max-md:hidden">
-        <Images images={images} />
+        <ImageNames images={images} />
       </TD>
       <TD className="whitespace-nowrap max-md:hidden">{t(`levels.${level}`)}</TD>
       <TD className="whitespace-nowrap max-md:hidden">{until}</TD>
@@ -249,7 +231,10 @@ function Accesses() {
   );
 }
 
-/** Who can download or send what, and until when. Only those who may change it see the list. */
+/**
+ * Who can download or send what: outside this panel by the accesses, in it by project. Only those who may
+ * change it see the lists.
+ */
 export function AccessesTab() {
   const { t } = useTranslation("registry");
   const { project } = useServiceParams();
@@ -259,7 +244,10 @@ export function AccessesTab() {
       {role === null ? (
         <Skeleton className="h-32 max-w-[1100px]" />
       ) : role === "admin" || role === "maintainer" ? (
-        <Accesses />
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-10">
+          <Accesses />
+          <SharedProjects />
+        </div>
       ) : (
         <EmptyState
           illustration="no-services"

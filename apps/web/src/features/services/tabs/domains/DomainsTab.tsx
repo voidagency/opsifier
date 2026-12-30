@@ -19,9 +19,11 @@ import {
   type VisualState,
 } from "../../../../ui";
 import { useFollowedAction } from "../../../activity/FollowedAction";
+import { useProjectRole } from "../../../auth/identity";
 import { recordNameOf, useDnsNames } from "../../../dns/api";
 import { DnsLead } from "../../../dns/DnsLead";
 import { PointDialog } from "../../../dns/PointDialog";
+import { AddressUse } from "../../../registry/projects/AddressUse";
 import { useOpenSite } from "../../../server-purpose/open-site";
 import { DomainProtectionLamp } from "../../../server-purpose/ProtectionIndicator";
 import { domainsQuery, serviceKey, useServiceParams } from "../../api";
@@ -74,6 +76,7 @@ function DomainRow({
   dns,
   exempt,
   registry,
+  mayChange,
   onEdit,
   onDelete,
   onMakePrimary,
@@ -89,6 +92,8 @@ function DomainRow({
   exempt: boolean;
   /** It leads to an image registry: Docker is given its name alone, and there is no page to open. */
   registry: boolean;
+  /** Whoever looks may change it, and not only see it. */
+  mayChange: boolean;
   onEdit: () => void;
   onDelete: () => void;
   onMakePrimary: () => void;
@@ -105,7 +110,7 @@ function DomainRow({
             <Star aria-hidden="true" className="size-4 fill-current text-ink" />
           </span>
         </Tooltip>
-      ) : domain.wildcard || domain.redirectTo !== null ? (
+      ) : domain.wildcard || domain.redirectTo !== null || !mayChange ? (
         <span aria-hidden="true" className="size-7" />
       ) : (
         <Tooltip content={t("makePrimary")}>
@@ -164,16 +169,20 @@ function DomainRow({
             </a>
           </Tooltip>
         )}
-        <Tooltip content={t("edit")}>
-          <Button size="icon" variant="ghost" aria-label={t("edit")} onClick={onEdit}>
-            <Pencil aria-hidden="true" className="size-4" />
-          </Button>
-        </Tooltip>
-        <Tooltip content={t("delete")}>
-          <Button size="icon" variant="ghost" aria-label={t("delete")} onClick={onDelete}>
-            <Trash2 aria-hidden="true" className="size-4" />
-          </Button>
-        </Tooltip>
+        {mayChange && (
+          <>
+            <Tooltip content={t("edit")}>
+              <Button size="icon" variant="ghost" aria-label={t("edit")} onClick={onEdit}>
+                <Pencil aria-hidden="true" className="size-4" />
+              </Button>
+            </Tooltip>
+            <Tooltip content={t("delete")}>
+              <Button size="icon" variant="ghost" aria-label={t("delete")} onClick={onDelete}>
+                <Trash2 aria-hidden="true" className="size-4" />
+              </Button>
+            </Tooltip>
+          </>
+        )}
       </span>
     </li>
   );
@@ -191,6 +200,9 @@ export function DomainsTab({
   const { project, service } = useServiceParams();
   const queryClient = useQueryClient();
   const node = useServiceNode(project, service);
+  const role = useProjectRole(project);
+  // Every password for a registry goes where its addresses lead: they are for whoever gives its accesses out.
+  const mayChange = !registry || role === "admin" || role === "maintainer";
   const { data, isPending, isError, error, refetch } = useQuery(domainsQuery(project, service));
   // What the proxy really holds. A panel that can't say falls back to what the domain is set up to do.
   const { data: tls } = useQuery(domainTlsQuery);
@@ -249,7 +261,7 @@ export function DomainsTab({
           illustration="no-domains"
           title={t("empty.title")}
           description={t("empty.description")}
-          action={add}
+          action={mayChange ? add : undefined}
         />
       ) : (
         <div className="grid max-w-[1100px] gap-4">
@@ -263,6 +275,7 @@ export function DomainsTab({
                 dns={dnsOf(recordNameOf(domain))}
                 exempt={exempt.has(domain.id)}
                 registry={registry}
+                mayChange={mayChange}
                 onEdit={() => setPending({ kind: "edit", domain })}
                 onDelete={() => setPending({ kind: "delete", domain })}
                 onMakePrimary={() => setPending({ kind: "primary", domain })}
@@ -273,7 +286,8 @@ export function DomainsTab({
           <p className="max-w-[640px] text-xs text-muted">
             {t(registry ? "registry:domains.hint" : "internalHint")}
           </p>
-          <div>{add}</div>
+          {registry && <p className="max-w-[640px] text-xs text-muted">{t("registry:domains.keepers")}</p>}
+          {mayChange && <div>{add}</div>}
         </div>
       )}
 
@@ -313,7 +327,11 @@ export function DomainsTab({
             toast.success(t("deleted"));
           }
         }}
-      />
+      >
+        {registry && pending?.kind === "delete" && (
+          <AddressUse project={project} service={service} host={pending.domain.host} />
+        )}
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={pending?.kind === "primary"}

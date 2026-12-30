@@ -18,6 +18,7 @@ import { listNodeServices } from "../nodes/directory";
 import { assertTakesNew } from "../nodes/panel-server";
 import { deleteProject, findProject, updateProjectEnv } from "../projects/repo";
 import { createProject } from "../projects/service";
+import { openToCopy, openToSource } from "../registry/projects/copied-project";
 import { newStoredRegistry } from "../registry/service";
 import { type DomainRow, mainDomain } from "../service-tabs/domains/repo";
 import { assignDefaultDomain, type DomainTreatment, listDomainRows } from "../service-tabs/domains/service";
@@ -65,6 +66,8 @@ interface DuplicatePlan {
   services: PlannedService[];
   /** What the project has on nodes, in words: none of it comes along. */
   leftOut: string[];
+  /** What a registry of the panel opens to the copy as it does to the source, in words. */
+  opened: string[];
 }
 
 /** A source that was never deployed, or that was stopped, stays that way in the copy. */
@@ -242,7 +245,8 @@ function writeCopy(
 /**
  * Makes a new project with the source's settings and services, then copies their data and deploys
  * them in an Action. Everything that can be refused is refused before the project is made. A source
- * that reaches the server can only be copied by someone allowed to give a service that access.
+ * that reaches the server can only be copied by someone allowed to give a service that access. What is open
+ * to the source in a registry of the panel is opened to the copy, which could not run without.
  */
 export async function duplicateProject(
   deps: AppDeps,
@@ -265,6 +269,7 @@ export async function duplicateProject(
     requireHostAccess(access);
   }
   await assertCopyPossible(deps, request.name, records, request.data);
+  const open = await openToSource(deps, sourceName, access);
 
   const services: Array<{ record: ServiceRecord; own: OwnParts }> = [];
   for (const record of records) {
@@ -290,6 +295,7 @@ export async function duplicateProject(
     leftOut: listNodeServices(deps.db, { project: sourceName }).map(
       ({ name, nodeName }) => `${name} is on ${nodeName}, and is not copied`,
     ),
+    opened: [],
   };
 
   const created: ProjectSummary = await createProject(
@@ -302,6 +308,7 @@ export async function duplicateProject(
     for (const record of records) {
       await mkdir(serviceDir(deps, created.name, record.name), { recursive: true, mode: 0o700 });
     }
+    plan.opened = await openToCopy(deps, open, created.name, actorEmail);
   } catch (error) {
     deleteProject(deps.db, created.name);
     throw error;
@@ -357,7 +364,11 @@ async function runDuplicate(
   ctx: ActionContext,
 ): Promise<void> {
   ctx.log(`Copying ${plan.source} into ${plan.copy}`);
-  for (const note of [...plan.leftOut, ...plan.services.flatMap((service) => service.notes)]) {
+  for (const note of [
+    ...plan.leftOut,
+    ...plan.opened,
+    ...plan.services.flatMap((service) => service.notes),
+  ]) {
     ctx.log(note);
   }
   if (plan.data === "none") {

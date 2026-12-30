@@ -13,6 +13,7 @@ export {
   type FakeExecConversation,
   type FakeExecReply,
   type FakeExecResponder,
+  type RegistryReply,
 } from "./fake";
 export * from "./rollout";
 export * from "./support";

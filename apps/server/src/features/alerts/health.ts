@@ -9,6 +9,8 @@ import { listEnabledConfigs } from "../backups/repo";
 import { listCertificates } from "../certificates/service";
 import { containerState } from "../compose/status";
 import { certificateCovers, hasBegun } from "../domains/service";
+import { listStalled, REGISTRY_CLEANUP_ACTION } from "../registry/cleanup/settings";
+import { listCopies } from "../registry/copies/health";
 import { SURVEY_ACTION_TYPE } from "../security-watch/survey";
 import { type DiskReading, type DockerDiskReading, readDockerDisk, readPanelDisk } from "../server/disk";
 import { proxyStatus } from "../server/proxy";
@@ -37,6 +39,7 @@ const HARMLESS: ReadonlySet<string> = new Set([
   backupActionTypes.server,
   SCAN_ACTION_TYPE,
   PAGES_ACTION_TYPE,
+  REGISTRY_CLEANUP_ACTION,
   "script.run",
 ]);
 /** The same of work on a whole project: it only reads what is there. */
@@ -320,5 +323,7 @@ export async function readHealth(deps: AppDeps): Promise<LinkHealth> {
       serverBackup !== null && deps.now() - serverBackup > LATE_BACKUP_MS
         ? new Date(serverBackup).toISOString()
         : null,
+    stalledCleanups: listStalled(deps),
+    registryCopies: listCopies(deps),
   };
 }

@@ -27,6 +27,7 @@
     "advanced": "Advanced"
   },
   "groups": {
+    "images": "Images",
     "workspace": "Workspace",
     "runtime": "Runtime",
     "delivery": "Delivery",

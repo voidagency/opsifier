@@ -116,6 +116,19 @@
       "credentials": "Access given to a node changed",
       "remove": "Node removed"
     },
+    "image": {
+      "build": "Image build",
+      "tag": "Name given to an image",
+      "builder": "Image builder",
+      "create": "Image added",
+      "settings": "Image settings changed",
+      "delete": "Image deleted",
+      "secret": "Build secret of an image changed",
+      "key": "Deploy key of an image changed",
+      "reveal": "Build arguments of an image shown",
+      "signal": "Push signal of an image changed",
+      "destination": "Image registries changed"
+    },
     "private-network": {
       "on": "Private network turned on",
       "off": "Private network turned off",
@@ -170,7 +183,13 @@
     "registry": {
       "access": "Registry access given or changed",
       "access-ended": "Registry access past its end",
-      "tag-delete": "Image tag deleted"
+      "share": "Registry opened or closed to projects",
+      "tag-delete": "Image tag deleted",
+      "cleanup": "Registry cleaned up",
+      "cleanup-rules": "Clean-up rules changed",
+      "copy-removal": "Old versions taken away from a copy",
+      "copy-agree": "Versions allowed to leave a copy",
+      "switch": "Copy put in the place of its registry"
     }
   },
   "healthLabel": "Recent actions by outcome",
@@ -183,6 +202,10 @@
     "system": "Automated"
   },
   "phases": {
+    "image-check": "Looking for this image among those built",
+    "image-build": "Building and sending the image",
+    "image-names": "Giving the image its names",
+    "image-builder": "Starting the builder",
     "pull": "Pulling the image",
     "rules": "Fetching the rules",
     "build": "Building",
@@ -223,6 +246,13 @@
     "move-join": "Starting again what uses it",
     "move-clear": "Clearing the server it left",
     "move-undo": "Putting everything back",
+    "switch-names": "Bringing the names back",
+    "switch-copy": "Bringing the copy up to date",
+    "switch-last": "Copying the last versions",
+    "switch-pass": "Having the addresses lead to the copy",
+    "switch-check": "Pulling an image on each address",
+    "switch-close": "Making the old original a copy",
+    "switch-undo": "Putting everything back",
     "comparing": "Comparing the files",
     "copying": "Copying the files",
     "dns-check": "Looking at the records",

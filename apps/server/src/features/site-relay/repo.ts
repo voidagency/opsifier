@@ -4,6 +4,7 @@ import type { DbHandle } from "../../core/db";
 import { domains, nodeServices, nodes, type ServiceRoute, siteRelays } from "../../core/db/schema";
 import type { LinkRelay } from "../../core/link/protocol";
 import { listOpenMoves } from "../project-move/repo";
+import { listSwitches, passingBy } from "../registry/copies/switches";
 
 export type SiteRelayRow = typeof siteRelays.$inferSelect;
 
@@ -55,7 +56,7 @@ export function relayedHosts(db: DbHandle, nodeId: string): RelayedHost[] {
     .orderBy(siteRelays.host, siteRelays.wildcard)
     .all();
   const hosts = new Map<string, RelayedHost>();
-  for (const row of [...rows, ...hostsOnTheirWay(db, nodeId)]) {
+  for (const row of [...rows, ...hostsOnTheirWay(db, nodeId), ...hostsOfSwitches(db, nodeId)]) {
     const key = `${row.wildcard}|${row.host}`;
     hosts.set(key, { ...row, direct: row.direct || hosts.get(key)?.direct === true });
   }
@@ -100,6 +101,29 @@ function hostsOnTheirWay(db: DbHandle, nodeId: string): RelayedHost[] {
             .all(),
     )
     .map(({ host, wildcard }) => ({ host, wildcard, direct: false }));
+}
+
+/** Those of a registry whose place goes to a copy of it on another server: the same goes for both. */
+function hostsOfSwitches(db: DbHandle, nodeId: string): RelayedHost[] {
+  const switches = listSwitches(db);
+  if (switches.length === 0) {
+    return [];
+  }
+  const nodeOf = new Map(
+    db
+      .select({ id: nodeServices.serviceId, nodeId: nodeServices.nodeId })
+      .from(nodeServices)
+      .all()
+      .map((row) => [row.id, row.nodeId]),
+  );
+  return switches
+    .filter(
+      (one) =>
+        // On one server with both of them, a name goes on leading where it led.
+        nodeOf.get(one.from.id) !== nodeOf.get(one.to.id) &&
+        passingBy(one).some(({ id }) => nodeOf.get(id) === nodeId),
+    )
+    .flatMap(({ addresses }) => addresses.map(({ host }) => ({ host, wildcard: false, direct: false })));
 }
 
 /** A node this server's proxy can pass visitors on to. */

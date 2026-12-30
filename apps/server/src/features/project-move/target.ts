@@ -15,6 +15,7 @@ import {
 } from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
 import { templateInstalls } from "../../core/db/schema";
+import type { LogLine } from "../../core/docker";
 import { ArchiveRefused, VolumeExtractor } from "../backups/archive";
 import { insertConfig, listConfigs, updateConfig } from "../backups/repo";
 import { importExportIntoVolume, removeImportServer } from "../backups/restore";
@@ -29,6 +30,7 @@ import { folderVolumeKind, removeDockerVolume, removeEmptyParents } from "../ret
 import { insertException } from "../security-watch/repo";
 import { isReservedForPanel } from "../server/panel-host";
 import { readProtection } from "../server-purpose/repo";
+import { comparable } from "../service-runtime/logs";
 import {
   type DomainRow,
   insertDomain,
@@ -366,7 +368,7 @@ export async function prepareImage(
   }
   if (source.type === "image") {
     await assertDeploySpace(deps, await imageDiskNeed(deps, source.image, null), action);
-    const { pinned } = await pullExactly(deps, source, exactlyOf(record, version), ctx);
+    const { pinned } = await pullExactly(deps, target, source, exactlyOf(record, version), ctx);
     ctx.log(`${service}: ${pinned} is here`);
     return {};
   }
@@ -505,12 +507,17 @@ export async function startServices(
 async function tellLastWords(deps: AppDeps, target: ServiceTarget, ctx: MoveContext): Promise<void> {
   const signal = AbortSignal.any([ctx.signal, AbortSignal.timeout(LAST_WORDS_TIMEOUT_MS)]);
   const name = qualifiedName(target.projectName, target.serviceName);
+  const said: LogLine[] = [];
   try {
-    for await (const { line } of deps.docker.serviceLogs(name, { tail: LAST_WORDS, signal })) {
-      ctx.log(`${target.serviceName} | ${line.slice(0, 500)}`);
+    for await (const line of deps.docker.serviceLogs(name, { tail: LAST_WORDS, timestamps: true, signal })) {
+      said.push(line);
     }
   } catch {
     // Only a help to whoever reads the log.
+  }
+  const at = ({ timestamp }: LogLine) => comparable(timestamp ?? null);
+  for (const { line } of said.sort((one, other) => at(one).localeCompare(at(other)))) {
+    ctx.log(`${target.serviceName} | ${line.slice(0, 500)}`);
   }
 }
 

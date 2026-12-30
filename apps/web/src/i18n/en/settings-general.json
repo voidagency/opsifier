@@ -104,8 +104,9 @@
     "builder": {
       "menu": "Clean builder",
       "title": "Clean builder cache",
-      "description": "Build cache the panel's own builds created and nothing is using. Cache from anyone else's builds stays."
+      "description": "Build cache the panel's own builds created and nothing is using. Cache from anyone else's builds stays. Without what the image builder keeps, the next build of each image takes longer."
     },
+    "imageBuilder": "What the image builder keeps from one build to the next",
     "system": {
       "menu": "System prune",
       "title": "System prune",

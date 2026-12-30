@@ -30,20 +30,40 @@ import { type AppServiceSpec, appServiceSpec } from "../services/spec";
 import { hashPassword } from "./accesses";
 import { listRegistries, targetOf } from "./record";
 import {
+  REGISTRY_COPY_PASSWORD_CONTEXT,
   REGISTRY_DATA_PATH,
   REGISTRY_PANEL_PASSWORD_CONTEXT,
   REGISTRY_VOLUME,
+  type StoredCopyOf,
   type StoredRegistry,
+  storedCopyOf,
+  storedRegistry,
 } from "./spec";
 
 /** The panel's own account, with a password nobody is shown, and nobody else let in. */
 export async function newStoredRegistry(deps: Pick<AppDeps, "secrets">): Promise<StoredRegistry> {
   const password = generatePassword();
-  return {
+  return storedRegistry.parse({
     sealedPanelPassword: deps.secrets.seal(password, REGISTRY_PANEL_PASSWORD_CONTEXT),
     panelPasswordHash: await hashPassword(password),
-    accesses: [],
-  };
+  });
+}
+
+/** Which registry a copy is of, by its id and by what it is called now. */
+export interface Original {
+  id: string;
+  projectName: string;
+  serviceName: string;
+}
+
+/** What makes a registry the copy of another. Its password is drawn here, and only its hash is ever told. */
+export async function newCopyOf(deps: Pick<AppDeps, "secrets">, original: Original): Promise<StoredCopyOf> {
+  const password = generatePassword();
+  return storedCopyOf.parse({
+    ...original,
+    sealedPassword: deps.secrets.seal(password, REGISTRY_COPY_PASSWORD_CONTEXT),
+    passwordHash: await hashPassword(password),
+  });
 }
 
 /**
@@ -67,9 +87,16 @@ async function pickVolume(deps: AppDeps, { projectName, serviceName }: ServiceTa
   });
 }
 
-async function registrySpec(deps: AppDeps, target: ServiceTarget): Promise<AppServiceSpec> {
+async function registrySpec(
+  deps: AppDeps,
+  target: ServiceTarget,
+  original: Original | null,
+): Promise<AppServiceSpec> {
   return appServiceSpec.parse({
-    registry: await newStoredRegistry(deps),
+    registry: {
+      ...(await newStoredRegistry(deps)),
+      copyOf: original === null ? null : await newCopyOf(deps, original),
+    },
     source: { type: "image", image: REGISTRY_IMAGE, username: null, sealedPassword: null },
     mounts: [{ type: "volume", name: await pickVolume(deps, target), mountPath: REGISTRY_DATA_PATH }],
     // One task at a time: two would each clean up what the other is still being sent.
@@ -77,11 +104,13 @@ async function registrySpec(deps: AppDeps, target: ServiceTarget): Promise<AppSe
   });
 }
 
+/** With an original, it is a copy of that one: it answers on no address until it takes its place. */
 export async function createRegistry(
   deps: AppDeps,
   projectName: string,
-  { name: serviceName }: CreateRegistryRequest,
+  { name: serviceName }: Pick<CreateRegistryRequest, "name">,
   actorEmail: string | undefined,
+  original: Original | null = null,
 ): Promise<ServiceDetail> {
   const target = { projectName, serviceName };
   requireProject(deps, projectName);
@@ -97,17 +126,22 @@ export async function createRegistry(
   assertCapacityAllows(deps, projectName);
   await assertNameFreeInDocker(deps, target);
 
-  const spec = await registrySpec(deps, target);
+  const spec = await registrySpec(deps, target, original);
   const now = new Date(deps.now());
   deps.db.transaction((tx) => {
     insertService(tx, projectName, serviceName, REGISTRY_TYPE, spec, now);
-    assignDefaultDomain(deps, tx, target, now, { port: REGISTRY_PORT });
+    if (original === null) {
+      assignDefaultDomain(deps, tx, target, now, { port: REGISTRY_PORT });
+    }
   });
   await mkdir(serviceDir(deps, projectName, serviceName), { recursive: true, mode: 0o700 });
   await writeProxyConfig(deps, target, spec);
   deps.actions.record({
     type: "service.create",
-    title: `Create ${projectName}/${serviceName}`,
+    title:
+      original === null
+        ? `Create ${projectName}/${serviceName}`
+        : `Create ${projectName}/${serviceName}, a copy of ${original.projectName}/${original.serviceName}`,
     ...target,
     actorEmail,
   });

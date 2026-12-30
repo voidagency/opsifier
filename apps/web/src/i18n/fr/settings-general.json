@@ -104,8 +104,9 @@
     "builder": {
       "menu": "Nettoyer le builder",
       "title": "Nettoyer le cache de build",
-      "description": "Le cache de build créé par les builds du panneau et que rien n'utilise. Le cache des autres builds reste."
+      "description": "Le cache de build créé par les builds du panneau et que rien n'utilise. Le cache des autres builds reste. Sans ce que garde le constructeur d'images, la prochaine construction de chaque image est plus longue."
     },
+    "imageBuilder": "Ce que le constructeur d'images garde d'une construction à l'autre",
     "system": {
       "menu": "Purge système",
       "title": "Purge système",

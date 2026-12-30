@@ -26,6 +26,7 @@ const EVENTS: readonly PlainEvent[] = [
   "backup",
   "scheduleMissed",
   "scriptFailed",
+  "imageBuildFailed",
   "deploy",
   "testsFailed",
   "vulnerabilityNew",

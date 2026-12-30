@@ -2,7 +2,13 @@ import { spawnSync } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ActionDetail, ProjectSummary, ServiceDetail, SourceSettings } from "@opsifier/contract";
+import type {
+  ActionDetail,
+  ProjectSummary,
+  RegistryCopies,
+  ServiceDetail,
+  SourceSettings,
+} from "@opsifier/contract";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type LivePanel, startLivePanel } from "../../../apps/server/src/testing/live-panel";
 import { type CliRuntime, runCli } from "./cli";
@@ -254,6 +260,24 @@ describe("creating", () => {
     expect(jsonOf<ServiceDetail>(result)).toMatchObject({ projectName: "shop", type: "registry" });
     const waited = await run(["create", "shop/more", "--registry", "--deploy", "--wait"]);
     expect(waited.code, waited.stderr).toBe(0);
+  });
+
+  it("lists the copies of a registry, asked of any of them", async () => {
+    const api = "/api/v1/projects/shop/services/images/registry/copies";
+    const alone = await run(["copies", "shop/images"], { isTTY: true });
+    expect(alone.stdout).toContain("It has no copy.");
+    expect((await panel.session("POST", api, { name: "images-copy" })).status).toBe(201);
+
+    const result = await run(["copies", "shop/images", "--json"]);
+    expect(result.code, result.stderr).toBe(0);
+    expect(jsonOf<RegistryCopies>(result)).toMatchObject({
+      role: "original",
+      copies: [{ project: "shop", service: "images-copy", node: null }],
+    });
+    const text = await run(["copies", "shop/images-copy"], { isTTY: true });
+    expect(text.stdout).toMatch(/^A copy of shop\/images, on main: answers\n/);
+    expect(text.stdout).toMatch(/shop\/images-copy +main +(starting|copying|up to date|late)/);
+    expect((await run(["copies", "shop/web"])).code).not.toBe(0);
   });
 
   it("links the folder to the new service when asked", async () => {

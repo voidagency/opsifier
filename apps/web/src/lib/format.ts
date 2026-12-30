@@ -117,3 +117,12 @@ export function formatRelativeTime(iso: string, language: string, now: number = 
   }
   return formatter.format(0, "second");
 }
+
+/** How long ago in days, even when it was months: for what is decided by a number of days. */
+export function formatDaysAgo(iso: string, language: string, now: number = Date.now()): string {
+  const days = Math.trunc((now - Date.parse(iso)) / 86_400_000);
+  return new Intl.RelativeTimeFormat(language, { numeric: days === 0 ? "auto" : "always" }).format(
+    -days,
+    "day",
+  );
+}

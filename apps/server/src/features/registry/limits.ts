@@ -1,7 +1,9 @@
 import type { SaveDomainFields } from "@opsifier/contract";
 import { REGISTRY_PORT } from "@opsifier/contract";
+import type { AppDeps } from "../../core/context";
 import { badRequest, conflict } from "../../core/errors";
 import type { ServiceRecord } from "../services/repo";
+import { isHeldAt } from "./spec";
 
 /**
  * A registry runs one task of the image that comes with the panel, on the settings the panel writes for it,
@@ -29,10 +31,28 @@ const REASONS: Record<keyof RoutedFields, string> = {
   redirectTo: "Docker doesn't send its credentials on to another hostname",
 };
 
+/** The addresses of a registry whose place a copy is taking go to that one, and the copy's are not its own. */
+export function assertAddressesStay(deps: Pick<AppDeps, "now">, { spec }: Pick<ServiceRecord, "spec">): void {
+  const { registry } = spec;
+  if (registry !== null && ((registry.copyOf?.serving ?? null) !== null || isHeldAt(registry, deps.now()))) {
+    throw conflict(
+      "registry_switching",
+      "A copy is taking the place of its original, and its addresses with it. Try again in a few minutes.",
+    );
+  }
+}
+
 /** Docker decides where a registry is asked for, and the registry where it listens: a domain only picks a name. */
 export function assertFitsRegistry({ spec }: Pick<ServiceRecord, "spec">, domain: RoutedFields): void {
   if (spec.registry === null) {
     return;
+  }
+  const { copyOf } = spec.registry;
+  if (copyOf !== null) {
+    throw conflict(
+      "registry_is_copy",
+      `This is a copy of ${copyOf.projectName}/${copyOf.serviceName}. It answers on no address until it takes its place, and then on those of that one.`,
+    );
   }
   const only: Record<keyof RoutedFields, boolean> = {
     wildcard: !domain.wildcard,

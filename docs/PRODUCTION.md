@@ -29,6 +29,8 @@ Under **Settings, Notifications**, a channel sends to e-mail, Slack, Discord, Te
 | A disk fills up                   | At 90 % and at 95 %, at once. Past 80 %, or the level you choose, at the next daily look, then for 3 points more or after a week |
 | A backup failed, or didn't run    | At once, or six hours after its time                                                                                             |
 | A backup went well                | With the next message, or within the hour                                                                                        |
+| A registry isn't cleaned up       | After three nights when a server didn't answer, or at once when [far more would leave than usual](REGISTRY.md#what-stops-it)     |
+| A copy of a registry is late      | After a day, or at once when its disk is almost full or [far more left than usual](REGISTRY.md#what-leaves-the-original)         |
 | A deployment ended                | At once                                                                                                                          |
 | A new vulnerability was found     | One message for the whole night, with every service that has it                                                                  |
 
@@ -47,6 +49,7 @@ What happens at the same time makes one message, sent within half a minute, exce
 | A certificate can't be renewed    | The proxy goes on with the one it has and tries again. It starts a month ahead                                                                                                               |
 | The disk is full                  | The panel blocks changes and says so. It keeps some room for itself, so that you can still sign in and free some space                                                                       |
 | The server is lost                | [Restore the server backup](BACKUPS.md#restore-a-whole-server) on a new one. What changed since the last backup is lost                                                                      |
+| An image registry is lost         | [A copy](REGISTRY.md#when-the-original-is-lost) of it on another server takes its place in a minute or two, once you say so. Its images are in no backup                                     |
 
 ## What it doesn't do
 

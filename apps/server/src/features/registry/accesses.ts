@@ -16,7 +16,7 @@ import { generatePassword } from "../databases/service";
 import { saveServiceSpec } from "../services/repo";
 import type { ServiceTarget } from "../services/service";
 import { applyRegistrySettings } from "./apply";
-import { requireRegistry } from "./record";
+import { refuseCopy, requireRegistry } from "./record";
 import { hasEnded, type StoredRegistryAccess } from "./spec";
 
 /**
@@ -66,7 +66,9 @@ function changeAccesses(
   target: ServiceTarget,
   change: (accesses: readonly StoredRegistryAccess[]) => StoredRegistryAccess[],
 ): void {
-  const { spec } = requireRegistry(deps, target);
+  const record = requireRegistry(deps, target);
+  refuseCopy(deps, record);
+  const { spec } = record;
   const registry = { ...spec.registry, accesses: change(spec.registry.accesses) };
   saveServiceSpec(
     deps.db,

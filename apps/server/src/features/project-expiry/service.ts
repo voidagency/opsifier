@@ -2,10 +2,12 @@ import { EXPIRY_WARNING_HOURS, type ProjectSummary, type SetProjectExpiryRequest
 import type { AppDeps } from "../../core/context";
 import { AppError, conflict } from "../../core/errors";
 import type { ExpiryRemoval, ExpiryStep } from "../../core/link/protocol";
+import { dropImagesOf } from "../images/settings";
 import { removeFromNodes } from "../nodes/expiry";
 import { emitEvent } from "../notifications/service";
 import type { ProjectRow } from "../projects/repo";
 import { enqueueProjectDestroy, getProjectSummary } from "../projects/service";
+import { switchAmong } from "../registry/copies/meanwhile";
 import { listRetainedVolumes } from "../retained-volumes/repo";
 import { enqueueRetainedVolumeDeletion } from "../retained-volumes/service";
 import { enqueueDestroy } from "../services/lifecycle";
@@ -115,8 +117,10 @@ async function removeStep(deps: AppDeps, project: ProjectRow, expiresAt: Date): 
   };
   const steps = [removeHoldings(deps, removal), ...(await removeFromNodes(deps, removal))];
   const problems = steps.flatMap((step) => step.problems);
+  // Nor does it build images any more. The registries keep those they were sent.
+  const building = dropImagesOf(deps, name);
   const destroying = activeProjectActions(deps.db, name, ["project.destroy"]).length > 0;
-  if (steps.every((step) => step.empty) && !destroying) {
+  if (steps.every((step) => step.empty) && !building && !destroying) {
     try {
       enqueueProjectDestroy(deps, name, name, undefined);
     } catch (error) {
@@ -215,7 +219,10 @@ export async function sweepExpiries(deps: AppDeps): Promise<void> {
         }
         continue;
       }
-      await removeStep(deps, project, expiresAt);
+      // A copy is taking the place of its original in there. Which of them goes last is known after that.
+      if (switchAmong(deps, ({ target }) => target.projectName === project.name) === undefined) {
+        await removeStep(deps, project, expiresAt);
+      }
     } catch (error) {
       deps.logger.warn({ err: error, project: project.name }, "Could not go on with an expired project");
     }

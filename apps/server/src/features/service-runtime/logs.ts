@@ -570,7 +570,10 @@ export async function searchServiceLogs(
     return { ...stored, lines: stored.lines.map((line) => ({ ...line, line: redactor.apply(line.line) })) };
   }
   const needle = query.q.toLowerCase();
-  const found: ServiceLogLine[] = [];
+  let found: ServiceLogLine[] = [];
+  /** The newest of them, in order: what one container said comes before what the one it replaced did. */
+  const newest = (): ServiceLogLine[] =>
+    found.sort((a, b) => comparable(a.at).localeCompare(comparable(b.at))).slice(-query.limit);
   let scanned = 0;
   let truncated = false;
   const keep = new RedactedLogStreams<LogLine>(
@@ -579,9 +582,9 @@ export async function searchServiceLogs(
       const line = toLogLine({ ...entry, line: text }, scanned);
       if (matches(line, query, needle)) {
         found.push(line);
-        if (found.length > query.limit) {
-          found.shift();
-          truncated = true;
+        truncated ||= found.length > query.limit;
+        if (found.length >= 2 * query.limit) {
+          found = newest();
         }
       }
     },
@@ -610,6 +613,5 @@ export async function searchServiceLogs(
   }
   keep.flush();
 
-  found.sort((a, b) => comparable(a.at).localeCompare(comparable(b.at)));
-  return { lines: found, scanned, truncated };
+  return { lines: newest(), scanned, truncated };
 }

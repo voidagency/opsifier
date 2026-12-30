@@ -38,6 +38,7 @@ import {
   releaseProxyFromProjectNetwork,
 } from "../projects/network";
 import { prepareRegistry } from "../registry/apply";
+import { refusalOf, registryAuthFor, typedPrint } from "../registry/projects/right";
 import { recordSuccess, removeReleases } from "../releases/service";
 import { retainServiceVolumes } from "../retained-volumes/service";
 import { moveCompanionsToProxyNetwork, removeAllCompanions } from "../service-tabs/companions/service";
@@ -45,6 +46,7 @@ import { deployDatabaseWithPort } from "../service-tabs/expose/service";
 import { buildServiceImage } from "../service-tabs/source/build/pipeline";
 import type { StoredSource } from "../service-tabs/source/stored";
 import { prepareMounts } from "../service-tabs/storage/service";
+import { isAlreadyHere } from "./already-here";
 import { compileDesired, effectiveOf, recordApplied } from "./applied";
 import { checkAnswering } from "./availability";
 import { type CompiledService, qualifiedName } from "./compile";
@@ -73,27 +75,7 @@ import {
   validateRename,
   writeProxyConfig,
 } from "./service";
-import { type AppServiceSpec, REGISTRY_PASSWORD_CONTEXT } from "./spec";
-
-/** The base Docker Hub expects credentials to name, for images with no registry in their reference. */
-const DOCKER_HUB = "https://index.docker.io/v1/";
-
-function registryServer(image: string): string {
-  const [first = "", ...rest] = image.split("/");
-  const isHost = rest.length > 0 && (first.includes(".") || first.includes(":") || first === "localhost");
-  return isHost ? first : DOCKER_HUB;
-}
-
-export function registryAuthFor(deps: AppDeps, source: StoredSource): RegistryAuth | undefined {
-  if (source.type !== "image" || source.username === null || source.sealedPassword === null) {
-    return undefined;
-  }
-  return {
-    username: source.username,
-    password: deps.secrets.unseal(source.sealedPassword, REGISTRY_PASSWORD_CONTEXT),
-    serveraddress: registryServer(source.image),
-  };
-}
+import type { AppServiceSpec } from "./spec";
 
 function withReplicas(spec: SwarmServiceSpec, replicas: number): SwarmServiceSpec {
   return { ...spec, Mode: { Replicated: { Replicas: replicas } } };
@@ -266,6 +248,22 @@ async function assertPortsAvailable(
 }
 
 /**
+ * Who Docker may ask for the image of a Swarm service as, null being anybody. What runs, what is saved and what a
+ * failed deployment puts back can come from different registries, and each only hears of its own.
+ */
+export const identityFor = (
+  deps: Pick<AppDeps, "db" | "secrets">,
+  target: ServiceTarget,
+  { TaskTemplate }: SwarmServiceSpec,
+): RegistryAuth | null =>
+  registryAuthFor(
+    deps,
+    target,
+    findService(deps.db, target.projectName, target.serviceName)?.spec.source ?? null,
+    TaskTemplate.ContainerSpec.Image,
+  ) ?? null;
+
+/**
  * Puts the previous version back after a failed update, and answers when it is running again. A
  * tag that a pull or a build has moved no longer means what ran before, so the held name is used
  * instead. Tasks the rollout never got round to replacing count as being back: they are still up,
@@ -276,7 +274,6 @@ async function restorePrevious(
   target: ServiceTarget,
   ctx: ActionContext,
   replaced: ReplacedRuntime,
-  registryAuth: RegistryAuth | undefined,
 ): Promise<"restored" | "untouched"> {
   const name = qualifiedName(target.projectName, target.serviceName);
   const current = await deps.docker.inspectService(name);
@@ -296,7 +293,7 @@ async function restorePrevious(
   const spec =
     imageMoved && replaced.heldImage !== null ? withImage(replaced.spec, replaced.heldImage) : replaced.spec;
 
-  await deps.docker.updateService(name, spec, { registryAuth });
+  await deps.docker.updateService(name, spec, { registryAuth: identityFor(deps, target, spec) });
   await waitForRollout({
     docker: deps.docker,
     timing: deps.rollout,
@@ -320,10 +317,9 @@ async function settleFailedDeployment(
     error: unknown;
     replaced: ReplacedRuntime | null;
     uncertainBefore: RuntimeUncertainty | null;
-    registryAuth: RegistryAuth | undefined;
   },
 ): Promise<unknown> {
-  const { error, replaced, uncertainBefore, registryAuth } = failure;
+  const { error, replaced, uncertainBefore } = failure;
   const { projectName, serviceName } = target;
   if (replaced === null) {
     saveRuntimeUncertain(deps.db, projectName, serviceName, uncertainBefore);
@@ -331,7 +327,7 @@ async function settleFailedDeployment(
   }
   try {
     await writeMountFiles(replaced.files);
-    const outcome = await restorePrevious(deps, target, ctx, replaced, registryAuth);
+    const outcome = await restorePrevious(deps, target, ctx, replaced);
     saveRuntimeUncertain(deps.db, projectName, serviceName, uncertainBefore);
     if (outcome === "untouched") {
       return error;
@@ -354,7 +350,6 @@ export interface Replacement {
   compiled: Pick<CompiledService, "files" | "volumes">;
   existing: ServiceInfo | null;
   outgoing: OutgoingImage | null;
-  registryAuth: RegistryAuth | undefined;
   /** The processor it is made for, when that isn't this server's own. */
   madeFor: Processor | null;
   /** Runs last before the switch, for what has to hold what the old version wrote right up to it. */
@@ -381,7 +376,7 @@ export async function replaceRunningTasks(
   deps: AppDeps,
   target: ServiceTarget,
   ctx: ActionContext,
-  { swarmSpec, compiled, existing, outgoing, registryAuth, madeFor, beforeReplacing }: Replacement,
+  { swarmSpec, compiled, existing, outgoing, madeFor, beforeReplacing }: Replacement,
 ): Promise<boolean | null> {
   const { projectName, serviceName } = target;
   const name = qualifiedName(projectName, serviceName);
@@ -424,6 +419,7 @@ export async function replaceRunningTasks(
   });
 
   try {
+    const registryAuth = identityFor(deps, target, swarmSpec);
     if (existing === null) {
       ctx.log(`Creating the Swarm service ${name}`);
       await deps.docker.createService(swarmSpec, { registryAuth });
@@ -448,7 +444,7 @@ export async function replaceRunningTasks(
     });
     return await checkAnswering(deps, target, ctx, { emulated: madeFor !== null });
   } catch (error) {
-    throw await settleFailedDeployment(deps, target, ctx, { error, replaced, uncertainBefore, registryAuth });
+    throw await settleFailedDeployment(deps, target, ctx, { error, replaced, uncertainBefore });
   }
 }
 
@@ -469,23 +465,64 @@ function requestedRefOf(source: StoredSource, commit: string | undefined): strin
 }
 
 /**
- * Pulls an image with the service's credentials: the one its saved name means now, or exactly one that is
- * known already. That one keeps the name it was deployed under, and is run by what it is.
+ * Pulls an image as the service: with its own credentials, or as this panel lets its project into one of its
+ * registries. A registry only says no, and the panel says why when it is the one that keeps the project out.
+ */
+async function pullAs(
+  deps: AppDeps,
+  target: ServiceTarget,
+  source: Extract<StoredSource, { type: "image" }>,
+  asked: string,
+  ctx: Pick<ActionContext, "log" | "signal">,
+): Promise<void> {
+  ctx.log(`Pulling image ${asked}`);
+  const as = registryAuthFor(deps, target, source, asked);
+  try {
+    await fetchImage(deps, asked, as, ctx);
+  } catch (error) {
+    ctx.signal.throwIfAborted();
+    const isTyped = as !== undefined && as.username === source.username;
+    const refusal = isTyped ? null : refusalOf(deps, target.projectName, asked);
+    if (refusal === null) {
+      throw error;
+    }
+    ctx.log(error instanceof Error ? error.message : String(error));
+    throw refusal;
+  }
+}
+
+/**
+ * Has an image on this server, pulled with the service's credentials: the one its saved name means now, or
+ * exactly one that is known already. That one keeps the name it was deployed under, and is run by what it is.
+ * A registry is not asked for what is here and can't be anything else, so that one that is down keeps nobody
+ * from deploying again.
  */
 export async function pullExactly(
   deps: AppDeps,
+  target: ServiceTarget,
   source: Extract<StoredSource, { type: "image" }>,
   exactly: ExactImage | undefined,
   ctx: Pick<ActionContext, "log" | "signal">,
-): Promise<{ identity: ImageIdentity; pinned: string; madeFor: Processor | null }> {
+): Promise<{
+  identity: ImageIdentity;
+  pinned: string;
+  madeFor: Processor | null;
+  /** Stands for the typed name and password the registry just gave it to. */
+  acceptedAs: string | null;
+}> {
   const asked = exactly?.digest ?? source.image;
-  ctx.log(`Pulling image ${asked}`);
-  await fetchImage(deps, asked, registryAuthFor(deps, source), ctx);
+  const isHere = await isAlreadyHere(deps, target, source, asked);
+  if (isHere) {
+    ctx.log(`${asked} is on this server already: its registry is not asked for it`);
+  } else {
+    await pullAs(deps, target, source, asked, ctx);
+  }
   const found = await resolveImage(deps, asked, { fromRegistry: true });
   return {
     identity: exactly === undefined ? found : { ...found, ref: exactly.image },
     pinned: pinnedReference(found),
     madeFor: await fitImage(deps, found.id, ctx),
+    acceptedAs: isHere ? null : typedPrint(deps, source, asked),
   };
 }
 
@@ -534,14 +571,15 @@ export async function runDeploy(
 
   const outgoing = existing === null ? null : await setOutgoingImageAside(deps, target, existing.spec, ctx);
 
-  const registryAuth = registryAuthFor(deps, plan.source);
   let builtCommit: string | null = null;
+  let acceptedAs: string | null = null;
   let identity: ImageIdentity;
   let pinned: string;
   let madeFor: Processor | null;
   if (plan.source.type === "image") {
     ctx.phase("pull");
-    ({ identity, pinned, madeFor } = await pullExactly(deps, plan.source, options.exactly, ctx));
+    const pulled = await pullExactly(deps, target, plan.source, options.exactly, ctx);
+    ({ identity, pinned, madeFor, acceptedAs } = pulled);
   } else {
     ctx.phase("build");
     const built = await buildServiceImage(deps, target, record, ctx, {
@@ -575,7 +613,6 @@ export async function runDeploy(
     compiled: plan.compiled,
     existing,
     outgoing,
-    registryAuth,
     madeFor,
     beforeReplacing:
       replaced === null || !isDatabaseRecord(record)
@@ -600,6 +637,7 @@ export async function runDeploy(
     requestedRef,
     builtCommit,
     madeFor,
+    acceptedAs,
     rollbackOf: null,
     answering,
     desired: currentReplicas(swarmSpec),
@@ -670,7 +708,7 @@ export async function pullPinned(
   exactly?: ExactImage,
 ): Promise<SwarmServiceSpec> {
   assertImageAllowed(source.image, target.projectName);
-  const { identity, pinned } = await pullExactly(deps, source, exactly, ctx);
+  const { identity, pinned } = await pullExactly(deps, target, source, exactly, ctx);
   ctx.log(`${identity.ref} is ${identity.digest ?? identity.id}`);
   return withImage(swarmSpec, pinned);
 }
@@ -695,7 +733,6 @@ export async function runStart(deps: AppDeps, target: ServiceTarget, ctx: Action
   const record = requireService(deps, target);
   const name = qualifiedName(target.projectName, target.serviceName);
   const existing = await inspectOwnedService(deps, target);
-  const registryAuth = record.spec.source === null ? undefined : registryAuthFor(deps, record.spec.source);
   const previous = await currentTaskIds(deps, name, existing !== null);
 
   let desired: number;
@@ -723,14 +760,18 @@ export async function runStart(deps: AppDeps, target: ServiceTarget, ctx: Action
     await prepareRegistry(deps, target);
     await prepareMounts(deps, target, plan.compiled, ctx.log);
     ctx.log(`Creating the Swarm service ${name}`);
-    await deps.docker.createService(plan.swarmSpec, { registryAuth });
+    await deps.docker.createService(plan.swarmSpec, {
+      registryAuth: identityFor(deps, target, plan.swarmSpec),
+    });
     desired = currentReplicas(plan.swarmSpec);
   } else {
     assertRunningImageAllowed(target, existing.spec);
     await fitAgain(deps, record.deployed, ctx);
     desired = record.spec.deploy.replicas;
     ctx.log(`Scaling ${name} to ${desired}`);
-    await deps.docker.updateService(name, withReplicas(existing.spec, desired), { registryAuth });
+    await deps.docker.updateService(name, withReplicas(existing.spec, desired), {
+      registryAuth: identityFor(deps, target, existing.spec),
+    });
   }
 
   await writeProxyConfig(deps, target, setStopped(deps, target, false));
@@ -765,20 +806,16 @@ async function runRestart(
   const name = qualifiedName(target.projectName, target.serviceName);
   const swarm = await requireSwarmService(deps, target);
   assertRunningImageAllowed(target, swarm.spec);
-  const registryAuth = record.spec.source === null ? undefined : registryAuthFor(deps, record.spec.source);
   const previous = await currentTaskIds(deps, name, true);
   await fitAgain(deps, record.deployed, ctx);
 
   ctx.log(`Replacing the tasks of ${name}`);
   const { TaskTemplate } = swarm.spec;
-  await deps.docker.updateService(
-    name,
-    {
-      ...swarm.spec,
-      TaskTemplate: { ...TaskTemplate, ...changes, ForceUpdate: (TaskTemplate.ForceUpdate ?? 0) + 1 },
-    },
-    { registryAuth },
-  );
+  const spec: SwarmServiceSpec = {
+    ...swarm.spec,
+    TaskTemplate: { ...TaskTemplate, ...changes, ForceUpdate: (TaskTemplate.ForceUpdate ?? 0) + 1 },
+  };
+  await deps.docker.updateService(name, spec, { registryAuth: identityFor(deps, target, spec) });
   await waitForRollout({
     docker: deps.docker,
     timing: deps.rollout,

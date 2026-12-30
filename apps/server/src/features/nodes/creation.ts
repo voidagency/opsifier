@@ -62,7 +62,7 @@ const CREATIONS: Record<string, Creation> = {
  * An administrator brings a project to any node. Someone who runs it stays with those it is on already:
  * bringing it to another server gives that server its variables and its people.
  */
-function assertMayBring(deps: AppDeps, access: Access, project: string, node: NodeRow): void {
+export function assertMayBring(deps: AppDeps, access: Access, project: string, node: NodeRow): void {
   if (!canReachHost(access) && !isOnNode(deps.db, project, node.id)) {
     throw forbidden(
       "node_not_allowed",
@@ -79,7 +79,7 @@ const nameTaken = (name: string): AppError =>
 const isTaken = (deps: AppDeps, project: string, name: string): boolean =>
   findService(deps.db, project, name) !== undefined || findNodeService(deps.db, project, name) !== undefined;
 
-function assertNamesFree(deps: AppDeps, project: string, names: readonly string[]): void {
+export function assertNamesFree(deps: AppDeps, project: string, names: readonly string[]): void {
   if (new Set(names).size < names.length) {
     throw conflict("service_exists", "Each of these services needs a name of its own.");
   }

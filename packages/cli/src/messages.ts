@@ -1,5 +1,6 @@
 import type { Locale } from "@opsifier/client";
 import { dnsEn, dnsFr } from "./messages-dns";
+import { imagesEn, imagesFr } from "./messages-images";
 import { securityEn, securityFr } from "./messages-security";
 import { serversEn, serversFr } from "./messages-servers";
 import { testsEn, testsFr } from "./messages-tests";
@@ -11,6 +12,7 @@ const en = {
   ...securityEn,
   ...serversEn,
   ...dnsEn,
+  ...imagesEn,
   "help.title":
     "opsifier: the command line for an Opsifier panel. Every command is a call to the panel's API.",
   "help.usage": "Usage: opsifier <command> [arguments] [options]",
@@ -155,6 +157,7 @@ const en = {
   "cmd.link": "Link this folder to a service, so that commands run here act on it",
   "cmd.unlink": "Remove this folder's link",
   "cmd.releases": "List the versions a service keeps, the running one marked",
+  "cmd.copies": "List the copies of an image registry, and how far each one is",
   "cmd.rollback": "Run an earlier version again, from the image kept on the server",
   "cmd.config": "List a service's variables, or get, set and unset them",
   "cmd.open": "Show a service's address, as a link the terminal can open",
@@ -172,6 +175,17 @@ const en = {
   "col.note": "NOTE",
 
   "empty.releases": "No versions kept yet: deploy the service first.",
+  "empty.copies": "It has no copy. If it is lost, so are its images.",
+  "copies.original": "{target}, on {server}: {state}",
+  "copies.ofOriginal": "A copy of {target}, on {server}: {state}",
+  "copies.originalState.answering": "answers",
+  "copies.originalState.silent": "does not answer",
+  "copies.originalState.gone": "was deleted",
+  "copies.state.waiting": "starting",
+  "copies.state.copying": "copying",
+  "copies.state.current": "up to date",
+  "copies.state.late": "late",
+  "copies.hidden": "Copies in projects this account can't see: {count}",
   "empty.releasesUnavailable":
     "This service keeps no versions: databases and Compose stacks don't, nor does a service not deployed since versions began.",
   "empty.config": "{target} has no variables.",
@@ -482,6 +496,9 @@ const en = {
   "flag.node": "Only what is on this node. main is the panel's own server",
   "flag.onNode": "The node to put it on. The panel's own server when not given",
   "col.node": "NODE",
+  "col.copy": "COPY",
+  "col.toCopy": "TO COPY",
+  "col.hadAll": "HAD EVERYTHING",
   "col.since": "SINCE",
   "col.services": "SERVICES",
   "field.node": "Node",
@@ -525,6 +542,7 @@ const fr: Record<MessageKey, string> = {
   ...securityFr,
   ...serversFr,
   ...dnsFr,
+  ...imagesFr,
   "help.title":
     "opsifier : la ligne de commande d'un panneau Opsifier. Chaque commande est un appel à l'API du panneau.",
   "help.usage": "Utilisation : opsifier <commande> [arguments] [options]",
@@ -671,6 +689,7 @@ const fr: Record<MessageKey, string> = {
   "cmd.link": "Lier ce dossier à un service : les commandes lancées ici agissent sur lui",
   "cmd.unlink": "Retirer le lien de ce dossier",
   "cmd.releases": "Lister les versions qu'un service conserve, celle qui tourne signalée",
+  "cmd.copies": "Lister les copies d'un registre d'images, et où en est chacune",
   "cmd.rollback": "Relancer une version précédente, depuis l'image conservée sur le serveur",
   "cmd.config": "Lister les variables d'un service, ou en lire, définir et retirer",
   "cmd.open": "Afficher l'adresse d'un service, en lien que le terminal sait ouvrir",
@@ -689,6 +708,17 @@ const fr: Record<MessageKey, string> = {
   "col.note": "NOTE",
 
   "empty.releases": "Aucune version conservée pour l'instant : déployez d'abord le service.",
+  "empty.copies": "Il n'a aucune copie. S'il est perdu, ses images le sont aussi.",
+  "copies.original": "{target}, sur {server} : {state}",
+  "copies.ofOriginal": "Copie de {target}, sur {server} : {state}",
+  "copies.originalState.answering": "répond",
+  "copies.originalState.silent": "ne répond pas",
+  "copies.originalState.gone": "a été supprimé",
+  "copies.state.waiting": "démarre",
+  "copies.state.copying": "en cours de copie",
+  "copies.state.current": "à jour",
+  "copies.state.late": "en retard",
+  "copies.hidden": "Copies dans des projets que ce compte ne voit pas : {count}",
   "empty.releasesUnavailable":
     "Ce service ne conserve pas de versions : ni les bases de données, ni les stacks Compose, ni un service pas redéployé depuis l'arrivée des versions.",
   "empty.config": "{target} n'a aucune variable.",
@@ -1011,6 +1041,9 @@ const fr: Record<MessageKey, string> = {
   "flag.node": "Seulement ce qui est sur ce nœud. main est le serveur du panneau",
   "flag.onNode": "Le nœud où le mettre. Par défaut, le serveur du panneau",
   "col.node": "NŒUD",
+  "col.copy": "COPIE",
+  "col.toCopy": "À COPIER",
+  "col.hadAll": "AVAIT TOUT",
   "col.since": "DEPUIS",
   "col.services": "SERVICES",
   "field.node": "Nœud",

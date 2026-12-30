@@ -5,8 +5,11 @@ import { REPOSITORY_TOKEN_CONTEXT } from "../box/spec";
 import { unsealSecrets } from "../databases/service";
 import { COMPANION_TOKEN_CONTEXT } from "../databases/spec";
 import { getGithubToken } from "../github/service";
+import { type ImageRow, listDestinations, listImages } from "../images/repo";
+import { DESTINATION_PASSWORD_CONTEXT, IMAGE_SECRET_CONTEXT } from "../images/sealing";
 import { findProject, type ProjectRow } from "../projects/repo";
-import { REGISTRY_PANEL_PASSWORD_CONTEXT } from "../registry/spec";
+import { servicesPasswords } from "../registry/projects/known";
+import { REGISTRY_COPY_PASSWORD_CONTEXT, REGISTRY_PANEL_PASSWORD_CONTEXT } from "../registry/spec";
 import { SSH_KEY_CONTEXT, WEBHOOK_SECRET_CONTEXT } from "../service-tabs/source/stored";
 import { resolveReferences } from "../templates/references";
 import { resolveEnvPairs } from "./compile/env";
@@ -193,14 +196,29 @@ function addRepository(deps: MaskingDeps, redact: Redactor, record: ServiceRecor
   }
 }
 
-/** What the panel itself opens a registry with. Of its other accesses, no password is kept. */
+/** What the panel itself opens a registry with, and a copy its original. Of the other accesses, no password is kept. */
 function addRegistry(deps: MaskingDeps, redact: Redactor, record: ServiceRecord): void {
   const { registry } = record.spec;
   if (registry !== null) {
     attempt(deps, () => {
       redact.addSecret(deps.secrets.unseal(registry.sealedPanelPassword, REGISTRY_PANEL_PASSWORD_CONTEXT));
     });
+    const { copyOf } = registry;
+    if (copyOf !== null) {
+      attempt(deps, () => {
+        redact.addSecret(deps.secrets.unseal(copyOf.sealedPassword, REGISTRY_COPY_PASSWORD_CONTEXT));
+      });
+    }
   }
+}
+
+/** What the services of this server sign in to the registries of the panel with, whichever this one uses. */
+function addSharedRegistries(deps: MaskingDeps, redact: Redactor): void {
+  attempt(deps, () => {
+    for (const password of servicesPasswords(deps)) {
+      redact.addSecret(password);
+    }
+  });
 }
 
 /** The passwords of the service's basic auth users, where the panel kept them. */
@@ -240,6 +258,7 @@ export function serviceRedactor(
     addRepository(deps, redact, record);
     addDatabase(deps, redact, record);
     addRegistry(deps, redact, record);
+    addSharedRegistries(deps, redact);
     addBasicAuth(deps, redact, record);
   }
   for (const entry of applied) {
@@ -250,6 +269,49 @@ export function serviceRedactor(
     }
   }
   return redact;
+}
+
+/** What an image of the project is built with, and the accounts it is read and sent with. */
+function addImage(deps: MaskingDeps, redact: Redactor, image: ImageRow): void {
+  for (const sealed of [image.sealedArguments, ...image.rules.map((rule) => rule.sealedArguments)]) {
+    attempt(deps, () => {
+      for (const { key, value } of parseEnvText(openEnv(deps, sealed))) {
+        redact.addVariable(key, value);
+      }
+    });
+  }
+  const secrets: Array<readonly [sealed: string, context: string]> = [
+    ...Object.values(image.secrets).map(({ sealed }) => [sealed, IMAGE_SECRET_CONTEXT] as const),
+    ...(image.sshKey === null ? [] : [[image.sshKey.sealedPrivateKey, SSH_KEY_CONTEXT] as const]),
+    ...(image.signal === null ? [] : [[image.signal.sealedSecret, WEBHOOK_SECRET_CONTEXT] as const]),
+  ];
+  for (const [sealed, context] of secrets) {
+    attempt(deps, () => {
+      redact.addSecret(deps.secrets.unseal(sealed, context));
+    });
+  }
+}
+
+/** The images of a project share the accounts of the panel's registries, and its GitHub token. */
+function addImages(deps: MaskingDeps, redact: Redactor, project: string): void {
+  const images = listImages(deps.db, [project]);
+  if (images.length === 0) {
+    return;
+  }
+  for (const image of images) {
+    addImage(deps, redact, image);
+  }
+  for (const { sealedPassword, username } of listDestinations(deps.db)) {
+    attempt(deps, () => {
+      redact.addToken(deps.secrets.unseal(sealedPassword, DESTINATION_PASSWORD_CONTEXT), username);
+    });
+  }
+  attempt(deps, () => {
+    const token = getGithubToken(deps);
+    if (token !== null) {
+      redact.addToken(token);
+    }
+  });
 }
 
 /** For an Action or its log: as much as is known about where it ran. */
@@ -266,6 +328,7 @@ export function actionRedactor(
     if (project !== undefined) {
       addProject(deps, redact, project);
     }
+    addImages(deps, redact, scope.projectName);
     return redact;
   }
   return serviceRedactor(deps, { projectName: scope.projectName, serviceName: scope.serviceName });
