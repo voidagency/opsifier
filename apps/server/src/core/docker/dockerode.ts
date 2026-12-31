@@ -272,6 +272,21 @@ interface DockerApiError {
   message?: string;
 }
 
+/** What sends each question of the library, which its types keep to itself. */
+interface Sender {
+  buildRequest: (options: object, ...rest: unknown[]) => void;
+}
+
+/**
+ * Has a question that Docker sends to another address fail like any other. It does so with one about nothing,
+ * `/containers//logs`, and the library would go there by itself: it takes the first word of that address for a
+ * server's name, and nothing hears that there is no such server, which ends the panel.
+ */
+function stayWithDocker(sender: Sender): void {
+  const send = sender.buildRequest.bind(sender);
+  sender.buildRequest = (options, ...rest) => send({ ...options, maxRedirects: 0 }, ...rest);
+}
+
 /** The socket path wins over the host, and with neither set the local socket is used. */
 function connectionOptions(options: { socketPath?: string; host?: string }): Dockerode.DockerOptions {
   if (options.socketPath !== undefined) {
@@ -427,7 +442,8 @@ function toTaskInfo(raw: RawTask, serviceNames: ReadonlyMap<string, string>): Ta
     serviceName: serviceNames.get(raw.ServiceID) ?? "",
     slot: raw.Slot ?? null,
     nodeId: raw.NodeID ?? null,
-    containerId: raw.Status.ContainerStatus?.ContainerID ?? null,
+    // Empty, and not missing, for a container that Docker could not even make.
+    containerId: raw.Status.ContainerStatus?.ContainerID || null,
     image: raw.Spec.ContainerSpec?.Image ?? "",
     desiredState: raw.DesiredState,
     state: raw.Status.State,
@@ -609,6 +625,7 @@ export class DockerodeDriver implements DockerDriver {
 
   constructor(options: { socketPath?: string; host?: string } = {}) {
     this.docker = new Dockerode(connectionOptions(options));
+    stayWithDocker(this.docker.modem as unknown as Sender);
   }
 
   async ping(): Promise<void> {

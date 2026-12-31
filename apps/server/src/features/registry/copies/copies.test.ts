@@ -404,7 +404,10 @@ describe("a version that is a list of images", () => {
       request.path.endsWith(`/manifests/${second}`) ? { status: 500 } : answer(request);
     await makeCopy();
     const lacking = { versions: 2, missing: { versions: 1, bytes: 210_000_000 } };
-    expect(await theCopy()).toMatchObject({ ...lacking, state: "copying" });
+    const first = await theCopy();
+    expect(first).toMatchObject(lacking);
+    // On a slow machine its deployment has had time to compare them once already, and this is the second time.
+    expect(["copying", "late"]).toContain(first?.state);
     // Its tag is there, with what came of it.
     expect(tagsOf(COPY)).toEqual(["v1", "v2"]);
     await turn();

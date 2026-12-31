@@ -1,5 +1,6 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
@@ -513,6 +514,60 @@ describe("listTasks", () => {
     const [task] = await driver.listTasks({ service: "shop_web" });
 
     expect(task).toMatchObject({ state: "failed", updatedAt: "2026-01-01T10:00:00Z" });
+  });
+
+  it("has no container for a task whose container Docker could not make", async () => {
+    respond = (request, response) => {
+      if (request.url?.startsWith("/tasks")) {
+        json(response, 200, [
+          {
+            ID: "t1",
+            ServiceID: "s1",
+            DesiredState: "shutdown",
+            CreatedAt: "2026-01-01T09:59:00Z",
+            UpdatedAt: "2026-01-01T10:00:00Z",
+            Spec: { ContainerSpec: { Image: "nginx" } },
+            Status: {
+              State: "rejected",
+              Err: 'invalid mount config for type "bind": bind source path does not exist: /missing',
+              ContainerStatus: { ContainerID: "", PID: 0, ExitCode: 0 },
+            },
+          },
+        ]);
+      } else {
+        json(response, 200, [{ ID: "s1", Spec: { Name: "shop_web" } }]);
+      }
+    };
+
+    const [task] = await driver.listTasks({ service: "shop_web" });
+
+    expect(task).toMatchObject({ state: "rejected", containerId: null });
+  });
+});
+
+describe("a question Docker sends to another address", () => {
+  it("fails like any other, for one answer as for a stream, and is asked nowhere else", async () => {
+    let askedElsewhere = 0;
+    const elsewhere = createServer((_request, response) => {
+      askedElsewhere += 1;
+      response.end();
+    });
+    await new Promise<void>((resolve) => elsewhere.listen(0, "127.0.0.1", resolve));
+    const { port } = elsewhere.address() as AddressInfo;
+    respond = (_request, response) => {
+      response.statusCode = 301;
+      response.setHeader("location", `http://127.0.0.1:${port}/containers/json`);
+      response.end();
+    };
+
+    await expect(driver.inspectPlainContainer("web")).rejects.toThrow(DockerDriverError);
+    await expect(driver.containerLogs("web").next()).rejects.toThrow(DockerDriverError);
+    // Long enough for a request that would already be on its way.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await new Promise((resolve) => elsewhere.close(resolve));
+
+    expect(requests).toHaveLength(2);
+    expect(askedElsewhere).toBe(0);
   });
 });
 
