@@ -25,6 +25,7 @@ export const workspaceEn = {
   "flag.keepVolumes": "Keep the volumes when the project goes",
   "flag.noData": "Copy the settings only: the copy's databases and volumes start empty",
   "flag.noDeploy": "Make the copy without deploying it",
+  "flag.capacityNode": "The server these limits are for: a node, or the panel's own when not given",
   "flag.memoryLimit": "The share of the server's memory past which they are held back, in percent",
   "flag.cpuLimit": "The same for the processor",
   "flag.diskLimit": "The same for the disk",
@@ -123,6 +124,8 @@ export const workspaceEn = {
     "opsifier create <project>/<service> --box <preset> makes a box, and opsifier box available lists the presets.",
   "hint.olderPanel":
     "This panel is at version {panel} and this command line at {cli}, so it may not have this yet. Otherwise, it does not exist or this key cannot reach it.",
+  "hint.unknownField":
+    "This panel is at version {panel} and this command line at {cli}, so it does not know this option yet. Nothing was done.",
   "usage.flagNotHere": "{form} takes no --{flag}.",
   "usage.unknownForm":
     '"{value}" is neither a service, as project/service, nor something opsifier {command} does: {forms}.',
@@ -138,6 +141,8 @@ export const workspaceEn = {
     "{project} is already there: opsifier expiry set {project} <7d | date> gives it a date.",
 
   "duplicate.queued": "{project}: copy of {source} queued as action {action} ({status}).",
+  "duplicate.olderPanel":
+    "This panel runs {panel}, and may copy only what is on its own server. Look for these in the copy: {services}.",
   "expiry.none": "{project} stays until someone deletes it.",
   "expiry.keepsVolumes":
     "{project} is removed on {date}, with its services. Their volumes and backups are kept.",
@@ -420,6 +425,7 @@ export const workspaceFr: Record<keyof typeof workspaceEn, string> = {
   "flag.keepVolumes": "Garder les volumes quand le projet part",
   "flag.noData": "Copier les réglages seuls : les bases et les volumes de la copie démarrent vides",
   "flag.noDeploy": "Faire la copie sans la déployer",
+  "flag.capacityNode": "Le serveur de ces limites : un nœud, ou celui du panneau par défaut",
   "flag.memoryLimit": "La part de la mémoire du serveur au-delà de laquelle ils sont bloqués, en pourcentage",
   "flag.cpuLimit": "La même chose pour le processeur",
   "flag.diskLimit": "La même chose pour le disque",
@@ -520,6 +526,8 @@ export const workspaceFr: Record<keyof typeof workspaceEn, string> = {
     "opsifier create <projet>/<service> --box <preset> crée une box, et opsifier box available liste les presets.",
   "hint.olderPanel":
     "Ce panneau est en version {panel} et cette ligne de commande en {cli} : il n'a peut-être pas encore cette fonction. Sinon, cela n'existe pas, ou cette clé n'y a pas accès.",
+  "hint.unknownField":
+    "Ce panneau est en version {panel} et cette ligne de commande en {cli} : il ne connaît pas encore cette option. Rien n'a été fait.",
   "usage.flagNotHere": "{form} ne prend pas --{flag}.",
   "usage.unknownForm":
     "« {value} » n'est ni un service, sous la forme projet/service, ni une action d'opsifier {command} : {forms}.",
@@ -536,6 +544,8 @@ export const workspaceFr: Record<keyof typeof workspaceEn, string> = {
     "{project} existe déjà : opsifier expiry set {project} <7d | date> lui donne une date.",
 
   "duplicate.queued": "{project} : copie de {source} en file, action {action} ({status}).",
+  "duplicate.olderPanel":
+    "Ce panneau est en {panel} et ne copie peut-être que ce qui est sur son propre serveur. Cherchez ceux-ci dans la copie : {services}.",
   "expiry.none": "{project} reste jusqu'à ce que quelqu'un le supprime.",
   "expiry.keepsVolumes":
     "Suppression de {project} le {date}, avec ses services. Leurs volumes et les sauvegardes restent.",

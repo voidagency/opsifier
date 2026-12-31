@@ -4,8 +4,9 @@ import {
   type WatchSource,
   watchSettings,
 } from "@opsifier/contract";
-import { and, asc, desc, eq, exists, gt, inArray, isNull, lt, lte, or, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gt, inArray, isNull, lt, lte, max, or, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
+import { z } from "zod";
 import type { DbHandle } from "../../core/db";
 import {
   securityExceptions,
@@ -31,6 +32,10 @@ const SETTINGS_KEY = "security_watch";
 const SINCE_KEY = "security_watch_since";
 /** When each scan that fails, or project that is not surveyed, was last told of. */
 const TOLD_KEY = "security_watch_told";
+/** The last thing this panel heard of each node, by the node's id. */
+const HEARD_KEY = "security_watch_heard";
+/** The nodes whose services the watch looks at, by id, and since when. */
+const NODES_KEY = "security_watch_nodes";
 
 /** A setting this version can't read comes back as the default rather than stopping the watch. */
 export function readWatchSettings(db: DbHandle): WatchSettings {
@@ -40,6 +45,18 @@ export function readWatchSettings(db: DbHandle): WatchSettings {
 
 export function saveWatchSettings(db: DbHandle, settings: WatchSettings, now: Date): void {
   putSetting(db, SETTINGS_KEY, settings, now);
+}
+
+const watchedSince = z.record(z.string(), z.number().int());
+
+/** None until somebody says so: a scan takes room and memory on the server it runs on. */
+export function readWatchedNodes(db: DbHandle): Record<string, number> {
+  const parsed = watchedSince.safeParse(getSetting(db, NODES_KEY));
+  return parsed.success ? parsed.data : {};
+}
+
+export function saveWatchedNodes(db: DbHandle, nodes: Record<string, number>, now: Date): void {
+  putSetting(db, NODES_KEY, nodes, now);
 }
 
 export function watchSince(db: DbHandle, now: Date): number {
@@ -215,6 +232,23 @@ export function listResults(
     .limit(options.limit)
     .all();
 }
+
+/** When something was last found out about each service, by {@link readingKey}. */
+export function lastReadings(db: DbHandle, projects?: readonly string[]): Map<string, Date> {
+  const { projectName, serviceName, source, createdAt } = securityResults;
+  return new Map(
+    db
+      .select({ projectName, serviceName, source, at: max(createdAt) })
+      .from(securityResults)
+      .where(projects === undefined ? undefined : inArray(projectName, [...projects]))
+      .groupBy(projectName, serviceName, source)
+      .all()
+      .flatMap((row) => (row.at === null ? [] : [[readingKey(row, row.source), row.at] as const])),
+  );
+}
+
+export const readingKey = (target: ServiceTarget, source: WatchSource): string =>
+  `${target.projectName}/${target.serviceName} ${source}`;
 
 export function insertResult(db: DbHandle, row: typeof securityResults.$inferInsert): void {
   db.insert(securityResults).values(row).run();
@@ -395,6 +429,17 @@ export function deleteNews(db: DbHandle, upTo: number): void {
   db.delete(securityNews).where(lte(securityNews.id, upTo)).run();
 }
 
+export const deleteNewsBefore = (db: DbHandle, before: Date): void => {
+  db.delete(securityNews).where(lt(securityNews.createdAt, before)).run();
+};
+
+type Heard = Readonly<Record<string, { id: number; at: number }>>;
+export const readHeard = (db: DbHandle): Heard => (getSetting(db, HEARD_KEY) ?? {}) as Heard;
+
+export function saveHeard(db: DbHandle, heard: Heard, now: Date): void {
+  putSetting(db, HEARD_KEY, heard, now);
+}
+
 export const readToldFailures = (db: DbHandle): Record<string, number> =>
   (getSetting(db, TOLD_KEY) ?? {}) as Record<string, number>;
 
@@ -453,5 +498,10 @@ export function moveWatchRecords(
     .where(
       and(eq(securityExceptions.projectName, from.project), eq(securityExceptions.serviceName, from.name)),
     )
+    .run();
+  // What is still to be told of it is told by the name people know it by now.
+  db.update(securityNews)
+    .set({ projectName: to.project, place: `${to.project}/${to.name}` })
+    .where(eq(securityNews.place, `${from.project}/${from.name}`))
     .run();
 }

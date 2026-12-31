@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Lamp, PageHeader, Pictogram, Tooltip, WakeStrip } from "../../ui";
 import { NodeTag } from "../nodes/NodeTag";
+import { EnvironmentTag } from "../pipeline/EnvironmentTag";
 import { MetricsRow } from "../service-runtime/MetricsRow";
 import { SectionPages, SectionTabs } from "./SectionNav";
 import { RuntimeNotice, ServiceFlags } from "./ServiceNotice";
@@ -51,6 +52,7 @@ export function ServiceHeader({ project, service, detail, toolbar, onRename }: S
             <ReplicaPips {...detail.replicas} />
             <WakeStrip outcomes={detail.wake} label={t("rows.wakeLabel", { count: detail.wake.length })} />
             <NodeTag node={detail.node} staleSince={detail.staleSince} />
+            <EnvironmentTag project={project} service={service} />
             <ServiceFlags detail={detail} />
           </span>
         }

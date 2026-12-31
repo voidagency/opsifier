@@ -13,7 +13,8 @@
     "done": "Done",
     "failed": "Failed",
     "cancelled": "Cancelled",
-    "missed": "Missed"
+    "missed": "Missed",
+    "nothing": "Nothing to read"
   },
   "columns": {
     "severity": "Severity",
@@ -28,6 +29,7 @@
     "service": "Service",
     "project": "Project",
     "open": "Open",
+    "read": "Services read",
     "newThisWeek": "New this week",
     "oldest": "Oldest since",
     "lastSurvey": "Last survey",
@@ -101,7 +103,14 @@
       "never": "Never surveyed"
     },
     "projects": "Projects",
-    "projectsDescription": "A project is surveyed in the night window unless an administrator leaves it out. An ephemeral project is surveyed only on request.",
+    "projectsDescription": "A project is surveyed in the night window, on each server it has services on, unless an administrator leaves it out. An ephemeral project is surveyed only on request.",
+    "read": "{{read}} of {{count}}",
+    "unread": "Not read: {{services}}",
+    "unreadOn": "Not read on {{node}}: {{services}}",
+    "silent_one": "{{servers}} did not answer: what it found is missing here.",
+    "silent_other": "{{servers}} did not answer: what they found is missing here.",
+    "nodesOff_one": "The watch does not look at the services of {{servers}}. Turn it on in the settings below.",
+    "nodesOff_other": "The watch does not look at the services of {{servers}}. Turn it on in the settings below.",
     "noProjects": "No project yet.",
     "neverSurveyed": "Never",
     "excepted_one": "{{count}} left out",
@@ -126,6 +135,14 @@
     },
     "export": "Export",
     "exportNothing": "There is nothing to export.",
+    "nodes": {
+      "title": "Other servers",
+      "description": "The watch looks at the services of a server once it is on here. The scanner takes about 2 GB of disk there, and memory while it works, one service at a time.",
+      "watch": "Look at the services of {{node}}",
+      "on": "The watch looks at the services of {{node}} from the next survey on.",
+      "off": "The watch no longer looks at the services of {{node}}.",
+      "failed": "The server could not be changed"
+    },
     "settings": {
       "title": "Settings",
       "description": "When the watch surveys the projects, from which severity a new vulnerability raises an alert, and how long results are kept.",

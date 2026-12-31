@@ -12,7 +12,14 @@ import type { AppDeps } from "../../../core/context";
 import { AppError, conflict, notFound } from "../../../core/errors";
 import { type Access, canReachHost, canSeeProject } from "../../access/rules";
 import { assertMayBring, assertNamesFree } from "../../nodes/creation";
-import { findNodeService, isOnNode, listNodeServices, releaseName, reserveName } from "../../nodes/directory";
+import {
+  findNodeService,
+  isOnNode,
+  leaveNameToNode,
+  listNodeServices,
+  releaseName,
+  reserveName,
+} from "../../nodes/directory";
 import { assertSameVersion, bringUpToDate } from "../../nodes/exchange";
 import { nodesOf } from "../../nodes/manager";
 import { assertTakesNew, ownServerName } from "../../nodes/panel-server";
@@ -263,8 +270,10 @@ async function createOnNode(
     await remote.refresh().catch(() => {});
     return made.id;
   } catch (error) {
-    // When the link went it may be there all the same. Its name stays taken until the node is back.
-    if (!(error instanceof AppError && error.code === "node_unreachable")) {
+    if (error instanceof AppError && error.code === "node_unreachable") {
+      // It may be there all the same, which is for the node to say.
+      leaveNameToNode(deps.db, node.id, projectName, serviceName, new Date(deps.now()));
+    } else {
       giveBack();
     }
     throw error;

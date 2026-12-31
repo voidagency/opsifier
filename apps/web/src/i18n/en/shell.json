@@ -42,6 +42,7 @@
     "backup": "Server backup",
     "studio": "Studio",
     "imageBuilding": "Image building",
+    "pipelines": "Delivery pipelines",
     "about": "About",
     "nodes": "Nodes"
   },

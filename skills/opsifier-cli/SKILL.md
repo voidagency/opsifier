@@ -10,7 +10,7 @@ description: Work with an Opsifier panel (a self-hosted control panel for apps a
 ## Start here
 
 ```sh
-opsifier --version                 # boxes, deps, git, duplicate, expiry, scan and import need 0.29.0 or later, tests 0.31.0, the security watch 0.32.0, exemptions and approvals 0.51.0
+opsifier --version                 # boxes, deps, git, duplicate, expiry, scan and import need 0.29.0 or later, tests 0.31.0, the security watch 0.32.0, exemptions and approvals 0.51.0, pipelines and builds 0.52.0
 opsifier whoami --text             # which panel, whose key, what it reaches
 opsifier status --text             # everything at a glance, problems first
 opsifier duplicate --help          # every form and option of one command, for the version installed
@@ -18,7 +18,7 @@ opsifier duplicate --help          # every form and option of one command, for t
 
 - **Output.** Not at a terminal, you get JSON: the API's own answer, long for a box. Add `--text` to read, keep JSON to compute.
 - **Exit codes.** 0 done, 1 failed, 2 wrong use or a confirmation missing, 3 no key, or a person is needed, 4 forbidden, 5 not found or out of reach, 6 conflict with the present state, 7 panel unreachable. The error is on standard error, as `{"error": {"code", "message", "hint"}}`. Read the hint: it names the next command.
-- **Slow work** is an action of the panel. Add `--wait` to `deploy`, `restart`, `duplicate`, `move`, `import` and the like: without it, the command returns while the work goes on. `deploy --check`, `run`, `scan run`, `tests`, `deps` and `git` wait by themselves. Read one again with `opsifier action <id> --text`, which has its output, and what is going on with `opsifier actions --text`.
+- **Slow work** is an action of the panel. Add `--wait` to `deploy`, `restart`, `duplicate`, `move`, `import` and the like: without it, the command returns while the work goes on. `deploy --check`, `builds start`, `run`, `scan run`, `tests`, `deps` and `git` wait by themselves. Read one again with `opsifier action <id> --text`, which has its output (`--lines 50` for its end only), and what is going on with `opsifier actions --text`.
 - **A command is missing?** `opsifier api list <word>` searches the whole API, `opsifier api describe <METHOD> <path>` gives the exact body, then `opsifier api <METHOD> <path> -d '<json>'`. Don't guess a path or a field.
 
 ## Key or person
@@ -50,6 +50,10 @@ A secret is never yours to type: for `opsifier login` with a key, and for `opsif
 | Read logs | `opsifier logs shop/web --since 1h --level error --text` |
 | Deploy, and know how it ended | `opsifier deploy shop/web --wait --text` |
 | Deploy another tag of its image, and go back if a page got worse | `opsifier deploy shop/web --check --tag 2.4.1 --text` |
+| Build an image from its repository, and read its last builds | `opsifier builds start shop/site --branch main --text`, `opsifier builds shop/site --text` |
+| Put exactly what a build made in place, and go back if a page got worse | `opsifier deploy shop/web --check --image site --build 12 --dry-run --text`, then the same without `--dry-run` |
+| Build one commit, the only thing the key of a delivery pipeline builds, and once however often you ask | `opsifier builds start shop/site --commit <40 characters> --request-key ticket-12/build --text` |
+| What a service is for, and what keeps a delivery pipeline from it | `opsifier pipeline shop --text` |
 | Send the code of this folder, and deploy it | `opsifier push shop/web --wait --text` |
 | Variables: names, then a change | `opsifier config shop/web`, `opsifier config set shop/web MODE=live --deploy` |
 | Run a command in a service | `opsifier scripts add shop/web report --command "./report.sh"`, then `opsifier run shop/web report` |
@@ -66,6 +70,7 @@ A secret is never yours to type: for `opsifier login` with a key, and for `opsif
 | Known vulnerabilities of an app's image | `opsifier scan run shop/web --severity high --text` |
 | What changed since the last survey | `opsifier scan diff shop/web --text` |
 | Leave one out until a day, with the reason | `opsifier scan accept shop/web CVE-2026-0001 --reason "…" --until 2027-03-31` |
+| What all the services of a project have, on every server | `opsifier security list shop --severity high --text` |
 | Every project's open vulnerabilities (administrator) | `opsifier security --text` |
 | Open a site's pages, as a computer and a phone show them | `opsifier tests pages shop/web --path /,/contact --text` |
 | Look at the pictures it took | `opsifier tests pictures shop/web --output pages` |
@@ -79,7 +84,7 @@ A secret is never yours to type: for `opsifier login` with a key, and for `opsif
 **Try an update without touching the original.**
 
 ```sh
-opsifier duplicate shop shop-try --expires 3d --delete-volumes --no-deploy --wait --text   # nothing started yet
+opsifier duplicate shop shop-try --expires 3d --delete-volumes --no-deploy --wait --text   # nothing started yet: read what its log says is shared
 opsifier scripts shop-try/site --text                        # what would run on a schedule in the copy
 opsifier config set shop-try/site MAIL_MODE=log              # stop what talks to the outside: mail, payments
 opsifier deploy shop-try/db --wait && opsifier deploy shop-try/site --wait
@@ -89,6 +94,8 @@ opsifier run shop-try/site "Apply database updates"
 opsifier logs shop-try/site --since 10m --level error --text
 opsifier tests pages shop-try/site --path /,/contact --text  # the pages the update could have broken
 ```
+
+Each service is copied on the server it runs on (0.52.0): an earlier panel copies only what is on its own server, and says in the action's log what it left out. `capacity_exceeded` and `node_capacity_exceeded` mean that a server is too full for a copy with a date to go: say so and stop there.
 
 **Bring a repository into a box, and send work back.**
 
@@ -131,6 +138,7 @@ opsifier git push trial/site --yes                                  # a person s
 
 ## Leave it to the person
 
+- **What is in production.** `production`, `environment_not_set`, `person_required` or `browser_required` on a change means that an administrator declared the service, or one beside it, in production, or that the change would reach the whole server while something is. No key and no session of yours changes it, and no other command goes round that: don't look for one. Say what you would have done, and let the person do it on the panel's pages. `opsifier api GET /projects/shop/pipeline` says what each service is for.
 - `--yes` and `--confirm` are confirmations. A command that stops without one says exactly what it would do: give that to the person, and add the confirmation only for something they asked for.
 - Before anything that takes the server's memory or disk, such as a copy or a box, look at what is left: `opsifier api GET /monitor/system`.
 - Don't stop, restart, deploy, change or remove a service that you did not create unless you were asked to, and don't give a date to go to a project that was there before you.

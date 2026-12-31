@@ -1105,7 +1105,7 @@ async function removeRestoredVolume(
     }
   }
   // Better a volume nobody needs in the Storage list than one that only Docker knows about.
-  saveRetainedVolume(deps.db, {
+  saveRetainedVolume(deps, {
     name: volume,
     kind: "database",
     projectName: target.projectName,
@@ -1269,7 +1269,7 @@ export async function performInstanceRestore(
       ctx,
     );
 
-    saveRetainedVolume(deps.db, {
+    saveRetainedVolume(deps, {
       name: volume,
       kind: "database",
       projectName: target.projectName,
@@ -1714,7 +1714,7 @@ async function recoverInstanceRestore(deps: AppDeps, row: RestoreRow): Promise<v
   }
   const record = requireDatabase(deps, target);
   // Its container may take a moment to go. It stays visible under Monitor, Storage until someone deletes it.
-  saveRetainedVolume(deps.db, {
+  saveRetainedVolume(deps, {
     name: restoredVolumeName(record.spec.database.volume, row.id),
     kind: "database",
     projectName: row.projectName,

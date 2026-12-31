@@ -7,6 +7,7 @@ import type { ActionContext, ActionRow } from "../../core/actions";
 import type { AppDeps } from "../../core/context";
 import { DockerDriverError } from "../../core/docker";
 import { conflict, notFound } from "../../core/errors";
+import { assertProgramMayChange, assertProgramMayTouchKept } from "../pipeline/barrier";
 import { directorySize, formatSize, readDockerDisk, readPanelDisk } from "../server/disk";
 import { qualifiedName } from "../services/compile/names";
 import { findService, type ServiceRecord } from "../services/repo";
@@ -29,7 +30,7 @@ const toKey = (target: ServiceTarget) => ({
  * ever kept here: deleting one is a separate decision, made later and one volume at a time.
  */
 export async function retainServiceVolumes(
-  deps: Pick<AppDeps, "db" | "docker" | "now">,
+  deps: Pick<AppDeps, "config" | "db" | "docker" | "now">,
   target: ServiceTarget,
   record: ServiceRecord | undefined,
   log: (line: string) => void,
@@ -54,7 +55,7 @@ export async function retainServiceVolumes(
 
   const retainedAt = new Date(deps.now());
   for (const [name, kind] of kept) {
-    saveRetainedVolume(deps.db, { name, kind, retainedAt, ...toKey(target) });
+    saveRetainedVolume(deps, { name, kind, retainedAt, ...toKey(target) });
     log(`Keeping the volume ${name}. It can be deleted later under Monitor, Storage.`);
   }
 }
@@ -128,7 +129,13 @@ export async function listRetainedVolumes(
       const directory = keptVolumeFolder(deps, row);
       return present.has(row.name) || (directory !== null && existsSync(directory));
     })
-    .map((row) => ({ ...row, retainedAt: row.retainedAt.toISOString() }));
+    .map(({ name, projectName, serviceName, kind, retainedAt }) => ({
+      name,
+      projectName,
+      serviceName,
+      kind,
+      retainedAt: retainedAt.toISOString(),
+    }));
   return { volumes };
 }
 
@@ -226,6 +233,9 @@ export function enqueueRetainedVolumeDeletion(
     });
   }
   assertUnclaimed(deps, row);
+  assertProgramMayTouchKept(deps, row);
+  // Nobody can say any more what the service it is of was for.
+  assertProgramMayChange(deps, { projectName: row.projectName, serviceName: null });
   return deps.actions.enqueue({
     type: "volume.delete",
     title: `Delete the kept volume ${name}`,

@@ -256,7 +256,10 @@ export async function call<T = unknown>(
 }
 
 /** Puts an app on a real socket on the loopback interface, for clients that speak HTTP to it. */
-export function listenOnLoopback(app: ApiApp): Promise<{ url: string; close: () => Promise<void> }> {
+export function listenOnLoopback(
+  app: ApiApp,
+  attach: (server: ReturnType<typeof serve>) => void = () => {},
+): Promise<{ url: string; close: () => Promise<void> }> {
   return new Promise((resolve) => {
     const server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 }, (info) => {
       resolve({
@@ -264,6 +267,7 @@ export function listenOnLoopback(app: ApiApp): Promise<{ url: string; close: () 
         close: () => new Promise((done) => server.close(() => done())),
       });
     });
+    attach(server);
   });
 }
 

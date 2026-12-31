@@ -13,7 +13,7 @@ import {
 import { requirePrincipal } from "../../core/auth";
 import type { Feature } from "../../core/context";
 import { errorResponse, jsonBody, jsonResponse } from "../../core/openapi";
-import { requestAccess, requireHostAccess, requireHostAccessFor } from "../access/guard";
+import { requestAccess, requireHostAccessFor, requireToGiveHostAccess } from "../access/guard";
 import { requireService } from "../services/service";
 import { installComposeSimulation } from "./fake";
 import { createComposeLogsProvider, createComposeMetricsProvider } from "./feeds";
@@ -161,7 +161,7 @@ export const feature: Feature = {
     });
 
     app.openapi(acknowledgeRoute, async (c) => {
-      requireHostAccess(requestAccess(deps, c));
+      requireToGiveHostAccess(deps, requestAccess(deps, c));
       return c.json(
         await acknowledgeCompose(
           deps,

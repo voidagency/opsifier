@@ -1,5 +1,12 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { actionDetail, actionEntry, actionPage, listActionsQuery } from "@opsifier/contract";
+import {
+  actionDetail,
+  actionEntry,
+  actionPage,
+  endOfLog,
+  listActionsQuery,
+  readActionQuery,
+} from "@opsifier/contract";
 import type { Feature } from "../../core/context";
 import { errorResponse, jsonResponse } from "../../core/openapi";
 import { requestAccess } from "../access/guard";
@@ -22,9 +29,9 @@ const getRoute = createRoute({
   method: "get",
   path: "/api/v1/actions/{id}",
   tags,
-  request: { params },
+  request: { params, query: readActionQuery },
   responses: {
-    200: jsonResponse(actionDetail, "One action with its log."),
+    200: jsonResponse(actionDetail, "One action with its log, or the end of it."),
     400: invalid,
     401: denied,
     404: errorResponse("No such action."),
@@ -51,9 +58,10 @@ export const feature: Feature = {
       c.json(listActionPage(deps, c.req.valid("query"), requestAccess(deps, c)), 200),
     );
 
-    app.openapi(getRoute, async (c) =>
-      c.json(await getActionDetail(deps, c.req.valid("param").id, requestAccess(deps, c)), 200),
-    );
+    app.openapi(getRoute, async (c) => {
+      const action = await getActionDetail(deps, c.req.valid("param").id, requestAccess(deps, c));
+      return c.json(endOfLog(action, c.req.valid("query").lines), 200);
+    });
 
     app.openapi(cancelRoute, (c) =>
       c.json(cancelAction(deps, c.req.valid("param").id, requestAccess(deps, c)), 200),

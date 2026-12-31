@@ -12,6 +12,7 @@ import {
 } from "@opsifier/contract";
 import { eq } from "drizzle-orm";
 import { type RawData, WebSocket } from "ws";
+import { isAtScreen } from "../../core/auth";
 import type { AppDeps } from "../../core/context";
 import { actions } from "../../core/db/schema";
 import type { ExecOptions, ExecSession } from "../../core/docker";
@@ -21,6 +22,7 @@ import { composeProject } from "../compose/names";
 import { composeConsoleTasks, isComposeTarget } from "../compose/runtime";
 import { findNodeService } from "../nodes/directory";
 import { openOnNode } from "../nodes/sockets";
+import { keptFrom } from "../pipeline/barrier";
 import {
   attachConsoleRunExec,
   beginConsoleRun,
@@ -543,6 +545,11 @@ export function createTerminalRoute(deps: AppDeps): TerminalRoute {
       const refusal = consoleRefusal(deps, user, target);
       if (refusal !== null) {
         return refuse(refusal.status, refusal.code, refusal.message);
+      }
+      // A console changes whatever it likes, and nobody can tell whether a person types in it.
+      const held = isAtScreen(principal) ? null : keptFrom(deps, "command-line", target);
+      if (held !== null) {
+        return refuse(held.status, held.code, held.message);
       }
       const query = terminalQuery.safeParse(Object.fromEntries(url.searchParams));
       if (!query.success) {

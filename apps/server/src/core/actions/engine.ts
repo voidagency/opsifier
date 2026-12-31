@@ -138,8 +138,11 @@ export interface ActionPublisher {
   publish(topic: string, payload: unknown): void;
 }
 
-/** Says why something can't be queued now, or null. Asked in the tick it would be queued in. */
-export type ActionGuard = (input: Pick<EnqueueInput, "type" | "projectName" | "serviceName">) => Error | null;
+/** What an Action is, and one of the services it needs, its own or another it holds. */
+type Guarded = Pick<EnqueueInput, "type" | "projectName" | "serviceName">;
+
+/** Says why something can't be queued now, or can't begin, or null. Asked in the tick it would do so. */
+export type ActionGuard = (input: Guarded) => Error | null;
 
 /** What an Action's output has to hide, depending on what it is about. */
 export type ActionRedaction = (scope: Pick<ActionRow, "projectName" | "serviceName">) => Redactor;
@@ -182,13 +185,15 @@ interface Job {
   key: string | null;
   /** Every service it has to itself while it runs, its own first. */
   services: readonly string[];
+  /** What the guards are asked about, itself first, then each service it holds. */
+  guarded: readonly Guarded[];
   yields: boolean;
   run: ActionRun;
   join: EnqueueInput["join"];
   /** How many later requests this one is also doing the work of. */
   joined: number;
-  /** Who asked for it, which is who a nested Action is on behalf of too. */
-  source: ActionSource;
+  /** Who asked for it, the first of them first, which is who a nested Action is on behalf of too. */
+  sources: [ActionSource, ...ActionSource[]];
   handedOver: boolean;
   /** Past the point where cancelling would undo anything. */
   committed: boolean;
@@ -271,6 +276,7 @@ export class ActionEngine {
   private retentionTimer: NodeJS.Timeout | undefined;
   private redaction: ActionRedaction | undefined;
   private readonly guards: ActionGuard[] = [];
+  private readonly startGuards: ActionGuard[] = [];
   private readonly interruptedClaims: Array<(row: ActionRow) => boolean> = [];
   private readonly finishListeners = new Set<(row: ActionRow) => void>();
   private readonly elsewhereListeners = new Set<(row: ActionRow) => void>();
@@ -308,6 +314,14 @@ export class ActionEngine {
   /** For a feature that keeps others from starting anything while it is at work on the same thing. */
   refuseWith(guard: ActionGuard): void {
     this.guards.push(guard);
+  }
+
+  /**
+   * For what has to hold when the work begins, and not only when it was asked for: things change while it waits
+   * its turn. One that is refused then fails, and says why.
+   */
+  refuseStartWith(guard: ActionGuard): void {
+    this.startGuards.push(guard);
   }
 
   /** A failure to work out what to hide is worth a log line, but never worth stopping the work. */
@@ -511,14 +525,39 @@ export class ActionEngine {
       throw serviceUnavailable("shutting_down", "The panel is shutting down.");
     }
     this.storage.assertWritable();
-    for (const asked of [input, ...(input.holds ?? []).map((held) => ({ ...held, type: input.type }))]) {
-      for (const guard of this.guards) {
-        const refusal = guard(asked);
+    const refusal = this.refusalOf(this.guards, this.guardedOf(input));
+    if (refusal !== null) {
+      throw refusal;
+    }
+  }
+
+  private guardedOf({ type, projectName, serviceName, holds = [] }: Guarded & Pick<EnqueueInput, "holds">) {
+    return [{ type, projectName, serviceName }, ...holds.map((held) => ({ ...held, type }))];
+  }
+
+  private refusalOf(guards: readonly ActionGuard[], guarded: readonly Guarded[]): Error | null {
+    for (const one of guarded) {
+      for (const guard of guards) {
+        const refusal = guard(one);
         if (refusal !== null) {
-          throw refusal;
+          return refusal;
         }
       }
     }
+    return null;
+  }
+
+  /**
+   * On whose behalf the work begins: the first of those who asked for it that nothing holds back by now. What
+   * somebody else asked for since is not lost with what the first one may no longer do.
+   */
+  private sourceAtStart({ guarded, sources }: Job): ActionSource {
+    const refusals = sources.map((source) => runAs(source, () => this.refusalOf(this.startGuards, guarded)));
+    const source = sources.find((_, index) => refusals[index] === null);
+    if (source === undefined) {
+      throw refusals[0];
+    }
+    return source;
   }
 
   /** Stores the action and returns its row at once. The work starts on a later tick. */
@@ -532,7 +571,6 @@ export class ActionEngine {
     const services = this.servicesOf(key, input);
     this.assertAdmissible(services, input);
     const row = this.insert(input, "queued", null);
-    const source = this.sourceOf(input);
 
     let resolveDone: () => void = () => {};
     const done = new Promise<void>((resolve) => {
@@ -544,11 +582,12 @@ export class ActionEngine {
       title: input.title,
       key,
       services,
+      guarded: this.guardedOf(input),
       yields: input.yields ?? false,
       run: input.run,
       join: input.join,
       joined: 0,
-      source,
+      sources: [this.sourceOf(input)],
       handedOver: false,
       committed: false,
       controller: new AbortController(),
@@ -762,6 +801,14 @@ export class ActionEngine {
     return null;
   }
 
+  /** The services that a waiting or running Action needs, whichever it was asked for. None once it has ended. */
+  neededBy(id: string): HeldService[] {
+    const job = this.active().find((candidate) => candidate.id === id);
+    return (job?.guarded ?? []).flatMap(({ projectName, serviceName }) =>
+      projectName === undefined || serviceName === undefined ? [] : [{ projectName, serviceName }],
+    );
+  }
+
   /** Waiting work of the same kind already covers this request. Oldest first, so FIFO holds. */
   private joinWaiting(key: string | null, input: EnqueueInput): ActionRow | null {
     if (input.join === undefined || key === null) {
@@ -775,6 +822,7 @@ export class ActionEngine {
     }
     job.run = input.join(job.run);
     job.joined += 1;
+    job.sources.push(this.sourceOf(input));
     return this.db.select().from(actions).where(eq(actions.id, job.id)).get() ?? null;
   }
 
@@ -825,6 +873,8 @@ export class ActionEngine {
       origin: asked?.origin ?? (input.actorEmail === undefined ? "system" : "session"),
       actorEmail: input.actorEmail ?? asked?.actorEmail,
       detail: asked?.detail,
+      ...(asked?.commandLine === true ? { commandLine: true } : {}),
+      ...(asked?.onBehalfOf === undefined ? {} : { onBehalfOf: asked.onBehalfOf }),
     };
   }
 
@@ -1008,7 +1058,7 @@ export class ActionEngine {
     let failure: string | null = null;
     let stateLost = false;
     try {
-      await runAs(job.source, () => job.run(ctx));
+      await runAs(this.sourceAtStart(job), () => job.run(ctx));
     } catch (error) {
       failure = describeError(error, redactor);
       stateLost = isDatabaseFailure(error);

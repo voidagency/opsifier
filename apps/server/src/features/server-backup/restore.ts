@@ -112,7 +112,7 @@ async function bringDatabaseBack(
             .toLowerCase()
             .replaceAll(/[^a-z0-9]/g, "0"),
         );
-        saveRetainedVolume(deps.db, {
+        saveRetainedVolume(deps, {
           name: volume,
           kind: "database",
           projectName: target.projectName,

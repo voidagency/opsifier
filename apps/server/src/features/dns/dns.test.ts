@@ -17,6 +17,7 @@ import { apiErrorOf, call, setupAdmin, signInMember, type TestContext } from "..
 import { as, joinNode, startPanel, type TestEngine, until } from "../../testing/nodes";
 import { Route53StandIn, STAND_IN_SERVERS, type StandInRecord } from "../../testing/route53";
 import { makeCertificate } from "../certificates/testing";
+import { Callers, liveAt, refusalOf, type Send } from "../pipeline/testing";
 import type { Resolve } from "../site-relay/dns";
 import { siteRelaysOf } from "../site-relay/panel";
 import { listSiteRelays } from "../site-relay/repo";
@@ -325,6 +326,50 @@ describe("Where names lead", () => {
       state: "here",
       leadsTo: [HERE],
     });
+  });
+});
+
+describe("The names of what is in production", () => {
+  const pointBy = (caller: Send, name: string, to: object) =>
+    refusalOf(caller("POST", `/dns/names/${encodeURIComponent(name)}/point`, { to }));
+  const undoBy = async (caller: Send) => {
+    const [change] = await changesNow();
+    return refusalOf(caller("POST", `/dns/changes/${change?.id}/undo`));
+  };
+
+  it("lead where a person sends them, and not where a program does", async () => {
+    await connect();
+    await makeService("blog", null, ["blog.example.com"]);
+    const panel = new Callers(context.app, admin);
+    const [key, terminal] = [await panel.newKey(), await panel.commandLine()];
+    await panel.done("/dns/names/web.example.com/point", { to: { node: "main" } }, key);
+    await panel.declare("web", "production");
+
+    // Undoing what led it here sends it away, and so does a wildcard with all that follows it.
+    expect(await undoBy(key)).toEqual([403, "production_address"]);
+    expect(await undoBy(terminal)).toEqual([403, "browser_required"]);
+    expect(await pointBy(terminal, "web.example.com", { address: OLD })).toEqual([403, "browser_required"]);
+    expect(recordsOf("web.example.com")).toEqual({ A: [HERE] });
+    // Nobody has said what the blog beside it is for.
+    expect(await pointBy(key, "blog.example.com", { node: "main" })).toEqual([403, "environment_not_set"]);
+    expect(await pointBy(terminal, "*.example.com", { address: OLD })).toEqual([403, "browser_required"]);
+    // A name that no project here answers at is nobody's in particular.
+    expect(await pointBy(terminal, "tools.example.com", { address: HERE })).toEqual([202, "accepted"]);
+
+    expect(await pointBy(panel.person, "blog.example.com", { node: "main" })).toEqual([202, "accepted"]);
+    expect(await undoBy(panel.person)).toEqual([202, "accepted"]);
+  });
+
+  it("are those of its project's sheet too, though something in staging answers at one here", async () => {
+    await connect();
+    await makeService("beta", null, ["live.example.com"]);
+    liveAt(context, "https://live.example.com");
+    const panel = new Callers(context.app, admin);
+    const key = await panel.newKey();
+    await panel.declare("beta", "staging");
+    await panel.declare("far", "production");
+    expect(await pointBy(key, "live.example.com", { node: "main" })).toEqual([403, "production_address"]);
+    expect(await pointBy(panel.person, "live.example.com", { node: "main" })).toEqual([202, "accepted"]);
   });
 });
 

@@ -166,6 +166,11 @@ export const apiKey = z.object({
   /** The first characters of the secret, so people can tell keys apart. */
   prefix: z.string(),
   level: apiKeyLevel,
+  /**
+   * Held by a delivery pipeline: of all that `level` says, it only makes the few calls such a program needs.
+   * Left out for every other key.
+   */
+  pipeline: z.boolean().optional(),
   /** The only projects it reaches. Null means every project its owner reaches. */
   projects: z.array(z.string()).nullable(),
   createdAt: z.iso.datetime(),
@@ -182,17 +187,24 @@ export const apiKeyPath = z.object({ key: z.string().regex(/^[A-Za-z0-9_-]{1,64}
 export const userApiKeyPath = userPath.extend(apiKeyPath.shape);
 
 /** POST /api/v1/me/api-keys */
-export const createApiKeyRequest = z.strictObject({
-  name: z.string().trim().min(1, "Required").max(64, "Must be at most 64 characters"),
-  level: apiKeyLevel.default("read"),
-  projects: z.array(projectName).min(1, "Pick at least one project").max(256).nullable().default(null),
-  expiresInDays: z
-    .number()
-    .int("Must be a whole number of days")
-    .min(1, "At least one day")
-    .max(API_KEY_MAX_DAYS, `At most ${API_KEY_MAX_DAYS} days`)
-    .default(API_KEY_DEFAULT_DAYS),
-});
+export const createApiKeyRequest = z
+  .strictObject({
+    name: z.string().trim().min(1, "Required").max(64, "Must be at most 64 characters"),
+    level: apiKeyLevel.default("read"),
+    /** For a delivery pipeline. `level` then says nothing, and its projects have to be named. */
+    pipeline: z.boolean().default(false),
+    projects: z.array(projectName).min(1, "Pick at least one project").max(256).nullable().default(null),
+    expiresInDays: z
+      .number()
+      .int("Must be a whole number of days")
+      .min(1, "At least one day")
+      .max(API_KEY_MAX_DAYS, `At most ${API_KEY_MAX_DAYS} days`)
+      .default(API_KEY_DEFAULT_DAYS),
+  })
+  .refine(({ pipeline, projects }) => !pipeline || projects !== null, {
+    path: ["projects"],
+    message: "Pick the projects this pipeline works on",
+  });
 export type CreateApiKeyRequest = z.input<typeof createApiKeyRequest>;
 
 /** The answer to creating a key: the only time `token` is ever sent. */

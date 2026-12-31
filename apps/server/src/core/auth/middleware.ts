@@ -13,6 +13,7 @@ import {
   findLinkPrincipal,
   findSessionPrincipal,
   findTokenPrincipal,
+  isAtScreen,
   type Principal,
   sessionTtlMs,
 } from "./credentials";
@@ -104,7 +105,12 @@ function sourceOf(principal: Principal | null): ActionSource {
   if (principal?.kind === "token") {
     return { origin: "api_key", actorEmail: principal.user.email, detail: principal.tokenName };
   }
-  return { origin: "session", actorEmail: principal?.user.email, detail: principal?.askedBy };
+  return {
+    origin: "session",
+    actorEmail: principal?.user.email,
+    detail: principal?.askedBy,
+    ...(principal === null || isAtScreen(principal) ? {} : { commandLine: true }),
+  };
 }
 
 /**

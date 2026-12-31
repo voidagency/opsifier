@@ -19,6 +19,8 @@ import type { AppDeps, AppEnv, Feature } from "../../core/context";
 import { AppError, badRequest, conflict, forbidden, notFound, unauthorized } from "../../core/errors";
 import { errorResponse, jsonBody, jsonResponse } from "../../core/openapi";
 import { boxWorkspaceDir, requireBox } from "../box/service";
+import { isSafe } from "../nodes/exchange";
+import { keptFrom } from "../pipeline/barrier";
 import { checkBoxIdeToken, ideTaskReachesServer } from "../service-tabs/box-ide/service";
 import type { ServiceTarget } from "../services/service";
 import {
@@ -180,6 +182,11 @@ function ideGate(deps: AppDeps): MiddlewareHandler<AppEnv> {
         "service_reaches_server",
         "This box reaches the server, so its IDE only opens with a token an administrator issued. Ask one for a new token.",
       );
+    }
+    // Whatever holds that token writes there, be it an editor or a program.
+    const refusal = isSafe(c.req.method) ? null : keptFrom(deps, "key", where);
+    if (refusal !== null) {
+      throw refusal;
     }
     return next();
   };

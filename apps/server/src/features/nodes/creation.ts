@@ -15,6 +15,7 @@ import type { AppDeps, AppEnv } from "../../core/context";
 import { type AppError, conflict, forbidden } from "../../core/errors";
 import { requestAccess, requireProjectLevel } from "../access/guard";
 import { type Access, canReachHost } from "../access/rules";
+import { assertProgramMayChange } from "../pipeline/barrier";
 import { findService } from "../services/repo";
 import {
   assertAddressFree,
@@ -23,7 +24,7 @@ import {
   requireProject,
   type ServiceTarget,
 } from "../services/service";
-import { findNodeService, isOnNode, releaseName, reserveName } from "./directory";
+import { findNodeService, isOnNode, leaveNameToNode, releaseName, reserveName } from "./directory";
 import { assertSameVersion, bringUpToDate, named, type Place, settle, succeeded } from "./exchange";
 import { forwarded } from "./forward";
 import { nodesOf } from "./manager";
@@ -136,9 +137,13 @@ async function sendHolding(
     giveBack();
     throw error;
   }
-  // From here on a link that goes leaves it open whether they are in use. They stay taken until the node
-  // is back and says so.
-  const answer = await remote.send(forwarded(deps, c, { body }));
+  const answer = await remote.send(forwarded(deps, c, { body })).catch((error: unknown) => {
+    // It leaves open whether they are in use, which is for the node to say.
+    for (const { projectName, serviceName } of names) {
+      leaveNameToNode(deps.db, node.id, projectName, serviceName, new Date(deps.now()));
+    }
+    throw error;
+  });
   // Refused or not, one may have been in use long enough to be listed: the node's list settles it.
   await settle(remote, answer, { whole: true });
   if (!succeeded(answer)) {
@@ -217,6 +222,7 @@ export async function renameOnNode(
   assertMayBring(deps, access, to.projectName, node);
   assertNameFits(to.projectName, to.serviceName);
   if (to.projectName !== from.projectName) {
+    assertProgramMayChange(deps, { projectName: to.projectName, serviceName: null });
     assertRoomForServices(deps, to.projectName);
   }
   if (isTaken(deps, to.projectName, to.serviceName)) {

@@ -8,6 +8,7 @@ import type {
 } from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
 import { type Access, hasProjectLevel } from "../access/rules";
+import { keyOf } from "../requests/repo";
 import { builderFor, serverOfBuilder } from "./builders";
 import { type Standing, standingTroubles } from "./causes";
 import { targetsOf } from "./plan";
@@ -112,6 +113,7 @@ export function toBuild(
     actorEmail: build.actorEmail,
     origin: build.origin,
     originDetail: build.originDetail,
+    requestKey: keyOf(deps.db, "build", build.id),
     repository: all ? build.repository : null,
     ref: { kind: build.refKind, name: build.refName },
     commit: build.commit,

@@ -11,6 +11,7 @@ import {
   inArray,
   lt,
   max,
+  ne,
   notInArray,
   type SQL,
   sql,
@@ -241,6 +242,28 @@ export const findBuild = (db: DbHandle, imageId: string, number: number): BuildR
 export const findBuildById = (db: DbHandle, id: string): BuildRow | undefined =>
   db.select().from(imageBuilds).where(eq(imageBuilds.id, id)).get();
 
+/** The branch or the tag a commit was last built from, when this image was ever built from one there. */
+export const findBuiltRef = (
+  db: DbHandle,
+  imageId: string,
+  repository: string,
+  commit: string,
+): Pick<BuildRow, "refKind" | "refName"> | undefined =>
+  db
+    .select({ refKind: imageBuilds.refKind, refName: imageBuilds.refName })
+    .from(imageBuilds)
+    .where(
+      and(
+        eq(imageBuilds.imageId, imageId),
+        eq(imageBuilds.repository, repository),
+        eq(imageBuilds.commit, commit),
+        ne(imageBuilds.refKind, "commit"),
+      ),
+    )
+    .orderBy(desc(imageBuilds.number))
+    .limit(1)
+    .get();
+
 /** One more than asked tells whether there are others. */
 export function listBuilds(
   db: DbHandle,
@@ -378,6 +401,15 @@ export const findTag = (db: DbHandle, imageId: string, name: string): TagRow | u
     .from(imageTags)
     .where(and(eq(imageTags.imageId, imageId), eq(imageTags.name, name)))
     .get();
+
+/** The names that lead to one image. */
+export const listTagsOf = (db: DbHandle, imageId: string, digest: string): TagRow[] =>
+  db
+    .select()
+    .from(imageTags)
+    .where(and(eq(imageTags.imageId, imageId), eq(imageTags.digest, digest)))
+    .orderBy(asc(imageTags.name))
+    .all();
 
 export function saveTag(db: DbHandle, values: typeof imageTags.$inferInsert): void {
   const { imageId: _imageId, name: _name, ...changes } = values;

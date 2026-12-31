@@ -13,7 +13,7 @@ import type { SwarmServiceSpec } from "../../../core/docker";
 import { badRequest, conflict, notFound } from "../../../core/errors";
 import { childOf, ifStillThere, namesIn, shownPath } from "../../../core/paths";
 import { writeFileAtomic } from "../../../core/proxy";
-import { requireHostAccess, requireHostAccessFor } from "../../access/guard";
+import { requireHostAccessFor, requireToGiveHostAccess } from "../../access/guard";
 import type { Access } from "../../access/rules";
 import { assertNotRegistry } from "../../registry/limits";
 import {
@@ -106,9 +106,14 @@ export function getStorage(deps: AppDeps, target: ServiceTarget): StorageDocumen
  * reaches the server only an administrator adds or changes one: moving a host path to another place in
  * the container, or making it writable, changes what the server's files do there.
  */
-function assertHostPathAllowed(access: Access, mount: MountSpec, existing?: MountSpec): void {
+function assertHostPathAllowed(
+  deps: Pick<AppDeps, "actions" | "config" | "db" | "now">,
+  access: Access,
+  mount: MountSpec,
+  existing?: MountSpec,
+): void {
   if (mount.type === "bind" && !(existing?.type === "bind" && existing.hostPath === mount.hostPath)) {
-    requireHostAccess(access);
+    requireToGiveHostAccess(deps, access);
   }
 }
 
@@ -118,7 +123,7 @@ export function addMount(
   mount: MountSpec,
   access: Access,
 ): StorageDocument {
-  assertHostPathAllowed(access, mount);
+  assertHostPathAllowed(deps, access, mount);
   const record = requireService(deps, target);
   requireHostAccessFor(access, record);
   assertMountsAreTheirs(record);
@@ -157,7 +162,7 @@ export function updateMount(
     throw notFound("This mount does not exist.");
   }
   assertMountsAreTheirs(record, mounts[index]);
-  assertHostPathAllowed(access, mount, mounts[index]);
+  assertHostPathAllowed(deps, access, mount, mounts[index]);
   requireHostAccessFor(access, record);
   assertPathFree(mounts, mount.mountPath, index);
   const accepted = withAcknowledgement(deps, mount);

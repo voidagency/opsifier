@@ -175,6 +175,13 @@
       "update": "Opsifier updated",
       "rollback": "Opsifier taken back to an earlier version"
     },
+    "pipeline": {
+      "settings": "Pipelines of the panel turned on or off",
+      "project": "Pipelines of a project turned on or off",
+      "environment": "Environment of a service declared",
+      "refused": "Pipeline refused",
+      "stop": "Pipelines of a project stopped by the panel"
+    },
     "direct-visitors": {
       "setting": "Way of the visitors changed",
       "send": "Sites sent straight to their server",

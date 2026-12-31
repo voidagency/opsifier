@@ -1,12 +1,15 @@
-import type {
-  CapacityGateSettings,
-  CapacityGateState,
-  ProjectSummary,
-  SetProjectExpiryRequest,
+import {
+  type CapacityGateSettings,
+  type CapacityGateState,
+  MAIN_NODE,
+  type ProjectSummary,
+  type SetProjectExpiryRequest,
+  versionJump,
 } from "@opsifier/contract";
+import pkg from "../package.json" with { type: "json" };
 import { asPerson } from "./accounts";
 import { formatTime, renderTable } from "./format";
-import { warnLeftOut } from "./nodes";
+import { namesAway } from "./nodes";
 import {
   argument,
   type Command,
@@ -138,12 +141,21 @@ async function expiry(context: CommandContext): Promise<CommandResult> {
   return { data: project, text: () => expiryText(context, project) };
 }
 
+/** A panel older than this command may copy no more than what is on its own server, and only its log says so. */
+async function warnOlderPanel(context: CommandContext, source: string): Promise<void> {
+  const services = namesAway((await context.api.project(source)).services);
+  const panel = services === "" ? undefined : await context.api.systemInfo().catch(() => undefined);
+  if (panel !== undefined && versionJump(panel.version, pkg.version) !== null) {
+    context.warn(context.t("duplicate.olderPanel", { panel: panel.version, services }));
+  }
+}
+
 async function duplicate(context: CommandContext): Promise<CommandResult> {
   const { flags } = context;
   const source = argument(context, 0, "<project>");
   const name = oneArgument(context, 1, "<new name>");
   const expiry = expiryFlag(context);
-  warnLeftOut(context, (await context.api.project(source)).services);
+  await warnOlderPanel(context, source);
   const action = await context.api.duplicateProject(source, {
     name,
     data: flags["no-data"] === true ? "none" : "copy",
@@ -173,6 +185,13 @@ function capacityText({ t }: CommandContext, { settings, readings, refusal }: Ca
   ].join("\n");
 }
 
+/** The limits of the server `--node` names, or of the panel's own: each one has its own. */
+async function gateOf(context: CommandContext) {
+  const node = textFlag(context, "node");
+  const { server } = (await asPerson(context)).api;
+  return node === undefined || node === MAIN_NODE ? server : server.on(node);
+}
+
 /** Saves the limits with one thing changed: the panel takes them all at once. */
 async function changeCapacity(
   context: CommandContext,
@@ -180,24 +199,25 @@ async function changeCapacity(
   change: Partial<CapacityGateSettings>,
 ): Promise<CommandResult> {
   noMoreArguments(context, next);
-  const { api } = await asPerson(context);
-  const { settings } = await api.capacityGate();
-  const saved = await api.saveCapacityGate({ ...settings, ...change });
+  const server = await gateOf(context);
+  const { settings } = await server.capacityGate();
+  const saved = await server.saveCapacityGate({ ...settings, ...change });
   return { data: saved, text: () => capacityText(context, saved) };
 }
 
 const CAPACITY_FORMS: Readonly<Record<string, Form>> = {
   "": {
+    flags: ["node"],
     async run(context, next) {
       noMoreArguments(context, next);
-      const state = await (await asPerson(context)).api.capacityGate();
+      const state = await (await gateOf(context)).capacityGate();
       return { data: state, text: () => capacityText(context, state) };
     },
   },
-  on: { run: (context, next) => changeCapacity(context, next, { enabled: true }) },
-  off: { run: (context, next) => changeCapacity(context, next, { enabled: false }) },
+  on: { flags: ["node"], run: (context, next) => changeCapacity(context, next, { enabled: true }) },
+  off: { flags: ["node"], run: (context, next) => changeCapacity(context, next, { enabled: false }) },
   set: {
-    flags: ["memory", "cpu", "disk"],
+    flags: ["node", "memory", "cpu", "disk"],
     run(context, next) {
       const limits = Object.entries({
         memoryPercent: textFlag(context, "memory"),
@@ -249,9 +269,10 @@ export const EPHEMERAL_COMMANDS: readonly Command[] = [
     name: "capacity",
     group: "other",
     verbs: ["on", "off", "set"],
-    args: "[on | off]",
-    more: ["capacity set [--memory 85] [--cpu 90] [--disk 80]"],
+    args: "[on | off] [--node <name>]",
+    more: ["capacity set [--memory 85] [--cpu 90] [--disk 80] [--node <name>]"],
     options: {
+      node: { type: "string", description: "flag.capacityNode" },
       memory: { type: "string", description: "flag.memoryLimit" },
       cpu: { type: "string", description: "flag.cpuLimit" },
       disk: { type: "string", description: "flag.diskLimit" },

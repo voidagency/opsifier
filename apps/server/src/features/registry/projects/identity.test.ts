@@ -2,6 +2,7 @@ import type { ActionEntry, CreatedApiKey, DomainEntry } from "@opsifier/contract
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { FakeDriver } from "../../../core/docker";
 import { apiErrorOf, call } from "../../../testing/harness";
+import { Callers, refusalOf } from "../../pipeline/testing";
 import { findProject } from "../../projects/repo";
 import type { StoredSource } from "../../service-tabs/source/stored";
 import { REGISTRY_PASSWORD_CONTEXT } from "../../services/spec";
@@ -235,5 +236,31 @@ describe("a copy of a project that counts on what a registry opens to it by its 
     await admin.open(IMAGES, null, "team/*");
     const accepted = await program<ActionEntry>("POST", url, { name: "site-copy" });
     expect((await test.waitFor(accepted.body.id)).status).toBe("succeeded");
+  });
+
+  it("takes them at a page once the registry is in production, whom the command line opens to nobody", async () => {
+    await admin.open(IMAGES, "site", "team/*");
+    await running("site/web", OURS);
+    const callers = new Callers(test.context.app, test.cookie);
+    const terminal = await callers.commandLine();
+    const copied = async (by: typeof send, name: string) => {
+      const asked = await by<ActionEntry>("POST", "/projects/site/duplicate", { name });
+      expect(asked.status, JSON.stringify(asked.body)).toBe(202);
+      expect((await test.waitFor(asked.body.id)).status).toBe("succeeded");
+      const { shares } = await admin.shares(IMAGES);
+      return shares.some(({ project }) => project === name);
+    };
+    expect(await copied(terminal, "site-one")).toBe(true);
+
+    await callers.declare(REGISTRY, "production", PROJECT);
+    const refused = terminal("POST", "/projects/site/duplicate", { name: "site-two" });
+    expect(await refusalOf(refused)).toEqual([403, "browser_required"]);
+    expect(findProject(test.context.deps.db, "site-two")).toBeUndefined();
+    expect(await copied(send, "site-three")).toBe(true);
+
+    // A copy that does as well without is made, and nothing is opened to it.
+    expect((await admin.setImage("site/web", THEIRS)).status).toBe(200);
+    await deploy("site/web");
+    expect(await copied(terminal, "site-four")).toBe(false);
   });
 });

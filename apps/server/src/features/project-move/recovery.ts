@@ -1,5 +1,5 @@
 import { moveActionType } from "@opsifier/contract";
-import type { ActionContext } from "../../core/actions";
+import { type ActionContext, runAs } from "../../core/actions";
 import type { AppDeps } from "../../core/context";
 import { nodesOf } from "../nodes/manager";
 import { findNode } from "../nodes/repo";
@@ -126,16 +126,19 @@ export class MoveRecovery {
     }
   }
 
+  /** The panel's own work, whoever's Action ended just before: one that began has to come to its end. */
   private takeUp(move: MoveRow): void {
     const { id, projectName, service, step } = move;
     const what = subjectOf(projectName, service);
     const goesOn = step === "clear" || staysThere(this.deps.db, move);
-    const { id: actionId } = this.deps.actions.enqueue({
-      type: moveActionType,
-      title: goesOn ? `Finish moving ${what}` : `Undo the move of ${what}`,
-      projectName,
-      run: (ctx) => goOn(this.deps, id, ctx),
-    });
+    const { id: actionId } = runAs({ origin: "system" }, () =>
+      this.deps.actions.enqueue({
+        type: moveActionType,
+        title: goesOn ? `Finish moving ${what}` : `Undo the move of ${what}`,
+        projectName,
+        run: (ctx) => goOn(this.deps, id, ctx),
+      }),
+    );
     updateMove(this.deps.db, id, { actionId }, new Date(this.deps.now()));
   }
 

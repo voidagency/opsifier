@@ -18,6 +18,7 @@ import {
   MAX_GLOBAL_CONCURRENCY,
   RETAINED_ACTIONS,
 } from "./index";
+import { currentSource, runAs } from "./source";
 
 const logger = pino({ level: "silent" });
 
@@ -322,6 +323,19 @@ describe("work that needs several services to itself", () => {
     expect(() => engine.assertCanEnqueue({ ...site, holds: [database] })).toThrow("The database is moving");
   });
 
+  it("names every service one needs, for as long as it waits or runs", async () => {
+    const gate = deferred();
+    const both = engine.enqueue({ ...site, holds: [database], run: () => gate.promise });
+    const needed = [{ projectName: "shop", serviceName: "web" }, database];
+    expect(engine.neededBy(both.id)).toEqual(needed);
+    await until(() => statusOf(both.id)?.status === "running");
+    expect(engine.neededBy(both.id)).toEqual(needed);
+    gate.resolve();
+    await until(() => statusOf(both.id)?.status === "succeeded");
+    expect(engine.neededBy(both.id)).toEqual([]);
+    expect(engine.neededBy("unknown")).toEqual([]);
+  });
+
   it("says who has a service to itself for the sake of another one, and to nobody but the others", async () => {
     const backup = deferred();
     const deployment = deferred();
@@ -455,6 +469,60 @@ describe("deployments that overlap", () => {
     expect(next.id).not.toBe(started.id);
     gate.resolve();
     await until(() => statusOf(next.id)?.status === "succeeded");
+  });
+});
+
+describe("what has to hold when the work begins", () => {
+  const web = { type: "service.scan", title: "Look at the site", projectName: "shop", serviceName: "web" };
+
+  it("fails with its reason one that is refused by then, for any service it needs, and goes on", async () => {
+    let closed = "";
+    engine.refuseStartWith(({ serviceName }) => (serviceName === closed ? new Error("Not any more") : null));
+    const gate = deferred();
+    const ran: string[] = [];
+    engine.enqueue({ ...web, run: () => gate.promise });
+    const waiting = engine.enqueue({
+      ...web,
+      holds: [{ projectName: "shop", serviceName: "db" }],
+      run: () => void ran.push("waiting"),
+    });
+    const later = engine.enqueue({ ...web, run: () => void ran.push("later") });
+    closed = "db";
+    gate.resolve();
+    await until(() => statusOf(later.id)?.status === "succeeded");
+    expect(statusOf(waiting.id)).toMatchObject({ status: "failed", error: "Not any more" });
+    expect(ran).toEqual(["later"]);
+  });
+
+  it("begins for the first of those who asked that nothing holds back, and for none when there is none", async () => {
+    engine.refuseStartWith(() =>
+      currentSource()?.detail?.startsWith("late")
+        ? new Error(`${currentSource()?.detail} is held back`)
+        : null,
+    );
+    const begun: unknown[] = [];
+    const ask = (detail: string) =>
+      runAs({ origin: "api_key", detail }, () =>
+        engine.enqueue({
+          ...web,
+          run: () => void begun.push(currentSource()?.detail),
+          join: (waiting) => waiting,
+        }),
+      );
+    const gates = [deferred(), deferred()];
+    engine.enqueue({ ...web, run: () => gates[0]?.promise });
+    const shared = ["late one", "late two", "in time", "in time too"].map(ask);
+    expect(new Set(shared.map(({ id }) => id)).size).toBe(1);
+    gates[0]?.resolve();
+    await until(() => statusOf(shared[0]?.id ?? "")?.status === "succeeded");
+    expect(begun).toEqual(["in time"]);
+
+    engine.enqueue({ ...web, run: () => gates[1]?.promise });
+    const [first] = ["late one", "late two"].map(ask);
+    gates[1]?.resolve();
+    await until(() => statusOf(first?.id ?? "")?.status === "failed");
+    expect(statusOf(first?.id ?? "")?.error).toBe("late one is held back");
+    expect(begun).toEqual(["in time"]);
   });
 });
 

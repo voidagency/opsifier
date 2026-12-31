@@ -92,6 +92,19 @@ describe("the key comes from the environment", () => {
   });
 });
 
+describe("the key of a delivery pipeline", () => {
+  it("is said to be one, and has nothing of the commands it can't use", async () => {
+    const { token } = await panel.createKey({ name: "courier", projects: ["shop"], pipeline: true });
+    const known = await run(token, ["whoami"], { isTTY: true });
+    expect(known.stdout).toContain("courier, delivery pipeline");
+    expect(known.stdout).not.toContain("every project");
+
+    const refused = await run(token, ["restart", "shop/web"]);
+    expect(refused.code).toBe(4);
+    expect(errorOf(refused)).toMatchObject({ code: "pipeline_key", status: 403 });
+  });
+});
+
 describe("output", () => {
   it("is JSON for anything that is not a terminal", async () => {
     const result = await run(fullKey, ["projects"]);

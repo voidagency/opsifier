@@ -25,6 +25,7 @@ import {
   type TestContext,
 } from "../../testing/harness";
 import { ImagePanel } from "../images/testing";
+import { Callers, refusalOf } from "../pipeline/testing";
 import { AGENT_IDLE_MS, forgetAgentActivity, stopIdleAgents } from "./agents";
 import { keepCopy, readCopy } from "./conversation-copy";
 import { forgetGithubToken } from "./relay";
@@ -1119,6 +1120,44 @@ describe("a project moved to an agent server of its own", () => {
     await settle();
     expect((await api<{ stopped: boolean }>("/projects/shop/services/web")).body.stopped).toBe(false);
     expect((await api("/projects/studio-shop")).status).toBe(404);
+  });
+
+  it("puts no agent next to a service in production when a program asks, for one or for all", async () => {
+    await prepareModel();
+    await saveSettings();
+    await api("/projects", "POST", { name: "shop" });
+    await api("/projects/shop/services", "POST", { name: "web" });
+    await api("/projects/shop/services/web/source", "PUT", { image: "drupal:11" });
+    expect((await api("/projects/shop/services/web/deploy", "POST")).status).toBe(202);
+    await settle();
+    await api("/projects/shop/services/web/studio", "PUT", { workspaceDir: "/projects/shop" });
+    agents.folders.set("/projects/shop", {
+      exists: true,
+      origin: "https://github.com/acme/shop.git",
+      uid: 10001,
+      gid: 10001,
+      vite: false,
+      credentials: [],
+    });
+    await saveSettings({ agentPerProject: true });
+    const panel = new Callers(context.app, cookie);
+    await panel.declare("web", "production");
+    const terminal = await panel.commandLine();
+
+    const one = terminal("POST", "/projects/shop/services/web/studio/isolate");
+    expect(await refusalOf(one)).toEqual([403, "browser_required"]);
+    const all = await terminal<StudioIsolateAll>("POST", "/studio/isolate");
+    expect(all.body).toEqual({
+      isolated: [],
+      failed: [{ project: "shop", service: "web", message: expect.stringContaining("in production") }],
+    });
+    expect((await api("/projects/shop/services/agent")).status).toBe(404);
+    const added = terminal("POST", "/studio/projects", { repository: REPOSITORY });
+    expect(await refusalOf(added)).toEqual([403, "browser_required"]);
+    expect(agents.execs.filter(({ script }) => script === "clone")).toEqual([]);
+
+    expect((await api<StudioIsolateAll>("/studio/isolate", "POST")).body.isolated).toHaveLength(1);
+    await settle();
   });
 
   it("does not move a preview the Studio does not know how to make again", async () => {

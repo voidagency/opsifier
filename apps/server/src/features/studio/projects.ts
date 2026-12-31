@@ -3,6 +3,7 @@ import type { AddStudioProjectRequest, StudioAgent, StudioAppDetail } from "@ops
 import type { AppDeps } from "../../core/context";
 import { DockerDriverError } from "../../core/docker";
 import { AppError, badRequest, conflict, serviceUnavailable } from "../../core/errors";
+import { requireToGiveHostAccess } from "../access/guard";
 import type { Access } from "../access/rules";
 import { runInDatabase } from "../databases/exec";
 import { getPanelDomainSettings } from "../server/settings";
@@ -297,6 +298,8 @@ export async function addStudioProject(
   const folder = folderName(repository);
   const service = previewName(agent.project, folder);
   const own = settings.agentPerProject;
+  // Its preview works in a folder of the server. Nothing is copied there for who may not give it one.
+  requireToGiveHostAccess(deps, access);
   if (!own && findService(deps.db, agent.project, service) !== undefined) {
     throw conflict(
       "studio_project_exists",

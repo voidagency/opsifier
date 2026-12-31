@@ -36,6 +36,8 @@ export const notificationEvents = z.strictObject({
   imageBuildFailed: z.boolean().default(true),
   /** A program asks a person to approve something it can't do itself, and waits for the answer. */
   approvalAsked: z.boolean().default(true),
+  /** The panel stopped the delivery pipelines of a project, which wait for somebody to look. */
+  pipelineStopped: z.boolean().default(true),
   diskUsage: z.strictObject({
     enabled: z.boolean(),
     minPercent: z.number().int().min(1, "At least 1").max(100, "At most 100"),
@@ -71,6 +73,7 @@ export const defaultNotificationEvents: NotificationEvents = {
   certificateExpiring: true,
   imageBuildFailed: true,
   approvalAsked: true,
+  pipelineStopped: true,
   diskUsage: { enabled: true, minPercent: 80, cron: "0 2 * * *" },
 };
 

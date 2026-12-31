@@ -1,7 +1,9 @@
 import { withoutRepositoryAccess } from "../box/spec";
+import { stackPorts } from "../compose/inspect";
 import type { StoredRegistry } from "../registry/spec";
 import type { ServiceRecord } from "../services/repo";
 import type { AppServiceSpec } from "../services/spec";
+import { isImageOfADatabase } from "./outside";
 
 /** What the copy of a service has in place of what the source has, made before anything is written. */
 export interface OwnParts {
@@ -67,3 +69,16 @@ export function copiedSpec(
 /** Whether the copy leaves something out that the source publishes on the server. */
 export const publishesPorts = (spec: AppServiceSpec): boolean =>
   spec.ports.length > 0 || (spec.database?.exposedPort ?? 0) > 0;
+
+/**
+ * The ports of the server that lead to a database, whether it is one of the panel's, an app that runs the image of
+ * one, or in a stack, whose file is `stack`.
+ */
+export function databasePorts({ database, ports, source }: AppServiceSpec, stack: string | null): number[] {
+  const isDatabase = database !== null || (source?.type === "image" && isImageOfADatabase(source.image));
+  return [
+    ...(isDatabase ? ports.map(({ published }) => published) : []),
+    ...(database !== null && database.exposedPort > 0 ? [database.exposedPort] : []),
+    ...stackPorts(stack ?? "").flatMap(({ image, port }) => (isImageOfADatabase(image) ? [port] : [])),
+  ];
+}

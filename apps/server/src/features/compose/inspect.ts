@@ -848,6 +848,15 @@ export function stackChildren(text: string): YamlRecord[] {
   return isRecord(services) ? Object.values(services).filter(isRecord) : [];
 }
 
+/** The ports of the server that a file's children publish, each with the image it leads to. */
+export const stackPorts = (text: string): Array<{ image: string; port: number }> =>
+  stackChildren(text).flatMap(({ image, ports }) =>
+    asList(ports).flatMap((entry) => {
+      const { port } = publishedPort(entry);
+      return port === null ? [] : [{ image: String(image ?? ""), port }];
+    }),
+  );
+
 /** Whether this file reaches outside its containers, and so needs a person to confirm it. */
 export const hasHostAccess = (inspection: ComposeInspection): boolean =>
   inspection.issues.some((issue) => issue.severity === "host");

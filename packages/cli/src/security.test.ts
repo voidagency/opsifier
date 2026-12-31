@@ -2,17 +2,21 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
+  ProjectVulnerabilities,
   ProjectWatch,
   SecurityOverview,
   ServiceVulnerabilities,
   WatchDiff,
   WatchException,
   WatchExceptionList,
+  WatchedService,
   WatchHistory,
 } from "@opsifier/contract";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TEST_PASSWORD } from "../../../apps/server/src/testing/harness";
 import { type LivePanel, startLivePanel } from "../../../apps/server/src/testing/live-panel";
+import { warnUnread } from "./security";
+import type { CommandContext } from "./shared";
 import { cliFor, errorOf, jsonOf, type TestedCli } from "./testing";
 
 let panel: LivePanel;
@@ -149,6 +153,48 @@ describe("the watch over every project, from the command line", () => {
     });
   });
 
+  it("lists what a project has, and says which of its services nobody read", async () => {
+    const document = jsonOf<ProjectVulnerabilities>(await cli.run(["security", "list", "shop"]));
+    expect(document.findings.length).toBeGreaterThan(0);
+    expect(document.services.map(({ serviceName, node }) => [serviceName, node])).toContainEqual([
+      "web",
+      null,
+    ]);
+
+    const severe = jsonOf<ProjectVulnerabilities>(
+      await cli.run(["security", "list", "shop", "--severity", "critical"]),
+    );
+    expect(severe.findings.every(({ severity }) => severity === "critical")).toBe(true);
+    expect(severe.findings.length).toBeLessThan(document.findings.length);
+
+    const text = await cli.run(["security", "list", "shop", "--text", "--limit", "1"]);
+    expect(text.stdout).toContain(`Known vulnerabilities of shop: ${document.findings.length}`);
+    expect(text.stdout).toContain(document.findings[0]?.advisory);
+    expect(text.stdout).toContain(`${document.findings.length - 1} more`);
+
+    expect((await cli.run(["security", "list", "shop", "--severity", "awful"])).code).toBe(2);
+    expect((await cli.run(["security", "list"])).code).toBe(2);
+    expect((await cli.run(["security", "list", "nowhere"])).code).toBe(5);
+  });
+
+  it("tells a service nobody read from one whose server did not answer", () => {
+    const service = (serviceName: string, state: WatchedService["state"], node: string | null = null) =>
+      ({ serviceName, state, node }) as WatchedService;
+    const said: [string, unknown][] = [];
+    const warn = (...services: WatchedService[]) => {
+      const t: CommandContext["t"] = (key, vars) => String(said.push([key, vars]));
+      warnUnread({ t, warn: () => {} }, services);
+      return said.splice(0);
+    };
+    expect(warn(service("web", "read"), service("db", "left_out"))).toEqual([]);
+    expect(
+      warn(service("web", "never"), service("far", "unknown", "front"), service("api", "never", "front")),
+    ).toEqual([
+      ["security.unread", { services: "web, api (front)" }],
+      ["security.unheard", { services: "far (front)" }],
+    ]);
+  });
+
   it("shows every project, and which were never surveyed", async () => {
     const overview = jsonOf<SecurityOverview>(await cli.run(["security"]));
 
@@ -161,6 +207,7 @@ describe("the watch over every project, from the command line", () => {
     const text = (await cli.run(["security", "--text"])).stdout;
     expect(text).toContain("Every night between 01:00 and 05:00 UTC");
     expect(text).toContain("Never surveyed: secret.");
+    expect(text).toContain("SERVICES READ");
   });
 });
 

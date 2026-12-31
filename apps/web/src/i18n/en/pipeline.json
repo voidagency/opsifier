@@ -1,0 +1,95 @@
+{
+  "title": "Delivery pipelines",
+  "description": "A delivery pipeline is a program that builds images, puts a version in place on a staging site, checks it, and takes it back when it does not hold. It has a key of its own, made on the API keys page. It does nothing until this panel, the project and the service all allow it.",
+  "changed": "Changed by {{by}} on {{when}}",
+  "environments": {
+    "unsaid": "Not declared",
+    "staging": "Staging",
+    "production": "Production"
+  },
+  "states": {
+    "on": "On",
+    "off": "Off",
+    "panelOff": "On here, off on the panel",
+    "stopped": "Stopped"
+  },
+  "tag": {
+    "staging": "A delivery pipeline can deploy this service, once it may act in the project.",
+    "production": "No program changes this service, whatever its key, nor does the command line. People do, from the panel's pages."
+  },
+  "panel": {
+    "save": "Save",
+    "switch": "Let delivery pipelines act on this panel",
+    "switchHint": "Off, all of them are refused at once, in every project. What runs goes to its end, and what waits is refused when its turn comes.",
+    "waits": "Not while people are at work",
+    "waitsHint": "At these hours, a pipeline puts nothing in place and takes nothing back. It can still read, and ask for images.",
+    "days": "Days",
+    "from": "From",
+    "fromHint": "On those days.",
+    "to": "To",
+    "toHint": "The day after, when earlier.",
+    "timeZone": "Time zone",
+    "timeZoneHint": "Such as Europe/Paris.",
+    "timeThere": "For this panel, it is {{time}} there. Check it against a clock: some countries changed their time lately.",
+    "quietNow": "It is one of those hours now: pipelines wait.",
+    "saved": "Delivery pipelines saved",
+    "same": "Nothing to save",
+    "projects": "Projects",
+    "projectsHint": "Those where something was declared. The rest is out of reach of every pipeline.",
+    "noProject": "Nothing was declared in any project yet. Open the settings of a project to begin.",
+    "project": "Project",
+    "state": "Pipelines",
+    "none": "None"
+  },
+  "errors": {
+    "days": "Pick at least one day.",
+    "from": "Use a time such as 08:00.",
+    "to": "Pick another time than the first.",
+    "timeZone": "This time zone is not known."
+  },
+  "project": {
+    "title": "Delivery pipeline",
+    "description": "What a program with the key of a delivery pipeline may do in this project, and what is in production, where no program changes anything.",
+    "switch": "Let delivery pipelines act in this project",
+    "switchHint": "They only touch the services in staging below.",
+    "turnedOn": "Pipelines may act in this project",
+    "turnedOff": "Pipelines do nothing more in this project",
+    "isOn": "Delivery pipelines may act in this project.",
+    "isOff": "Delivery pipelines do nothing in this project.",
+    "stoppedTitle": "The panel stopped the pipelines of this project",
+    "whatHappened": "See what happened",
+    "lookedAt": "I looked: turn them on again",
+    "panelOffTitle": "Delivery pipelines are off on this panel",
+    "panelOff": "Turn them on in the settings",
+    "panelOffMember": "Only an administrator can turn them on.",
+    "quietNow": "People may be at work now: pipelines put nothing in place at this hour.",
+    "underWay": "Another version is being put in place in this project: pipelines wait for it to end.",
+    "services": "What each service is for",
+    "servicesHint": "Declare one in staging only when its data is its own: a database outside this project, or that the live site also uses, is not something the panel can see. Once one is in production, programs are kept from whatever nobody declared here as well.",
+    "environmentOf": "Environment of {{service}}",
+    "declared": "Environment of {{service}} saved",
+    "open": "Pipelines may act on it.",
+    "reachable": "Pipelines may act on it, once they may in the project.",
+    "image": "Its image, {{image}}, is built in this project.",
+    "imageElsewhere": "No image is built for it in this project: a pipeline has none of its own to put there.",
+    "besideProduction": "Nobody has said what it is for. This project has something in production, so no program changes it.",
+    "noService": "This project has no service yet."
+  },
+  "stops": {
+    "reverted": "On {{when}}, a version put in place on {{service}} by a pipeline did not hold, and was taken back.",
+    "stuck": "On {{when}}, a version put in place on {{service}} by a pipeline could not be taken back to the end.",
+    "interrupted": "On {{when}}, a deployment of a pipeline on {{service}} was cut short: nobody knows what it is worth.",
+    "asked": "On {{when}}, a person or a pipeline asked for the version of {{service}} to be taken back."
+  },
+  "refusals": {
+    "automation_off": "Pipelines may not act here.",
+    "environment_not_set": "Nobody has said what it is for: no pipeline touches it.",
+    "production": "In production: no program changes it, nor does the command line. People do, from the panel's pages.",
+    "server_in_production": "Its server is in production: no pipeline touches it.",
+    "production_address": "It answers where the project does in production, or a service it is deployed with does: no pipeline touches it.",
+    "tied_to_production": "It is deployed together with a service in production, such as its database, or with one that nobody declared beside it: no program does that.",
+    "quiet_hours": "People may be at work now.",
+    "deployment_under_way": "Another version is being put in place in this project.",
+    "server_unreachable": "Its server does not answer, or is of another version."
+  }
+}

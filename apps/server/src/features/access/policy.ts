@@ -101,6 +101,10 @@ function projectRequirement(method: string, project: string, rest: readonly stri
     if (!safe && (rest.length === 1 || (method === "DELETE" && rest.length === 2))) return SERVER_ADMIN;
     return { kind: "project", project, level: safe ? "viewer" : "operator", session: false };
   }
+  if (rest[0] === "pipeline") {
+    // What a program may deploy there, and what it never may, is said by an administrator and by no program.
+    return safe ? { kind: "project", project, level: "viewer", session: false } : SERVER_ADMIN;
+  }
   if (rest[0] === "duplicate") {
     // A new project, with everything this one holds: what creating a project takes.
     return ADMIN;
@@ -396,6 +400,9 @@ export function requirementFor(method: string, path: string): Requirement {
       }
       // Those of the projects the caller reaches: the handler keeps to them.
       return second === undefined && isSafeMethod(method) ? OPEN : ADMIN;
+    case "pipeline":
+      // Whether pipelines act at all is for whoever holds one to know. The handler keeps to the caller's projects.
+      return (second === undefined || second === "projects") && isSafeMethod(method) ? OPEN : SERVER_ADMIN;
     case "me":
       return SESSION;
     case "actions":

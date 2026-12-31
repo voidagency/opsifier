@@ -15,7 +15,6 @@ import {
 } from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
 import { templateInstalls } from "../../core/db/schema";
-import type { LogLine } from "../../core/docker";
 import { ArchiveRefused, VolumeExtractor } from "../backups/archive";
 import { insertConfig, listConfigs, updateConfig } from "../backups/repo";
 import { importExportIntoVolume, removeImportServer } from "../backups/restore";
@@ -30,7 +29,6 @@ import { folderVolumeKind, removeDockerVolume, removeEmptyParents } from "../ret
 import { insertException } from "../security-watch/repo";
 import { isReservedForPanel } from "../server/panel-host";
 import { readProtection } from "../server-purpose/repo";
-import { comparable } from "../service-runtime/logs";
 import { writeCheckedSettings } from "../service-tabs/checked-deploys/repo";
 import {
   type DomainRow,
@@ -49,6 +47,7 @@ import { volumeName } from "../services/compile/mounts";
 import type { DeployRequest, ExactImage } from "../services/deploy-request";
 import { assertDeploySpace, buildDiskNeed, imageDiskNeed } from "../services/disk-check";
 import { firstPortInUse } from "../services/host-ports";
+import { tellLastWords } from "../services/last-words";
 import {
   logDatabaseAvailability,
   pullExactly,
@@ -98,9 +97,6 @@ import {
   type Written,
 } from "./wire";
 
-/** Lines of a service that did not start, for the log of its move. */
-const LAST_WORDS = 20;
-const LAST_WORDS_TIMEOUT_MS = 10_000;
 const isPanel = (deps: Pick<AppDeps, "config">): boolean => deps.config.link === null;
 
 /** What of the other server's services this one has no room, no name or no access for. Changes nothing. */
@@ -507,24 +503,6 @@ export async function startServices(
   return {};
 }
 
-/** What a service had to say before it stopped: its copy is about to go, and its output with it. */
-async function tellLastWords(deps: AppDeps, target: ServiceTarget, ctx: MoveContext): Promise<void> {
-  const signal = AbortSignal.any([ctx.signal, AbortSignal.timeout(LAST_WORDS_TIMEOUT_MS)]);
-  const name = qualifiedName(target.projectName, target.serviceName);
-  const said: LogLine[] = [];
-  try {
-    for await (const line of deps.docker.serviceLogs(name, { tail: LAST_WORDS, timestamps: true, signal })) {
-      said.push(line);
-    }
-  } catch {
-    // Only a help to whoever reads the log.
-  }
-  const at = ({ timestamp }: LogLine) => comparable(timestamp ?? null);
-  for (const { line } of said.sort((one, other) => at(one).localeCompare(at(other)))) {
-    ctx.log(`${target.serviceName} | ${line.slice(0, 500)}`);
-  }
-}
-
 /** The move is over: what these services do by themselves, they do from here from now on. */
 export async function settleServices(
   deps: AppDeps,
@@ -611,7 +589,7 @@ export async function discardArrivals(
     const retainedAt = new Date(deps.now());
     for (const volume of volumesOf(record)) {
       // Should this stop halfway, they are left where somebody finds them.
-      saveRetainedVolume(deps.db, {
+      saveRetainedVolume(deps, {
         name: volumeName(project, name, volume),
         kind: folderVolumeKind(record),
         ...target,
@@ -667,7 +645,7 @@ async function dropVolume(
     const moment = retainedAt.toISOString().slice(0, 19).replaceAll(/[-:]/g, "").replace("T", "-");
     const aside = `${volume}-copy-${moment}`;
     const name = volumeName(target.projectName, target.serviceName, aside);
-    saveRetainedVolume(deps.db, { name, kind: folderVolumeKind(record), ...target, retainedAt });
+    saveRetainedVolume(deps, { name, kind: folderVolumeKind(record), ...target, retainedAt });
     await rename(directory, volumeDirectory(deps, target, aside));
     ctx.log(`${target.serviceName}: keeping what its volume ${volume} held as ${aside}`);
   } else {

@@ -2,7 +2,7 @@ import { posix } from "node:path";
 import type { StudioIsolateAll, StudioIsolated } from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
 import { AppError, conflict, notFound } from "../../core/errors";
-import { requireHostAccess } from "../access/guard";
+import { requireToGiveHostAccess } from "../access/guard";
 import type { Access } from "../access/rules";
 import { enqueueStop } from "../services/lifecycle";
 import { findService, findServiceById, type ServiceRecord } from "../services/repo";
@@ -75,7 +75,8 @@ export async function isolateStudioApp(
   }
   const model = requireModel(deps, settings);
   requirePanelUrl(deps);
-  requireHostAccess(access);
+  // Its agent server works in a folder of the server, beside this service or in a project of their own.
+  requireToGiveHostAccess(deps, access);
   const record = requireService(deps, target);
   const app = record.id === null ? undefined : repo.findApp(deps.db, record.id);
   if (app === undefined) {

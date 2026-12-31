@@ -40,7 +40,8 @@
   },
   "gate": {
     "title": "Capacité pour les projets éphémères",
-    "description": "Au-delà de ces limites, aucun projet éphémère n'est créé et aucun de leurs services n'est déployé. Les projets permanents ne sont jamais bloqués.",
+    "description": "Au-delà de ces limites, aucun service d'un projet éphémère n'est déployé sur ce serveur, et aucun projet éphémère n'est créé, sauf s'il peut aller sur un autre. Les projets permanents ne sont jamais bloqués.",
+    "nodeDescription": "Au-delà de ces limites, aucun service d'un projet éphémère n'est déployé sur ce serveur. Rien n'y est bloqué tant que vous ne l'activez pas. Les projets permanents ne le sont jamais.",
     "enabled": "Bloquer les projets éphémères quand le serveur est chargé",
     "enabledHint": "Une mesure illisible ne bloque rien.",
     "memoryPercent": "Mémoire (%)",

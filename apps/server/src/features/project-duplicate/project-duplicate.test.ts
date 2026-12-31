@@ -8,6 +8,7 @@ import { requirementFor } from "../access/policy";
 import { updateRestore } from "../backups/repo";
 import { fakeEngine, noteRestore } from "../backups/testing";
 import { apiErrorOf, type DatabaseTestContext, PROJECT, setupDatabaseTests } from "../databases/testing";
+import { noteCapacityReading } from "../project-expiry/capacity";
 import { findProject } from "../projects/repo";
 import { listDomainRows } from "../service-tabs/domains/service";
 import { listSchedulesOf } from "../service-tabs/scripts/repo";
@@ -281,6 +282,164 @@ describe("duplicating a project", () => {
     ]);
   });
 
+  it("does not start by itself what is given the address of a database, which the copy would share", async () => {
+    await app("web", true);
+    await app("docs", true);
+    const variables = "DB_HOST=192.0.2.10\nDB_PASSWORD=hunter2";
+    await suite.api(`/projects/${PROJECT}/services/web/environment`, "PUT", { env: variables });
+
+    const action = await duplicated({ name: "stage", data: "none" });
+
+    expect(action.status).toBe("succeeded");
+    expect(action.log).toContain("web: DB_HOST gives the address of a database");
+    expect(action.log).toContain("web is not started: it would work in the data of");
+    expect(action.log).toContain("stage is ready, but not started: web.");
+    expect(action.log).not.toContain("192.0.2.10");
+    expect(await docker().inspectService("stage_web")).toBeNull();
+    expect(await docker().inspectService("stage_docs")).not.toBeNull();
+    // Somebody who knows that it does no harm starts it.
+    expect((await suite.run("/projects/stage/services/web/deploy")).status).toBe("succeeded");
+  });
+
+  it("says what the copy goes on sharing with the source, by the names of its variables", async () => {
+    await app("web");
+    await app("front");
+    const added = await suite.api(`/projects/${PROJECT}/services/web/domains`, "POST", {
+      host: "web.example.com",
+      port: 80,
+      https: true,
+    });
+    expect(added.status).toBeLessThan(300);
+    await suite.api(`/projects/${PROJECT}/services/front/environment`, "PUT", {
+      env: "API_URL=https://web.example.com/api\nTITLE=Shop",
+    });
+    const { spec } = serviceOf(PROJECT, "web");
+    const folder = {
+      type: "bind",
+      hostPath: "/srv/shop",
+      mountPath: "/data",
+      acknowledgeRisk: false,
+    } as const;
+    const socket = { ...folder, hostPath: "/run/app.sock", mountPath: "/run/app.sock" };
+    saveServiceSpec(db(), PROJECT, "web", { ...spec, mounts: [folder, socket] }, new Date());
+    saveServiceSpec(
+      db(),
+      PROJECT,
+      "front",
+      { ...serviceOf(PROJECT, "front").spec, mounts: [socket] },
+      new Date(),
+    );
+
+    const { log } = await duplicated({ name: "stage", data: "none", deploy: false });
+
+    expect(log).toContain(`front: API_URL names an address of ${PROJECT}`);
+    expect(log).not.toContain("web.example.com");
+    expect(log).toContain("web: its copy would write in /srv/shop too, so it is not started by itself");
+    expect(log).not.toContain("front: its copy would write");
+  });
+
+  it("starts what is given a socket of the server, and not what works in a folder of it", async () => {
+    await app("web", true);
+    await app("agent", true);
+    for (const [name, hostPath] of [
+      ["web", "/srv/shop"],
+      ["agent", "/run/app.sock"],
+    ] as const) {
+      const mount = { type: "bind", hostPath, mountPath: "/given", acknowledgeRisk: false } as const;
+      saveServiceSpec(db(), PROJECT, name, { ...serviceOf(PROJECT, name).spec, mounts: [mount] }, new Date());
+    }
+
+    const action = await duplicated({ name: "stage", data: "none" });
+
+    expect(action.log).toContain("stage is ready, but not started: web.");
+    expect(await docker().inspectService("stage_web")).toBeNull();
+    expect(await docker().inspectService("stage_agent")).not.toBeNull();
+  });
+
+  it("does not start a stack whose files are in a folder of the server, or in a volume of a fixed name", async () => {
+    const files = {
+      folder: "services:\n  db:\n    image: mysql:9\n    volumes: [/srv/shop/db:/var/lib/mysql]\n",
+      named:
+        "services:\n  db:\n    image: mysql:9\n    volumes: [data:/var/lib/mysql]\nvolumes:\n  data:\n    name: shop-data\n",
+      own: "services:\n  db:\n    image: mysql:9\n    volumes: [data:/var/lib/mysql, ./conf:/etc/mysql]\nvolumes:\n  data: {}\n",
+    };
+    for (const [name, content] of Object.entries(files)) {
+      await suite.api(`/projects/${PROJECT}/compose`, "POST", { name });
+      const stack = `/projects/${PROJECT}/services/${name}/compose/source`;
+      expect((await suite.api(stack, "PUT", { type: "inline", content })).status).toBeLessThan(300);
+    }
+
+    const { log } = await duplicated({ name: "stage", data: "none", deploy: false });
+
+    expect(log).toContain("folder: its copy would write in /srv/shop/db too, so it is not started by itself");
+    expect(log).toContain("named: its copy would write in the volume data too, so it is not started");
+    expect(log).not.toContain("own: its copy would write");
+  });
+
+  it("reads the files a service is given, and names where others are kept", async () => {
+    await app("web", true);
+    await app("media", true);
+    const file = { type: "file", mountPath: "/app/.env", content: "DB_HOST=192.0.2.10\nDB_PASSWORD=hunter2" };
+    await suite.api(`/projects/${PROJECT}/services/web/storage/mounts`, "POST", file);
+    await suite.api(`/projects/${PROJECT}/services/media/environment`, "PUT", {
+      env: "S3_ENDPOINT=https://s3.example.com\nS3_SECRET_KEY=hunter2",
+    });
+
+    const action = await duplicated({ name: "stage", data: "none" });
+
+    expect(action.log).toContain("web: /app/.env gives the address of a database");
+    expect(action.log).toContain("media: S3_ENDPOINT says where files are kept out of the project");
+    expect(action.log).toContain("stage is ready, but not started: web.");
+    expect(action.log).not.toMatch(/192\.0\.2\.10|s3\.example\.com|hunter2/);
+    expect(await docker().inspectService("stage_media")).not.toBeNull();
+  });
+
+  it("reads the scripts that run by themselves, and not one that waits for somebody", async () => {
+    await app("web", true);
+    await app("docs", true);
+    const dump = { script: "mysqldump -h 192.0.2.10 app > /backup.sql" };
+    const nightly = { ...dump, name: "nightly", schedule: { cron: "0 3 * * *", timeZone: "UTC" } };
+    await suite.api(`/projects/${PROJECT}/services/web/scripts`, "POST", nightly);
+    await suite.api(`/projects/${PROJECT}/services/docs/scripts`, "POST", { ...dump, name: "by-hand" });
+
+    const action = await duplicated({ name: "stage", data: "none" });
+
+    expect(action.log).toContain("web: its script nightly gives the address of a database");
+    expect(action.log).toContain("stage is ready, but not started: web.");
+    expect(action.log).not.toContain("192.0.2.10");
+    expect(await docker().inspectService("stage_docs")).not.toBeNull();
+  });
+
+  it("does not start what calls a database of the project through a port of the server", async () => {
+    await app("store");
+    const { spec } = serviceOf(PROJECT, "store");
+    const ports = [{ protocol: "tcp", published: 15433, target: 5432 }] as const;
+    if (spec.source?.type !== "image") {
+      throw new Error("store runs no image");
+    }
+    const source = { ...spec.source, image: "postgres:18" };
+    saveServiceSpec(db(), PROJECT, "store", { ...spec, source, ports: [...ports] }, new Date());
+    await suite.api(`/projects/${PROJECT}/compose`, "POST", { name: "cache" });
+    const content = 'services:\n  one:\n    image: valkey/valkey:9\n    ports: ["127.0.0.1:16379:6379"]\n';
+    const stack = `/projects/${PROJECT}/services/cache/compose/source`;
+    expect((await suite.api(stack, "PUT", { type: "inline", content })).status).toBeLessThan(300);
+    for (const [name, env] of Object.entries({
+      web: "LEGACY=203.0.113.5:15433",
+      jobs: "QUEUE_HOST=203.0.113.5\nQUEUE_PORT=16379",
+      docs: "SEARCH=203.0.113.5:17000",
+    })) {
+      await app(name, true);
+      await suite.api(`/projects/${PROJECT}/services/${name}/environment`, "PUT", { env });
+    }
+
+    const action = await duplicated({ name: "stage", data: "none" });
+
+    expect(action.log).toContain("web: LEGACY gives the address of a database");
+    expect(action.log).toContain("jobs: QUEUE_HOST gives the address of a database");
+    expect(action.log).toMatch(/stage is ready, but not started: (?:web, jobs|jobs, web)\./);
+    expect(await docker().inspectService("stage_docs")).not.toBeNull();
+  });
+
   it("lets nothing else in the copy take a name it was copied with, and a copy of it keeps them all", async () => {
     await app("api");
     await duplicated({ name: "stage", data: "none", deploy: false });
@@ -357,6 +516,18 @@ describe("duplicating a project", () => {
     const action = await duplicated({ name: "stage", data: "none" });
     expect(action.status).toBe("succeeded");
     expect(action.log).toContain("db was not running");
+  });
+
+  it("looks at the room for the copy of an empty project, as for a new one", async () => {
+    const { deps } = suite.context;
+    const expiry = { expiresAt: new Date(deps.now() + 72 * 3_600_000).toISOString(), deleteVolumes: true };
+    noteCapacityReading(deps, { at: deps.now(), memoryPercent: 40, cpuPercent: 5, diskPercent: 97 });
+
+    const refused = await duplicate({ name: "stage", expiry });
+
+    expect(refused.status).toBe(409);
+    expect(apiErrorOf(refused).code).toBe("capacity_exceeded");
+    expect(findProject(db(), "stage")).toBeUndefined();
   });
 
   it("makes the copy ephemeral when asked", async () => {

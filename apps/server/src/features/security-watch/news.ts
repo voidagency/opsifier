@@ -8,6 +8,7 @@ import { readPanelDomain } from "../server/panel-host";
 import { exceptionKey, type FoundVulnerability } from "./keys";
 import {
   deleteNews,
+  deleteNewsBefore,
   exceptionsInForce,
   insertNews,
   listNews,
@@ -25,6 +26,8 @@ export const MAX_WAIT_MS = 6 * 60 * MINUTE_MS;
 /** A week, less the hours by which one night can end before another. */
 export const REMIND_AFTER_MS = 6.5 * 24 * 60 * MINUTE_MS;
 const REMINDER = "If it goes on, the next message about it is in a week.";
+/** How long a node keeps what there is to tell for a panel that does not come for it. */
+export const NODE_NEWS_KEPT_MS = 60 * 24 * 60 * MINUTE_MS;
 /** What can go on failing the same way, night after night. */
 const FAILURES: ReadonlySet<NewsRow["kind"]> = new Set(["scan_failed", "check_failed", "missed"]);
 
@@ -43,31 +46,46 @@ export const toNews = (
   severity: found.severity,
 });
 
-/** Keeps something for the watch's next message. */
+/** Keeps something for the watch's next message. On a node, for its panel, which hears it from there. */
 export function noteNews(deps: AppDeps, news: Omit<NewNews, "createdAt">): void {
-  // A node has no channels: its panel is the one that watches.
-  if (deps.config.link === null) {
-    insertNews(deps.db, { ...news, createdAt: new Date(deps.now()) });
+  insertNews(deps.db, { ...news, createdAt: new Date(deps.now()) });
+  if (deps.config.link !== null) {
+    // Its panel may never come for it: nobody asked the watch to look at this server.
+    deleteNewsBefore(deps.db, new Date(deps.now() - NODE_NEWS_KEPT_MS));
   }
 }
 
-/**
- * Tells the channels all there is to say, in one message, once the watch is `calm`: no survey runs, and
- * none is about to.
- */
-export function tellNews(deps: AppDeps, { calm }: { calm: boolean }): void {
-  const news = listNews(deps.db);
+/** Whether what waits is to be told now. It is `calm` when no survey runs, and none is about to. */
+export function isTimeToTell(deps: AppDeps, news: readonly NewsRow[], calm: boolean): boolean {
   const [first] = news;
   const last = news.at(-1);
-  if (first === undefined || last === undefined) {
-    return;
-  }
   const since = ({ createdAt }: NewsRow) => deps.now() - createdAt.getTime();
-  if (since(first) < MAX_WAIT_MS && !(calm && since(last) >= SETTLE_MS)) {
+  return (
+    first !== undefined &&
+    last !== undefined &&
+    (since(first) >= MAX_WAIT_MS || (calm && since(last) >= SETTLE_MS))
+  );
+}
+
+export interface Telling {
+  calm: boolean;
+  /** What the exceptions made on other servers cover, by {@link exceptionKey}. */
+  elsewhere?: ReadonlySet<string>;
+}
+
+/** Tells the channels all there is to say, in one message, once it is time to. */
+export function tellNews(deps: AppDeps, { calm, elsewhere = new Set() }: Telling): void {
+  const news = listNews(deps.db);
+  const last = news.at(-1);
+  if (last === undefined || !isTimeToTell(deps, news, calm)) {
     return;
   }
   const about = news.map(({ id, createdAt }) => `${id}@${createdAt.getTime()}`).join("\n");
-  const { fresh, told } = withoutRepeats(stillTrue(deps, news), readToldFailures(deps.db), deps.now());
+  const { fresh, told } = withoutRepeats(
+    stillTrue(deps, news, elsewhere),
+    readToldFailures(deps.db),
+    deps.now(),
+  );
   const { customDomain } = readPanelDomain(deps.db);
   emitSummary(
     deps,
@@ -109,19 +127,22 @@ function withoutRepeats(
 }
 
 /** Without the projects removed meanwhile, nor what somebody has made an exception for since. */
-function stillTrue(deps: AppDeps, news: readonly NewsRow[]): NewsRow[] {
+function stillTrue(deps: AppDeps, news: readonly NewsRow[], elsewhere: ReadonlySet<string>): NewsRow[] {
   const projects = new Set(listProjects(deps.db).map(({ name }) => name));
-  const excepted = new Set(
-    exceptionsInForce(deps.db, new Date(deps.now())).map((row) =>
+  const excepted = new Set([
+    ...elsewhere,
+    ...exceptionsInForce(deps.db, new Date(deps.now())).map((row) =>
       exceptionKey(row.projectName, row.serviceName, row.key),
     ),
-  );
+  ]);
   return news
     .filter(({ projectName }) => projects.has(projectName))
     .map((row) => {
       const service = row.place?.slice(row.projectName.length + 1) ?? "";
       const counts = ({ key }: NewsFinding) => !excepted.has(exceptionKey(row.projectName, service, key));
-      return row.kind === "new" ? { ...row, findings: row.findings.filter(counts) } : row;
+      return row.kind === "new" || row.kind === "counts_again"
+        ? { ...row, findings: row.findings.filter(counts) }
+        : row;
     });
 }
 
@@ -253,6 +274,29 @@ function foundPart(located: readonly Located[]): SummaryPart {
   };
 }
 
+/** What an exception no longer covers, on a node: its panel hears of several at once. */
+function againPart(rows: readonly NewsRow[]): SummaryPart {
+  const located = rows.flatMap(({ projectName: project, place, findings }) =>
+    findings.map((finding): Located => ({ project, place: place ?? project, finding })),
+  );
+  const list = byAdvisory(located);
+  const lines = list.map(
+    (item) =>
+      `${item.severity} ${item.advisory}: ${packagesOf(item)}${
+        item.fixes.size === 0 ? "" : `, fixed in ${some(item.fixes, 2)}`
+      }, in ${some(item.places, NAMED.services)}`,
+  );
+  const [only] = list;
+  return {
+    name: "vulnerabilityNew",
+    headline:
+      list.length === 1 && only?.places.size === 1
+        ? `${only.advisory} counts again in ${[...only.places].join()}: its exception ended`
+        : `${plural(list.length, "vulnerability counts", "vulnerabilities count")} again: their exceptions ended`,
+    body: listed(lines, NAMED.found).join("\n"),
+  };
+}
+
 function gonePart(located: readonly Located[]): SummaryPart {
   const list = byAdvisory(located);
   const what = `${plural(list.length, "vulnerability", "vulnerabilities")} no longer found`;
@@ -292,12 +336,22 @@ function failedPart(name: SummaryPart["name"], what: string, rows: readonly News
   return { name, headline, body: [`${headline}:`, ...listed(lines, NAMED.reasons), REMINDER].join("\n") };
 }
 
+/** « 3 projects », « 2 services »: a service when its project was looked at without it. */
+function countOf(rows: readonly NewsRow[]): string {
+  const services = placesOf(rows.filter(({ place }) => place !== null)).length;
+  const projects = placesOf(rows.filter(({ place }) => place === null)).length;
+  return [
+    ...(projects === 0 ? [] : [plural(projects, "project", "projects")]),
+    ...(services === 0 ? [] : [plural(services, "service", "services")]),
+  ].join(" and ");
+}
+
 function missedPart(rows: readonly NewsRow[]): SummaryPart {
-  const projects = placesOf(rows);
+  const all = placesOf(rows);
   const lines = byReason(rows).map(({ reason, rows: same }) => {
     const names = placesOf(same);
     const day = same[0]?.windowDay;
-    const were = names.length === 1 ? `${names.join()} was` : `${names.length} projects were`;
+    const were = names.length === 1 ? `${names.join()} was` : `${countOf(same)} were`;
     return [
       `${were} not surveyed${day == null ? "" : ` on ${day}`}. ${reason}`.trim(),
       ...(names.length === 1 ? [] : [`  ${some(names, NAMED.projects)}`]),
@@ -305,7 +359,7 @@ function missedPart(rows: readonly NewsRow[]): SummaryPart {
   });
   return {
     name: "scheduleMissed",
-    headline: `${projects.length === 1 ? projects.join() : `${projects.length} projects`} not surveyed`,
+    headline: `${all.length === 1 ? all.join() : countOf(rows)} not surveyed`,
     body: [...listed(lines, NAMED.reasons), REMINDER].join("\n"),
   };
 }
@@ -316,6 +370,9 @@ export function summaryOf(news: readonly NewsRow[]): SummaryPart[] {
   const of = (kind: NewsRow["kind"]) => news.filter((row) => row.kind === kind);
   return [
     ...(found.length === 0 ? [] : [foundPart(found)]),
+    ...(of("counts_again").every(({ findings }) => findings.length === 0)
+      ? []
+      : [againPart(of("counts_again"))]),
     ...(gone.length === 0 ? [] : [gonePart(gone)]),
     ...(of("scan_failed").length === 0 ? [] : [failedPart("scanFailed", "image scan", of("scan_failed"))]),
     ...(of("check_failed").length === 0

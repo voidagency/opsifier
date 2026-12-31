@@ -183,7 +183,7 @@ function resolveParams(
 }
 
 function resolveServices(
-  deps: Pick<AppDeps, "db">,
+  deps: Pick<AppDeps, "actions" | "config" | "db" | "now">,
   project: string,
   document: TemplateDocument,
   input: InstallFields["services"],
@@ -228,6 +228,10 @@ function resolveServices(
         assertNameFits(project, value.name);
         assertAddressFree(deps, { projectName: project, serviceName: value.name });
       } catch (error) {
+        if (error instanceof AppError && error.status === 403) {
+          // Not the name: whoever asks may not use it.
+          throw error;
+        }
         fields[`services.${service.key}.name`] =
           error instanceof AppError && error.code === "address_taken"
             ? "Another service already answers to this name"

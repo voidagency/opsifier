@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import type { ScenarioInput, ScenarioRun, ScenarioStep } from "@opsifier/contract";
 import { and, desc, eq, isNull, lt } from "drizzle-orm";
+import { currentSource, runAs } from "../../core/actions/source";
 import type { AppDeps } from "../../core/context";
 import { publicationGrants, scenarioRuns } from "../../core/db/schema";
 import { conflict, forbidden, notFound } from "../../core/errors";
@@ -167,7 +168,14 @@ export function createRun(d: AppDeps, project: string, input: ScenarioInput, act
   };
   d.db
     .insert(scenarioRuns)
-    .values({ id, projectName: project, requestKey: input.key, createdAt: new Date(d.now()), data: run })
+    .values({
+      id,
+      projectName: project,
+      requestKey: input.key,
+      createdAt: new Date(d.now()),
+      askedBy: currentSource(),
+      data: run,
+    })
     .run();
   d.actions.record({
     type: "scenario.start",
@@ -176,6 +184,14 @@ export function createRun(d: AppDeps, project: string, input: ScenarioInput, act
     actorEmail: actor,
   });
   return run;
+}
+/** What it does from here on is done for whoever decided that it goes on. */
+function goOnFor(d: AppDeps, run: ScenarioRun) {
+  d.db
+    .update(scenarioRuns)
+    .set({ askedBy: currentSource() ?? null })
+    .where(eq(scenarioRuns.id, run.id))
+    .run();
 }
 function clean(d: AppDeps, run: ScenarioRun, reason: string) {
   run.state = "cleaning";
@@ -213,6 +229,7 @@ export function decide(d: AppDeps, run: ScenarioRun, access: Access, approve: bo
     projectName: run.project,
     actorEmail: who.user.email,
   });
+  goOnFor(d, run);
   if (!approve) clean(d, run, "refused");
   else {
     step.status = "succeeded";
@@ -246,6 +263,7 @@ export function control(d: AppDeps, run: ScenarioRun, mode: "resume" | "abandon"
     }
     clean(d, run, "abandoned");
   }
+  goOnFor(d, run);
   d.actions.record({
     type: `scenario.${mode}`,
     title: `${mode} ${run.id}`,
@@ -384,11 +402,16 @@ export async function tick(d: AppDeps, driver: Driver) {
   busy.add(d);
   try {
     const rows = active(d);
-    for (const { data: run } of rows) if (run.state === "waiting") await advance(d, run, driver);
+    // A step may do no more than whoever it is done for could ask for by now. The panel decides none of it.
+    const goOn = ({ data, askedBy }: (typeof rows)[number]) =>
+      askedBy === null
+        ? advance(d, data, driver)
+        : runAs({ origin: "system", onBehalfOf: askedBy }, () => advance(d, data, driver));
+    for (const row of rows) if (row.data.state === "waiting") await goOn(row);
     const next =
       rows.find((r) => r.data.state === "running" || r.data.state === "cleaning") ??
       rows.find((r) => r.data.state === "queued");
-    if (next) await advance(d, next.data, driver);
+    if (next) await goOn(next);
     d.db
       .delete(scenarioRuns)
       .where(lt(scenarioRuns.finishedAt, new Date(d.now() - retention(d).executions * 86400000)))

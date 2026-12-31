@@ -5,6 +5,7 @@ import type { AppDeps } from "../../../core/context";
 import type { DbHandle } from "../../../core/db";
 import { DockerDriverError } from "../../../core/docker";
 import { badRequest, conflict, notFound } from "../../../core/errors";
+import { assertProgramMayTake } from "../../pipeline/barrier";
 import { assertAddressesStay, assertFitsRegistry } from "../../registry/limits";
 import { assertHostAvailableForPanel } from "../../server/panel-host";
 import { compileService } from "../../services/compile";
@@ -189,6 +190,7 @@ export async function createDomain(
   assertAddressesStay(deps, requireService(deps, target));
   assertFitsRegistry(requireService(deps, target), fields);
   assertHostAvailableForPanel(deps, fields.host, fields.wildcard);
+  assertProgramMayTake(deps, target, fields);
   assertReadableCertificates(fields.upstreamCa);
   const id = nanoid();
   const now = new Date(deps.now());
@@ -244,6 +246,7 @@ export async function updateDomain(
     // What a route already holds is not a new claim, so one that predates these rules can be edited.
     if (!sameRoute(current, fields)) {
       assertRouteFree(tx, target, fields, id);
+      assertProgramMayTake(deps, target, fields);
     }
     updateDomainRow(tx, id, { ...toColumns(fields), updatedAt: now });
     // An exception names the domain as it was: under another name, it starts out asking again.

@@ -9,6 +9,7 @@ import { z } from "zod";
 import type { AppDeps } from "../../core/context";
 import { projectProfiles, projects, services, trackedSources } from "../../core/db/schema";
 import { conflict } from "../../core/errors";
+import { assertProgramMayChange } from "../pipeline/barrier";
 import { documentOf, saveProfile } from "../project-profile/routes";
 import { rules } from "./decisions";
 import { preparation } from "./preparation";
@@ -210,6 +211,7 @@ export function applyLink(d: AppDeps, actor: string, email: string, body: LinkRe
     throw conflict("stale_review", "Review the current target and diff again.");
   const profile = documentOf(d, project).profile;
   if (!profile) throw conflict("missing_profile", "Create a profile first.");
+  assertProgramMayChange(d, { projectName: project, serviceName: null });
   saveProfile(
     d,
     project,

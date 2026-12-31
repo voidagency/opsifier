@@ -1,7 +1,7 @@
 import type { ServiceSummary } from "@opsifier/contract";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { projectQuery, projectsQuery } from "../projects/api";
+import { projectQuery } from "../projects/api";
 
 const MAX_NAMED = 3;
 
@@ -31,16 +31,4 @@ function LeftOut({ services }: { services: readonly Placed[] }) {
 export function LeftOutOfProject({ project }: { project: string }) {
   const { data } = useQuery(projectQuery(project));
   return data === undefined ? null : <LeftOut services={data.services} />;
-}
-
-/** The same, for a page about every project. */
-export function LeftOutOfPanel() {
-  const { data } = useQuery(projectsQuery);
-  return data === undefined ? null : (
-    <LeftOut
-      services={data.projects.flatMap(({ name: project, services }) =>
-        services.map(({ name, node }) => ({ name: `${project}/${name}`, node })),
-      )}
-    />
-  );
 }

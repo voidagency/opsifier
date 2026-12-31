@@ -81,7 +81,8 @@
     "levelHint": "Une clé en lecture ne peut que lire.",
     "levels": {
       "read": "Lecture",
-      "write": "Écriture"
+      "write": "Écriture",
+      "pipeline": "Chaîne de livraison"
     },
     "expires": "Expire",
     "expiresHint": "Jours avant expiration, {{max}} au maximum.",
@@ -104,10 +105,13 @@
     "emptyTitle": "Aucune clé API",
     "emptyDescription": "Créez-en une pour utiliser l'API depuis un script ou une CI.",
     "errors": {
-      "days": "Entre 1 et {{max}} jours."
+      "days": "Entre 1 et {{max}} jours.",
+      "scope": "Choisissez au moins un projet."
     },
     "nameHint": "Un nom pour reconnaître cette clé.",
-    "secretHint": "Copiez-la maintenant. Elle ne sera plus affichée."
+    "secretHint": "Copiez-la maintenant. Elle ne sera plus affichée.",
+    "pipelineHint": "Pour un programme qui construit des images et déploie en préproduction. Elle ne peut rien faire d'autre, et ne touche jamais à ce qui est en production.",
+    "scopeHintPipeline": "Choisissez les projets de cette chaîne."
   },
   "invitations": {
     "invite": "Inviter",

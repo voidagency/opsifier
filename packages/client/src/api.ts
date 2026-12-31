@@ -6,11 +6,11 @@ import type {
   Approval,
   ApprovalList,
   AskApprovalRequest,
+  AskedAction,
+  AskedImageBuild,
   BackupsDocument,
   BranchAudit,
   CallerIdentity,
-  CapacityGateSettings,
-  CapacityGateState,
   CheckedDeployDetail,
   CheckedDeploysDocument,
   CheckReport,
@@ -40,6 +40,7 @@ import type {
   DnsNameList,
   DomainEntry,
   DomainList,
+  DryRunAnswer,
   DuplicateProjectRequest,
   EnvDocument,
   EnvSummary,
@@ -50,6 +51,8 @@ import type {
   FileSource,
   FileSourceList,
   GrantRequest,
+  ImageBuild,
+  ImageBuildPage,
   ImagesToPull,
   ImportFilesRequest,
   ImportOptions,
@@ -69,15 +72,21 @@ import type {
   MoveProjectRequest,
   PanelProfile,
   PanelUser,
+  PipelineProjectList,
+  PipelineProjectsQuery,
+  PipelineSettings,
   PointDnsNameRequest,
   PrivateNetworkState,
   ProfileDocument,
   ProjectList,
   ProjectMovePlan,
   ProjectNetworkState,
+  ProjectPipeline,
   ProjectSummary,
+  ProjectVulnerabilities,
   ProjectWatch,
   PublicationState,
+  ReadActionQuery,
   RegistryCopies,
   RegistryShares,
   ReleaseList,
@@ -110,6 +119,7 @@ import type {
   SourceSettings,
   StartCheckedDeployRequest,
   StartedWatchSurvey,
+  StartImageBuildRequest,
   StartScriptRunRequest,
   StartTestRunRequest,
   StorageProviderOptions,
@@ -125,6 +135,7 @@ import type {
   UploadSqlQuery,
   UserList,
   ValidatedManifest,
+  VulnerabilitySeverity,
   WatchDiff,
   WatchException,
   WatchExceptionList,
@@ -148,6 +159,7 @@ export interface RouteRef {
 }
 
 const SERVICE = "/api/v1/projects/{project}/services/{service}";
+const IMAGE = "/api/v1/projects/{project}/images/{image}";
 
 /** Every route the dedicated commands and tools use. A test checks each against the real document. */
 export const ROUTES = {
@@ -173,6 +185,12 @@ export const ROUTES = {
   imagesToPull: { method: "GET", path: "/api/v1/projects/{project}/images-to-pull" },
   tagsToPull: { method: "GET", path: "/api/v1/projects/{project}/images-to-pull/tags" },
   registryShares: { method: "GET", path: `${SERVICE}/registry/projects` },
+  imageBuilds: { method: "GET", path: `${IMAGE}/builds` },
+  startImageBuild: { method: "POST", path: `${IMAGE}/builds` },
+  imageBuild: { method: "GET", path: `${IMAGE}/builds/{number}` },
+  pipeline: { method: "GET", path: "/api/v1/pipeline" },
+  pipelineProjects: { method: "GET", path: "/api/v1/pipeline/projects" },
+  projectPipeline: { method: "GET", path: "/api/v1/projects/{project}/pipeline" },
   defineService: { method: "POST", path: "/api/v1/projects/{project}/services/definition" },
   deleteProject: { method: "DELETE", path: "/api/v1/projects/{project}" },
   duplicateProject: { method: "POST", path: "/api/v1/projects/{project}/duplicate" },
@@ -184,8 +202,6 @@ export const ROUTES = {
   setPrivatePort: { method: "PUT", path: "/api/v1/private-network/servers/{server}" },
   setExpiry: { method: "PUT", path: "/api/v1/projects/{project}/expiry" },
   clearExpiry: { method: "DELETE", path: "/api/v1/projects/{project}/expiry" },
-  capacityGate: { method: "GET", path: "/api/v1/server/capacity-gate" },
-  saveCapacityGate: { method: "PUT", path: "/api/v1/server/capacity-gate" },
   service: { method: "GET", path: SERVICE },
   destroyService: { method: "DELETE", path: SERVICE },
   deploy: { method: "POST", path: `${SERVICE}/deploy` },
@@ -271,6 +287,7 @@ export const ROUTES = {
   watchProject: { method: "PUT", path: "/api/v1/security/projects/{project}" },
   securityExceptions: { method: "GET", path: "/api/v1/security/exceptions" },
   projectSecurity: { method: "GET", path: "/api/v1/projects/{project}/security" },
+  projectVulnerabilities: { method: "GET", path: "/api/v1/projects/{project}/vulnerabilities" },
   startSurvey: { method: "POST", path: "/api/v1/projects/{project}/security/surveys" },
   surveys: { method: "GET", path: "/api/v1/projects/{project}/security/surveys" },
   survey: { method: "GET", path: "/api/v1/projects/{project}/security/surveys/{survey}" },
@@ -319,6 +336,7 @@ export function fillPath(path: string, params: Record<string, string>): string {
 }
 
 export type ServiceRef = { project: string; service: string };
+export type ImageRef = { project: string; image: string };
 
 /** As long as the panel's own proxy lets one request last, which a large file on a slow line can take. */
 const UPLOAD_TIMEOUT_MS = 60 * 60_000;
@@ -408,6 +426,25 @@ export function panelApi(client: PanelClient) {
       call<ImagesToPull>(ROUTES.imagesToPull, { project }, { query }),
     tagsToPull: (project: string, query: { image: string; page?: number }) =>
       call<TagsToPull>(ROUTES.tagsToPull, { project }, { query }),
+    /** The builds of the images the panel makes from their repository. */
+    imageBuilds: {
+      list: (image: ImageRef, query: { limit?: number; before?: number } = {}) =>
+        call<ImageBuildPage>(ROUTES.imageBuilds, image, { query }),
+      read: (image: ImageRef, number: number, signal?: AbortSignal) =>
+        call<ImageBuild>(ROUTES.imageBuild, { ...image, number: String(number) }, { signal }),
+      start: (image: ImageRef, request: StartImageBuildRequest) =>
+        call<AskedImageBuild>(ROUTES.startImageBuild, image, { body: request }),
+      /** What it would do. Nothing is done. */
+      tryOut: (image: ImageRef, request: StartImageBuildRequest) =>
+        call<DryRunAnswer>(ROUTES.startImageBuild, image, { body: { ...request, dryRun: true } }),
+    },
+    /** What the programs of delivery pipelines may do. It is changed in the panel, by somebody signed in there. */
+    pipeline: {
+      settings: () => call<PipelineSettings>(ROUTES.pipeline),
+      projects: (query: PipelineProjectsQuery = {}) =>
+        call<PipelineProjectList>(ROUTES.pipelineProjects, {}, { query }),
+      project: (project: string) => call<ProjectPipeline>(ROUTES.projectPipeline, { project }),
+    },
     /** The projects a registry is open to. Only a person opens it to one, signed in to the panel. */
     registryShares: (target: ServiceRef) => call<RegistryShares>(ROUTES.registryShares, target),
 
@@ -461,10 +498,6 @@ export function panelApi(client: PanelClient) {
     setExpiry: (project: string, expiry: SetProjectExpiryRequest) =>
       call<ProjectSummary>(ROUTES.setExpiry, { project }, { body: expiry }),
     clearExpiry: (project: string) => call<ProjectSummary>(ROUTES.clearExpiry, { project }),
-    /** The limits past which ephemeral projects are held back: a person's session only. */
-    capacityGate: () => call<CapacityGateState>(ROUTES.capacityGate),
-    saveCapacityGate: (settings: CapacityGateSettings) =>
-      call<CapacityGateState>(ROUTES.saveCapacityGate, {}, { body: settings }),
 
     service,
     destroyService: (target: ServiceRef, confirm: string) =>
@@ -484,14 +517,24 @@ export function panelApi(client: PanelClient) {
       list: (target: ServiceRef) => call<CheckedDeploysDocument>(ROUTES.checkedDeploys, target),
       /** What it finds is kept under the Action's id. */
       start: (target: ServiceRef, request: StartCheckedDeployRequest) =>
-        call<ActionEntry>(ROUTES.startCheckedDeploy, target, { body: request }),
+        call<AskedAction>(ROUTES.startCheckedDeploy, target, { body: request }),
+      /** What it would do. Nothing is done. */
+      tryOut: (target: ServiceRef, request: StartCheckedDeployRequest) =>
+        call<DryRunAnswer>(ROUTES.startCheckedDeploy, target, { body: { ...request, dryRun: true } }),
       read: (target: ServiceRef, id: string) =>
         call<CheckedDeployDetail>(ROUTES.checkedDeploy, { ...target, id }),
-      revert: (target: ServiceRef, id: string, confirm: string) =>
-        call<ActionEntry>(
+      revert: (target: ServiceRef, id: string, request: RevertCheckedDeployRequest) =>
+        call<AskedAction>(ROUTES.revertCheckedDeploy, { ...target, id }, { body: request }),
+      /** With the key of a request that was made before, it says so. */
+      tryRevert: (
+        target: ServiceRef,
+        id: string,
+        asked: Pick<RevertCheckedDeployRequest, "requestKey"> = {},
+      ) =>
+        call<DryRunAnswer>(
           ROUTES.revertCheckedDeploy,
           { ...target, id },
-          { body: { confirm } satisfies RevertCheckedDeployRequest },
+          { body: { confirm: target.service, dryRun: true, ...asked } satisfies RevertCheckedDeployRequest },
         ),
     },
     domains: (target: ServiceRef) => call<DomainList>(ROUTES.domains, target),
@@ -659,6 +702,9 @@ export function panelApi(client: PanelClient) {
       allExceptions: (state: "active" | "all" = "active") =>
         call<WatchExceptionList>(ROUTES.securityExceptions, {}, { query: { state } }),
       project: (project: string) => call<ProjectWatch>(ROUTES.projectSecurity, { project }),
+      /** What every service of a project has now, whatever server it runs on. */
+      vulnerabilities: (project: string, query: { severity?: VulnerabilitySeverity } = {}) =>
+        call<ProjectVulnerabilities>(ROUTES.projectVulnerabilities, { project }, { query }),
       /** Surveys the project now; a survey of it already under way is returned instead. */
       survey: (project: string) => call<StartedWatchSurvey>(ROUTES.startSurvey, { project }),
       surveys: (project: string, query: { limit?: number; before?: string } = {}) =>
@@ -729,7 +775,9 @@ export function panelApi(client: PanelClient) {
     revealProjectEnv: (project: string) => call<EnvDocument>(ROUTES.revealProjectEnv, { project }),
 
     actions: (query: Partial<ListActionsQuery> = {}) => call<ActionPage>(ROUTES.actions, {}, { query }),
-    action: (id: string, signal?: AbortSignal) => call<ActionDetail>(ROUTES.action, { id }, { signal }),
+    /** `lines`: only the last of its output. */
+    action: (id: string, signal?: AbortSignal, query: Partial<ReadActionQuery> = {}) =>
+      call<ActionDetail>(ROUTES.action, { id }, { query, signal }),
     cancelAction: (id: string) => call<ActionEntry>(ROUTES.cancelAction, { id }),
 
     /** Ends the session the call is made with: a person's session from `opsifier login --web`. */

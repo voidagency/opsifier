@@ -46,7 +46,8 @@ export function membershipsOf(
 export function accessOf(db: DbHandle, principal: Principal): Access {
   const admin = principal.user.role === "admin";
   const keyProjects = principal.kind === "token" ? principal.projects : null;
-  const canWrite = principal.kind === "session" || principal.level === "write";
+  // What a pipeline can call at all is a list of its own, which `assertCallable` keeps it to.
+  const canWrite = principal.kind === "session" || principal.level === "write" || principal.pipeline;
 
   if (admin && keyProjects === null) {
     return { principal, admin, scoped: false, projects: null, canWrite };

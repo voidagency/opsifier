@@ -47,15 +47,26 @@ export const actionPage = z.object({
 });
 export type ActionPage = z.infer<typeof actionPage>;
 
-/** GET /api/v1/actions/{id} */
+/** GET /api/v1/actions/{id}. `lines`: only as many of its last ones, for a program that says what became of it. */
+export const readActionQuery = z.object({ lines: wholeNumber(1, 1000).optional() });
+export type ReadActionQuery = z.infer<typeof readActionQuery>;
+
 export const actionDetail = actionEntry.extend({
   log: z.string(),
-  /** True when the action wrote more than the panel keeps or returns. */
+  /** True when the action wrote more than the panel keeps or returns, or than was asked for. */
   logTruncated: z.boolean(),
   /** While running: stream events numbered up to this are already part of `log`. */
   logSeq: z.number().int().min(0),
 });
 export type ActionDetail = z.infer<typeof actionDetail>;
+
+/** An Action with as many of the last lines of its log as were asked for, or all of them. */
+export function endOfLog<T extends Pick<ActionDetail, "log" | "logTruncated">>(action: T, lines?: number): T {
+  const all = action.log.split("\n");
+  // Each line ends with a line break, and nothing comes after the last one.
+  const kept = lines === undefined ? all : all.slice(-(lines + (action.log.endsWith("\n") ? 1 : 0)));
+  return kept.length === all.length ? action : { ...action, log: kept.join("\n"), logTruncated: true };
+}
 
 /** The global topic for "the list changed". Its payload is an {@link actionEntry}. */
 export const actionsTopic = "actions";

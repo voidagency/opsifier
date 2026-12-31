@@ -80,6 +80,8 @@ export const checkedEn = {
     "No checked deployment of {target} can be undone: none was kept, something else was deployed since, or its copies are gone. opsifier rollback {target} goes back to an earlier version, databases left as they are.",
   "checked.undoQueued":
     "{target}: going back to v{version}, databases included, as action {action} ({status}).",
+  "checked.undoneBefore":
+    "{target}: this was asked for before, as action {action} ({status}). Nothing more was started.",
 } as const;
 
 export const checkedFr: Record<keyof typeof checkedEn, string> = {
@@ -168,4 +170,6 @@ export const checkedFr: Record<keyof typeof checkedEn, string> = {
     "On ne peut revenir avant aucun déploiement vérifié de {target} : aucun n'a été gardé, autre chose a été déployé depuis, ou ses copies ne sont plus là. opsifier rollback {target} revient à une version précédente, sans toucher aux bases.",
   "checked.undoQueued":
     "{target} : retour à v{version} en file, bases comprises, action {action} ({status}).",
+  "checked.undoneBefore":
+    "{target} : déjà demandé, c'est l'action {action} ({status}). Rien de plus n'a été lancé.",
 };

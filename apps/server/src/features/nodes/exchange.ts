@@ -18,12 +18,18 @@ export const isSafe = (method: string): boolean => method === "GET" || method ==
 export const succeeded = (answer: IncomingMessage): boolean =>
   answer.statusCode !== undefined && answer.statusCode >= 200 && answer.statusCode < 300;
 
+/** Whether it runs another version than this panel, as far as it ever said. */
+export const isOfAnotherVersion = (
+  deps: Pick<AppDeps, "config">,
+  node: NodeRow,
+): node is NodeRow & { version: string } => node.version !== null && node.version !== deps.config.version;
+
 /**
  * A panel updates itself before its nodes. Until a node has followed, what it is asked to change could
  * mean something else to it, so only what it runs already is started, stopped and deployed.
  */
 export function assertSameVersion(deps: Pick<AppDeps, "config">, node: NodeRow): void {
-  if (node.version !== null && node.version !== deps.config.version) {
+  if (isOfAnotherVersion(deps, node)) {
     throw conflict(
       "node_outdated",
       `${node.name} runs version ${node.version}, and this panel ${deps.config.version}. Update the node to make changes there. Its services can still be started, stopped and deployed.`,

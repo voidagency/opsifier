@@ -20,7 +20,7 @@ import type { Access } from "../access/rules";
 import { countImages } from "../images/repo";
 import { namesOnNodes, reachesNodeOf } from "../nodes/directory";
 import { remoteSummaries } from "../nodes/summaries";
-import { assertCapacityForNewEphemeral } from "../project-expiry/capacity";
+import { assertCapacityForNewProject } from "../project-expiry/capacity";
 import { saveExpiry } from "../project-expiry/repo";
 import { expiryOf, parseExpiry } from "../project-expiry/view";
 import { movingOf, movingOn } from "../project-move/repo";
@@ -88,6 +88,8 @@ export async function createProject(
   deps: AppDeps,
   request: CreateProjectRequest,
   actorEmail: string | undefined,
+  /** Whether each server it is about to have services on was asked about its room already. */
+  { roomChecked = false }: { roomChecked?: boolean } = {},
 ): Promise<ProjectSummary> {
   // The route's schema refuses it already; the Studio and others call this directly.
   if (isReservedProjectName(request.name)) {
@@ -103,8 +105,8 @@ export async function createProject(
   }
   // Checked before anything is made, so a refused date or a server under pressure leaves nothing behind.
   const expiry = request.expiry === undefined ? null : parseExpiry(request.expiry, deps.now());
-  if (expiry !== null) {
-    assertCapacityForNewEphemeral(deps);
+  if (expiry !== null && !roomChecked) {
+    assertCapacityForNewProject(deps);
   }
 
   try {

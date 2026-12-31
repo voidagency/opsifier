@@ -3,7 +3,7 @@ import type { ActionContext, ActionRow } from "../../core/actions";
 import type { AppDeps } from "../../core/context";
 import type { SwarmServiceSpec } from "../../core/docker";
 import { conflict } from "../../core/errors";
-import { requireHostAccess, requireHostAccessFor, requireHostAccessForTask } from "../access/guard";
+import { requireHostAccessFor, requireHostAccessForTask, requireToGiveHostAccess } from "../access/guard";
 import type { Access } from "../access/rules";
 import { noteDeployment } from "../actions/repo";
 import type { Mention } from "../compose/inspect";
@@ -197,7 +197,7 @@ export async function assertMayRunAgain(
   assertStaysInProject(deps, target, mentionsOf(snapshot.swarm));
   // Taken away since: an operator can no more restore it by going back than by asking for it.
   if (swarm !== null && capabilitiesRegained(swarm.spec, snapshot.swarm).length > 0) {
-    requireHostAccess(access);
+    requireToGiveHostAccess(deps, access);
   }
   // A version that reached the server reaches it again, whatever the settings say today.
   requireHostAccessForTask(access, specAccess(snapshot.swarm), ownFilesDir(deps, target));

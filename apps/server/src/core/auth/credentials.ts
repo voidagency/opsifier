@@ -36,6 +36,8 @@ export type Principal =
       kind: "session";
       sessionId: string;
       user: UserRow;
+      /** What the session was opened from. Unknown on a node whose panel doesn't say. */
+      sessionKind?: SessionKind;
       /** On a node: its panel asked this person who they are for this very request. */
       proved?: boolean;
       /** What asked for this, when the person only approved it. The activity log says both. */
@@ -47,8 +49,17 @@ export type Principal =
       tokenName: string;
       user: UserRow;
       level: "read" | "write";
+      /** A delivery pipeline's: it makes the few calls such a program needs, whatever its level says. */
+      pipeline: boolean;
       projects: string[] | null;
     };
+
+/**
+ * Whether a person is reading a page of the panel, or its phone app. A session kept by the command line is one
+ * a program can use as well: it asks for things, and decides nothing that was left to people.
+ */
+export const isAtScreen = (principal: Principal): boolean =>
+  principal.kind === "session" && (principal.sessionKind === "browser" || principal.sessionKind === "mobile");
 
 /** The only shape in which a user leaves the server. */
 export function toSessionUser(user: UserRow): SessionUser {
@@ -169,7 +180,12 @@ export function findSessionPrincipal(
     return null;
   }
   recordSessionUse(db, row.session, now);
-  return { kind: "session", sessionId: row.session.id, user: row.user };
+  return {
+    kind: "session",
+    sessionId: row.session.id,
+    user: row.user,
+    sessionKind: row.session.kind,
+  };
 }
 
 /**
@@ -263,6 +279,7 @@ export interface NewApiToken {
   now: number;
   expiresAt?: Date | null;
   level?: "read" | "write";
+  pipeline?: boolean;
   projects?: string[] | null;
 }
 
@@ -275,7 +292,9 @@ export function createApiToken(db: DbHandle, input: NewApiToken): { token: strin
     name: input.name,
     tokenHash: hashToken(token),
     tokenPrefix: token.slice(0, API_TOKEN_PREFIX.length + 6),
-    level: input.level ?? "write",
+    // To a version of the panel that knows nothing of pipelines, theirs is a key that only reads.
+    level: input.pipeline === true ? "read" : (input.level ?? "write"),
+    pipeline: input.pipeline === true,
     projects: input.projects ?? null,
     createdAt: new Date(input.now),
     lastUsedAt: null,
@@ -325,6 +344,7 @@ export function findTokenPrincipal(db: Db, token: string, now: number): Principa
     tokenName: row.token.name,
     user: row.user,
     level: row.token.level,
+    pipeline: row.token.pipeline,
     projects: row.token.projects ?? null,
   };
 }
@@ -339,6 +359,7 @@ export function toLinkActor(principal: Principal | null): LinkActor {
         kind: "session",
         user: principal.user.id,
         session: principal.sessionId,
+        sessionKind: principal.sessionKind,
         proved: principal.proved,
         askedBy: principal.askedBy,
       }
@@ -348,6 +369,7 @@ export function toLinkActor(principal: Principal | null): LinkActor {
         token: principal.tokenId,
         name: principal.tokenName,
         level: principal.level,
+        ...(principal.pipeline ? { pipeline: true } : {}),
         projects: principal.projects,
       };
 }
@@ -376,6 +398,7 @@ export function findLinkPrincipal(db: DbHandle, actor: LinkActor | null): Princi
         kind: "session",
         sessionId: actor.session,
         user,
+        sessionKind: actor.sessionKind,
         proved: actor.proved === true,
         askedBy: actor.askedBy,
       }
@@ -385,6 +408,7 @@ export function findLinkPrincipal(db: DbHandle, actor: LinkActor | null): Princi
         tokenName: actor.name,
         user,
         level: actor.level,
+        pipeline: actor.pipeline === true,
         projects: actor.projects,
       };
 }

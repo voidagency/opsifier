@@ -14,7 +14,7 @@ import {
 import { and, eq, isNull } from "drizzle-orm";
 import { type RawData, WebSocket } from "ws";
 import { type ActionContext, type ActionRow, toActionEntry } from "../../core/actions";
-import { HOST_ADMIN_ONLY, holdsHostAdmin } from "../../core/auth";
+import { HOST_ADMIN_ONLY, holdsHostAdmin, isAtScreen } from "../../core/auth";
 import type { AppDeps } from "../../core/context";
 import { actions, domains } from "../../core/db/schema";
 import { DockerDriverError, type ExecSession } from "../../core/docker";
@@ -22,6 +22,7 @@ import { badRequest, conflict } from "../../core/errors";
 import { sslipBase } from "../../core/proxy/sslip";
 import type { SocketAdmission, SocketRoute } from "../../core/realtime";
 import { isPrivateAddress } from "../notifications/destinations";
+import { isInUse } from "../pipeline/known";
 import { releasesKept } from "../releases/service";
 import { rewriteAllRoutes } from "../service-tabs/domains/changes";
 import { followRename } from "../service-tabs/domains/repo";
@@ -669,6 +670,14 @@ export function createHostConsoleRoute(deps: AppDeps): SocketRoute {
           403,
           "two_factor_setup_required",
           "This panel requires two-factor sign-in: turn it on for this account first.",
+        );
+      }
+      if (!isAtScreen(principal) && isInUse(deps)) {
+        // From here, everything that holds programs back can be undone.
+        return refuse(
+          403,
+          "browser_required",
+          "The server's console opens from the panel's pages, not from the command line: this panel has something in production, or lets delivery pipelines act.",
         );
       }
       return {

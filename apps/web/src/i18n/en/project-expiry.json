@@ -40,7 +40,8 @@
   },
   "gate": {
     "title": "Capacity for ephemeral projects",
-    "description": "Above these limits, no ephemeral project is created and none of their services is deployed. Permanent projects are never held back.",
+    "description": "Above these limits, no service of an ephemeral project is deployed on this server, and no ephemeral project is created unless it can go to another one. Permanent projects are never held back.",
+    "nodeDescription": "Above these limits, no service of an ephemeral project is deployed on this server. Nothing is held back here until you turn it on. Permanent projects never are.",
     "enabled": "Hold ephemeral projects back when the server is busy",
     "enabledHint": "A figure that can't be read holds nothing back.",
     "memoryPercent": "Memory (%)",

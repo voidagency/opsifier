@@ -170,6 +170,35 @@ describe("the actions feature", () => {
     expect(detail.log).toContain("output of 0");
   });
 
+  it("returns only the end of a long log, for whoever asks for it", async () => {
+    const { id } = context.deps.actions.enqueue({
+      type: "deploy",
+      title: "Deploy",
+      run: (ctx) => {
+        for (let line = 1; line <= 30; line += 1) {
+          ctx.log(`line ${line}`);
+        }
+      },
+    });
+    const whole = await waitForFinished(id);
+    const read = (lines: string) =>
+      call<ActionDetail>(context.app, `/api/v1/actions/${id}?lines=${lines}`, { cookie });
+    const all = whole.log.split("\n");
+    expect(all.at(-1)).toBe("");
+
+    const { body: end } = await read("3");
+    expect(end.log.split("\n")).toEqual(all.slice(-4));
+    expect(end).toEqual({ ...whole, log: end.log, logTruncated: true });
+    expect((await read("1000")).body).toEqual(whole);
+    for (const lines of ["0", "1001", "two", ""]) {
+      const refused = await read(lines);
+      expect([refused.status, Object.keys(apiErrorOf(refused).fields ?? {})], lines).toEqual([
+        400,
+        ["lines"],
+      ]);
+    }
+  });
+
   it("answers 404 for an unknown action and 400 for a hostile id", async () => {
     const missing = await call(context.app, "/api/v1/actions/nope", { cookie });
     expect(missing.status).toBe(404);

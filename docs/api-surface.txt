@@ -1,6 +1,6 @@
 # The public API, one fact per line. Generated: see apps/server/src/api-surface.test.ts.
 # Operation, then its inputs and each field of its answers (`!` means required).
-# documented-changes: 144
+# documented-changes: 160
 GET /api/v1/actions
   200 items![].actorEmail!: null|string
   200 items![].createdAt!: string
@@ -52,6 +52,7 @@ GET /api/v1/actions/{id}
   401
   404
   path id!: string
+  query lines: integer
 POST /api/v1/actions/{id}/cancel
   200 actorEmail!: null|string
   200 createdAt!: string
@@ -454,6 +455,7 @@ GET /api/v1/auth/identity
   200 credential!.kind!: enum(session)
   200 credential!.level!: enum(read|write)
   200 credential!.name!: string
+  200 credential!.pipeline: boolean
   200 credential!.projects!: array|null
   200 operations![].method!: enum(DELETE|GET|PATCH|POST|PUT)
   200 operations![].path!: string
@@ -1467,6 +1469,7 @@ GET /api/v1/images
   200 items![].lastBuild!.ref!.name!: string
   200 items![].lastBuild!.repositories![]: string
   200 items![].lastBuild!.repository!: null|string
+  200 items![].lastBuild!.requestKey!: null|string
   200 items![].lastBuild!.requestedAt!: string
   200 items![].lastBuild!.returns!: integer
   200 items![].lastBuild!.reusedBuild!: integer|null
@@ -1527,6 +1530,7 @@ GET /api/v1/images
   200 queue![].ref!.name!: string
   200 queue![].repositories![]: string
   200 queue![].repository!: null|string
+  200 queue![].requestKey!: null|string
   200 queue![].requestedAt!: string
   200 queue![].returns!: integer
   200 queue![].reusedBuild!: integer|null
@@ -1734,6 +1738,7 @@ GET /api/v1/me/api-keys
   200 keys![].lastUsedAt!: null|string
   200 keys![].level!: enum(read|write)
   200 keys![].name!: string
+  200 keys![].pipeline: boolean
   200 keys![].prefix!: string
   200 keys![].projects!: array|null
   401
@@ -1745,6 +1750,7 @@ POST /api/v1/me/api-keys
   201 lastUsedAt!: null|string
   201 level!: enum(read|write)
   201 name!: string
+  201 pipeline: boolean
   201 prefix!: string
   201 projects!: array|null
   201 token!: string
@@ -1755,6 +1761,7 @@ POST /api/v1/me/api-keys
   body expiresInDays: integer
   body level: enum(read|write)
   body name!: string
+  body pipeline: boolean
   body projects: array|null
 DELETE /api/v1/me/api-keys/{key}
   200 ok!: enum(true)
@@ -2304,6 +2311,7 @@ GET /api/v1/notifications/channels
   200 channels![].events!.diskUsage!.minPercent!: integer
   200 channels![].events!.dockerCleanup!: boolean
   200 channels![].events!.imageBuildFailed: boolean
+  200 channels![].events!.pipelineStopped: boolean
   200 channels![].events!.projectExpiry: boolean
   200 channels![].events!.scanFailed: boolean
   200 channels![].events!.scheduleMissed: boolean
@@ -2337,6 +2345,7 @@ POST /api/v1/notifications/channels
   201 events!.diskUsage!.minPercent!: integer
   201 events!.dockerCleanup!: boolean
   201 events!.imageBuildFailed: boolean
+  201 events!.pipelineStopped: boolean
   201 events!.projectExpiry: boolean
   201 events!.scanFailed: boolean
   201 events!.scheduleMissed: boolean
@@ -2383,6 +2392,7 @@ POST /api/v1/notifications/channels
   body events!.diskUsage!.minPercent!: integer
   body events!.dockerCleanup!: boolean
   body events!.imageBuildFailed: boolean
+  body events!.pipelineStopped: boolean
   body events!.projectExpiry: boolean
   body events!.scanFailed: boolean
   body events!.scheduleMissed: boolean
@@ -2414,6 +2424,7 @@ PUT /api/v1/notifications/channels/{channel}
   200 events!.diskUsage!.minPercent!: integer
   200 events!.dockerCleanup!: boolean
   200 events!.imageBuildFailed: boolean
+  200 events!.pipelineStopped: boolean
   200 events!.projectExpiry: boolean
   200 events!.scanFailed: boolean
   200 events!.scheduleMissed: boolean
@@ -2461,6 +2472,7 @@ PUT /api/v1/notifications/channels/{channel}
   body events!.diskUsage!.minPercent!: integer
   body events!.dockerCleanup!: boolean
   body events!.imageBuildFailed: boolean
+  body events!.pipelineStopped: boolean
   body events!.projectExpiry: boolean
   body events!.scanFailed: boolean
   body events!.scheduleMissed: boolean
@@ -2516,6 +2528,66 @@ POST /api/v1/notifications/test
   body config!.username: string
   body config!.webhookUrl: string
   body id: string
+GET /api/v1/pipeline
+  200 changedAt!: null|string
+  200 changedBy!: null|string
+  200 on!: boolean
+  200 projects![].on!: boolean
+  200 projects![].production![]: string
+  200 projects![].projectName!: string
+  200 projects![].staging![]: string
+  200 projects![].stop!.actionId!: null|string
+  200 projects![].stop!.at!: string
+  200 projects![].stop!.reason!: enum(asked|interrupted|reverted|stuck)
+  200 projects![].stop!.serviceName!: string
+  200 quietHours!.days![]: integer
+  200 quietHours!.from!: string
+  200 quietHours!.timeZone!: string
+  200 quietHours!.to!: string
+  200 quietNow!: boolean
+  401
+PUT /api/v1/pipeline
+  200 changedAt!: null|string
+  200 changedBy!: null|string
+  200 on!: boolean
+  200 projects![].on!: boolean
+  200 projects![].production![]: string
+  200 projects![].projectName!: string
+  200 projects![].staging![]: string
+  200 projects![].stop!.actionId!: null|string
+  200 projects![].stop!.at!: string
+  200 projects![].stop!.reason!: enum(asked|interrupted|reverted|stuck)
+  200 projects![].stop!.serviceName!: string
+  200 quietHours!.days![]: integer
+  200 quietHours!.from!: string
+  200 quietHours!.timeZone!: string
+  200 quietHours!.to!: string
+  200 quietNow!: boolean
+  400
+  401
+  403
+  body on: boolean
+  body quietHours.days![]: integer
+  body quietHours.from!: string
+  body quietHours.timeZone!: string
+  body quietHours.to!: string
+GET /api/v1/pipeline/projects
+  200 items![].images![].name!: string
+  200 items![].images![].repository!: null|string
+  200 items![].on!: boolean
+  200 items![].production![]: string
+  200 items![].projectName!: string
+  200 items![].staging![]: string
+  200 items![].stop!.actionId!: null|string
+  200 items![].stop!.at!: string
+  200 items![].stop!.reason!: enum(asked|interrupted|reverted|stuck)
+  200 items![].stop!.serviceName!: string
+  200 items![].trackers![]: string
+  200 panelOn!: boolean
+  400
+  401
+  query repository: string
+  query tracker: string
 GET /api/v1/private-network
   200 links![].connected!: boolean|null
   200 links![].lastSeenAt!: null|string
@@ -2894,6 +2966,7 @@ POST /api/v1/projects/{project}/duplicate
   403
   404
   409
+  503
   body data: enum(copy|none)
   body deploy: boolean
   body expiry.deleteVolumes: boolean
@@ -3659,6 +3732,7 @@ GET /api/v1/projects/{project}/images/{image}
   200 lastBuild!.ref!.name!: string
   200 lastBuild!.repositories![]: string
   200 lastBuild!.repository!: null|string
+  200 lastBuild!.requestKey!: null|string
   200 lastBuild!.requestedAt!: string
   200 lastBuild!.returns!: integer
   200 lastBuild!.reusedBuild!: integer|null
@@ -3804,6 +3878,7 @@ GET /api/v1/projects/{project}/images/{image}/builds
   200 items![].ref!.name!: string
   200 items![].repositories![]: string
   200 items![].repository!: null|string
+  200 items![].requestKey!: null|string
   200 items![].requestedAt!: string
   200 items![].returns!: integer
   200 items![].reusedBuild!: integer|null
@@ -3826,6 +3901,11 @@ GET /api/v1/projects/{project}/images/{image}/builds
   query before: integer
   query limit: integer
 POST /api/v1/projects/{project}/images/{image}/builds
+  200 dryRun!: enum(true)
+  200 reasons![].code!: string
+  200 reasons![].message!: string
+  200 steps![]: string
+  200 wouldRun!: boolean
   202 actionId!: null|string
   202 actorEmail!: null|string
   202 chosen!: boolean
@@ -3850,8 +3930,10 @@ POST /api/v1/projects/{project}/images/{image}/builds
   202 recipe!.stage!: string
   202 ref!.kind!: enum(branch|commit|tag)
   202 ref!.name!: string
+  202 repeated: boolean
   202 repositories![]: string
   202 repository!: null|string
+  202 requestKey!: null|string
   202 requestedAt!: string
   202 returns!: integer
   202 reusedBuild!: integer|null
@@ -3870,11 +3952,13 @@ POST /api/v1/projects/{project}/images/{image}/builds
   403
   404
   409
+  body dryRun: boolean
   body fresh: boolean
   body names[]: string
   body ref!.kind!: enum(branch|commit|tag)
   body ref!.name!: string
   body replace: boolean
+  body requestKey: string
   path image!: string
   path project!: string
 GET /api/v1/projects/{project}/images/{image}/builds/{number}
@@ -3904,6 +3988,7 @@ GET /api/v1/projects/{project}/images/{image}/builds/{number}
   200 ref!.name!: string
   200 repositories![]: string
   200 repository!: null|string
+  200 requestKey!: null|string
   200 requestedAt!: string
   200 returns!: integer
   200 reusedBuild!: integer|null
@@ -3950,6 +4035,7 @@ POST /api/v1/projects/{project}/images/{image}/builds/{number}/cancel
   200 ref!.name!: string
   200 repositories![]: string
   200 repository!: null|string
+  200 requestKey!: null|string
   200 requestedAt!: string
   200 returns!: integer
   200 reusedBuild!: integer|null
@@ -3997,6 +4083,7 @@ POST /api/v1/projects/{project}/images/{image}/builds/{number}/retry
   202 ref!.name!: string
   202 repositories![]: string
   202 repository!: null|string
+  202 requestKey!: null|string
   202 requestedAt!: string
   202 returns!: integer
   202 reusedBuild!: integer|null
@@ -4570,6 +4657,77 @@ POST /api/v1/projects/{project}/move
   body service: string
   body to!: string
   path project!: string
+GET /api/v1/projects/{project}/pipeline
+  200 changedAt!: null|string
+  200 changedBy!: null|string
+  200 on!: boolean
+  200 panelOn!: boolean
+  200 projectName!: string
+  200 quietNow!: boolean
+  200 services![].changedAt!: null|string
+  200 services![].changedBy!: null|string
+  200 services![].environment!: enum(null|production|staging)
+  200 services![].image!: null|string
+  200 services![].node!: null|string
+  200 services![].refusals![]: enum(automation_off|deployment_under_way|environment_not_set|production|production_address|quiet_hours|server_in_production|server_unreachable|tied_to_production)
+  200 services![].serviceName!: string
+  200 stop!.actionId!: null|string
+  200 stop!.at!: string
+  200 stop!.reason!: enum(asked|interrupted|reverted|stuck)
+  200 stop!.serviceName!: string
+  400
+  401
+  404
+  path project!: string
+PUT /api/v1/projects/{project}/pipeline
+  200 changedAt!: null|string
+  200 changedBy!: null|string
+  200 on!: boolean
+  200 panelOn!: boolean
+  200 projectName!: string
+  200 quietNow!: boolean
+  200 services![].changedAt!: null|string
+  200 services![].changedBy!: null|string
+  200 services![].environment!: enum(null|production|staging)
+  200 services![].image!: null|string
+  200 services![].node!: null|string
+  200 services![].refusals![]: enum(automation_off|deployment_under_way|environment_not_set|production|production_address|quiet_hours|server_in_production|server_unreachable|tied_to_production)
+  200 services![].serviceName!: string
+  200 stop!.actionId!: null|string
+  200 stop!.at!: string
+  200 stop!.reason!: enum(asked|interrupted|reverted|stuck)
+  200 stop!.serviceName!: string
+  400
+  401
+  403
+  404
+  body on!: boolean
+  path project!: string
+PUT /api/v1/projects/{project}/pipeline/services/{service}
+  200 changedAt!: null|string
+  200 changedBy!: null|string
+  200 on!: boolean
+  200 panelOn!: boolean
+  200 projectName!: string
+  200 quietNow!: boolean
+  200 services![].changedAt!: null|string
+  200 services![].changedBy!: null|string
+  200 services![].environment!: enum(null|production|staging)
+  200 services![].image!: null|string
+  200 services![].node!: null|string
+  200 services![].refusals![]: enum(automation_off|deployment_under_way|environment_not_set|production|production_address|quiet_hours|server_in_production|server_unreachable|tied_to_production)
+  200 services![].serviceName!: string
+  200 stop!.actionId!: null|string
+  200 stop!.at!: string
+  200 stop!.reason!: enum(asked|interrupted|reverted|stuck)
+  200 stop!.serviceName!: string
+  400
+  401
+  403
+  404
+  body environment!: enum(null|production|staging)
+  path project!: string
+  path service!: string
 GET /api/v1/projects/{project}/private-network
   200 enabled!: boolean
   200 endpoints![].host!: string
@@ -5003,6 +5161,7 @@ GET /api/v1/projects/{project}/security
   200 lastSurvey!.startedAt!: string
   200 lastSurvey!.status!: enum(cancelled|done|failed|missed|running)
   200 lastSurvey!.targets![].actionId!: null|string
+  200 lastSurvey!.targets![].node: string
   200 lastSurvey!.targets![].reason!: null|string
   200 lastSurvey!.targets![].resultId!: null|string
   200 lastSurvey!.targets![].serviceName!: string
@@ -5020,6 +5179,12 @@ GET /api/v1/projects/{project}/security
   200 open!.oldestSince!: null|string
   200 open!.total!: integer
   200 projectName!: string
+  200 services[].node!: null|string
+  200 services[].readAt!: null|string
+  200 services[].reason!: null|string
+  200 services[].serviceName!: string
+  200 services[].source!: enum(dependencies|image)
+  200 services[].state!: enum(left_out|never|read|unknown)
   200 surveyedAt!: null|string
   200 watched!: boolean
   400
@@ -5043,6 +5208,7 @@ GET /api/v1/projects/{project}/security/surveys
   200 items![].startedAt!: string
   200 items![].status!: enum(cancelled|done|failed|missed|running)
   200 items![].targets![].actionId!: null|string
+  200 items![].targets![].node: string
   200 items![].targets![].reason!: null|string
   200 items![].targets![].resultId!: null|string
   200 items![].targets![].serviceName!: string
@@ -5089,6 +5255,7 @@ POST /api/v1/projects/{project}/security/surveys
   202 survey!.startedAt!: string
   202 survey!.status!: enum(cancelled|done|failed|missed|running)
   202 survey!.targets![].actionId!: null|string
+  202 survey!.targets![].node: string
   202 survey!.targets![].reason!: null|string
   202 survey!.targets![].resultId!: null|string
   202 survey!.targets![].serviceName!: string
@@ -5116,6 +5283,7 @@ GET /api/v1/projects/{project}/security/surveys/{survey}
   200 startedAt!: string
   200 status!: enum(cancelled|done|failed|missed|running)
   200 targets![].actionId!: null|string
+  200 targets![].node: string
   200 targets![].reason!: null|string
   200 targets![].resultId!: null|string
   200 targets![].serviceName!: string
@@ -6698,11 +6866,16 @@ GET /api/v1/projects/{project}/services/{service}/checked-deploys
   200 items![].finishedAt!: null|string
   200 items![].id!: string
   200 items![].image!: null|string
+  200 items![].made.build!: integer
+  200 items![].made.commit!: string
+  200 items![].made.image!: string
+  200 items![].originDetail: null|string
   200 items![].pages!.compared!: integer
   200 items![].pages!.worse!: integer
   200 items![].previousRelease!: integer|null
   200 items![].reason!: enum(asked|backup-failed|cancelled|deploy-failed|no-page-before|null|pages-unreadable|script-failed|worse)
   200 items![].release!: integer|null
+  200 items![].requestKey: null|string
   200 items![].scripts![].during!: enum(deploy|undo)
   200 items![].scripts![].exitCode!: integer|null
   200 items![].scripts![].name!: string
@@ -6729,6 +6902,11 @@ GET /api/v1/projects/{project}/services/{service}/checked-deploys
   path project!: string
   path service!: string
 POST /api/v1/projects/{project}/services/{service}/checked-deploys
+  200 dryRun!: enum(true)
+  200 reasons![].code!: string
+  200 reasons![].message!: string
+  200 steps![]: string
+  200 wouldRun!: boolean
   202 actorEmail!: null|string
   202 createdAt!: string
   202 error!: null|string
@@ -6740,6 +6918,7 @@ POST /api/v1/projects/{project}/services/{service}/checked-deploys
   202 originDetail: null|string
   202 phase: null|string
   202 projectName!: null|string
+  202 repeated: boolean
   202 serviceName!: null|string
   202 startedAt!: null|string
   202 status!: enum(cancelled|failed|queued|running|succeeded|uncertain)
@@ -6750,7 +6929,11 @@ POST /api/v1/projects/{project}/services/{service}/checked-deploys
   403
   404
   409
+  body build: integer
+  body dryRun: boolean
   body force: boolean
+  body image: string
+  body requestKey: string
   body tag: string
   path project!: string
   path service!: string
@@ -6780,13 +6963,18 @@ GET /api/v1/projects/{project}/services/{service}/checked-deploys/{id}
   200 finishedAt!: null|string
   200 id!: string
   200 image!: null|string
+  200 made.build!: integer
+  200 made.commit!: string
+  200 made.image!: string
   200 notes![].code!: enum(browser-missing|certificate|out-of-time|password-unknown|report-too-large)
   200 notes![].detail!: null|string
+  200 originDetail: null|string
   200 pages!.compared!: integer
   200 pages!.worse!: integer
   200 previousRelease!: integer|null
   200 reason!: enum(asked|backup-failed|cancelled|deploy-failed|no-page-before|null|pages-unreadable|script-failed|worse)
   200 release!: integer|null
+  200 requestKey: null|string
   200 scripts![].during!: enum(deploy|undo)
   200 scripts![].exitCode!: integer|null
   200 scripts![].name!: string
@@ -6843,6 +7031,11 @@ GET /api/v1/projects/{project}/services/{service}/checked-deploys/{id}/files/{fi
   path project!: string
   path service!: string
 POST /api/v1/projects/{project}/services/{service}/checked-deploys/{id}/revert
+  200 dryRun!: enum(true)
+  200 reasons![].code!: string
+  200 reasons![].message!: string
+  200 steps![]: string
+  200 wouldRun!: boolean
   202 actorEmail!: null|string
   202 createdAt!: string
   202 error!: null|string
@@ -6854,6 +7047,7 @@ POST /api/v1/projects/{project}/services/{service}/checked-deploys/{id}/revert
   202 originDetail: null|string
   202 phase: null|string
   202 projectName!: null|string
+  202 repeated: boolean
   202 serviceName!: null|string
   202 startedAt!: null|string
   202 status!: enum(cancelled|failed|queued|running|succeeded|uncertain)
@@ -6865,6 +7059,8 @@ POST /api/v1/projects/{project}/services/{service}/checked-deploys/{id}/revert
   404
   409
   body confirm!: string
+  body dryRun: boolean
+  body requestKey: string
   path id!: string
   path project!: string
   path service!: string
@@ -10519,6 +10715,8 @@ GET /api/v1/projects/{project}/services/{service}/vulnerabilities/exceptions
   200 items![].reason!: string
   200 items![].serviceName!: string
   200 items![].source!: enum(dependencies|image)
+  200 silent.count!: integer
+  200 silent.names![]: string
   400
   401
   404
@@ -10541,6 +10739,8 @@ POST /api/v1/projects/{project}/services/{service}/vulnerabilities/exceptions
   201 items![].reason!: string
   201 items![].serviceName!: string
   201 items![].source!: enum(dependencies|image)
+  201 silent.count!: integer
+  201 silent.names![]: string
   400
   401
   403
@@ -11036,6 +11236,51 @@ GET /api/v1/projects/{project}/tracked-branches/{id}/history
   path id!: string
   path project!: string
   query reference: string
+GET /api/v1/projects/{project}/vulnerabilities
+  200 findings![].advisory!: string
+  200 findings![].exception!.active!: boolean
+  200 findings![].exception!.advisory!: string
+  200 findings![].exception!.author!: null|string
+  200 findings![].exception!.createdAt!: string
+  200 findings![].exception!.endedAt!: null|string
+  200 findings![].exception!.endsAt!: string
+  200 findings![].exception!.id!: string
+  200 findings![].exception!.installedVersion!: string
+  200 findings![].exception!.key!: string
+  200 findings![].exception!.kind!: enum(accepted_risk|false_positive)
+  200 findings![].exception!.location!: string
+  200 findings![].exception!.packageName!: string
+  200 findings![].exception!.projectName!: string
+  200 findings![].exception!.reason!: string
+  200 findings![].exception!.serviceName!: string
+  200 findings![].exception!.source!: enum(dependencies|image)
+  200 findings![].firstSeenAt!: string
+  200 findings![].fixedVersion!: null|string
+  200 findings![].goneAt!: null|string
+  200 findings![].installedVersion!: string
+  200 findings![].key!: string
+  200 findings![].location!: string
+  200 findings![].node!: null|string
+  200 findings![].packageName!: string
+  200 findings![].serviceName!: string
+  200 findings![].severity!: enum(critical|high|low|medium|unknown)
+  200 findings![].source!: enum(dependencies|image)
+  200 findings![].title!: null|string
+  200 findings![].url!: null|string
+  200 omitted!: integer
+  200 projectName!: string
+  200 services![].node!: null|string
+  200 services![].readAt!: null|string
+  200 services![].reason!: null|string
+  200 services![].serviceName!: string
+  200 services![].source!: enum(dependencies|image)
+  200 services![].state!: enum(left_out|never|read|unknown)
+  400
+  401
+  403
+  404
+  path project!: string
+  query severity: enum(critical|high|low|medium|unknown)
 GET /api/v1/retained-volumes
   200 volumes![].kind!: enum(app|compose|database|registry)
   200 volumes![].name!: string
@@ -11071,6 +11316,8 @@ DELETE /api/v1/retained-volumes/{name}
   path name!: string
 GET /api/v1/security
   200 heldBack!: null|string
+  200 nodes[].name!: string
+  200 nodes[].watched!: boolean
   200 open!.counts!.critical!: integer
   200 open!.counts!.high!: integer
   200 open!.counts!.low!: integer
@@ -11096,6 +11343,7 @@ GET /api/v1/security
   200 projects![].lastSurvey!.startedAt!: string
   200 projects![].lastSurvey!.status!: enum(cancelled|done|failed|missed|running)
   200 projects![].lastSurvey!.targets![].actionId!: null|string
+  200 projects![].lastSurvey!.targets![].node: string
   200 projects![].lastSurvey!.targets![].reason!: null|string
   200 projects![].lastSurvey!.targets![].resultId!: null|string
   200 projects![].lastSurvey!.targets![].serviceName!: string
@@ -11113,6 +11361,12 @@ GET /api/v1/security
   200 projects![].open!.oldestSince!: null|string
   200 projects![].open!.total!: integer
   200 projects![].projectName!: string
+  200 projects![].services[].node!: null|string
+  200 projects![].services[].readAt!: null|string
+  200 projects![].services[].reason!: null|string
+  200 projects![].services[].serviceName!: string
+  200 projects![].services[].source!: enum(dependencies|image)
+  200 projects![].services[].state!: enum(left_out|never|read|unknown)
   200 projects![].surveyedAt!: null|string
   200 projects![].watched!: boolean
   200 running!.actionId!: null|string
@@ -11130,6 +11384,7 @@ GET /api/v1/security
   200 running!.startedAt!: string
   200 running!.status!: enum(cancelled|done|failed|missed|running)
   200 running!.targets![].actionId!: null|string
+  200 running!.targets![].node: string
   200 running!.targets![].reason!: null|string
   200 running!.targets![].resultId!: null|string
   200 running!.targets![].serviceName!: string
@@ -11141,6 +11396,8 @@ GET /api/v1/security
   200 settings!.retentionDays!: integer
   200 settings!.windowEnd!: integer
   200 settings!.windowStart!: integer
+  200 silent.count!: integer
+  200 silent.names![]: string
   401
   403
 GET /api/v1/security/exceptions
@@ -11160,54 +11417,16 @@ GET /api/v1/security/exceptions
   200 items![].reason!: string
   200 items![].serviceName!: string
   200 items![].source!: enum(dependencies|image)
+  200 silent.count!: integer
+  200 silent.names![]: string
   400
   401
   403
   query state: enum(active|all)
-PUT /api/v1/security/projects/{project}
-  200 ephemeral!: boolean
-  200 lastSurvey!.actionId!: null|string
-  200 lastSurvey!.counts!.critical!: integer
-  200 lastSurvey!.counts!.high!: integer
-  200 lastSurvey!.counts!.low!: integer
-  200 lastSurvey!.counts!.medium!: integer
-  200 lastSurvey!.counts!.unknown!: integer
-  200 lastSurvey!.finishedAt!: null|string
-  200 lastSurvey!.fixed!: integer
-  200 lastSurvey!.id!: string
-  200 lastSurvey!.new!: integer
-  200 lastSurvey!.projectName!: string
-  200 lastSurvey!.reason!: null|string
-  200 lastSurvey!.startedAt!: string
-  200 lastSurvey!.status!: enum(cancelled|done|failed|missed|running)
-  200 lastSurvey!.targets![].actionId!: null|string
-  200 lastSurvey!.targets![].reason!: null|string
-  200 lastSurvey!.targets![].resultId!: null|string
-  200 lastSurvey!.targets![].serviceName!: string
-  200 lastSurvey!.targets![].source!: enum(dependencies|image)
-  200 lastSurvey!.targets![].status!: enum(done|failed|skipped)
-  200 lastSurvey!.trigger!: enum(catch_up|manual|schedule)
-  200 nextAt!: null|string
-  200 open!.counts!.critical!: integer
-  200 open!.counts!.high!: integer
-  200 open!.counts!.low!: integer
-  200 open!.counts!.medium!: integer
-  200 open!.counts!.unknown!: integer
-  200 open!.excepted!: integer
-  200 open!.newThisWeek!: integer
-  200 open!.oldestSince!: null|string
-  200 open!.total!: integer
-  200 projectName!: string
-  200 surveyedAt!: null|string
-  200 watched!: boolean
-  400
-  401
-  403
-  404
-  body watched!: boolean
-  path project!: string
-PUT /api/v1/security/settings
+PUT /api/v1/security/nodes/{node}
   200 heldBack!: null|string
+  200 nodes[].name!: string
+  200 nodes[].watched!: boolean
   200 open!.counts!.critical!: integer
   200 open!.counts!.high!: integer
   200 open!.counts!.low!: integer
@@ -11233,6 +11452,7 @@ PUT /api/v1/security/settings
   200 projects![].lastSurvey!.startedAt!: string
   200 projects![].lastSurvey!.status!: enum(cancelled|done|failed|missed|running)
   200 projects![].lastSurvey!.targets![].actionId!: null|string
+  200 projects![].lastSurvey!.targets![].node: string
   200 projects![].lastSurvey!.targets![].reason!: null|string
   200 projects![].lastSurvey!.targets![].resultId!: null|string
   200 projects![].lastSurvey!.targets![].serviceName!: string
@@ -11250,6 +11470,12 @@ PUT /api/v1/security/settings
   200 projects![].open!.oldestSince!: null|string
   200 projects![].open!.total!: integer
   200 projects![].projectName!: string
+  200 projects![].services[].node!: null|string
+  200 projects![].services[].readAt!: null|string
+  200 projects![].services[].reason!: null|string
+  200 projects![].services[].serviceName!: string
+  200 projects![].services[].source!: enum(dependencies|image)
+  200 projects![].services[].state!: enum(left_out|never|read|unknown)
   200 projects![].surveyedAt!: null|string
   200 projects![].watched!: boolean
   200 running!.actionId!: null|string
@@ -11267,6 +11493,7 @@ PUT /api/v1/security/settings
   200 running!.startedAt!: string
   200 running!.status!: enum(cancelled|done|failed|missed|running)
   200 running!.targets![].actionId!: null|string
+  200 running!.targets![].node: string
   200 running!.targets![].reason!: null|string
   200 running!.targets![].resultId!: null|string
   200 running!.targets![].serviceName!: string
@@ -11278,6 +11505,147 @@ PUT /api/v1/security/settings
   200 settings!.retentionDays!: integer
   200 settings!.windowEnd!: integer
   200 settings!.windowStart!: integer
+  200 silent.count!: integer
+  200 silent.names![]: string
+  400
+  401
+  403
+  404
+  body watched!: boolean
+  path node!: string
+PUT /api/v1/security/projects/{project}
+  200 ephemeral!: boolean
+  200 lastSurvey!.actionId!: null|string
+  200 lastSurvey!.counts!.critical!: integer
+  200 lastSurvey!.counts!.high!: integer
+  200 lastSurvey!.counts!.low!: integer
+  200 lastSurvey!.counts!.medium!: integer
+  200 lastSurvey!.counts!.unknown!: integer
+  200 lastSurvey!.finishedAt!: null|string
+  200 lastSurvey!.fixed!: integer
+  200 lastSurvey!.id!: string
+  200 lastSurvey!.new!: integer
+  200 lastSurvey!.projectName!: string
+  200 lastSurvey!.reason!: null|string
+  200 lastSurvey!.startedAt!: string
+  200 lastSurvey!.status!: enum(cancelled|done|failed|missed|running)
+  200 lastSurvey!.targets![].actionId!: null|string
+  200 lastSurvey!.targets![].node: string
+  200 lastSurvey!.targets![].reason!: null|string
+  200 lastSurvey!.targets![].resultId!: null|string
+  200 lastSurvey!.targets![].serviceName!: string
+  200 lastSurvey!.targets![].source!: enum(dependencies|image)
+  200 lastSurvey!.targets![].status!: enum(done|failed|skipped)
+  200 lastSurvey!.trigger!: enum(catch_up|manual|schedule)
+  200 nextAt!: null|string
+  200 open!.counts!.critical!: integer
+  200 open!.counts!.high!: integer
+  200 open!.counts!.low!: integer
+  200 open!.counts!.medium!: integer
+  200 open!.counts!.unknown!: integer
+  200 open!.excepted!: integer
+  200 open!.newThisWeek!: integer
+  200 open!.oldestSince!: null|string
+  200 open!.total!: integer
+  200 projectName!: string
+  200 services[].node!: null|string
+  200 services[].readAt!: null|string
+  200 services[].reason!: null|string
+  200 services[].serviceName!: string
+  200 services[].source!: enum(dependencies|image)
+  200 services[].state!: enum(left_out|never|read|unknown)
+  200 surveyedAt!: null|string
+  200 watched!: boolean
+  400
+  401
+  403
+  404
+  body watched!: boolean
+  path project!: string
+PUT /api/v1/security/settings
+  200 heldBack!: null|string
+  200 nodes[].name!: string
+  200 nodes[].watched!: boolean
+  200 open!.counts!.critical!: integer
+  200 open!.counts!.high!: integer
+  200 open!.counts!.low!: integer
+  200 open!.counts!.medium!: integer
+  200 open!.counts!.unknown!: integer
+  200 open!.excepted!: integer
+  200 open!.newThisWeek!: integer
+  200 open!.oldestSince!: null|string
+  200 open!.total!: integer
+  200 projects![].ephemeral!: boolean
+  200 projects![].lastSurvey!.actionId!: null|string
+  200 projects![].lastSurvey!.counts!.critical!: integer
+  200 projects![].lastSurvey!.counts!.high!: integer
+  200 projects![].lastSurvey!.counts!.low!: integer
+  200 projects![].lastSurvey!.counts!.medium!: integer
+  200 projects![].lastSurvey!.counts!.unknown!: integer
+  200 projects![].lastSurvey!.finishedAt!: null|string
+  200 projects![].lastSurvey!.fixed!: integer
+  200 projects![].lastSurvey!.id!: string
+  200 projects![].lastSurvey!.new!: integer
+  200 projects![].lastSurvey!.projectName!: string
+  200 projects![].lastSurvey!.reason!: null|string
+  200 projects![].lastSurvey!.startedAt!: string
+  200 projects![].lastSurvey!.status!: enum(cancelled|done|failed|missed|running)
+  200 projects![].lastSurvey!.targets![].actionId!: null|string
+  200 projects![].lastSurvey!.targets![].node: string
+  200 projects![].lastSurvey!.targets![].reason!: null|string
+  200 projects![].lastSurvey!.targets![].resultId!: null|string
+  200 projects![].lastSurvey!.targets![].serviceName!: string
+  200 projects![].lastSurvey!.targets![].source!: enum(dependencies|image)
+  200 projects![].lastSurvey!.targets![].status!: enum(done|failed|skipped)
+  200 projects![].lastSurvey!.trigger!: enum(catch_up|manual|schedule)
+  200 projects![].nextAt!: null|string
+  200 projects![].open!.counts!.critical!: integer
+  200 projects![].open!.counts!.high!: integer
+  200 projects![].open!.counts!.low!: integer
+  200 projects![].open!.counts!.medium!: integer
+  200 projects![].open!.counts!.unknown!: integer
+  200 projects![].open!.excepted!: integer
+  200 projects![].open!.newThisWeek!: integer
+  200 projects![].open!.oldestSince!: null|string
+  200 projects![].open!.total!: integer
+  200 projects![].projectName!: string
+  200 projects![].services[].node!: null|string
+  200 projects![].services[].readAt!: null|string
+  200 projects![].services[].reason!: null|string
+  200 projects![].services[].serviceName!: string
+  200 projects![].services[].source!: enum(dependencies|image)
+  200 projects![].services[].state!: enum(left_out|never|read|unknown)
+  200 projects![].surveyedAt!: null|string
+  200 projects![].watched!: boolean
+  200 running!.actionId!: null|string
+  200 running!.counts!.critical!: integer
+  200 running!.counts!.high!: integer
+  200 running!.counts!.low!: integer
+  200 running!.counts!.medium!: integer
+  200 running!.counts!.unknown!: integer
+  200 running!.finishedAt!: null|string
+  200 running!.fixed!: integer
+  200 running!.id!: string
+  200 running!.new!: integer
+  200 running!.projectName!: string
+  200 running!.reason!: null|string
+  200 running!.startedAt!: string
+  200 running!.status!: enum(cancelled|done|failed|missed|running)
+  200 running!.targets![].actionId!: null|string
+  200 running!.targets![].node: string
+  200 running!.targets![].reason!: null|string
+  200 running!.targets![].resultId!: null|string
+  200 running!.targets![].serviceName!: string
+  200 running!.targets![].source!: enum(dependencies|image)
+  200 running!.targets![].status!: enum(done|failed|skipped)
+  200 running!.trigger!: enum(catch_up|manual|schedule)
+  200 settings!.alertSeverity!: enum(critical|high|low|medium|unknown)
+  200 settings!.enabled!: boolean
+  200 settings!.retentionDays!: integer
+  200 settings!.windowEnd!: integer
+  200 settings!.windowStart!: integer
+  200 silent.count!: integer
+  200 silent.names![]: string
   400
   401
   403
@@ -13147,6 +13515,7 @@ GET /api/v1/users/{user}/api-keys
   200 keys![].lastUsedAt!: null|string
   200 keys![].level!: enum(read|write)
   200 keys![].name!: string
+  200 keys![].pipeline: boolean
   200 keys![].prefix!: string
   200 keys![].projects!: array|null
   400

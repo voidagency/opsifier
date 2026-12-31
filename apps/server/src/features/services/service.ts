@@ -11,6 +11,7 @@ import type { AppDeps } from "../../core/context";
 import type { DockerDriverError } from "../../core/docker";
 import { AppError, badRequest, conflict, notFound } from "../../core/errors";
 import { namesElsewhere, runsElsewhere } from "../nodes/directory";
+import { assertProgramMayChange, assertProgramMayTouchKept } from "../pipeline/barrier";
 import { otherThan, processorName, processorOf } from "../processors/kinds";
 import { isClosed } from "../project-move/hold";
 import { movingOn } from "../project-move/repo";
@@ -115,10 +116,12 @@ const namesOf = ({ projectName, name, copyOf }: Omit<ServiceIdentity, "type">): 
  * theirs too: a name says which server to ask, so it means one service only.
  */
 export function assertAddressFree(
-  deps: Pick<AppDeps, "db">,
+  deps: Pick<AppDeps, "actions" | "config" | "db" | "now">,
   target: ServiceTarget,
   options: { moving?: ServiceTarget } = {},
 ): void {
+  // Every way to a new name comes by here.
+  assertProgramMayTouchKept(deps, target);
   const everywhere = networkNames(target.projectName, target.serviceName);
   const inProject = [...everywhere, target.serviceName];
   const { projectName } = target;
@@ -238,6 +241,17 @@ export async function createService(
   return getServiceDetail(deps, target);
 }
 
+/** What comes into a project gets the variables and the network of all that is there. */
+function assertMayBringTo(
+  deps: AppDeps,
+  from: ServiceTarget,
+  { projectName }: { projectName: string },
+): void {
+  if (projectName !== from.projectName) {
+    assertProgramMayChange(deps, { projectName, serviceName: null });
+  }
+}
+
 /** Renames or moves a stopped service, inside the Action that serializes work on it. */
 export async function performRename(
   deps: AppDeps,
@@ -247,6 +261,7 @@ export async function performRename(
 ): Promise<void> {
   const record = requireService(deps, from);
   const to = { projectName: request.projectName, serviceName: request.name };
+  assertMayBringTo(deps, from, to);
   await assertDestinationFree(deps, to);
 
   await removeOwnedService(deps, from, log);
@@ -398,6 +413,7 @@ export async function validateRename(
     throw conflict("service_exists", "Pick a different name or project.", { name: "Nothing would change" });
   }
   if (from.projectName !== request.projectName) {
+    assertMayBringTo(deps, from, request);
     assertRoomForServices(deps, request.projectName);
   }
   if (findService(deps.db, request.projectName, request.name) !== undefined) {

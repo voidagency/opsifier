@@ -81,6 +81,27 @@ describe("something the panel answers is not there", () => {
     expect(asked).not.toContain("/api/v1/system/info");
   });
 
+  it("may be an option that an older panel has never heard of, which did nothing then", async () => {
+    const unknown = { dryRun: "Not a field this request accepts" };
+    const refusing =
+      (version: string): typeof fetch =>
+      async (input, init) =>
+        new URL(String(input)).pathname.endsWith("/checked-deploys")
+          ? json({ error: { code: "validation_failed", message: "Check the fields.", fields: unknown } }, 400)
+          : panelWithout(/never/, version)(input, init);
+    const tried = ["deploy", "shop/web", "--check", "--dry-run"];
+
+    const old = await cli.run(tried, { fetch: refusing("0.20.0") });
+    expect(old.code).not.toBe(0);
+    expect(errorOf(old)).toMatchObject({ code: "validation_failed" });
+    expect(errorOf(old).hint).toContain("0.20.0");
+    expect(errorOf(old).hint).toContain("does not know this option yet. Nothing was done.");
+
+    // One as recent as the command line knows them all: this is a slip, and its age explains nothing.
+    const recent = await cli.run(tried, { fetch: refusing(pkg.version) });
+    expect(errorOf(recent).hint ?? "").not.toContain(pkg.version);
+  });
+
   it("is a box's on a panel that has boxes and not yet this part of them", async () => {
     await cli.run(["create", "lab/site", "--box", "empty"]);
 

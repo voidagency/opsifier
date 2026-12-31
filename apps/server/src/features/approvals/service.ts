@@ -232,6 +232,7 @@ function askerOf(deps: AppDeps, row: ApprovalRow): Principal | null {
     tokenName: token.name,
     user,
     level: token.level,
+    pipeline: token.pipeline,
     projects: token.projects ?? null,
   };
 }

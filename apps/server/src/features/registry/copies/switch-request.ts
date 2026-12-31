@@ -6,6 +6,7 @@ import { conflict } from "../../../core/errors";
 import { directVisitorsOf } from "../../direct-visitors/visitors";
 import { assertSameVersion } from "../../nodes/exchange";
 import { findNode } from "../../nodes/repo";
+import { assertProgramMayChange } from "../../pipeline/barrier";
 import { isUnderWay } from "../../project-move/repo";
 import type { ServiceTarget } from "../../services/service";
 import { siteRelaysOf } from "../../site-relay/panel";
@@ -94,6 +95,9 @@ export async function startSwitch(
     project: original?.project ?? copyOf.project,
     service: original?.service ?? copyOf.service,
   };
+  const mayTake = () =>
+    assertProgramMayChange(deps, { projectName: from.project, serviceName: from.service });
+  mayTake();
   const isAlive = original?.answering === true;
   if (!isAlive && !withoutOriginal) {
     throw conflict(
@@ -140,7 +144,10 @@ export async function startSwitch(
     projectName: project,
     serviceName: service,
     actorEmail,
-    run: (ctx) => new Switching(deps, keeper, switchId, ctx).run(),
+    run: (ctx) => {
+      mayTake();
+      return new Switching(deps, keeper, switchId, ctx).run();
+    },
   });
   saveSwitch(deps.db, new Date(deps.now()), {
     step: "fill",

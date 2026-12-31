@@ -27,6 +27,7 @@ const settingsMenu = [
       { to: "/settings/server/storage-providers", key: "storageProviders" },
       { to: "/settings/server/backup", key: "backup" },
       { to: "/settings/server/image-building", key: "imageBuilding" },
+      { to: "/settings/server/pipelines", key: "pipelines" },
       { to: "/settings/server/studio", key: "studio" },
       { to: "/settings/server/users", key: "users" },
       { to: "/settings/server/notifications", key: "notifications" },

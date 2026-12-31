@@ -188,7 +188,7 @@ describe("deleting a kept volume", () => {
     await context.docker.createVolume({ name: "shop_db_data" });
     context.docker.disk = { ...context.docker.disk, volumesBytes: 2_000_000 };
     context.docker.volumeBytesFreed.set("shop_db_data", 2_000_000);
-    saveRetainedVolume(context.deps.db, {
+    saveRetainedVolume(context.deps, {
       name: "shop_db_data",
       projectName: "shop",
       serviceName: "db",

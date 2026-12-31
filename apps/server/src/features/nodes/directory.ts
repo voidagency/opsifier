@@ -171,6 +171,30 @@ export function releaseName(db: DbHandle, nodeId: string, project: string, name:
     .run();
 }
 
+/** How long a node may still be at what it was asked, when no answer came of it. A rename stops the service first. */
+const DOUBT_MS = 10 * 60_000;
+
+/**
+ * Leaves it to a node whether a service it was to create is there, when no answer came of it. The name stays
+ * taken while the node may still be making it, and then until a list of the node goes without it.
+ */
+export function leaveNameToNode(
+  db: DbHandle,
+  nodeId: string,
+  project: string,
+  name: string,
+  now: Date,
+): void {
+  db.update(nodeServices)
+    .set({ reservedAt: null, updatedAt: now })
+    .where(and(at(project, name), eq(nodeServices.nodeId, nodeId), isNull(nodeServices.serviceId)))
+    .run();
+}
+
+/** Whether a name is held for a service that is being created, or may be: no list has to have it yet. */
+const isAwaited = ({ serviceId, reservedAt, updatedAt }: NodeServiceRow, now: Date): boolean =>
+  serviceId === null && (reservedAt !== null || now.getTime() - updatedAt.getTime() < DOUBT_MS);
+
 /**
  * Gives back the names held for creations nobody waits for any more, on one node or on all of them: the
  * link went while they were under way, or this panel stopped. What was created all the same comes back
@@ -355,7 +379,7 @@ export function recordServices(db: Db, nodeId: string, found: readonly LinkServi
     for (const row of known) {
       const same = row.serviceId === null ? undefined : byId.get(row.serviceId);
       const stays = same !== undefined && keyOf(same.summary) === keyOf(row);
-      if (row.serviceId === null || stays) {
+      if (isAwaited(row, now) || stays) {
         continue;
       }
       tx.delete(nodeServices).where(at(row.projectName, row.name)).run();
@@ -390,7 +414,7 @@ export function recordServices(db: Db, nodeId: string, found: readonly LinkServi
     // Nothing of these is there any more, and nothing is on its way.
     const present = new Set([
       ...found.map(({ summary }) => summary.projectName),
-      ...known.filter(({ serviceId }) => serviceId === null).map(({ projectName }) => projectName),
+      ...known.filter((row) => isAwaited(row, now)).map(({ projectName }) => projectName),
       ...projectsMovingOn(tx, nodeId),
     ]);
     const left = [...open].filter((project) => !present.has(project));
@@ -410,7 +434,8 @@ export function recordServices(db: Db, nodeId: string, found: readonly LinkServi
     }));
     return {
       strays,
-      changed: kept.size !== held.length || held.some((key) => !kept.has(key)),
+      changed:
+        kept.size !== held.length || known.some((row) => !isAwaited(row, now) && !kept.has(keyOf(row))),
       routed: addressesOf(known) !== addressesOf(nowThere),
     };
   });

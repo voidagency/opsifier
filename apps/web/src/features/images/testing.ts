@@ -25,6 +25,7 @@ export const buildOf = (more: Partial<ImageBuild> = {}): ImageBuild => ({
   actorEmail: null,
   origin: "system",
   originDetail: null,
+  requestKey: null,
   repository: "team/app",
   ref: { kind: "tag", name: "v1.2.3" },
   commit: COMMIT,

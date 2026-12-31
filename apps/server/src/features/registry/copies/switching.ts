@@ -7,6 +7,7 @@ import { directVisitorsOf } from "../../direct-visitors/visitors";
 import { LinkError } from "../../nodes/client";
 import { nodesOf } from "../../nodes/manager";
 import { findNode } from "../../nodes/repo";
+import { giveUpProduction, keepProduction } from "../../pipeline/known";
 import { isUnderWay } from "../../project-move/repo";
 import { formatSize } from "../../server/disk";
 import { TRY_USER } from "../../services/compile/registry";
@@ -174,7 +175,10 @@ function takeBack(deps: AppDeps, one: StoredSwitch): void {
   const now = new Date(deps.now());
   deps.db.transaction((tx) => {
     changePairs(tx, now, (pairs) => changePlaces(pairs, one.to.id, one.from.id));
-    saveSwitch(tx, now, { ...one, step: "pass" });
+    if (one.saidBefore !== undefined) {
+      giveUpProduction(tx, one.to.id, one.saidBefore);
+    }
+    saveSwitch(tx, now, { ...one, step: "pass", saidBefore: undefined });
   });
 }
 
@@ -537,7 +541,13 @@ export class Switching {
     const one = change(deps, this.id, {});
     const now = new Date(deps.now());
     deps.db.transaction((tx) => {
-      saveSwitch(tx, now, { ...one, step: "promote" });
+      const saidBefore = keepProduction(
+        tx,
+        one.from.id,
+        { serviceId: one.to.id, projectName: one.to.project },
+        now,
+      );
+      saveSwitch(tx, now, { ...one, step: "promote", saidBefore });
       changePairs(tx, now, (pairs) => changePlaces(pairs, one.from.id, one.to.id));
     });
     const deadline = performance.now() + Math.min(PATIENCE_MS, deps.rollout.timeoutMs);

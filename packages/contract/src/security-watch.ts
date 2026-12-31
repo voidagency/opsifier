@@ -2,6 +2,7 @@ import { z } from "zod";
 import { actionEntry } from "./actions";
 import { projectName } from "./common";
 import { projectPath } from "./projects";
+import { silentServers } from "./registry-cleanup";
 import { vulnerabilityCounts, vulnerabilitySeverity } from "./service-tabs/vulnerabilities";
 import { servicePath } from "./services";
 
@@ -134,6 +135,8 @@ export const watchTargetStatuses = ["done", "failed", "skipped"] as const;
 /** One service of a survey: what was asked of it and how it went. */
 export const watchSurveyTarget = z.object({
   serviceName: z.string(),
+  /** The node it runs on, whose Action and result these are. Absent for the panel's own server. */
+  node: z.string().optional(),
   source: watchSource,
   status: z.enum(watchTargetStatuses),
   /** Why it failed or was left out. */
@@ -143,7 +146,11 @@ export const watchSurveyTarget = z.object({
 });
 export type WatchSurveyTarget = z.infer<typeof watchSurveyTarget>;
 
-/** One survey of a project: each image scanned, each linked box's packages checked, one after the other. */
+/**
+ * One survey of a project: each image scanned, each linked box's packages checked, one after the other, on
+ * every server it has services on. `done` says that nothing went wrong, not that there was anything to look
+ * at: `targets` says what was.
+ */
 export const watchSurvey = z.object({
   id: z.string(),
   projectName: z.string(),
@@ -162,6 +169,10 @@ export const watchSurvey = z.object({
 });
 export type WatchSurvey = z.infer<typeof watchSurvey>;
 
+/** Nothing went wrong, and nothing was looked at either: this project had nothing that could be. */
+export const foundNothingToRead = ({ status, targets }: Pick<WatchSurvey, "status" | "targets">): boolean =>
+  status === "done" && !targets.some((target) => target.status === "done");
+
 /** What still waits for somebody: vulnerabilities there now, apart from those under an exception. */
 export const watchOpen = z.object({
   counts: vulnerabilityCounts,
@@ -174,6 +185,23 @@ export const watchOpen = z.object({
   excepted: z.number().int().nonnegative(),
 });
 export type WatchOpen = z.infer<typeof watchOpen>;
+
+/**
+ * What the watch knows of one service. `read`: something looked at it, last at `readAt`. `never`: nothing has
+ * yet, and `reason` says why when nothing will by itself. `left_out`: nothing can, and `reason` says why.
+ * `unknown`: its server did not answer.
+ */
+export const watchedServiceStates = ["read", "never", "left_out", "unknown"] as const;
+export const watchedService = z.object({
+  serviceName: z.string(),
+  /** The node it runs on. Null for the panel's own server. */
+  node: z.string().nullable(),
+  source: watchSource,
+  state: z.enum(watchedServiceStates),
+  readAt: z.iso.datetime().nullable(),
+  reason: z.string().nullable(),
+});
+export type WatchedService = z.infer<typeof watchedService>;
 
 /** GET /api/v1/projects/{project}/security, and each project of the overview. */
 export const projectWatch = z.object({
@@ -189,8 +217,43 @@ export const projectWatch = z.object({
   surveyedAt: z.iso.datetime().nullable(),
   /** When the next survey starts by itself, at the earliest. Null when none will. */
   nextAt: z.iso.datetime().nullable(),
+  /** Each of its services, wherever it runs. Absent from a panel that did not say yet. */
+  services: z.array(watchedService).optional(),
 });
 export type ProjectWatch = z.infer<typeof projectWatch>;
+
+/**
+ * How many of a project's services were ever looked at, out of those that can be, and which were not. Null when
+ * the panel does not say. No vulnerability in a project means something only when `unread` is empty.
+ */
+export function readingsOf({
+  services,
+}: Pick<ProjectWatch, "services">): { read: number; readable: number; unread: WatchedService[] } | null {
+  if (services === undefined) {
+    return null;
+  }
+  const readable = services.filter(({ state }) => state !== "left_out");
+  const unread = readable.filter(({ state }) => state !== "read");
+  return { read: readable.length - unread.length, readable: readable.length, unread };
+}
+
+/**
+ * How much of some projects was ever looked at, which is all that « none was found » speaks for. Null when the
+ * panel does not say.
+ */
+export function howMuchWasRead(
+  projects: readonly Pick<ProjectWatch, "services">[],
+): "all" | "some" | "nothing" | null {
+  const readings = projects.map(readingsOf).filter((one) => one !== null);
+  const read = readings.reduce((sum, one) => sum + one.read, 0);
+  if (projects.length > 0 && readings.length === 0) {
+    return null;
+  }
+  return read === 0 ? "nothing" : readings.some(({ unread }) => unread.length > 0) ? "some" : "all";
+}
+
+export const watchedNode = z.object({ name: z.string(), watched: z.boolean() });
+export type WatchedNode = z.infer<typeof watchedNode>;
 
 /** GET /api/v1/security: every project, for an administrator. */
 export const securityOverview = z.object({
@@ -201,12 +264,19 @@ export const securityOverview = z.object({
   /** Why surveys wait now, such as the server's memory. Null when nothing holds them back. */
   heldBack: z.string().nullable(),
   projects: z.array(projectWatch),
+  /** Servers that did not answer: what they found is missing from the figures. */
+  silent: silentServers.optional(),
+  /** The panel's other servers. The watch only has one look at its services once an administrator says so. */
+  nodes: z.array(watchedNode).optional(),
 });
 export type SecurityOverview = z.infer<typeof securityOverview>;
 
 /** PUT /api/v1/security/projects/{project} */
 export const setProjectWatchRequest = z.strictObject({ watched: z.boolean() });
 export const securityProjectPath = z.object({ project: projectName });
+
+/** PUT /api/v1/security/nodes/{node} */
+export const setNodeWatchRequest = z.strictObject({ watched: z.boolean() });
 
 /** GET /api/v1/projects/{project}/security/surveys */
 export const watchSurveysQuery = z.object({
@@ -223,6 +293,31 @@ export const watchSurveyPath = projectPath.extend({ survey: z.string().min(1).ma
 /** POST /api/v1/projects/{project}/security/surveys: the survey, and the Action that runs it. */
 export const startedWatchSurvey = z.object({ survey: watchSurvey, action: actionEntry });
 export type StartedWatchSurvey = z.infer<typeof startedWatchSurvey>;
+
+/** The most vulnerabilities of a project one answer lists for each of its servers, the worst first. */
+export const MAX_PROJECT_FINDINGS = 2000;
+
+/** GET /api/v1/projects/{project}/vulnerabilities */
+export const projectVulnerabilitiesQuery = z.object({
+  /** Only those this severe or worse. */
+  severity: vulnerabilitySeverity.default("unknown"),
+});
+export const projectFinding = watchFinding.extend({
+  serviceName: z.string(),
+  /** The node the service runs on. Null for the panel's own server. */
+  node: z.string().nullable(),
+});
+export type ProjectFinding = z.infer<typeof projectFinding>;
+/** What the services of a project have now, exceptions included, and which of them were really looked at. */
+export const projectVulnerabilities = z.object({
+  projectName: z.string(),
+  services: z.array(watchedService),
+  /** The worst first. */
+  findings: z.array(projectFinding),
+  /** How many more there are, the least severe of all, left out of a list that got too long. */
+  omitted: z.number().int().nonnegative(),
+});
+export type ProjectVulnerabilities = z.infer<typeof projectVulnerabilities>;
 
 /** GET /api/v1/projects/{project}/services/{service}/vulnerabilities/history */
 export const watchHistoryQuery = z.object({
@@ -268,7 +363,11 @@ export const createWatchExceptionRequest = z.strictObject({
 });
 export type CreateWatchExceptionRequest = z.infer<typeof createWatchExceptionRequest>;
 
-export const watchExceptionList = z.object({ items: z.array(watchException) });
+export const watchExceptionList = z.object({
+  items: z.array(watchException),
+  /** Servers that did not answer: their exceptions are missing. Only said of every project's. */
+  silent: silentServers.optional(),
+});
 export type WatchExceptionList = z.infer<typeof watchExceptionList>;
 export const watchExceptionPath = servicePath.extend({ exception: z.string().min(1).max(64) });
 

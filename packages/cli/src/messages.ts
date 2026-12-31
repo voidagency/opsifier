@@ -3,6 +3,7 @@ import { approvalsEn, approvalsFr } from "./messages-approvals";
 import { checkedEn, checkedFr } from "./messages-checked";
 import { dnsEn, dnsFr } from "./messages-dns";
 import { imagesEn, imagesFr } from "./messages-images";
+import { pipelineEn, pipelineFr } from "./messages-pipeline";
 import { securityEn, securityFr } from "./messages-security";
 import { serversEn, serversFr } from "./messages-servers";
 import { testsEn, testsFr } from "./messages-tests";
@@ -17,6 +18,7 @@ const en = {
   ...imagesEn,
   ...approvalsEn,
   ...checkedEn,
+  ...pipelineEn,
   "help.title":
     "opsifier: the command line for an Opsifier panel. Every command is a call to the panel's API.",
   "help.usage": "Usage: opsifier <command> [arguments] [options]",
@@ -118,6 +120,7 @@ const en = {
   "field.output": "Output",
   "whoami.keyLine": "{name}, {level}, expires {expires}",
   "whoami.keyLineNever": "{name}, {level}, no expiry",
+  "whoami.pipeline": "delivery pipeline",
   "whoami.session": "a browser session",
   "whoami.everyProject": "every project",
   "whoami.noProject": "no project yet",
@@ -549,6 +552,7 @@ const fr: Record<MessageKey, string> = {
   ...imagesFr,
   ...approvalsFr,
   ...checkedFr,
+  ...pipelineFr,
   "help.title":
     "opsifier : la ligne de commande d'un panneau Opsifier. Chaque commande est un appel à l'API du panneau.",
   "help.usage": "Utilisation : opsifier <commande> [arguments] [options]",
@@ -650,6 +654,7 @@ const fr: Record<MessageKey, string> = {
   "field.output": "Sortie",
   "whoami.keyLine": "{name}, {level}, expire le {expires}",
   "whoami.keyLineNever": "{name}, {level}, sans expiration",
+  "whoami.pipeline": "chaîne de livraison",
   "whoami.session": "une session de navigateur",
   "whoami.everyProject": "tous les projets",
   "whoami.noProject": "aucun projet pour l'instant",

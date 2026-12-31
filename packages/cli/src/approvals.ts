@@ -120,8 +120,9 @@ export async function askPerson(context: CommandContext, calls: AskedCall[]): Pr
   return context.flags.detach === true ? asked : answerTo(context, asked.id);
 }
 
+/** The panel says so with the refusal, whether it is the key or the command line that may not do this. */
 const canBeAsked = (error: unknown): boolean =>
-  error instanceof ClientError && error.code === "session_required" && error.params?.askable === "yes";
+  error instanceof ClientError && error.params?.askable === "yes";
 
 /**
  * Makes these calls when whoever is signed in may, and asks a person otherwise. They all take the same

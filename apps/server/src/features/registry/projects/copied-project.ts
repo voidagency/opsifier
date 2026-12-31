@@ -3,13 +3,15 @@ import { AppError, conflict } from "../../../core/errors";
 import type { Access } from "../../access/rules";
 import { assertSameVersion } from "../../nodes/exchange";
 import { findNode } from "../../nodes/repo";
+import { assertProgramMayChange, mayChangeNow } from "../../pipeline/barrier";
 import { findProject } from "../../projects/repo";
+import type { ServerId } from "../copies/servers";
 import { openSwitchOf } from "../copies/switches";
 import { registrySwitching } from "../record";
 import { registryKeeperOf } from "./keeper";
 import { covers, hostsOf, isFor, type KnownRegistry, knownRegistries } from "./known";
 import { assertRoom, type ImageUse } from "./operations";
-import { askOf, callOn } from "./servers";
+import { askOf } from "./servers";
 import { recordShare } from "./service";
 
 /** What a registry opens to a project by its name, for a copy of it to be given as well. */
@@ -24,9 +26,11 @@ async function neededFrom(
   project: string,
   { addresses, shares }: KnownRegistry,
   images: readonly string[],
+  servers: readonly ServerId[],
 ): Promise<ImageUse | undefined> {
-  // Only the services of this server are copied, so those of the others need nothing.
-  const { uses } = await callOn(deps, null, "uses", { hosts: addresses.map(({ host }) => host) });
+  const hosts = addresses.map(({ host }) => host);
+  const answers = await Promise.all(servers.map((server) => askOf(deps, server, "uses", { hosts })));
+  const uses = answers.flatMap((answer) => answer.uses);
   const openToAll = shares.flatMap((share) => (share.project === null ? share.images : []));
   return uses.find(
     (use) =>
@@ -51,13 +55,15 @@ async function assertCanOpen(deps: AppDeps, { id, project, service, node }: Know
 /**
  * What is open to a project by its name, for a copy of it that is about to be made. Whoever copies a project
  * deploys its images already, so the copy gets the same, as a share of its own that is taken back by itself. A
- * new right takes somebody signed in, though, and never a key. Whatever would leave a service of the copy
- * without its image is refused here, before anything is made.
+ * new right takes somebody signed in, though, and never a key. In production, whom the registry is open to is for
+ * people to say, so no program at all. Whatever would leave a service of the copy without its image is refused
+ * here, before anything is made. `servers` are those whose services are copied.
  */
 export async function openToSource(
   deps: AppDeps,
   project: string,
   access: Access | null,
+  servers: readonly ServerId[],
 ): Promise<OpenToSource[]> {
   const row = findProject(deps.db, project);
   const open: OpenToSource[] = [];
@@ -66,7 +72,7 @@ export async function openToSource(
     if (share === undefined) {
       continue;
     }
-    const needed = await neededFrom(deps, project, registry, share.images);
+    const needed = await neededFrom(deps, project, registry, share.images, servers);
     if (access?.principal.kind !== "session") {
       if (needed !== undefined) {
         throw conflict(
@@ -76,6 +82,12 @@ export async function openToSource(
           { service: needed.service, registry: needed.host, project },
         );
       }
+      continue;
+    }
+    const itself = { projectName: registry.project, serviceName: registry.service };
+    if (needed !== undefined) {
+      assertProgramMayChange(deps, itself);
+    } else if (!mayChangeNow(deps, itself)) {
       continue;
     }
     try {

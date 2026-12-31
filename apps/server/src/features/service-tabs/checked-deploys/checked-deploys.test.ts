@@ -276,6 +276,17 @@ function show(answer: (look: number) => Shown[] | Promise<unknown> | undefined):
   };
 }
 
+/** Has what runs now print a line, once. */
+async function print(line: string): Promise<void> {
+  for (const { state, containerId } of await context.docker.listTasks({ service: "shop_web" })) {
+    if (state === "running" && containerId !== null && !printed.has(`${containerId} ${line}`)) {
+      printed.add(`${containerId} ${line}`);
+      context.docker.writeContainerLog(containerId, line, "stderr");
+    }
+  }
+}
+const printed = new Set<string>();
+
 /** The database answers for itself, and the scripts of the site run as they would without it. */
 function pretend(options: FakeEngineOptions): FakeEngine {
   const fake = fakeEngine(context, options);
@@ -370,6 +381,19 @@ describe("a checked deployment", () => {
       ["/", "desktop", ["broken", "emptied"], 200, 500],
       ["/", "phone", ["broken", "emptied"], 200, 500],
     ]);
+  });
+
+  it("keeps what the version it takes back had to say, which goes with it", async () => {
+    await deploy();
+    await print("the old one speaks");
+    show((look) =>
+      look === 1 ? undefined : print("Fatal error: no such table").then(() => [{ status: 500 }]),
+    );
+    const { log } = await check({ tag: "broken" });
+
+    expect(log.split("web | Fatal error: no such table")).toHaveLength(2);
+    expect(log.indexOf("web | Fatal error")).toBeGreaterThan(log.indexOf("Going back to version 1"));
+    expect(log).not.toContain("the old one speaks");
   });
 
   it("says of its Action what it put in place, not what it went back to", async () => {
@@ -1018,11 +1042,13 @@ describe("cancelling a checked deployment", () => {
     const { body } = await start({ tag: "1.27" });
     await until(() => looks() === 2, "the second look");
     expect(await runs(NEW)).toBe(true);
+    await print("still starting");
     expect((await cancel(body.id)).status).toBe(200);
     resume();
 
     const ended = await waitFor(body.id);
     expect(ended.log).toContain("Going back to version 1");
+    expect(ended.log).not.toContain("still starting");
     expect(await runs(OLD)).toBe(true);
     expect(savedImage()).toBe(OLD);
     expect(await newest()).toMatchObject({ status: "reverted", reason: "cancelled" });
@@ -1033,12 +1059,14 @@ describe("undoing one that was kept", () => {
   it("brings back the version from before and the tag it was saved with", async () => {
     await deploy();
     const { id } = await check({ tag: "1.27" });
+    await print("out of memory");
     const accepted = await revert(id);
     expect(accepted.status).toBe(202);
     expect(accepted.body.title).toBe("Undo the last deployment of shop/web");
     const action = await waitFor(accepted.body.id);
 
     expect(action.status).toBe("succeeded");
+    expect(action.log).toContain("web | out of memory");
     expect(action.type).toBe("service.checked-revert");
     expect(await runs(OLD)).toBe(true);
     expect(savedImage()).toBe(OLD);

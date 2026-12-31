@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type {
   ActionDetail,
   ActionPage,
+  CapacityGateState,
   CreatedApiKey,
   ManagedNode,
   ManagedNodeList,
@@ -18,6 +19,7 @@ import {
   listenOnLoopback,
   setupAdmin,
   signInMember,
+  TEST_PASSWORD,
   type TestContext,
 } from "../../../apps/server/src/testing/harness";
 import {
@@ -26,6 +28,7 @@ import {
   type SimulatedSsh,
   startPanel,
   type TestEngine,
+  until,
   waitForNode,
 } from "../../../apps/server/src/testing/nodes";
 import { cliFor, errorOf, jsonOf, type TestedCli } from "./testing";
@@ -247,23 +250,64 @@ describe("the lists", () => {
   });
 });
 
-describe("what does not cover nodes yet", () => {
-  it("says so when a project is copied, on the way and in the Action", async () => {
+describe("a copy of a project spread over several servers", () => {
+  const whereIn = async (project: string) => {
+    const { services } = jsonOf<ProjectSummary>(await cli.run(["services", project]));
+    return services.map(({ name, node }) => `${name} ${node ?? "main"}`);
+  };
+
+  it("is spread the same way", async () => {
     const copied = await cli.run(["duplicate", "shop", "shop-try", "--no-deploy", "--wait"]);
 
     expect(copied.code, copied.stderr).toBe(0);
-    expect(copied.stderr).toContain("Not covered yet: ");
-    expect(copied.stderr).toContain("shop/front (edge)");
-    expect(jsonOf<ActionDetail>(copied).log).toContain("front is on edge, and is not copied");
+    expect(copied.stderr).not.toContain("its own server");
+    expect(jsonOf<ActionDetail>(copied).status).toBe("succeeded");
+    expect(await whereIn("shop-try")).toEqual(await whereIn("shop"));
+    expect(await whereIn("shop-try")).toContain("front edge");
+
+    // Nothing of it is left for the tests that follow.
     const { services } = jsonOf<ProjectSummary>(await cli.run(["services", "shop-try"]));
-    expect(services.map(({ name }) => name)).toEqual(["back"]);
+    for (const { name } of services) {
+      const removed = await call(context.app, `/api/v1/projects/shop-try/services/${name}`, {
+        ...as(admin),
+        method: "DELETE",
+        body: { confirm: name },
+      });
+      expect(removed.status, name).toBe(202);
+    }
+    await until(
+      async () => jsonOf<ManagedNodeList>(await cli.run(["nodes"])).nodes[0]?.services,
+      (left) => left === 5,
+    );
   });
 
-  it("says nothing for a project that has nothing on one", async () => {
-    const copied = await cli.run(["duplicate", "blog", "blog-try", "--no-deploy", "--wait"]);
+  it("may lack what is on nodes, on a panel older than this command", async () => {
+    // Each is refused in the end, for a name that is taken: what is said before is what matters here.
+    const older = (project: string) =>
+      cli.run(["duplicate", project, "empty"], {
+        fetch: async (input, init) =>
+          new URL(String(input)).pathname === "/api/v1/system/info"
+            ? Response.json({ version: "0.20.0", serverIp: null, simulated: false })
+            : fetch(input, init),
+      });
 
-    expect(copied.code, copied.stderr).toBe(0);
-    expect(copied.stderr).not.toContain("Not covered yet");
+    const { code, stderr } = await older("shop");
+    expect(code).toBe(6);
+    expect(stderr).toContain("This panel runs 0.20.0, and may copy only what is on its own server.");
+    expect(stderr).toContain("shop/front (edge)");
+    // Nothing to look for in one that has nothing there.
+    expect((await older("blog")).stderr).not.toContain("0.20.0");
+  });
+});
+
+describe("the security watch", () => {
+  it("says which servers it leaves alone, until an administrator has it look at them", async () => {
+    const warning = /does not look at the services of these servers: edge\./;
+    expect((await cli.run(["security"])).stderr).toMatch(warning);
+
+    const watched = await cli.run(["api", "PUT", "/security/nodes/edge", "-d", '{"watched":true}']);
+    expect(watched.code, watched.stderr).toBe(0);
+    expect((await cli.run(["security"])).stderr).not.toMatch(warning);
   });
 });
 
@@ -357,6 +401,39 @@ describe("opsifier nodes", () => {
     expect(lines(shown.stdout)[0]).toBe("NŒUD | ÉTAT | DEPUIS | SERVICES | VERSION | ADRESSE | NOTE");
     expect(lines(shown.stdout)[1]).toContain("edge | connecté |");
     expect((await cli.run(["nodes", "edge"])).code).toBe(2);
+  });
+});
+
+describe("the load past which a server holds ephemeral projects back", () => {
+  it("is each server's own, and off on a node until a person turns it on", async () => {
+    const home = await mkdtemp(join(tmpdir(), "opsifier-nodes-person-"));
+    const person = cliFor({ url: server.url, key }, home, (code) =>
+      call(context.app, `/api/v1/auth/cli/requests/${code}/approve`, {
+        ...as(admin),
+        body: { currentPassword: TEST_PASSWORD },
+      }),
+    );
+    const gate = async (...argv: string[]) =>
+      jsonOf<CapacityGateState>(await person.run(["capacity", ...argv])).settings;
+    try {
+      expect(errorOf(await person.run(["capacity", "--node", "edge"])).code).toBe("session_required");
+      expect((await person.signIn()).code).toBe(0);
+
+      const own = await gate();
+      expect(own.enabled).toBe(true);
+      expect(await gate("--node", "edge")).toEqual({ ...own, enabled: false });
+
+      const set = { ...own, enabled: false, diskPercent: 95 };
+      expect(await gate("set", "--disk", "95", "--node", "edge")).toEqual(set);
+      expect(await gate("on", "--node", "edge")).toEqual({ ...set, enabled: true });
+      expect(await gate("--node", "edge")).toEqual({ ...set, enabled: true });
+      // The panel's own server keeps its limits, and `main` is its name.
+      expect(await gate("--node", "main")).toEqual(own);
+
+      expect(errorOf(await person.run(["capacity", "--node", "egde"])).code).toBe("node_not_found");
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
   });
 });
 

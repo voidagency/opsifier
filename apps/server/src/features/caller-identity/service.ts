@@ -70,7 +70,8 @@ export function describeCaller(
         : {
             kind: "api_key",
             name: principal.tokenName,
-            level: principal.level,
+            level: principal.pipeline ? "write" : principal.level,
+            ...(principal.pipeline ? { pipeline: true } : {}),
             projects: principal.projects,
             expiresAt: expiresAt?.toISOString() ?? null,
           },

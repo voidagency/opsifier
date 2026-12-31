@@ -5,6 +5,7 @@ import { LIVE_STATES } from "../../core/docker";
 import { findAction } from "../actions/repo";
 import { requireBox } from "../box/service";
 import { runInWorkspace } from "../box/workspace-run";
+import { worksOutside } from "../project-duplicate/part";
 import { duplicateProject } from "../project-duplicate/service";
 import { capacityRefusal } from "../project-expiry/capacity";
 import { saveExpiry } from "../project-expiry/repo";
@@ -336,9 +337,16 @@ export const drive: Driver = async (d, run, s, recovering) => {
       });
     }
     case "start": {
-      if (!copyOf(d, run) || !input.copyService) return blocked;
+      if (!input.copyService) return blocked;
+      const seen = findService(d.db, run.copy, input.copyService);
+      // Nobody is there to say that it may work in the data of the project it was copied from.
+      if (seen && (await worksOutside(d, seen, run.project)))
+        return { state: "review", evidence: { sharesSourceData: true } };
+      // It may have changed while its files were read.
       const record = findService(d.db, run.copy, input.copyService);
-      if (!record || reachesServer(record)) return blocked;
+      if (!copyOf(d, run) || !record || record.updatedAt.getTime() !== seen?.updatedAt.getTime())
+        return blocked;
+      if (reachesServer(record)) return blocked;
       return pending(enqueueDeploy(d, { projectName: run.copy, serviceName: input.copyService }, undefined), {
         created: record.createdAt.toISOString(),
       });

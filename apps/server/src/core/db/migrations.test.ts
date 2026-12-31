@@ -532,16 +532,21 @@ describe("upgrading the database", () => {
                ('shop_stack_files','shop','stack','compose',12);
     `);
     const read = "SELECT * FROM retained_volumes ORDER BY retained_at";
-    const rows = before.db.$client.prepare(read).all();
+    const rows = before.db.$client.prepare(read).all() as object[];
     before.close();
 
     const after = openDatabase(file);
     try {
       const sql = after.db.$client;
       const keep = (kind: string) =>
-        sql.prepare("INSERT INTO retained_volumes VALUES (?,'shop','images',?,13)").run(kind, kind);
+        sql
+          .prepare(
+            "INSERT INTO retained_volumes (name,project_name,service_name,kind,retained_at) VALUES (?,'shop','images',?,13)",
+          )
+          .run(kind, kind);
       expect(rows).toHaveLength(3);
-      expect(sql.prepare(read).all()).toEqual(rows);
+      // Nobody had said of any of them that it was in production.
+      expect(sql.prepare(read).all()).toEqual(rows.map((row) => ({ ...row, people_only: 0 })));
       keep("registry");
       expect(() => keep("anything")).toThrow("retained_volumes_kind_check");
       expect(sql.prepare("PRAGMA index_list('retained_volumes')").all()).toContainEqual(
@@ -683,6 +688,86 @@ describe("upgrading the database", () => {
         DELETE FROM services;
       `);
       expect([count("checked_deploys"), count("checked_deploy_settings")]).toEqual([{ n: 0 }, { n: 0 }]);
+      expect(sql.pragma("foreign_key_check")).toEqual([]);
+    } finally {
+      after.close();
+    }
+  });
+
+  it("leaves every key what it was, and no pipeline anything to do, until somebody says so", () => {
+    scratch = mkdtempSync(join(tmpdir(), "opsifier-migrations-"));
+    const file = join(scratch, "panel.db");
+    const before = openDatabase(file, migrationsBefore("0062_pipeline"));
+    before.db.$client.exec(`
+      INSERT INTO users (id,email,password_hash,role,created_at,updated_at)
+        VALUES ('u1','ada@example.com','hash','admin',10,10);
+      INSERT INTO api_tokens (id,user_id,name,token_prefix,token_hash,level,projects,created_at,expires_at)
+        VALUES ('k1','u1','agent','opsifier_a','hash1','write',NULL,10,99999999999999),
+               ('k2','u1','reader','opsifier_b','hash2','read','["shop"]',10,99999999999999);
+      INSERT INTO projects (name,created_at,updated_at) VALUES ('shop',10,10);
+      INSERT INTO services (project_name,name,type,spec,created_at,updated_at)
+        VALUES ('shop','web','app','{}',11,11);
+    `);
+    const read = "SELECT * FROM api_tokens ORDER BY id";
+    const rows = before.db.$client.prepare(read).all() as object[];
+    before.close();
+
+    const after = openDatabase(file);
+    try {
+      const sql = after.db.$client;
+      const count = (table: string) =>
+        (sql.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;
+      expect(sql.prepare(read).all()).toEqual(rows.map((row) => ({ ...row, pipeline: 0 })));
+      const added = ["service_environments", "pipeline_projects", "pipeline_requests"];
+      expect(added.map(count)).toEqual([0, 0, 0]);
+      sql.exec(`
+        INSERT INTO pipeline_projects (project_name,is_on,changed_at) VALUES ('shop',1,12);
+        INSERT INTO pipeline_requests
+          (id,project_name,service_id,service_name,kind,token_id,token_name,asked_at)
+          VALUES ('r1','shop','s1','web','deploy','k1','agent',12);
+        DELETE FROM services;
+        DELETE FROM projects;
+      `);
+      expect(added.map(count)).toEqual([0, 0, 0]);
+      expect(sql.pragma("foreign_key_check")).toEqual([]);
+    } finally {
+      after.close();
+    }
+  });
+
+  it("takes no build that waits for a pipeline's, and forgets the keys of requests with their project", () => {
+    scratch = mkdtempSync(join(tmpdir(), "opsifier-migrations-"));
+    const file = join(scratch, "panel.db");
+    const before = openDatabase(file, migrationsBefore("0063_requests"));
+    before.db.$client.exec(`
+      INSERT INTO projects (name,created_at,updated_at) VALUES ('shop',10,10);
+      INSERT INTO images (id,project_name,name,source,dockerfile,context,platform,targets,created_at,updated_at)
+        VALUES ('i1','shop','site','{}','Dockerfile','/','linux/amd64','[]',21,21);
+      INSERT INTO image_builds
+        (id,image_id,number,rank,status,trigger,origin,repository,ref_kind,ref_name,\`commit\`,dockerfile,
+         context,stage,names,repositories,platform,requested_at,queued_at)
+        VALUES ('b1','i1',1,1,'waiting','watch','system','acme/site','tag','v1','c1','Dockerfile',
+                '/','','[]','[]','linux/amd64',22,22);
+    `);
+    const read = "SELECT * FROM image_builds";
+    const rows = before.db.$client.prepare(read).all() as object[];
+    before.close();
+
+    const after = openDatabase(file);
+    try {
+      const sql = after.db.$client;
+      const keys = () => sql.prepare("SELECT key, subject FROM request_keys").all();
+      expect(sql.prepare(read).all()).toEqual(rows.map((row) => ({ ...row, pipeline: 0 })));
+      expect(keys()).toEqual([]);
+      const save = sql.prepare(`
+        INSERT INTO request_keys (project_name,key,print,kind,subject,asked_at) VALUES (?,'k','p','build','b1',23)
+      `);
+      save.run("shop");
+      expect(() => save.run("shop")).toThrow(/UNIQUE/);
+      expect(() => save.run("nowhere")).toThrow(/FOREIGN KEY/);
+      expect(keys()).toEqual([{ key: "k", subject: "b1" }]);
+      sql.exec("DELETE FROM projects");
+      expect(keys()).toEqual([]);
       expect(sql.pragma("foreign_key_check")).toEqual([]);
     } finally {
       after.close();

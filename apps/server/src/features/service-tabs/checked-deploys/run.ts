@@ -13,6 +13,7 @@ import { findAction, noteDeployment } from "../../actions/repo";
 import { findReleaseRow } from "../../releases/repo";
 import { pruneReleases } from "../../releases/service";
 import { answeringPorts, knownPorts } from "../../services/availability";
+import { containersOf, tellLastWords } from "../../services/last-words";
 import { runDeploy } from "../../services/lifecycle";
 import { inspectOwnedService } from "../../services/ownership";
 import { saveServiceSpec } from "../../services/repo";
@@ -91,6 +92,8 @@ export interface AskedDeploy {
   force: boolean;
   /** Another tag of the image it is saved with, under its whole name. */
   image: { asked: string; saved: string } | null;
+  /** The image that tag has to lead to. Null when whatever it leads to will do. */
+  digest: string | null;
   /** The databases to copy, which its Action has to itself. */
   databases: readonly string[];
 }
@@ -374,13 +377,14 @@ export class CheckedDeployment {
   }
 
   /** Puts the new version in place, its databases copied right before the switch. */
-  private async replace({ force, image, databases }: AskedDeploy): Promise<Stop | null> {
+  private async replace({ force, image, digest, databases }: AskedDeploy): Promise<Stop | null> {
     const { deps, ctx } = this;
     const { target, record } = this.course;
     try {
       await runDeploy(deps, target, ctx, {
         force,
         image: image?.asked,
+        digest: digest ?? undefined,
         keepRelease: record.previousRelease ?? undefined,
         beforeReplacing: async () => {
           if (databases.length > 0) {
@@ -685,6 +689,20 @@ export class CheckedDeployment {
     updateCheckedDeploy(this.deps.db, this.course.id, { status: "running", record: this.course.record });
   }
 
+  /**
+   * What this version printed goes with it. One that never started has told already, and a person who changed
+   * their mind has nothing to find out.
+   */
+  private async tellLastWords({ reason }: Stop): Promise<void> {
+    const { deps, placed, unhurried } = this;
+    const { target } = this.course;
+    if (reason === "cancelled") {
+      return;
+    }
+    const its = reason === "asked" ? await runningTasks(deps, target) : placed.tasks;
+    await tellLastWords(deps, target, unhurried, await containersOf(deps, target, ({ id }) => its.has(id)));
+  }
+
   private async goBack(stop: Stop): Promise<void> {
     const { deps, ctx, unhurried } = this;
     const { target, record, sharers, actorEmail } = this.course;
@@ -692,6 +710,7 @@ export class CheckedDeployment {
     ctx.log(`${sentenceOf(stop, record, target)} Going back to version ${record.previousRelease}`);
     const forget = this.forgettingItsTag();
     this.setOut(stop);
+    await this.tellLastWords(stop);
     const { back, obstacle } = await undo(deps, unhurried, {
       target,
       record,

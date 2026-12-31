@@ -2,10 +2,14 @@ import {
   actionOrigin,
   actionStatus,
   activeAction,
+  deliveryEnvironment,
   nodeSystem,
+  pipelineService,
   privateNetworkProblemCode,
   projectName,
+  projectPipeline,
   projectRole,
+  quietHours,
   registryCopyProblem,
   serviceSummary,
 } from "@opsifier/contract";
@@ -40,6 +44,20 @@ export const linkSystem = nodeSystem.extend({
   dockerVersion: text(64).nullable(),
   serverIp: text(64).nullable(),
 });
+
+/**
+ * What a build of this panel made, which it tells a node along with the number of the build: images are the
+ * panel's to build and to name, and the node has the service one of them is to run in.
+ */
+export const linkMade = z.object({
+  image: z.string().max(100),
+  build: z.number().int(),
+  commit: z.string().max(64),
+  digest: z.string().regex(/^sha256:[0-9a-f]{64}$/),
+  /** Every name that leads to it, by the repository it has it in, those that are best kept first. */
+  names: z.array(z.object({ repository: z.string().max(512), tag: z.string().max(128) })).min(1),
+});
+export type LinkMade = z.infer<typeof linkMade>;
 
 /** GET /api/v1/link/info */
 export const linkInfo = z.object({
@@ -257,6 +275,52 @@ const linkRegistry = z.object({
 });
 export type LinkRegistry = z.infer<typeof linkRegistry>;
 
+/**
+ * What is decided of delivery pipelines for the projects a node has a part in. It holds them to it by itself:
+ * when it is asked for something, and again when the turn of what waited comes.
+ */
+export const linkPipeline = z.object({
+  on: z.boolean(),
+  /** Whether the panel has something in production, on whichever server, or lets pipelines act. */
+  inUse: z.boolean().default(false),
+  quietHours: quietHours.nullable(),
+  projects: z.array(
+    z.object({
+      name: linkName,
+      on: z.boolean(),
+      /** The panel stopped it by itself. A way back that was asked for before goes on. */
+      stopped: z.boolean(),
+      /** Where the project answers in production, a wildcard as `*.host`. */
+      productionHosts: z.array(text(255)),
+      /** Whether one of its services is in production, on this server or another. */
+      hasProduction: z.boolean().default(false),
+    }),
+  ),
+  /**
+   * What the services of these projects are for, wherever they run, and the project it was said in: one can come here
+   * at any time.
+   */
+  environments: z.array(z.object({ id: serviceId, project: linkName, environment: deliveryEnvironment })),
+});
+export type LinkPipeline = z.infer<typeof linkPipeline>;
+
+/**
+ * GET /api/v1/projects/{project}/pipeline, as a node answers it. `runs` is where a service gets its image, whichever
+ * version of it: only the panel knows which of the project's images goes there.
+ */
+export const linkProjectPipeline = projectPipeline.extend({
+  services: z.array(
+    pipelineService.extend({
+      image: z.null().default(null),
+      runs: z.string().max(512).nullable().default(null),
+    }),
+  ),
+});
+export type LinkProjectPipeline = z.infer<typeof linkProjectPipeline>;
+
+/** GET /api/v1/link/pipeline/outcomes/{id}: what became of a checked deployment. Null for one it doesn't know. */
+export const linkCheckedOutcome = z.object({ status: text(32).nullable() });
+
 /** GET /api/v1/link/gate: whether this server asks the visitors that come straight to it for a password. */
 export const linkGate = z.object({ protected: z.boolean() });
 
@@ -278,9 +342,16 @@ export const linkState = z.object({
   held: z.array(text(128)).default([]),
   /** Apps that nobody gets into for now, as `project/service`, whether or not they run. */
   closed: z.array(text(128)).default([]),
+  /**
+   * Projects with a date to go, which a server over its limits starts nothing in. The date is not said: a
+   * node cut off from its panel would go by one that has changed since.
+   */
+  ephemeral: z.array(text(128)).default([]),
   /** Null for a server that shares no project whose services call each other. */
   network: linkNetwork.nullable().default(null),
   registries: z.array(linkRegistry).default([]),
+  /** Null from a panel that knows nothing of them: none may do anything then. */
+  pipeline: linkPipeline.nullable().default(null),
 });
 export type LinkState = z.infer<typeof linkState>;
 

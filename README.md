@@ -192,6 +192,7 @@ The guides below are also published, with search, at [opsifier.com/docs](https:/
 - [Run a database](docs/DATABASES.md): Postgres, MySQL, MariaDB, MongoDB and Redis, their credentials, a public port and new versions.
 - [Keep your own container images](docs/REGISTRY.md): a registry on your server, who can download and send its images, rules for the old versions, and a copy on another server that can take its place.
 - [Build images for other servers](docs/IMAGES.md): images made from Git and sent to your registries, at each new tag or push.
+- [Let a program deliver to staging](docs/PIPELINES.md): a key that builds and deploys where you said it may, and never touches production.
 - [See who attacks your sites](docs/ATTACK_WATCH.md): what CrowdSec would block, and what it doesn't see.
 - [Domains and HTTPS](docs/DOMAINS.md): default addresses, your own domains, certificates, paths and wildcards.
 - [Back up databases and whole servers](docs/BACKUPS.md): destinations, schedules, retention, downloads, restores, and rebuilding a server from its backup.

@@ -129,8 +129,9 @@ describe("a server that is lost while things leave it", () => {
     await forget("south");
     await isOver();
 
-    const { status, title, log } = await ending();
-    expect([status, title]).toEqual(["succeeded", "Finish moving shop"]);
+    // It is the panel's own doing, though it began with what somebody asked for: no rule for programs stops it halfway.
+    const { status, title, origin, log } = await ending();
+    expect([status, title, origin]).toEqual(["succeeded", "Finish moving shop", "system"]);
     expect(log).toContain(
       "The server they were leaving is not in this panel any more. All of their data had",
     );

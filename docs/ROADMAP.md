@@ -4,7 +4,7 @@ What is likely to come to Opsifier, in which order, and what was looked at and l
 
 ## Next
 
-**The same care for every server.** A few functions only know the services on the panel's own server: see [what several servers don't do yet](NODES.md#what-it-doesnt-do-yet). First come copying a project spread over several servers, the nightly security watch, and the alerts about a script that missed its time or a vulnerability found on a node.
+**The same care for every server.** A few functions only know the services on the panel's own server: see [what several servers don't do yet](NODES.md#what-it-doesnt-do-yet). First come the alerts about a script that failed or missed its time on a node.
 
 **A panel that somebody watches.** The panel says when another server stops answering, but nobody says it of the panel. Each node can: it notices that the panel has been silent for a few minutes, and sends the alert itself.
 

@@ -10,6 +10,8 @@ import { cameOverLink } from "../../core/link";
 import { PROXY_PAGES_PREFIX } from "../../core/proxy";
 import type { TopicGuard } from "../../core/realtime";
 import { findAction } from "../actions/repo";
+import { assertProgramMayOpenServer } from "../pipeline/barrier";
+import { isPipelineCall } from "../pipeline/calls";
 import { belongsToCurrent } from "../projects/generation";
 import { isPanelHostAllowed, isPanelOwnName } from "../server/panel-host";
 import { anyTaskReachesServer, reachesServer, taskReachesServer } from "../services/reach";
@@ -78,6 +80,18 @@ export function requireHostAccess(access: Access): void {
   if (!canReachHost(access)) {
     throw forbidden("admin_required", "Only an administrator can give a service access to the server.");
   }
+}
+
+/**
+ * For what gives a service that access: an administrator's to decide, and a person's once something is in production,
+ * for from inside that service all that runs on the server can be changed.
+ */
+export function requireToGiveHostAccess(
+  deps: Pick<AppDeps, "actions" | "config" | "db" | "now">,
+  access: Access,
+): void {
+  requireHostAccess(access);
+  assertProgramMayOpenServer(deps);
 }
 
 const SERVICE_REACHES_SERVER =
@@ -161,6 +175,16 @@ function assertWriteAllowed(access: Access, method: string): void {
   }
 }
 
+/** The key of a delivery pipeline makes the calls of its list and no other, whatever the table opens. */
+function assertCallable({ principal }: Access, method: string, path: string): void {
+  if (principal.kind === "token" && principal.pipeline && !isPipelineCall(method, path)) {
+    throw forbidden(
+      "pipeline_key",
+      "This API key is a delivery pipeline's: this is not one of the few calls such a key can make.",
+    );
+  }
+}
+
 function enforce(access: Access, method: string, requirement: Requirement, db?: DbHandle): void {
   switch (requirement.kind) {
     case "open":
@@ -228,7 +252,9 @@ export function authorizeRequests(deps: Pick<AppDeps, "db">): MiddlewareHandler<
     if (principal !== null) {
       const { method, path } = c.req;
       try {
-        enforce(accessOf(deps.db, principal), method, requirementFor(method, path), deps.db);
+        const access = accessOf(deps.db, principal);
+        assertCallable(access, method, path);
+        enforce(access, method, requirementFor(method, path), deps.db);
       } catch (error) {
         throw sayWhoCan(error, method, path);
       }
@@ -243,6 +269,7 @@ export function authorizeRequests(deps: Pick<AppDeps, "db">): MiddlewareHandler<
  */
 export function requireAllButPerson(access: Access, method: string, path: string): void {
   const requirement = requirementFor(method, path);
+  assertCallable(access, method, path);
   enforce(access, method, "session" in requirement ? { ...requirement, session: false } : requirement);
 }
 
@@ -254,6 +281,7 @@ export function isPermitted(access: Access, method: string, path: string): boole
     return false;
   }
   try {
+    assertCallable(access, method, path);
     enforce(access, method, requirement);
     return true;
   } catch (error) {

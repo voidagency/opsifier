@@ -6,21 +6,24 @@ import {
 } from "@opsifier/contract";
 import { queryOptions } from "@tanstack/react-query";
 import { api } from "../../lib/api";
+import { keyOn, pathOn } from "../nodes/chosen";
 
-export const capacityGateKey = ["server", "capacity-gate"] as const;
+const GATE_PATH = "/server/capacity-gate";
 
-export const capacityGateQuery = queryOptions({
-  queryKey: capacityGateKey,
-  queryFn: ({ signal }) => api.get("/server/capacity-gate", { schema: capacityGateState, signal }),
-  refetchInterval: 30_000,
-});
+/** The limits of a node, or of the panel's own server with null. */
+export const capacityGateQuery = (node: string | null) =>
+  queryOptions({
+    queryKey: keyOn(node, ["server", "capacity-gate"]),
+    queryFn: ({ signal }) => api.get(pathOn(node, GATE_PATH), { schema: capacityGateState, signal }),
+    refetchInterval: 30_000,
+  });
 
 export const projectExpiryApi = {
   set: (project: string, body: SetProjectExpiryRequest) =>
     api.put(`/projects/${project}/expiry`, { body, schema: projectSummary }),
   clear: (project: string) => api.delete(`/projects/${project}/expiry`, { schema: projectSummary }),
-  saveGate: (body: CapacityGateSettings) =>
-    api.put("/server/capacity-gate", { body, schema: capacityGateState }),
+  saveGate: (node: string | null, body: CapacityGateSettings) =>
+    api.put(pathOn(node, GATE_PATH), { body, schema: capacityGateState }),
 };
 
 /** The lengths offered when a project is made ephemeral, in days. */

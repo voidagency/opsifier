@@ -12,7 +12,7 @@ const closedChild = (definition: SchemaDefinition, key: string) =>
  * misspells or adds is an answer and not silently ignored. An object that says it is open stays open.
  * Only an intersection is left as it is, since each of its sides would refuse the other's keys.
  */
-function closed<T extends z.ZodType>(schema: T): T {
+export function closed<T extends z.ZodType>(schema: T): T {
   const definition = schema._zod.def as unknown as SchemaDefinition;
   const rebuilt = (changes: object) => schema.clone({ ...definition, ...changes } as never) as T;
   switch (definition.type) {

@@ -61,6 +61,9 @@ const kept: CheckedDeploy = {
   detail: null,
   tag: null,
   image: "shop/web:2.4.0",
+  made: null,
+  requestKey: null,
+  originDetail: null,
   previousRelease: 4,
   release: 5,
   pages: { compared: 3, worse: 0 },
@@ -837,6 +840,24 @@ describe("one checked deployment", () => {
     expect(changes.textContent).toContain("500");
     expect(pages.queryByRole("list", { name: "What / did not have before" })).toBeNull();
     expect(box.getByText("put back as it was", { exact: false })).toBeTruthy();
+  });
+
+  it("leads to the build it put in place, with its commit, who asked and the key of the request", async () => {
+    const commit = "0123456789abcdef0123456789abcdef01234567";
+    const { box } = await open(
+      detail({
+        made: { image: "app", build: 12, commit },
+        requestKey: "ticket-12/deploy",
+        originDetail: "courier",
+        actorEmail: null,
+      }),
+    );
+    const link = await box.findByRole("link", { name: "Build #12 of app" });
+    expect(link.getAttribute("href")).toBe("/images/shop/app/builds/12");
+    expect(box.getByText(commit)).toBeTruthy();
+    expect(box.getByText("ticket-12/deploy")).toBeTruthy();
+    expect(box.getByText("The API key courier")).toBeTruthy();
+    expect(box.queryByText("Automatic")).toBeNull();
   });
 
   it("says where a page leads now, how much it lost, and leaves out what was already wrong", async () => {

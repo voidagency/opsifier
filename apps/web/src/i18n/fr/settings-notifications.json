@@ -66,6 +66,7 @@
     "scriptFailed": "Scripts planifiés en échec",
     "imageBuildFailed": "Images dont la construction automatique a échoué",
     "approvalAsked": "Programmes qui demandent l'accord d'une personne",
+    "pipelineStopped": "Chaînes de livraison que le panneau a arrêtées dans un projet",
     "scheduleMissed": "Relevés et planifications qui n'ont pas eu lieu",
     "diskUsage": "Espace disque",
     "minPercent": "Au-delà de (%)",

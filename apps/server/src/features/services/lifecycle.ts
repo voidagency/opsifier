@@ -63,6 +63,7 @@ import { assertDeploySpace, buildDiskNeed, imageDiskNeed } from "./disk-check";
 import { assertImageAllowed } from "./foreign-images";
 import { firstPortInUse, PortInUseError } from "./host-ports";
 import { type ImageIdentity, pinnedReference, resolveImage } from "./image-identity";
+import { containersOf, tellLastWords } from "./last-words";
 import { inspectOwnedService, removeOwnedService } from "./ownership";
 import {
   deleteServiceRow,
@@ -128,6 +129,8 @@ export interface DeployOptions extends DeployRequest {}
 export interface DeployStep extends DeployOptions {
   /** Runs this image of a registry instead of the saved one. What is saved stays as it is. */
   image?: string;
+  /** The image has to be this one, `sha256:…`. Whatever else its name leads to by now is not run. */
+  digest?: string;
   /** Runs last before the switch: the new version is there to be started, and nothing has changed yet. */
   beforeReplacing?: () => Promise<void>;
   /** A version that stays, however few are kept: the one to go back to. */
@@ -355,6 +358,8 @@ async function settleFailedDeployment(
     saveRuntimeUncertain(deps.db, projectName, serviceName, uncertainBefore);
     return error;
   }
+  const isCancelled = ctx.signal.aborted;
+  const failed = await containersOf(deps, target, ({ id }) => !replaced.taskIds.has(id));
   try {
     await writeMountFiles(replaced.files);
     const outcome = await restorePrevious(deps, target, ctx, replaced);
@@ -371,6 +376,11 @@ async function settleFailedDeployment(
       error,
       "The previous version could not be put back, so what is running is uncertain until a deployment succeeds.",
     );
+  } finally {
+    // Docker keeps the containers of tasks that ended a little longer, so the site doesn't wait for this.
+    if (!isCancelled) {
+      await tellLastWords(deps, target, ctx, failed);
+    }
   }
 }
 
@@ -556,6 +566,17 @@ export async function pullExactly(
   };
 }
 
+/** Between the moment an image is chosen and its turn, somebody can give its name to another. */
+function assertIsAsked({ ref, digest }: ImageIdentity, asked: string | undefined): void {
+  const found = digest?.split("@")[1] ?? null;
+  if (asked !== undefined && found !== asked) {
+    throw conflict(
+      "image_changed",
+      `${ref} is ${found ?? "an image its registry does not name"}, and not ${asked}, which was asked for: that name was given to another image. Nothing was replaced.`,
+    );
+  }
+}
+
 /** Pull or build, roll out, and only then report success: after the new tasks have proved they stay up. */
 export async function runDeploy(
   deps: AppDeps,
@@ -611,6 +632,7 @@ export async function runDeploy(
     ctx.phase("pull");
     const pulled = await pullExactly(deps, target, plan.source, options.exactly, ctx);
     ({ identity, pinned, madeFor, acceptedAs } = pulled);
+    assertIsAsked(identity, options.digest);
   } else {
     ctx.phase("build");
     const built = await buildServiceImage(deps, target, record, ctx, {

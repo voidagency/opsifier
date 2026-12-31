@@ -1,3 +1,4 @@
+import { deliveryEnvironments } from "@opsifier/contract";
 import { z } from "zod";
 import type { DbHandle } from "../../../core/db";
 import { getSetting, putSetting } from "../../system/repo";
@@ -31,6 +32,20 @@ const storedSwitch = z.object({
   isLost: z.boolean(),
   /** What the first answers on. None until they are about to go. */
   addresses: z.array(storedAddress).default([]),
+  /**
+   * What was said of the second before it took a place in production, null when nobody had spoken of it. Left
+   * out when nothing was changed about that.
+   */
+  saidBefore: z
+    .object({
+      serviceId: z.string(),
+      projectName: z.string(),
+      environment: z.enum(deliveryEnvironments),
+      changedBy: z.string().nullable(),
+      changedAt: z.coerce.date(),
+    })
+    .nullable()
+    .optional(),
   actionId: z.string().nullable().default(null),
 });
 export type StoredSwitch = z.infer<typeof storedSwitch>;

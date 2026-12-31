@@ -58,6 +58,7 @@ export default defineConfig({
             { label: "Backups", slug: "docs/backups" },
             { label: "Several servers", slug: "docs/nodes" },
             { label: "Builders", slug: "docs/builders" },
+            { label: "Deliver to staging", slug: "docs/pipelines" },
             { label: "Studio", slug: "docs/studio" },
             { label: "A public demonstration", slug: "docs/demo" },
           ],

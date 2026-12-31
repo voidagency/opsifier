@@ -11,6 +11,7 @@ import { AppError, conflict } from "../../core/errors";
 import { nodesOf } from "../nodes/manager";
 import { isAway } from "../nodes/work";
 import { emitEvent } from "../notifications/service";
+import { buildRefusals } from "../pipeline/barrier";
 import {
   builderFor,
   letGo,
@@ -56,6 +57,12 @@ const TOGETHER = new Set(["build_disk_shared", "build_memory_shared", "builder_s
 const HOUR_MS = 60 * 60_000;
 /** From this many images that fail alike within an hour, one message speaks for them and for those to come. */
 const ALIKE = 3;
+
+/** Why what only a delivery pipeline waited for goes away once pipelines are off: its code, and the words for it. */
+export const TURNED_OFF = [
+  "automation_off",
+  "Delivery pipelines were turned off here before its turn came.",
+] as const;
 
 const holds = ({ images }: Standing, imageId: string): boolean => images.some(({ id }) => id === imageId);
 
@@ -378,8 +385,14 @@ export class BuildQueue {
     }
   }
 
-  /** At the place it had, unless it is given another. */
-  private backInLine({ id }: BuildRow, changes: Partial<BuildRow> = {}): void {
+  /** At the place it had, unless it is given another. What nobody but a pipeline wants may no longer be wanted. */
+  private backInLine(build: BuildRow, changes: Partial<BuildRow> = {}): void {
+    const { id } = build;
+    const project = findImageById(this.deps.db, build.imageId)?.projectName;
+    if (build.pipeline && project !== undefined && buildRefusals(this.deps, project).length > 0) {
+      this.drop(build, ...TURNED_OFF);
+      return;
+    }
     updateBuild(this.deps.db, id, {
       status: "waiting",
       actionId: null,

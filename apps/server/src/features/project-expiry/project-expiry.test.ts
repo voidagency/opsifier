@@ -1,5 +1,5 @@
 import type { ActionEntry, CapacityGateState, ProjectSummary } from "@opsifier/contract";
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { actions } from "../../core/db/schema";
 import {
@@ -11,12 +11,14 @@ import {
   type TestContext,
 } from "../../testing/harness";
 import { requirementFor } from "../access/policy";
+import { writeEnvironment } from "../pipeline/repo";
 import { findProject } from "../projects/repo";
-import { findRetainedVolume, saveRetainedVolume } from "../retained-volumes/repo";
+import { deleteRetainedVolume, findRetainedVolume, saveRetainedVolume } from "../retained-volumes/repo";
 import { enqueueDeploy } from "../services/lifecycle";
 import { findService, insertService, listServiceRecords } from "../services/repo";
 import { appServiceSpec } from "../services/spec";
 import { noteCapacityReading, READING_FRESH_MS } from "./capacity";
+import { dropExpiry, saveExpiry } from "./repo";
 import { sweepExpiries } from "./service";
 import { expiryOf } from "./view";
 
@@ -53,6 +55,14 @@ const typesIn = (project: string) =>
     .all()
     .filter((row) => row.projectName === project)
     .map((row) => row.type);
+
+const titlesOf = (type: string) =>
+  context.deps.db
+    .select({ title: actions.title })
+    .from(actions)
+    .where(eq(actions.type, type))
+    .all()
+    .map(({ title }) => title);
 
 async function settle(): Promise<void> {
   for (let attempt = 0; attempt < 500; attempt += 1) {
@@ -200,6 +210,19 @@ describe("when the date comes near", () => {
     expect(expiryNow("preview")?.warnedAt).toBe(warnedAt);
   });
 
+  it("doesn't warn of a date that removes nothing, and does as soon as it would", async () => {
+    await api("/projects", "POST", { name: "preview", expiry: { expiresAt: inFromNow(2 * HOUR) } });
+    addService("preview", "web");
+    const web = "/projects/preview/pipeline/services/web";
+    expect((await api(web, "PUT", { environment: "production" })).status).toBe(200);
+    await sweepExpiries(context.deps);
+    expect(expiryNow("preview")?.warnedAt).toBeNull();
+
+    expect((await api(web, "PUT", { environment: "staging" })).status).toBe(200);
+    await sweepExpiries(context.deps);
+    expect(expiryNow("preview")?.warnedAt).toBe(new Date(context.deps.now()).toISOString());
+  });
+
   it("starts over when the date moves", async () => {
     await api("/projects", "POST", { name: "preview", expiry: { expiresAt: inFromNow(2 * HOUR) } });
     await sweepExpiries(context.deps);
@@ -250,7 +273,7 @@ describe("when the date has come", () => {
       expiry: { expiresAt: inFromNow(HOUR), deleteVolumes: true },
     });
     for (const project of ["keeps", "drops"]) {
-      saveRetainedVolume(context.deps.db, {
+      saveRetainedVolume(context.deps, {
         name: `${project}_db_data`,
         projectName: project,
         serviceName: "db",
@@ -269,7 +292,7 @@ describe("when the date has come", () => {
   });
 
   it("never deletes a volume kept by an earlier project of the same name", async () => {
-    saveRetainedVolume(context.deps.db, {
+    saveRetainedVolume(context.deps, {
       name: "preview_old_data",
       projectName: "preview",
       serviceName: "old",
@@ -286,6 +309,75 @@ describe("when the date has come", () => {
 
     expect(findProject(context.deps.db, "preview")).toBeUndefined();
     expect(findRetainedVolume(context.deps.db, "preview_old_data")).toBeDefined();
+  });
+
+  it("makes a project stay when something there is in production by then, whoever gave the date", async () => {
+    const expiry = { expiresAt: inFromNow(HOUR), deleteVolumes: true };
+    await api("/projects", "POST", { name: "preview", expiry });
+    addService("preview", "web");
+    addService("preview", "worker");
+    const said = await api("/projects/preview/pipeline/services/web", "PUT", { environment: "production" });
+    expect(said.status).toBe(200);
+
+    context.advance(2 * HOUR);
+    await sweepUntilSettled(2);
+
+    const isWhole = () => {
+      expect(listServiceRecords(context.deps.db, "preview")).toHaveLength(2);
+      expect(typesIn("preview")).not.toContain("service.destroy");
+      expect(expiryNow("preview")).toBeNull();
+    };
+    isWhole();
+    expect(titlesOf("project.expiry")).toEqual(["Keep preview past its date: web is in production"]);
+
+    // Nothing is left waiting for the day when nothing there is in production any more.
+    const serviceId = findService(context.deps.db, "preview", "web")?.id ?? "";
+    const now = new Date(context.deps.now());
+    writeEnvironment(context.deps.db, { serviceId, projectName: "preview" }, "staging", null, now);
+    await sweepUntilSettled(2);
+    isWhole();
+  });
+
+  it("leaves the date somebody gives while it looks at another one", async () => {
+    const expiresAt = new Date(context.deps.now() + HOUR);
+    const later = new Date(context.deps.now() + 5 * DAY);
+    await api("/projects", "POST", { name: "preview", expiry: { expiresAt: expiresAt.toISOString() } });
+    saveExpiry(context.deps.db, "preview", { expiresAt: later, deleteVolumes: false }, expiresAt);
+
+    expect(dropExpiry(context.deps.db, "preview", expiresAt, expiresAt)).toBe(false);
+    expect(expiryNow("preview")?.expiresAt).toBe(later.toISOString());
+    expect(dropExpiry(context.deps.db, "preview", later, expiresAt)).toBe(true);
+    expect(expiryNow("preview")).toBeNull();
+  });
+
+  it("deletes no data that something in production left behind, whoever gave the date", async () => {
+    const expiry = { expiresAt: inFromNow(HOUR), deleteVolumes: true };
+    await api("/projects", "POST", { name: "preview", expiry });
+    addService("preview", "db");
+    const service = "/projects/preview/pipeline/services/db";
+    expect((await api(service, "PUT", { environment: "production" })).status).toBe(200);
+    saveRetainedVolume(context.deps, {
+      name: "preview_db_data",
+      projectName: "preview",
+      serviceName: "db",
+      kind: "app",
+      retainedAt: new Date(context.deps.now()),
+    });
+    // Somebody deleted it, or it is in production no more: its data was all the same.
+    await api(service, "PUT", { environment: null });
+
+    context.advance(2 * HOUR);
+    await sweepUntilSettled();
+
+    expect(findService(context.deps.db, "preview", "db")).toBeUndefined();
+    expect(findRetainedVolume(context.deps.db, "preview_db_data")).toBeDefined();
+    expect(expiryNow("preview")?.blocked).toBe(
+      "preview_db_data holds what db left behind, which was in production: no date deletes it. Delete it yourself, or make the project stay.",
+    );
+
+    deleteRetainedVolume(context.deps.db, "preview_db_data");
+    await sweepUntilSettled();
+    expect(findProject(context.deps.db, "preview")).toBeUndefined();
   });
 
   it("stops removing once the project is made to stay", async () => {

@@ -1,0 +1,39 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`a service in production > is changed by no command-line, whatever its rights, and still read by it 1`] = `
+[
+  "POST /api/v1/projects/{project}/duplicate",
+  "POST /api/v1/projects/{project}/env/reveal",
+  "POST /api/v1/projects/{project}/images/preview",
+  "POST /api/v1/projects/{project}/images/{image}/arguments/reveal",
+  "POST /api/v1/projects/{project}/images/{image}/builds/{number}/cancel",
+  "POST /api/v1/projects/{project}/images/{image}/look",
+  "POST /api/v1/projects/{project}/security/surveys",
+  "POST /api/v1/projects/{project}/services/{service}/backups/configs/{config}/run",
+  "POST /api/v1/projects/{project}/services/{service}/basic-auth/{entry}/reveal",
+  "POST /api/v1/projects/{project}/services/{service}/companions/{tool}/reveal",
+  "POST /api/v1/projects/{project}/services/{service}/credentials/check",
+  "POST /api/v1/projects/{project}/services/{service}/credentials/reveal",
+  "POST /api/v1/projects/{project}/services/{service}/environment/build/reveal",
+  "POST /api/v1/projects/{project}/services/{service}/environment/reveal",
+  "POST /api/v1/projects/{project}/services/{service}/file-sources/{source}/compare",
+  "POST /api/v1/projects/{project}/services/{service}/vulnerabilities",
+  "POST /api/v1/projects/{project}/templates/{install}/secrets/reveal",
+  "POST /api/v1/projects/{project}/tracked-branches/{id}/audit",
+]
+`;
+
+exports[`a service in production > is changed by no key, whatever its rights, and still read by it 1`] = `
+[
+  "POST /api/v1/projects/{project}/duplicate",
+  "POST /api/v1/projects/{project}/images/preview",
+  "POST /api/v1/projects/{project}/images/{image}/builds/{number}/cancel",
+  "POST /api/v1/projects/{project}/images/{image}/look",
+  "POST /api/v1/projects/{project}/security/surveys",
+  "POST /api/v1/projects/{project}/services/{service}/backups/configs/{config}/run",
+  "POST /api/v1/projects/{project}/services/{service}/credentials/check",
+  "POST /api/v1/projects/{project}/services/{service}/file-sources/{source}/compare",
+  "POST /api/v1/projects/{project}/services/{service}/vulnerabilities",
+  "POST /api/v1/projects/{project}/tracked-branches/{id}/audit",
+]
+`;

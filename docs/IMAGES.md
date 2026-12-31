@@ -93,7 +93,7 @@ Each rule takes some Git tags or branches, and says what the image is then calle
 
 The panel reads each repository every five minutes, and builds what the rules take of what is new there. **Look now** does it at once.
 
-- What was there when the image was created isn't built, nor what a rule added later would have taken. The **Build** button builds any branch, Git tag or commit.
+- What was there when the image was created isn't built, nor what a rule added later would have taken. The **Build** button builds any branch, Git tag or [commit](#a-commit-by-itself).
 - A branch pushed several times before its turn is built once, at its last commit.
 - More than 30 new branches and tags at once, as after an import, are not built. The panel says so.
 
@@ -106,6 +106,14 @@ A **signal**, in the image's settings, makes a push start the build at once. It 
 **The same image, from trial to production.** **Give a name** gives an image already built one more name, such as `prod`, in every registry and without building it again. What runs in production is then the very image that was tried.
 
 **A version is built apart.** What a branch left in the folders of `RUN --mount=type=cache`, or did in a step, is never taken for the build of a Git tag. So a tag is built even when its commit already was, from a branch. A second tag on the same commit gets the image of the first, when nothing else has changed. To have the very image that was tried under the name of a version, use **Give a name** in place of a tag.
+
+### A commit by itself
+
+A commit built with the **Build** button, or by a program, is called after itself and the number of its build when nobody chooses a name for it, such as `commit-1a2b3c4d5e6f-12`. That name never leads to another image.
+
+It has to be where a branch or a Git tag that a rule takes is, or was when the panel looked, and it is built as that rule says. Any other commit is refused: nobody has decided yet that it should be built, as for one that somebody proposes. Whoever maintains the project can build it all the same, by giving it a name.
+
+Each of these builds adds a name to the registry. When a program asks for many of them, a rule for `commit-*` in the [clean-up of the registry](REGISTRY.md#clean-up-the-old-versions) keeps only the last ones.
 
 ## Who pushes decides what a build does
 
@@ -129,6 +137,8 @@ A registry can also answer that it takes no more requests for now, as Docker Hub
 **A server that was cut off** is given builds again once it has stayed for 30 seconds: a machine that wakes up often goes away once more as it starts what ran there. What it was building is built again, once: cut off a second time in the middle of it, the build fails and says so. A build is never started over for ever: past twelve times in line, whatever sent it back, it fails, and you are told.
 
 **When you remove a server that builds** from the panel, the window says what becomes of its images. Those that name no server go to the usual one that takes its place. Those that name this one wait, and their page asks for another: nothing is built on a server that nobody chose.
+
+From a terminal, `opsifier builds shop/site` lists them, and `opsifier builds start` [starts one and follows it](CLI.md#build-an-image-and-put-it-in-place).
 
 In **Settings, Notifications**, **Images whose automatic build failed** tells you too. You get one message for a cause that several images share, and one when it is over.
 

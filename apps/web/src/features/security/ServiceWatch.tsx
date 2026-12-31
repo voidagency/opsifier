@@ -32,6 +32,7 @@ import {
   securityKey,
   serviceExceptionsQuery,
   serviceWatchKey,
+  surveyState,
 } from "./api";
 
 /** Enough to act on: the rest is in the list of the scan below. */
@@ -105,7 +106,7 @@ function SurveyLine({ project, readOnly }: { project: string; readOnly: string |
   } else {
     facts.push(
       t("service.last", {
-        status: t(`statuses.${survey.status}`),
+        status: t(`statuses.${surveyState(survey)}`),
         when: formatDateTime(survey.finishedAt ?? survey.startedAt, i18n.language),
       }),
     );

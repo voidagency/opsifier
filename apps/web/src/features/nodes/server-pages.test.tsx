@@ -43,6 +43,41 @@ describe("the pages about one server", () => {
   });
 });
 
+describe("the room for ephemeral projects", () => {
+  const gate = (enabled: boolean) => ({
+    settings: { enabled, memoryPercent: 80, cpuPercent: 80, diskPercent: 80 },
+    readings: { readAt: null, memoryPercent: null, cpuPercent: null, diskPercent: null },
+    refusal: null,
+  });
+
+  it("is a choice made on each server, off on a node until somebody makes it", async () => {
+    chooseNode("edge");
+    const server = installFakeServer({
+      ...NODES,
+      "GET /server/capacity-gate": gate(true),
+      "GET /nodes/edge/server/capacity-gate": gate(false),
+      "PUT /nodes/edge/server/capacity-gate": gate(true),
+    });
+    renderApp("/settings/server/general");
+
+    const hold = await screen.findByRole("switch", {
+      name: /^Hold ephemeral projects back when the server is busy/,
+    });
+    expect(hold.getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByText(/Nothing is held back here until you turn it on\./)).toBeTruthy();
+
+    fireEvent.click(hold);
+    fireEvent.click(within(hold.closest("form") as HTMLElement).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(server.calls.find(({ method }) => method === "PUT")).toEqual({
+        method: "PUT",
+        path: "/nodes/edge/server/capacity-gate",
+        body: { enabled: true, memoryPercent: 80, cpuPercent: 80, diskPercent: 80 },
+      }),
+    );
+  });
+});
+
 describe("the figures of a server that is away", () => {
   it("are not waited for: the page says why there are none", async () => {
     chooseNode("edge");

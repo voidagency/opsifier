@@ -33,6 +33,7 @@ Under **Settings, Notifications**, a channel sends to e-mail, Slack, Discord, Te
 | A copy of a registry is late      | After a day, or at once when its disk is almost full or [far more left than usual](REGISTRY.md#what-leaves-the-original)         |
 | A deployment ended                | At once                                                                                                                          |
 | A new vulnerability was found     | One message for the whole night, with every service that has it                                                                  |
+| Delivery pipelines are stopped    | At once, when the panel [stopped them in a project](PIPELINES.md#what-stops-it-by-itself), which waits for somebody to look      |
 
 What happens at the same time makes one message, sent within half a minute, except to a webhook, which gets one request for each event. A service you stopped yourself, or one being deployed, is not told. One that comes and goes is told less and less: the message says when the next one comes. A channel that can't be reached is tried again for a day, then gets what it missed in one message.
 
@@ -74,7 +75,7 @@ Before you count on it:
 - **Leave the settings of these sites alone until it ends.** An address, a redirect, a password or a maintenance page takes effect as soon as you save it. The panel can't compare their pages any more then: it says so, and leaves the version in place for you to look at. When it looks at other sites of the project, what you deploy there meanwhile waits for its end.
 - **It takes one site in the project, on the same server, and a version to go back to**: deploy the app once in the ordinary way first. Databases inside a Compose stack, and Redis, are left as they are.
 
-The before and after pictures of the last five stay under **Deployments**. The newest can still be undone there, databases included, until something else is deployed, on this app or on the same databases. If the way back can't get to its end, the panel says why, and neither starts nor deploys anything on databases that aren't all back: press **Undo** again to finish. From a terminal, it is [`opsifier deploy --check`](CLI.md#deploy-with-a-check).
+The before and after pictures of the last five stay under **Deployments**. To find out why a version went back, open the log of its deployment: it keeps the last lines that version printed, which are gone from the app's own logs. The newest can still be undone there, databases included, until something else is deployed, on this app or on the same databases. If the way back can't get to its end, the panel says why, and neither starts nor deploys anything on databases that aren't all back: press **Undo** again to finish. From a terminal, it is [`opsifier deploy --check`](CLI.md#deploy-with-a-check).
 
 ## What it doesn't do
 

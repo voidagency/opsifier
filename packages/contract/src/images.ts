@@ -8,9 +8,11 @@ import {
   imageTagTemplate,
   repositoryRef,
   rulesPreview,
+  SHORT_COMMIT_CHARS,
   unknownTemplateWords,
 } from "./image-rules";
 import { nodeChoice } from "./panel-nodes";
+import { asRepeated, asRequested } from "./requests";
 import { buildSecretName, buildVariablesText, saveBuildSecretRequest } from "./service-tabs/environment";
 import { buildPath, githubRepository, gitRef, gitRemoteUrl, isSafeRelativeFile } from "./service-tabs/source";
 
@@ -514,6 +516,8 @@ export const imageBuild = z.object({
   origin: actionOrigin,
   /** What the origin leaves out: an API key's name, or who pushed. */
   originDetail: z.string().nullable(),
+  /** What the program that asked for it knows it by. Null when it was asked for without a key. */
+  requestKey: z.string().nullable(),
   /** The repository it was read from, as it was then. Null for a viewer, as what a service is made of. */
   repository: z.string().nullable(),
   ref: z.object({ kind: builtRefKind, name: z.string() }),
@@ -547,6 +551,17 @@ export const imageBuild = z.object({
 });
 export type ImageBuild = z.infer<typeof imageBuild>;
 
+/** What a build that was asked for is answered with. */
+export const askedImageBuild = imageBuild.extend(asRepeated);
+export type AskedImageBuild = z.infer<typeof askedImageBuild>;
+
+/**
+ * What the panel calls the image of a commit nobody chose a name for: the code, then the build that made it.
+ * The same code can be built twice and give two images, such as when a secret changed, and each has its name.
+ */
+export const commitImageName = (commit: string, build: number): string =>
+  `commit-${commit.slice(0, SHORT_COMMIT_CHARS)}-${build}`;
+
 /** GET .../builds: the newest first. */
 export const listImageBuildsQuery = z.object({
   limit: wholeNumber(1, 100).default(20),
@@ -565,6 +580,11 @@ export type ImageBuildPage = z.infer<typeof imageBuildPage>;
 /** POST .../builds */
 export const startImageBuildRequest = z
   .object({
+    /**
+     * A commit has no name of its own. Without one that somebody chose, it has to be where a branch or a tag
+     * that the rules take is, or was when the panel looked. It is built as that one would be, and named after
+     * the commit and its build.
+     */
     ref: z.object({ kind: builtRefKind, name: gitRef }),
     /** The names to give, in place of those of the rules. Takes a maintainer of the project. */
     names: z.array(imageTagName).min(1, "Required").max(MAX_NAMES_PER_RULE, "Too many names").optional(),
@@ -572,6 +592,7 @@ export const startImageBuildRequest = z
     fresh: z.boolean().default(false),
     /** Takes over a name that a registry already gives to an image this panel didn't build. */
     replace: z.boolean().default(false),
+    ...asRequested,
   })
   .refine(({ ref }) => ref.kind !== "commit" || /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(ref.name), {
     path: ["ref", "name"],

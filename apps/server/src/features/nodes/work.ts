@@ -36,6 +36,7 @@ export const workEvent = z.discriminatedUnion("t", [
     message: z.string(),
     code: z.string().optional(),
     params: details,
+    forbidden: z.boolean().optional(),
   }),
 ]);
 export type WorkEvent = z.infer<typeof workEvent>;
@@ -84,9 +85,19 @@ export const panelOnly: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next();
 };
 
+/**
+ * What the other server refused, as an answer to whoever asked here. That they may not ask for it is the same on both
+ * servers. The rest is about how things are over there, and so in the way of what was asked here.
+ */
+const refusedThere = (
+  { code, message, params }: { code: string; message: string; params?: z.infer<typeof details> },
+  forbidden: boolean,
+): AppError => new AppError(forbidden ? 403 : 409, code, message, undefined, undefined, params);
+
 const describe = (error: unknown): Omit<Extract<WorkEvent, { t: "failed" }>, "t"> => ({
   message: error instanceof Error ? error.message : String(error),
   ...(error instanceof AppError ? { code: error.code, params: error.params } : {}),
+  ...(error instanceof AppError && error.status === 403 ? { forbidden: true } : {}),
 });
 
 export interface StreamedWork {
@@ -183,8 +194,7 @@ export async function failureOf(answer: IncomingMessage): Promise<Error> {
   if (!said.success) {
     return new Error(`The other server answered ${answer.statusCode}.`);
   }
-  const { code, message, params } = said.data.error;
-  return new AppError(409, code, message, undefined, undefined, params);
+  return refusedThere(said.data.error, answer.statusCode === 403);
 }
 
 /**
@@ -239,9 +249,10 @@ export function askNode<T>(deps: AppDeps, node: NodeRow, work: AskedWork<T>, ctx
         } else if (event.t === "done") {
           return work.read(event.value);
         } else if (event.t === "failed") {
-          throw event.code === undefined
-            ? new Error(event.message)
-            : new AppError(409, event.code, event.message, undefined, undefined, event.params);
+          const { code, message, params, forbidden } = event;
+          throw code === undefined
+            ? new Error(message)
+            : refusedThere({ code, message, params }, forbidden === true);
         }
       }
       throw new LinkError("It hung up before it was done.");

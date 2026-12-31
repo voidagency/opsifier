@@ -6,6 +6,7 @@ import {
   allTold,
   as,
   joinNode,
+  loseAnswers,
   nodeOf,
   type SimulatedSsh,
   startPanel,
@@ -15,6 +16,8 @@ import {
 } from "../../testing/nodes";
 import { findProject } from "../projects/repo";
 import { openEnv } from "../services/env-store";
+import { findNodeService, leaveNameToNode, recordServices, reserveName } from "./directory";
+import { nodesOf } from "./manager";
 
 let context: TestContext;
 let ssh: SimulatedSsh;
@@ -134,6 +137,41 @@ describe("a server that runs what this panel does not know", () => {
       ),
     ).toEqual(["news@front"]);
     expect(await straysOf()).toEqual([]);
+  });
+
+  it("leaves the name to others when the answer was lost and nothing was made there", async () => {
+    await send("POST", "/api/v1/projects", { name: "blog" });
+    loseAnswers(engine, "/api/v1/projects/blog/services");
+    const create = (node?: string) => send("POST", "/api/v1/projects/blog/services", { name: "news", node });
+    const { id } = await nodeOf(context, admin, "front");
+    const listed = () => nodesOf(context.deps).find(id)?.refresh();
+    expect((await create("front")).status).toBe(503);
+    // It may still be at it, for all this panel knows.
+    await listed();
+    expect((await create()).status).toBe(409);
+
+    context.advance(10 * 60_000);
+    await listed();
+
+    expect((await create()).status).toBe(201);
+    expect(await namesOf("blog")).toEqual(["news@main"]);
+  });
+
+  it("holds a name for what is being made there, until nobody waits for it any more", async () => {
+    const { db } = context.deps;
+    const { id } = await nodeOf(context, admin, "front");
+    const isHeld = () => findNodeService(db, "shop", "news") !== undefined;
+    db.delete(nodeServices).run();
+    reserveName(db, id, "shop", "news", new Date(Date.now() - 10 * 60_000));
+
+    expect(recordServices(db, id, [], new Date()).changed).toBe(false);
+    expect(isHeld()).toBe(true);
+    leaveNameToNode(db, id, "shop", "news", new Date());
+    expect(recordServices(db, id, [], new Date()).changed).toBe(false);
+    expect(isHeld()).toBe(true);
+    // Free again, which the other servers have to know.
+    expect(recordServices(db, id, [], new Date(Date.now() + 10 * 60_000)).changed).toBe(true);
+    expect(isHeld()).toBe(false);
   });
 
   it("says so to administrators only, and is taken in by them only", async () => {

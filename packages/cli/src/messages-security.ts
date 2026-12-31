@@ -28,7 +28,7 @@ export const securityEn = {
   "inventory.removed": "Tracking stopped.",
   "inventory.stale": "stale",
   "cmd.security":
-    "Show what the security watch found in every project, survey a project now, or list the exceptions",
+    "Show what the security watch found in every project, list a project's vulnerabilities, survey it now, or list the exceptions",
 
   "flag.watchSource": "Only what came from this: image, for scans, or dependencies, for a box's packages",
   "flag.watchFrom": "The result to compare from, by its ID. By default, the one before --to",
@@ -57,6 +57,7 @@ export const securityEn = {
   "col.until": "UNTIL",
   "col.reason": "REASON",
   "col.open": "OPEN",
+  "col.read": "SERVICES READ",
   "col.newThisWeek": "NEW THIS WEEK",
   "col.oldest": "OLDEST SINCE",
   "col.lastSurvey": "LAST SURVEY",
@@ -76,6 +77,7 @@ export const securityEn = {
   "watch.status.failed": "failed",
   "watch.status.cancelled": "cancelled",
   "watch.status.missed": "missed",
+  "watch.status.nothing": "done, with nothing to read",
 
   "watch.historyHeading": "{target}: what each scan and each check of packages found, the newest first",
   "watch.historyNone":
@@ -106,6 +108,13 @@ export const securityEn = {
   "security.running": "Under way: the survey of {project}, started {date}.",
   "security.heldBack": "Surveys wait: {reason}",
   "security.never": "Never surveyed: {projects}.",
+  "security.silent": "Did not answer, so what was found there is missing: {servers}.",
+  "security.nodesOff":
+    "The watch does not look at the services of these servers: {servers}. An administrator can have it do so on the panel's Security page.",
+  "security.unread": "Never read, so what they have is not known: {services}.",
+  "security.unheard": "Their server did not answer, so what they have is not known: {services}.",
+  "security.listHeading": "Known vulnerabilities of {project}: {count}",
+  "security.listNone": "No known vulnerability of that severity in what was read of {project}.",
   "security.noProjects": "No project yet.",
   "security.notWatched": "left out",
   "security.ephemeral": "ephemeral, on request",
@@ -150,7 +159,7 @@ export const securityFr: Record<keyof typeof securityEn, string> = {
   "inventory.removed": "Suivi arrêté.",
   "inventory.stale": "à actualiser",
   "cmd.security":
-    "Afficher ce que la veille de sécurité a trouvé dans chaque projet, relever un projet maintenant, ou lister les exceptions",
+    "Afficher ce que la veille de sécurité a trouvé dans chaque projet, lister les vulnérabilités d'un projet, le relever maintenant, ou lister les exceptions",
 
   "flag.watchSource":
     "Seulement ce qui vient de là : image, pour les analyses, ou dependencies, pour les paquets d'une box",
@@ -180,6 +189,7 @@ export const securityFr: Record<keyof typeof securityEn, string> = {
   "col.until": "JUSQU'AU",
   "col.reason": "RAISON",
   "col.open": "OUVERTES",
+  "col.read": "SERVICES LUS",
   "col.newThisWeek": "NOUVELLES CETTE SEMAINE",
   "col.oldest": "LA PLUS ANCIENNE DEPUIS",
   "col.lastSurvey": "DERNIER RELEVÉ",
@@ -199,6 +209,7 @@ export const securityFr: Record<keyof typeof securityEn, string> = {
   "watch.status.failed": "en échec",
   "watch.status.cancelled": "annulé",
   "watch.status.missed": "manqué",
+  "watch.status.nothing": "terminé, sans rien à lire",
 
   "watch.historyHeading":
     "{target} : ce qu'ont trouvé chaque analyse et chaque vérification des paquets, du plus récent au plus ancien",
@@ -232,6 +243,13 @@ export const securityFr: Record<keyof typeof securityEn, string> = {
   "security.running": "En cours : le relevé de {project}, commencé le {date}.",
   "security.heldBack": "Les relevés attendent : {reason}",
   "security.never": "Jamais relevés : {projects}.",
+  "security.silent": "Pas de réponse, donc ce qui y a été trouvé manque : {servers}.",
+  "security.nodesOff":
+    "La veille ne regarde pas les services de ces serveurs : {servers}. Un administrateur peut l'allumer pour eux à la page Sécurité du panneau.",
+  "security.unread": "Jamais lus, donc on ne sait pas ce qu'ils ont : {services}.",
+  "security.unheard": "Leur serveur n'a pas répondu, donc on ne sait pas ce qu'ils ont : {services}.",
+  "security.listHeading": "Vulnérabilités connues de {project} : {count}",
+  "security.listNone": "Aucune vulnérabilité connue de cette gravité dans ce qui a été lu de {project}.",
   "security.noProjects": "Aucun projet pour l'instant.",
   "security.notWatched": "écarté",
   "security.ephemeral": "éphémère, à la demande",

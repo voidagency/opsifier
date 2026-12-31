@@ -175,6 +175,13 @@
       "update": "Opsifier mis à jour",
       "rollback": "Opsifier ramené à une version précédente"
     },
+    "pipeline": {
+      "settings": "Chaînes du panneau activées ou coupées",
+      "project": "Chaînes d'un projet activées ou coupées",
+      "environment": "Environnement d'un service déclaré",
+      "refused": "Chaîne de livraison refusée",
+      "stop": "Chaînes d'un projet arrêtées par le panneau"
+    },
     "direct-visitors": {
       "setting": "Chemin des visiteurs modifié",
       "send": "Sites envoyés droit à leur serveur",

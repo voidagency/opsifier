@@ -1,6 +1,8 @@
 import { z } from "zod";
-import { resourceName } from "../common";
+import { actionEntry } from "../actions";
+import { resourceName, wholeNumber } from "../common";
 import { databaseEngine } from "../databases";
+import { asRepeated, asRequested } from "../requests";
 import { servicePath } from "../services";
 import { scriptRunStatus } from "./scripts";
 import { pageProblem, testDevice, testNote } from "./site-tests";
@@ -45,17 +47,42 @@ const askedTag = z
   .min(1, "Required")
   .regex(/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/, "Use a tag, such as 2.4.1");
 
-/** POST /api/v1/projects/{project}/services/{service}/checked-deploys */
-export const startCheckedDeployRequest = z.strictObject({
+/** All a checked deployment can be asked with, before it is known whether the fields go together. */
+export const checkedDeployFields = z.strictObject({
   /**
    * Another tag of the image the service runs, never another image. It becomes the service's saved one
    * once the deployment is kept, and only then.
    */
   tag: askedTag.optional(),
+  /**
+   * In place of a tag, exactly what one build made: an image of the project, by its name, and the number of a
+   * build that succeeded. The service has to run that image already, whichever its tag. It goes on with the name
+   * that build gave it, and is refused when that name leads to something else by now.
+   */
+  image: resourceName.optional(),
+  build: wholeNumber(1, 2 ** 31).optional(),
   /** Skips every build cache, for a service built from its code. */
   force: z.boolean().optional(),
+  ...asRequested,
 });
+
+type Fields = Pick<z.infer<typeof checkedDeployFields>, "tag" | "image" | "build">;
+const inPairs = ({ image, build }: Fields): boolean => (image === undefined) === (build === undefined);
+const oneWay = ({ tag, image }: Fields): boolean => tag === undefined || image === undefined;
+
+/** An image goes with the number of a build, and neither with a tag. */
+export const goTogether = <T extends z.ZodType<Fields>>(schema: T) =>
+  schema
+    .refine(inPairs, { path: ["build"], message: "Name the image and the number of its build together" })
+    .refine(oneWay, { path: ["tag"], message: "Give a tag, or an image and its build, not both" });
+
+/** POST /api/v1/projects/{project}/services/{service}/checked-deploys */
+export const startCheckedDeployRequest = goTogether(checkedDeployFields);
 export type StartCheckedDeployRequest = z.infer<typeof startCheckedDeployRequest>;
+
+/** What a checked deployment or a way back that was asked for is answered with: the Action that does it. */
+export const askedAction = actionEntry.extend(asRepeated);
+export type AskedAction = z.infer<typeof askedAction>;
 
 export const checkedDeployStatuses = [
   "running",
@@ -180,6 +207,21 @@ export const checkedDeploy = z.object({
   tag: z.string().nullable(),
   /** The image it put in place, by its name. */
   image: z.string().nullable(),
+  /**
+   * The build of this panel that made it, when it was asked for by its number. A server behind this version does
+   * not say.
+   */
+  made: z.object({ image: z.string(), build: z.number().int(), commit: z.string() }).nullable().default(null),
+  /**
+   * What the program that asked for it knows it by. Null when it was asked for without a key. A server behind this
+   * version does not say.
+   */
+  requestKey: z.string().nullable().default(null),
+  /**
+   * The API key that asked for it, by its name. Null when somebody signed in did. A server behind this version does
+   * not say.
+   */
+  originDetail: z.string().nullable().default(null),
   /** The kept version it can go back to, and the one it made. */
   previousRelease: z.number().int().nullable(),
   release: z.number().int().nullable(),
@@ -240,7 +282,7 @@ export interface CheckedDeployInternals {
 /** What a panel keeps of one, past its status and its dates. The rest is worked out when it is asked for. */
 export type CheckedDeployRecord = Omit<
   CheckedDeployDetail,
-  "id" | "status" | "pages" | "canRevert" | "actorEmail" | "startedAt" | "finishedAt"
+  "id" | "status" | "requestKey" | "pages" | "canRevert" | "actorEmail" | "startedAt" | "finishedAt"
 > & { internal: CheckedDeployInternals };
 
 export const checkedDeployUnavailableReasons = [
@@ -317,5 +359,5 @@ export const checkedDeployFilePath = checkedDeployPath.extend({
  * POST .../checked-deploys/{id}/revert. `confirm` is the service's exact name: what people wrote in its
  * databases since the deployment is no longer in them afterwards.
  */
-export const revertCheckedDeployRequest = z.strictObject({ confirm: z.string() });
+export const revertCheckedDeployRequest = z.strictObject({ confirm: z.string(), ...asRequested });
 export type RevertCheckedDeployRequest = z.infer<typeof revertCheckedDeployRequest>;

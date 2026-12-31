@@ -13,7 +13,10 @@ import * as featureModules from "./features";
 import { authorizeRequests, guardPanelHost, strictTransport } from "./features/access/guard";
 import { refuseDemoChanges } from "./features/demo";
 import { relayToNodes } from "./features/nodes/relay";
+import { guardDelivery } from "./features/pipeline/guard";
 import { refuseWhileMoving } from "./features/project-move/hold";
+import { answerTrials } from "./features/requests/dry-run";
+import { askedOnce } from "./features/requests/once";
 import { noindexPanelResponses } from "./features/server-purpose/routes";
 import { INSPECTOR_PATH, SNAPSHOT_PATH } from "./features/studio/preview";
 import { requireTwoFactorSetup } from "./features/two-factor-policy/service";
@@ -184,8 +187,15 @@ export function createApp(deps: AppDeps, featureList: Feature[] = features): Api
   if (deps.config.demo !== null) {
     app.use(`${API_PREFIX}/*`, refuseDemoChanges());
   } else if (deps.config.link === null) {
+    app.use(`${API_PREFIX}/*`, answerTrials());
+    app.use(`${API_PREFIX}/*`, askedOnce(deps));
     app.use(`${API_PREFIX}/*`, refuseWhileMoving(deps));
+    app.use(`${API_PREFIX}/*`, guardDelivery(deps));
     app.use(`${API_PREFIX}/*`, relayToNodes(deps));
+  } else {
+    app.use(`${API_PREFIX}/*`, answerTrials());
+    app.use(`${API_PREFIX}/*`, askedOnce(deps));
+    app.use(`${API_PREFIX}/*`, guardDelivery(deps));
   }
 
   for (const feature of featureList) {

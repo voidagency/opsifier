@@ -61,6 +61,16 @@ export function imageLocation(
 
 const rank = (severity: VulnerabilitySeverity): number => VULNERABILITY_SEVERITIES.indexOf(severity);
 
+/** The order of a list for somebody to act on: the worst, then service by service. */
+export const worstFirst = (
+  one: { severity: VulnerabilitySeverity; serviceName: string; advisory: string; packageName: string },
+  other: { severity: VulnerabilitySeverity; serviceName: string; advisory: string; packageName: string },
+): number =>
+  rank(one.severity) - rank(other.severity) ||
+  one.serviceName.localeCompare(other.serviceName, "en") ||
+  one.advisory.localeCompare(other.advisory, "en") ||
+  one.packageName.localeCompare(other.packageName, "en");
+
 /** True when `severity` is `threshold` or worse. Unrated is the least of all. */
 export const atLeast = (severity: VulnerabilitySeverity, threshold: VulnerabilitySeverity): boolean =>
   rank(severity) <= rank(threshold);

@@ -84,6 +84,8 @@ export class RemoteNode {
   private seq: number;
   /** Unfinished here when the link came back, and not spoken of again since. */
   private unheard = new Set<string>();
+  /** Whether it has said, since the link came back, all that it did meanwhile. */
+  private toldAll = false;
   private readonly waiting = new Set<() => void>();
   private seenAt = 0;
   /** When the last reading of its services began, and the last one that came through. */
@@ -118,6 +120,7 @@ export class RemoteNode {
         cursor: () => {
           const open = listUnfinished(deps.db, this.row.name);
           this.unheard = new Set(open);
+          this.toldAll = false;
           return { after: this.seq, open };
         },
         changed: (state) => this.changed(state),
@@ -140,6 +143,11 @@ export class RemoteNode {
 
   get connectedNow(): boolean {
     return this.link.state.status === "connected";
+  }
+
+  /** Whether everything it did is known here: what is not in the activity by then was never done. */
+  get hasToldAll(): boolean {
+    return this.connectedNow && this.toldAll;
   }
 
   private get row(): NodeRow {
@@ -344,6 +352,7 @@ export class RemoteNode {
         concludeLost(this.deps.db, this.row.name, [...this.unheard], FORGOTTEN, new Date(this.deps.now()));
         this.unheard.clear();
       }
+      this.toldAll = true;
       this.setSeq(event.seq);
       return;
     }

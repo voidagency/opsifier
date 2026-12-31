@@ -21,6 +21,8 @@ const linkActor = z.discriminatedUnion("kind", [
     kind: z.literal("session"),
     user: z.string().min(1),
     session: z.string().min(1),
+    /** What it was opened from. One that this engine doesn't know is taken for a program's. */
+    sessionKind: z.enum(["browser", "command-line", "mobile"]).optional().catch(undefined),
     /** The person has just proved again to the panel who they are: a node has nothing to check that with. */
     proved: z.boolean().optional(),
     /** What asked for it, when the person only approved it. */
@@ -32,6 +34,8 @@ const linkActor = z.discriminatedUnion("kind", [
     token: z.string().min(1),
     name: z.string(),
     level: z.enum(["read", "write"]),
+    /** A delivery pipeline's. Its level says that it only reads, which is all an older node lets it do. */
+    pipeline: z.boolean().optional(),
     projects: z.array(z.string()).nullable(),
   }),
 ]);

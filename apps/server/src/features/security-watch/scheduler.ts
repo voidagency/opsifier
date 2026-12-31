@@ -1,15 +1,21 @@
 import type { WatchSettings } from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
 import { pollDrupal } from "../dependency-watch/feeds";
-import { maintainTracked } from "../dependency-watch/service";
+import { maintainTracked, sources } from "../dependency-watch/service";
+import { nodesWith } from "../nodes/gather";
+import type { NodeRow } from "../nodes/repo";
 import { listProjects } from "../projects/repo";
+import { countServices } from "../services/repo";
 import { memoryRefusal } from "./capacity";
 import { announceEndedExceptions, announceMissedSurvey } from "./events";
-import { tellNews } from "./news";
+import { awayBecause, exceptedThere, hearNodes, restingBecause, roomOn } from "./link";
+import { isTimeToTell, tellNews } from "./news";
 import {
   insertSurvey,
   latestRanSurveys,
+  listNews,
   pruneWatch,
+  readWatchedNodes,
   readWatchSettings,
   runningSurveys,
   surveysOfWindow,
@@ -26,6 +32,8 @@ const TICK_MS = 60_000;
 export const DEFAULT_BOOT_GRACE_MS = 2 * 60_000;
 /** A project whose last survey is older than this is surveyed as soon as the panel is back. */
 export const CATCH_UP_AFTER_MS = 24 * HOUR_MS;
+/** Before a window ends, what can be looked at of a project that waits is, without the rest of it. */
+const LAST_CHANCE_MS = HOUR_MS;
 
 export interface Window {
   /** The UTC day it belongs to, `YYYY-MM-DD`. */
@@ -99,11 +107,79 @@ interface Due {
   windowDay: string | null;
 }
 
+/** Whether a survey can't wait any longer for a server that is away or has no room: the window is about to end. */
+const isLastChance = (now: number, { start, end }: Window): boolean =>
+  now < end && now >= end - Math.min(LAST_CHANCE_MS, (end - start) / 2);
+
+/** Why a project waits, and whether some of it could be looked at all the same. */
+interface Holding {
+  reason: string | null;
+  partly: boolean;
+}
+
+/** Why each server of a panel can't look at anything now, each asked once however many projects it has. */
+class Standings {
+  private readonly nodes = new Map<string, Promise<string | null>>();
+  private own: { refusal: string | null } | undefined;
+
+  constructor(
+    private readonly deps: AppDeps,
+    private readonly signal: AbortSignal,
+  ) {}
+
+  private here(): string | null {
+    this.own ??= { refusal: memoryRefusal(this.deps) };
+    return this.own.refusal;
+  }
+
+  private there(node: NodeRow): Promise<string | null> {
+    const known = this.nodes.get(node.id) ?? this.ask(node);
+    this.nodes.set(node.id, known);
+    return known;
+  }
+
+  private async ask(node: NodeRow): Promise<string | null> {
+    const away = awayBecause(this.deps, node) ?? restingBecause(this.deps, node);
+    if (away !== null) {
+      return away;
+    }
+    try {
+      return await roomOn(this.deps, node, this.signal);
+    } catch {
+      return `${node.name} did not answer.`;
+    }
+  }
+
+  /**
+   * One server that is full, or away, holds all of a project back while there is time: it may be back within
+   * the night, and a project is surveyed once a night.
+   */
+  async holding(project: string): Promise<Holding> {
+    const watched = readWatchedNodes(this.deps.db);
+    const nodes = nodesWith(this.deps, project).filter(({ id }) => id in watched);
+    // Its tracked branches are looked at from here, wherever its services run.
+    const isHere =
+      nodes.length === 0 ||
+      countServices(this.deps.db, project) > 0 ||
+      sources(this.deps, project).length > 0;
+    const servers = [
+      ...(isHere ? [this.here()] : []),
+      ...(await Promise.all(nodes.map((n) => this.there(n)))),
+    ];
+    return {
+      reason: servers.find((refusal) => refusal !== null) ?? null,
+      partly: servers.some((refusal) => refusal === null),
+    };
+  }
+}
+
 /**
  * Starts surveys by themselves: in the window, one project after another, and at boot for any project
- * whose last survey is more than a day old. A survey waits while the server's memory is at its limit,
- * and a project the window ended on without a survey is recorded as missed, and announced once. What the
- * night had to say goes in one message, when the last survey is over.
+ * whose last survey is more than a day old. A project waits while a server it has services on is at its
+ * memory limit or can't be asked, and lets the others go first. In the last hour of the window it goes without
+ * what is there, which is announced as not surveyed. One the window ended on without a survey is recorded as
+ * missed, and announced once. What the night had to say goes in one message, when the last survey
+ * is over, with what the nodes tell of their services.
  * Nothing is kept in memory that a restart would need: what ran is in `security_surveys`.
  */
 export class WatchScheduler {
@@ -118,8 +194,8 @@ export class WatchScheduler {
   private catchUp: Set<string> | undefined;
   /** Why surveys wait now, for the overview. */
   heldBack: string | null = null;
-  /** The days of windows when something held surveys back, and what. */
-  private readonly heldBackOn = new Map<string, string>();
+  /** What held each project back, by the day of the window. The newest one only. */
+  private heldBackOn: { day: string; reasons: Map<string, string> } = { day: "", reasons: new Map() };
   private prunedDay: string | undefined;
 
   constructor(
@@ -148,7 +224,7 @@ export class WatchScheduler {
     }
     this.ticking = true;
     try {
-      this.pass();
+      await this.pass();
     } catch (error) {
       this.deps.logger.warn({ err: error }, "The security watch could not look at what is due");
     } finally {
@@ -156,11 +232,15 @@ export class WatchScheduler {
     }
   }
 
-  private pass(): void {
-    const now = this.deps.now();
-    if (now < this.readyAt) {
+  private async pass(): Promise<void> {
+    if (this.deps.now() < this.readyAt) {
       return;
     }
+    await hearNodes(this.deps, this.controller.signal);
+    if (this.stopped) {
+      return;
+    }
+    const now = this.deps.now();
     const { db } = this.deps;
     const settings = readWatchSettings(db);
     watchSince(db, new Date(this.bootedAt));
@@ -169,12 +249,18 @@ export class WatchScheduler {
     announceEndedExceptions(this.deps, new Date(now));
     settleInterruptedSurveys(this.deps);
     this.recordMissed(now, settings);
-    const calm = this.startDue(now, settings);
-    tellNews(this.deps, { calm });
+    const calm = await this.startDue(now, settings);
+    const news = listNews(db);
+    if (!this.stopped && isTimeToTell(this.deps, news, calm)) {
+      const elsewhere = await exceptedThere(this.deps, news, this.controller.signal);
+      if (!this.stopped) {
+        tellNews(this.deps, { calm, elsewhere });
+      }
+    }
   }
 
   /** Starts the next survey when one is due. True when none runs and none waits for its turn. */
-  private startDue(now: number, settings: WatchSettings): boolean {
+  private async startDue(now: number, settings: WatchSettings): Promise<boolean> {
     if (!settings.enabled) {
       this.heldBack = null;
       return true;
@@ -193,33 +279,47 @@ export class WatchScheduler {
           this.checkingFeeds = false;
         });
     }
-    // One survey at a time on a server, whoever started it.
+    // One survey at a time, whoever started it.
     if (runningSurveys(this.deps.db).length > 0) {
       return false;
     }
-    const due = this.nextDue(now, settings);
-    if (due === null) {
-      this.heldBack = null;
-      return true;
-    }
-    const refusal = memoryRefusal(this.deps);
-    if (refusal !== null) {
-      if (this.heldBack !== refusal) {
-        this.deps.logger.info({ project: due.project }, `The security survey waits: ${refusal}`);
+    const standings = new Standings(this.deps, this.controller.signal);
+    const window = todaysWindow(now, settings);
+    let held: string | null = null;
+    for (const due of this.allDue(now, settings)) {
+      const { reason, partly } = await standings.holding(due.project);
+      if (this.stopped) {
+        return false;
       }
-      this.heldBack = refusal;
-      const window = todaysWindow(now, settings);
-      this.heldBackOn.set(window.day, refusal);
-      // Its turn may still come tonight. Outside the window, nobody knows when it will.
-      return now < window.start || now >= window.end;
+      if (reason === null || (partly && isLastChance(now, window))) {
+        this.heldBack = null;
+        enqueueSurvey(this.deps, due.project, due.trigger, {
+          windowDay: due.windowDay,
+          patient: reason === null,
+        });
+        this.catchUp?.delete(due.project);
+        return false;
+      }
+      this.holdBack(window.day, due.project, reason);
+      held ??= reason;
     }
-    this.heldBack = null;
-    enqueueSurvey(this.deps, due.project, due.trigger, { windowDay: due.windowDay });
-    this.catchUp?.delete(due.project);
-    return false;
+    if (held !== null && this.heldBack !== held) {
+      this.deps.logger.info(`Security surveys wait: ${held}`);
+    }
+    this.heldBack = held;
+    // Their turn may still come tonight. Outside the window, nobody knows when it will.
+    return held === null || now < window.start || now >= window.end;
   }
 
-  private nextDue(now: number, settings: WatchSettings): Due | null {
+  private holdBack(day: string, project: string, reason: string): void {
+    if (this.heldBackOn.day !== day) {
+      this.heldBackOn = { day, reasons: new Map() };
+    }
+    this.heldBackOn.reasons.set(project, reason);
+  }
+
+  /** What is due now, in the order it is to be looked at. */
+  private allDue(now: number, settings: WatchSettings): Due[] {
     const projects = watchedProjects(this.deps);
     const lastRan = latestRanSurveys(this.deps.db);
     if (this.catchUp === undefined) {
@@ -235,27 +335,27 @@ export class WatchScheduler {
     }
     const oldestFirst = (a: { name: string }, b: { name: string }) =>
       (lastRan.get(a.name)?.startedAt.getTime() ?? 0) - (lastRan.get(b.name)?.startedAt.getTime() ?? 0);
-    const catchUp = projects.filter(({ name }) => this.catchUp?.has(name)).sort(oldestFirst);
-    for (const { name } of catchUp) {
+    const due: Due[] = [];
+    for (const { name } of projects.filter(({ name }) => this.catchUp?.has(name)).sort(oldestFirst)) {
       const last = lastRan.get(name);
       if (last !== undefined && now - last.startedAt.getTime() <= CATCH_UP_AFTER_MS) {
         // Surveyed since boot, by hand or in the window: nothing left to catch up.
         this.catchUp?.delete(name);
         continue;
       }
-      return { project: name, trigger: "catch_up", windowDay: null };
+      due.push({ project: name, trigger: "catch_up", windowDay: null });
     }
     const window = todaysWindow(now, settings);
-    if (now < window.start || now >= window.end) {
-      return null;
-    }
-    for (const { name } of [...projects].sort(oldestFirst)) {
-      const last = lastRan.get(name);
-      if (last === undefined || last.startedAt.getTime() < window.start) {
-        return { project: name, trigger: "schedule", windowDay: window.day };
+    if (now >= window.start && now < window.end) {
+      const caughtUp = new Set(due.map(({ project }) => project));
+      for (const { name } of [...projects].sort(oldestFirst)) {
+        const last = lastRan.get(name);
+        if (!caughtUp.has(name) && (last === undefined || last.startedAt.getTime() < window.start)) {
+          due.push({ project: name, trigger: "schedule", windowDay: window.day });
+        }
       }
     }
-    return null;
+    return due;
   }
 
   /**
@@ -286,7 +386,7 @@ export class WatchScheduler {
       }
       // What held it back says more than a restart in the middle of the night, when there were both.
       const reason =
-        this.heldBackOn.get(window.day) ??
+        (this.heldBackOn.day === window.day ? this.heldBackOn.reasons.get(project.name) : undefined) ??
         (this.bootedAt > window.start
           ? "The panel was not running for the whole window."
           : "The window ended before its turn came: the other surveys took all of it.");

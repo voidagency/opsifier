@@ -9,7 +9,7 @@ import { z } from "zod";
 import type { AppDeps } from "../../../core/context";
 import { services } from "../../../core/db/schema";
 import { badRequest, conflict, notFound } from "../../../core/errors";
-import { requireHostAccess, requireHostAccessFor } from "../../access/guard";
+import { requireHostAccessFor, requireToGiveHostAccess } from "../../access/guard";
 import type { Access } from "../../access/rules";
 import { isDatabaseRecord } from "../../databases/service";
 import { assertNotRegistry } from "../../registry/limits";
@@ -49,7 +49,7 @@ export function saveDeploySettings(
   const record = requireService(deps, target);
   // Some capabilities are a way out of the container, so granting a new one is the server's to decide.
   if (settings.capAdd.some((name) => !record.spec.deploy.capAdd.includes(name))) {
-    requireHostAccess(access);
+    requireToGiveHostAccess(deps, access);
   }
   if (changesWhatRuns(record.spec.deploy, settings)) {
     requireHostAccessFor(access, record);

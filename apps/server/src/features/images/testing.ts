@@ -12,6 +12,7 @@ import type {
   StartImageBuildRequest,
 } from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
+import type { FakeDriver } from "../../core/docker";
 import type { ToolRequest, ToolResult } from "../../core/tools";
 import type { FakeTools } from "../../core/tools/fake";
 import {
@@ -112,6 +113,16 @@ export class ImagePanel {
 
   registry(address = REGISTRY): SimulatedRegistry {
     return this.images.registries.at(address);
+  }
+
+  /** Has a simulated Docker find what the simulated registries hold, under the names they have it by. */
+  servesTo(docker: FakeDriver): void {
+    docker.askRegistry = (reference) => {
+      const [, address = "", repository = "", tag = "", digest] =
+        /^([^/]+)\/([^:@]+)(?::([^@]+))?(?:@(.+))?$/.exec(reference) ?? [];
+      const found = digest ?? this.registry(address).tags(repository)[tag];
+      return found === undefined ? { refusal: `manifest for ${reference} not found` } : { digest: found };
+    };
   }
 
   call<T>(path: string, options: CallOptions = {}): Promise<CallResult<T>> {

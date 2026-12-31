@@ -28,6 +28,8 @@ export const callerIdentity = z.object({
       kind: z.literal("api_key"),
       name: z.string(),
       level: apiKeyLevel,
+      /** Whether it is a delivery pipeline's, which `operations` lists all of. Left out for any other key. */
+      pipeline: z.boolean().optional(),
       /** The only projects the key reaches. Null means every project its owner reaches. */
       projects: z.array(z.string()).nullable(),
       expiresAt: z.iso.datetime().nullable(),

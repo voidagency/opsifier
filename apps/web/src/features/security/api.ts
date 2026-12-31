@@ -1,9 +1,11 @@
 import {
   type CreateWatchExceptionRequest,
+  foundNothingToRead,
   projectWatch,
   securityOverview,
   startedWatchSurvey,
   type WatchSettings,
+  type WatchSurvey,
   watchDiff,
   watchException,
   watchExceptionList,
@@ -78,9 +80,15 @@ export const securityApi = {
     api.post(`/projects/${project}/security/surveys`, { schema: startedWatchSurvey }),
   saveSettings: (settings: WatchSettings) =>
     api.put("/security/settings", { body: settings, schema: securityOverview }),
+  setNodeWatched: (node: string, watched: boolean) =>
+    api.put(`/security/nodes/${encodeURIComponent(node)}`, { body: { watched }, schema: securityOverview }),
   setWatched: (project: string, watched: boolean) =>
     api.put(`/security/projects/${project}`, { body: { watched }, schema: projectWatch }),
 };
+
+/** How a survey went, apart from one that ended well for having nothing to look at. */
+export const surveyState = (survey: WatchSurvey) =>
+  foundNothingToRead(survey) ? ("nothing" as const) : survey.status;
 
 /** A day as the watch counts it: exceptions end at the end of a day, in UTC. */
 export function formatDay(iso: string, language: string): string {

@@ -70,6 +70,11 @@ function Facts({ build, now }: { build: ImageBuild; now: number }) {
         </Fact>
       )}
       <Fact label={t("build.by")}>{startedBy(build)}</Fact>
+      {build.requestKey !== null && (
+        <Fact label={t("build.requestKey")}>
+          <MonoValue value={build.requestKey} className="text-xs" />
+        </Fact>
+      )}
       <Fact label={t("build.asked")}>{formatDateTime(build.requestedAt, i18n.language)}</Fact>
       <Fact label={t("build.took")}>
         {build.startedAt === null ? "–" : formatDuration(build.startedAt, build.finishedAt, now)}

@@ -57,6 +57,11 @@ const typePictograms: Readonly<Record<string, PictogramName>> = {
   "image.reveal": "environment",
   "image.secret": "access",
   "image.key": "access",
+  "pipeline.settings": "settings",
+  "pipeline.project": "settings",
+  "pipeline.environment": "settings",
+  "pipeline.refused": "access",
+  "pipeline.stop": "maintenance",
   "panel.update": "deployment",
   "panel.rollback": "restore",
 };
@@ -77,6 +82,7 @@ const familyPictograms: Readonly<Record<string, PictogramName>> = {
   system: "node",
   node: "node",
   "private-network": "network",
+  pipeline: "deployment",
   studio: "editor",
   image: "image",
 };

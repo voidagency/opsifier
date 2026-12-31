@@ -88,6 +88,8 @@ export interface ForwardOptions {
   keepAuthorization?: boolean;
   /** Instead of the body that arrived, which somebody has read already. */
   body?: unknown;
+  /** The body that arrived, as it was written, once somebody has read it: it can't be read off the network twice. */
+  text?: string;
 }
 
 /** The caller's request, as the engine of a node is to receive it. */
@@ -110,14 +112,16 @@ export function forwarded(
     options.body !== undefined
       ? JSON.stringify(options.body)
       : options.method === undefined
-        ? bodyOf(c)
+        ? (options.text ?? bodyOf(c))
         : undefined;
   if (body === undefined) {
     // One announced and not sent would be taken from whatever comes next on the same connection.
     delete headers["content-length"];
   } else if (typeof body === "string") {
-    headers["content-type"] = "application/json";
     headers["content-length"] = Buffer.byteLength(body);
+  }
+  if (options.body !== undefined) {
+    headers["content-type"] = "application/json";
   }
   return {
     method,

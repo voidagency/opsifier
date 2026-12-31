@@ -1,4 +1,10 @@
-import type { ActionEntry, RegistryCopies, RegistryOverview, ServiceDetail } from "@opsifier/contract";
+import type {
+  ActionEntry,
+  CreatedApiKey,
+  RegistryCopies,
+  RegistryOverview,
+  ServiceDetail,
+} from "@opsifier/contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiErrorOf, call, setupAdmin, signInMember, type TestContext } from "../../../testing/harness";
 import {
@@ -575,4 +581,35 @@ describe("a registry whose place its copy takes", () => {
     },
     SLOW,
   );
+});
+
+describe("a copy of a project whose service is on a node", () => {
+  it("is opened the images it counts on, by somebody signed in", async () => {
+    await makeRegistry("main");
+    await makeApp("site/web", "front");
+    await admin.open("tools/images", "site", "team/*");
+    expect((await admin.setImage("site/web", `${IMAGE}:v2`)).status).toBe(200);
+    expect((await deploy("site/web")).status).toBe("succeeded");
+
+    const key = await send<CreatedApiKey>("POST", "/me/api-keys", { name: "ci", level: "write" });
+    const refused = await call(panel.context.app, "/api/v1/projects/site/duplicate", {
+      headers: { authorization: `Bearer ${key.body.token}` },
+      body: { name: "site-copy" },
+    });
+    expect(refused.status, JSON.stringify(refused.body)).toBe(409);
+    expect(apiErrorOf(refused).code).toBe("copy_needs_person");
+
+    const pulls = watchPulls(front.context.docker);
+    const copied = await run("/projects/site/duplicate", "POST", { name: "site-copy" });
+
+    expect(copied.status, copied.log).toBe("succeeded");
+    expect(pulls).toEqual([{ image: `${IMAGE}:v2`, as: ACCOUNT }]);
+    await settle();
+    expect(await admin.shares("tools/images")).toMatchObject({
+      shares: [
+        { project: "site", services: 1, relying: 1 },
+        { project: "site-copy", services: 1, relying: 1 },
+      ],
+    });
+  });
 });

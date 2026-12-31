@@ -17,6 +17,7 @@ import {
   as,
   impersonate,
   joinNode,
+  loseAnswers,
   type SimulatedSsh,
   startPanel,
   type TestEngine,
@@ -296,6 +297,19 @@ describe("a copy on another server", () => {
     }
     const nowhere = await send("POST", copiesOf("images"), { name: "other", node: "nowhere" });
     expect(nowhere.status).toBe(404);
+  });
+
+  it("leaves its name to others when the answer was lost and nothing was made there", async () => {
+    await makeRegistry();
+    loseAnswers(front, `${COPIES_PATH}/create`);
+    const lost = await send("POST", copiesOf("images"), { name: "spare", node: "front" });
+    expect(lost.status).toBe(503);
+    expect((await send("POST", copiesOf("images"), { name: "spare" })).status).toBe(409);
+
+    panel.context.advance(10 * 60_000);
+    await hearNodes();
+
+    expect((await send("POST", copiesOf("images"), { name: "spare" })).status).toBeLessThan(300);
   });
 });
 

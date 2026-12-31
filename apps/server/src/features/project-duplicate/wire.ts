@@ -1,0 +1,74 @@
+import { duplicateProjectRequest, MAX_SERVICES_PER_PROJECT } from "@opsifier/contract";
+import { z } from "zod";
+import { actionSource } from "../../core/actions/source";
+
+/**
+ * What the panel asks each server that has a part of a project it copies, and what that server answers. The
+ * panel is always one end of it, both run the same version, and nothing here is secret: a service's
+ * settings are read and written on the server they are on.
+ */
+
+const name = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,62}$/);
+const text = z.string().max(1000);
+/** One service of the copy, and what it takes from the source. */
+export const plannedService = z.object({
+  name,
+  /** Volumes whose files are copied. */
+  volumes: z.array(z.string().min(1).max(255)),
+  /** Whether it is a database, which comes before what connects to it. */
+  isDatabase: z.boolean(),
+  /** Whether the database server's data is exported and loaded into the copy. */
+  database: z.boolean(),
+  /** Whether it was built from an uploaded archive, which the copy needs too. */
+  upload: z.boolean(),
+  /** Whether it ran in the source, so that the copy runs too. */
+  deploy: z.boolean(),
+  /** Whether it has a way to the server itself, which its copy gets as well. */
+  reachesServer: z.boolean(),
+  /** Whether it works in a database out of the project, or in a folder of the server: its copy has the same one. */
+  outside: z.boolean(),
+  /** Whether it is a database that others may call by a port of its server. Its copy publishes none. */
+  published: z.boolean(),
+  /** What it goes on answering to in the copy, for having been copied. */
+  formerNames: z.array(z.string().max(255)),
+  /** Notes for the log, about what the copy does not take. */
+  notes: z.array(text),
+});
+export type PlannedService = z.infer<typeof plannedService>;
+
+/** What a node is sent: something to do, and who asked for the copy, for all that it does there to say so. */
+export const orderOf = <T extends z.ZodType>(asked: T) => z.object({ by: actionSource, asked });
+
+const about = z.object({ project: name, copy: name });
+
+export const askedAbout = about;
+
+export const askedPlan = about.extend({
+  data: duplicateProjectRequest.shape.data,
+  /** Whether the copy has a date to go: a server over its limits takes no such project. */
+  ephemeral: z.boolean(),
+});
+export type AskedPlan = z.infer<typeof askedPlan>;
+export const plannedPart = z.object({ services: z.array(plannedService).max(MAX_SERVICES_PER_PROJECT) });
+export type PlannedPart = z.infer<typeof plannedPart>;
+
+export const askedServices = about.extend({
+  services: z.array(name).max(MAX_SERVICES_PER_PROJECT),
+  /** Made by the steps of a scenario, which start what they need and nothing else. */
+  unattended: z.boolean(),
+});
+export type AskedServices = z.infer<typeof askedServices>;
+
+export const askedData = about.extend({ service: plannedService });
+export type AskedData = z.infer<typeof askedData>;
+
+export const askedDeployment = about.extend({ service: name });
+export type AskedDeployment = z.infer<typeof askedDeployment>;
+
+/** Services of the copy that run on other servers. */
+export const askedReach = about.extend({
+  services: z
+    .array(z.object({ id: z.string().min(1).max(64), name, port: z.int().min(1).max(65_535) }))
+    .max(MAX_SERVICES_PER_PROJECT),
+});
+export const unreached = z.object({ missing: z.array(name) });

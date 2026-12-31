@@ -1,5 +1,6 @@
 import {
   type BuiltRefKind,
+  commitImageName,
   type EnvPair,
   type ImageBuildName,
   type ImageRecipe,
@@ -82,6 +83,8 @@ export interface Asked {
   commit: string;
   /** The names somebody chose, in place of those of the rules. */
   chosen: readonly string[] | null;
+  /** For a commit nobody chose a name for: the rule it is built by, and the number its build has. */
+  own?: { ruleId: string | null; number: number };
 }
 
 /** A name nobody has given anywhere yet. */
@@ -97,20 +100,25 @@ export const pendingName = (
 
 /**
  * What the image's settings of now make of a branch, a tag or a commit. Null when no rule takes it and
- * nobody chose a name. A rule that takes it lends its recipe, chosen names or not.
+ * nobody chose a name. A rule that takes it lends its recipe, chosen names or not. A commit found where a rule
+ * takes a branch or a tag is built by that rule, under a name of its own.
  */
 export function planBuild(
   deps: Pick<AppDeps, "db">,
   image: ImageRow,
-  { ref, commit, chosen }: Asked,
+  { ref, commit, chosen, own }: Asked,
 ): Plan | null {
   const { kind, name } = ref;
   const taken = kind === "commit" ? null : planRef(image.rules, { kind, name, commit } as RepositoryRef);
-  const rule = taken === null ? undefined : image.rules[taken.rule];
+  const rule = taken === null ? image.rules.find(({ id }) => id === own?.ruleId) : image.rules[taken.rule];
   const repositories = targetsOf(deps, image).map(({ key }) => key);
+  const given =
+    kind === "commit" && own !== undefined && rule !== undefined
+      ? [{ name: commitImageName(commit, own.number), moves: false }]
+      : (taken?.names ?? []);
   const names =
     chosen === null
-      ? (taken?.names ?? []).map((each) => pendingName(each.name, each.moves, repositories))
+      ? given.map((each) => pendingName(each.name, each.moves, repositories))
       : [...new Set(chosen)].map((each) => pendingName(each, !isVersion(deps, image, each), repositories));
   return names.length === 0
     ? null

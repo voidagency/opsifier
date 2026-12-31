@@ -2,7 +2,7 @@ import type { ProjectSummary } from "@opsifier/contract";
 import { inArray } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { actions } from "../../core/db/schema";
-import { call, setupAdmin, type TestContext } from "../../testing/harness";
+import { apiErrorOf, call, setupAdmin, type TestContext } from "../../testing/harness";
 import {
   as,
   joinNode,
@@ -12,12 +12,14 @@ import {
   until,
   waitForNode,
 } from "../../testing/nodes";
+import { noteCapacityReading } from "../project-expiry/capacity";
 import { saveExpiry } from "../project-expiry/repo";
 import { sweepExpiries } from "../project-expiry/service";
 import { findProject } from "../projects/repo";
 import { findRetainedVolume, saveRetainedVolume } from "../retained-volumes/repo";
 import { listServiceRecords } from "../services/repo";
 import { nodesOf } from "./manager";
+import { listNodeRows, updateNodeRow } from "./repo";
 
 let context: TestContext;
 let ssh: SimulatedSsh;
@@ -81,7 +83,7 @@ const cutOff = async () => {
 };
 
 const keep = (name: string, retainedAt = context.deps.now()) =>
-  saveRetainedVolume(engine.context.deps.db, {
+  saveRetainedVolume(engine.context.deps, {
     name,
     projectName: "shop",
     serviceName: "old",
@@ -145,6 +147,47 @@ describe("a project whose date has come, with services on a node", () => {
       await pass();
     }
     expect(findProject(context.deps.db, "shop")).toBeUndefined();
+  });
+
+  it("is held back by the room of the server each service runs on", async () => {
+    const full = (deps: TestContext["deps"], diskPercent: number) =>
+      noteCapacityReading(deps, { at: deps.now(), memoryPercent: 10, cpuPercent: 10, diskPercent });
+    const create = (name: string) =>
+      send("POST", "/api/v1/projects", {
+        name,
+        expiry: { expiresAt: new Date(context.deps.now() + 48 * HOUR).toISOString() },
+      });
+    const image = { image: "nginx:1.27" };
+    const deploy = (service: string) => send("POST", `/api/v1/projects/trial/services/${service}/deploy`);
+
+    // The panel's own server is full, and the other one is open: the project can go there.
+    full(context.deps, 97);
+    expect((await create("trial")).status).toBe(201);
+    await send("POST", "/api/v1/projects/trial/services", { name: "here" });
+    await send("POST", "/api/v1/projects/trial/services", { name: "there", node: "front" });
+    for (const service of ["here", "there"]) {
+      expect(
+        (await send("PUT", `/api/v1/projects/trial/services/${service}/source`, image)).status,
+      ).toBeLessThan(300);
+    }
+    expect(apiErrorOf(await deploy("here")).code).toBe("capacity_exceeded");
+    // A server that was added holds nothing back until somebody asks it to.
+    full(engine.context.deps, 97);
+    expect((await deploy("there")).status).toBe(202);
+    await until(
+      async () => working(engine.context.deps),
+      (busy) => !busy,
+    );
+    const limits = { memoryPercent: 80, cpuPercent: 80, diskPercent: 80 };
+    const gate = "/api/v1/nodes/front/server/capacity-gate";
+    expect((await send("GET", gate)).body).toMatchObject({ settings: { enabled: false, ...limits } });
+    expect((await send("PUT", gate, { enabled: true, ...limits })).status).toBe(200);
+    expect(apiErrorOf(await deploy("there")).code).toBe("capacity_exceeded");
+
+    // With no other server to go to, there is nothing it could hold.
+    const [node] = listNodeRows(context.deps.db);
+    updateNodeRow(context.deps.db, node?.id ?? "", { closed: true });
+    expect(apiErrorOf(await create("other")).code).toBe("capacity_exceeded");
   });
 
   it("is no business of the node's own clock", async () => {

@@ -1,9 +1,11 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import {
   actionEntry,
+  askedImageBuild,
   createImageDestinationRequest,
   createImageRequest,
   deleteImageRequest,
+  dryRunAnswer,
   giveImageTagRequest,
   imageArguments,
   imageBuild,
@@ -38,16 +40,18 @@ import {
 } from "@opsifier/contract";
 import type { Context } from "hono";
 import { toActionEntry } from "../../core/actions";
-import { requestScheme } from "../../core/auth";
+import { requestScheme, requirePrincipal } from "../../core/auth";
 import type { AppDeps, AppEnv, Feature } from "../../core/context";
 import { notFound } from "../../core/errors";
 import { errorResponse, jsonBody, jsonResponse } from "../../core/openapi";
 import { isPermitted, requestAccess, requireProjectLevel } from "../access/guard";
 import { visibleProjects } from "../access/rules";
 import { endWork } from "../nodes/work";
+import { assertBuildsCommit, assertTakesWhatIsSet, isPipeline } from "../pipeline/barrier";
+import { tryOut } from "../requests/dry-run";
 import { readDelivery } from "../service-tabs/deployments/delivery";
 import { allowBuilder, describeBuilders, dismissBuilder, dropStrayBuilder, settleBuilders } from "./builders";
-import { giveTag, requireBuild, retryBuild, startBuild } from "./builds";
+import { describeBuild, giveTag, requireBuild, retryBuild, startBuild } from "./builds";
 import {
   changeDestination,
   checkDestination,
@@ -321,13 +325,16 @@ const startRoute = createRoute({
   path: `${IMAGE}/builds`,
   tags,
   description:
-    "Asks for a branch, a tag or a commit to be built. It waits for its turn on the server that builds. Choosing names takes a maintainer of the project.",
+    "Asks for a branch, a tag or a commit to be built. It waits for its turn on the server that builds. Choosing names takes a maintainer of the project. A commit without a chosen name has to be where a branch or a tag that the rules take is, or was when the panel looked, and is named after itself and its build. With `requestKey`, the same request sent again is answered with the same build. With `dryRun`, nothing is built: the answer says what would be.",
   request: { params: imagePath, body: jsonBody(startImageBuildRequest) },
   responses: {
-    202: jsonResponse(imageBuild, "The build, in line."),
+    200: jsonResponse(dryRunAnswer, "With `dryRun`: what would be done, and what is in the way."),
+    202: jsonResponse(askedImageBuild, "The build, in line."),
     ...reads,
     403: errorResponse("Only an administrator or a maintainer of the project chooses names."),
-    409: errorResponse("The repository could not be read, or no server builds images."),
+    409: errorResponse(
+      "The repository could not be read, no server builds images, no branch nor tag that is followed leads to the commit, or the key belongs to another request.",
+    ),
   },
 });
 
@@ -640,11 +647,17 @@ function registerBuilds(app: Parameters<Feature["register"]>[0], deps: AppDeps):
   app.openapi(startRoute, async (c) => {
     const { project, image: name } = c.req.valid("param");
     const request = c.req.valid("json");
+    const principal = requirePrincipal(c);
+    assertTakesWhatIsSet(principal, { names: request.names, replace: request.replace });
+    assertBuildsCommit(principal, request.ref.kind);
     if (request.names !== undefined) {
       requireProjectLevel(requestAccess(deps, c), c.req.method, project, "maintainer");
     }
     const image = requireImage(deps, project, name);
-    const build = await startBuild(deps, image, request);
+    if (request.dryRun === true) {
+      return c.json(await tryOut((check) => describeBuild(deps, { image, ...request }, check)), 200);
+    }
+    const build = await startBuild(deps, image, request, { pipeline: isPipeline(principal) });
     return c.json(toBuild(deps, { build, image }, nowOf(deps, requestAccess(deps, c))), 202);
   });
   app.openapi(cancelRoute, (c) => {

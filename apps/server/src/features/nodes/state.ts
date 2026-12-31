@@ -5,9 +5,11 @@ import type { DbHandle } from "../../core/db";
 import { gitKnownHosts, projectMembers, projects, services, settings, users } from "../../core/db/schema";
 import type { LinkState } from "../../core/link/protocol";
 import { receiveGithubToken } from "../github/service";
+import { keepEnvironments, PIPELINE_SETTING, pipelineFor } from "../pipeline/known";
 import { privateNetworkOf } from "../private-network/network";
 import { networkOf } from "../private-network/plan";
 import { holdNetwork, NETWORK_SETTING } from "../private-network/repo";
+import { EPHEMERAL_SETTING } from "../project-expiry/capacity";
 import { CLOSED_SETTING, closedHere, HELD_SETTING } from "../project-move/hold";
 import { closedOn, heldOn, movingOn } from "../project-move/repo";
 import {
@@ -127,8 +129,13 @@ export function buildState(deps: AppDeps, nodeId: string): LinkState {
     },
     held: heldOn(db, nodeId),
     closed: closedOn(db, nodeId),
+    ephemeral: rows
+      .filter((project) => project.expiresAt !== null)
+      .map((project) => project.name)
+      .sort(),
     network: networkOf(deps, nodeId),
     registries: registriesFor(deps, nodeId, rows),
+    pipeline: pipelineFor(db, names),
   };
   // Keyed, so that a node learns nothing from it but whether two states are the same.
   return { id: deps.secrets.fingerprint(JSON.stringify(state), "node-state"), ...state };
@@ -159,6 +166,7 @@ export function forgetPanel(deps: Pick<AppDeps, "config" | "db" | "secrets" | "n
   deps.db.transaction((tx) => {
     tx.delete(users).run();
     handBackCredentials(deps, tx);
+    keepEnvironments(tx, new Date(deps.now()));
     tx.delete(settings)
       .where(
         inArray(settings.key, [
@@ -168,8 +176,10 @@ export function forgetPanel(deps: Pick<AppDeps, "config" | "db" | "secrets" | "n
           RELAY_SETTING,
           HELD_SETTING,
           CLOSED_SETTING,
+          EPHEMERAL_SETTING,
           NETWORK_SETTING,
           REGISTRIES_SETTING,
+          PIPELINE_SETTING,
         ]),
       )
       .run();
@@ -217,6 +227,8 @@ export async function applyState(deps: AppDeps, state: LinkState): Promise<void>
     putSetting(tx, RELAY_SETTING, state.relay, now);
     putSetting(tx, HELD_SETTING, state.held, now);
     putSetting(tx, CLOSED_SETTING, state.closed, now);
+    putSetting(tx, EPHEMERAL_SETTING, state.ephemeral, now);
+    putSetting(tx, PIPELINE_SETTING, state.pipeline ?? {}, now);
     holdNetwork(tx, state.network, now);
     keepElsewhere(
       deps,

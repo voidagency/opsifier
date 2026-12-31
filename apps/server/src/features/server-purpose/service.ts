@@ -29,6 +29,7 @@ import {
   type RewritePlan,
   type RoutingFile,
 } from "../../core/proxy";
+import { assertProgramMayChange } from "../pipeline/barrier";
 import { relayedRoutes } from "../service-tabs/domains/repo";
 import { auditRoutingFiles, type ProtectionPlan, protectRoutingFile } from "../services/compile/protection";
 import { findService, listServiceRecords } from "../services/repo";
@@ -500,6 +501,7 @@ export async function addAllowlistEntry(
   if (!known) {
     throw notFound("This service does not exist.");
   }
+  assertProgramMayChange(deps, { projectName: project, serviceName: service }, { askable: true });
   const entry: AllowlistEntry = {
     id: nanoid(),
     project,
@@ -544,6 +546,11 @@ export async function removeAllowlistEntry(
   if (current === undefined) {
     throw notFound("This exemption does not exist.");
   }
+  assertProgramMayChange(
+    deps,
+    { projectName: current.project, serviceName: current.service },
+    { askable: true },
+  );
   await applied(
     deps,
     {

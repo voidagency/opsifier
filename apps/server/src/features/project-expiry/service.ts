@@ -5,6 +5,7 @@ import type { ExpiryRemoval, ExpiryStep } from "../../core/link/protocol";
 import { dropImagesOf } from "../images/settings";
 import { removeFromNodes } from "../nodes/expiry";
 import { emitEvent } from "../notifications/service";
+import { environmentsIn } from "../pipeline/known";
 import type { ProjectRow } from "../projects/repo";
 import { enqueueProjectDestroy, getProjectSummary } from "../projects/service";
 import { switchAmong } from "../registry/copies/meanwhile";
@@ -15,6 +16,7 @@ import { listServiceRecords } from "../services/repo";
 import { requireProject } from "../services/service";
 import {
   activeProjectActions,
+  dropExpiry,
   listProjectsWithExpiry,
   markStarted,
   markWarned,
@@ -76,12 +78,18 @@ export async function clearProjectExpiry(
 const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const waitsOnly = (error: unknown) => error instanceof AppError && WAITING_CODES.has(error.code);
 
-function announce(deps: AppDeps, project: ProjectRow, kind: "warning" | "started" | "blocked", body: string) {
+function announce(
+  deps: AppDeps,
+  project: ProjectRow,
+  kind: "warning" | "started" | "blocked" | "kept",
+  body: string,
+) {
   const at = project.expiresAt?.toISOString() ?? "";
   const titles = {
     warning: `Project ${project.name} expires soon`,
     started: `Project ${project.name} has expired`,
     blocked: `Project ${project.name} could not be removed yet`,
+    kept: `Project ${project.name} stays`,
   };
   emitEvent(deps, {
     // One message per project, date and kind, however many passes find it.
@@ -92,6 +100,39 @@ function announce(deps: AppDeps, project: ProjectRow, kind: "warning" | "started
   });
 }
 
+/** Which services of a project are in production, as the beginning of a sentence. Null when none is. */
+function inProduction(deps: AppDeps, name: string): string | null {
+  const kept = [...environmentsIn(deps, name)].flatMap(([service, environment]) =>
+    environment === "production" ? [service] : [],
+  );
+  return kept.length === 0
+    ? null
+    : `${new Intl.ListFormat("en").format(kept)} ${kept.length === 1 ? "is" : "are"} in production`;
+}
+
+/**
+ * No date removes a project that has something in production: it may have been given, by a program as well, before
+ * anybody said so. It goes when it comes. Left in place, it would take everything away on the day when nothing there
+ * is in production any more.
+ */
+function letStay(deps: AppDeps, project: ProjectRow, expiresAt: Date, why: string): void {
+  const { name } = project;
+  if (!dropExpiry(deps.db, name, expiresAt, new Date(deps.now()))) {
+    return;
+  }
+  deps.actions.record({
+    type: "project.expiry",
+    title: `Keep ${name} past its date: ${why}`,
+    projectName: name,
+  });
+  announce(
+    deps,
+    project,
+    "kept",
+    `Its date has come, but ${why}: nothing was removed, and the project has no date any more. Give it another one, or delete it yourself.`,
+  );
+}
+
 /**
  * One step of a removal. Each step hands the work to the Actions that already do it, so it queues
  * behind whatever runs, is logged and refused where those Actions would be. The next pass picks up
@@ -99,6 +140,11 @@ function announce(deps: AppDeps, project: ProjectRow, kind: "warning" | "started
  */
 async function removeStep(deps: AppDeps, project: ProjectRow, expiresAt: Date): Promise<void> {
   const name = project.name;
+  const live = inProduction(deps, name);
+  if (live !== null) {
+    letStay(deps, project, expiresAt, live);
+    return;
+  }
   if (markStarted(deps.db, name, expiresAt, new Date(deps.now()))) {
     announce(
       deps,
@@ -172,6 +218,12 @@ export function removeHoldings(deps: AppDeps, removal: ExpiryRemoval): ExpirySte
     if (deleting.has(volume.serviceName)) {
       continue;
     }
+    if (volume.peopleOnly) {
+      problems.push(
+        `${volume.name} holds what ${volume.serviceName} left behind, which was in production: no date deletes it. Delete it yourself, or make the project stay.`,
+      );
+      continue;
+    }
     try {
       enqueueRetainedVolumeDeletion(deps, volume.name, volume.name, undefined);
     } catch (error) {
@@ -206,6 +258,8 @@ export async function sweepExpiries(deps: AppDeps): Promise<void> {
         if (
           project.expiryWarnedAt === null &&
           now >= expiresAt.getTime() - WARNING_MS &&
+          // Nothing goes on that date as long as this holds. Should it end before, the warning goes out then.
+          inProduction(deps, project.name) === null &&
           markWarned(deps.db, project.name, expiresAt, new Date(now))
         ) {
           announce(

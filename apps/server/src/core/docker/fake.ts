@@ -1798,6 +1798,10 @@ export class FakeDriver implements DockerDriver {
     if (failure !== null && failure !== undefined) {
       this.setState(task, "failed", failure);
       task.error = failure;
+      if (failure.includes("exit")) {
+        // Something ran to end like that.
+        task.containerId = randomUUID().replaceAll("-", "");
+      }
       task.desiredState = "shutdown";
       this.restartTask(service, task);
       return;

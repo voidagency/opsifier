@@ -35,6 +35,9 @@ import { useCurrentUser } from "../../auth/session";
 import { projectsQuery } from "../../projects/api";
 import { accessApi, myKeysQuery } from "../server/api";
 
+/** What a key is made for. A delivery pipeline's makes a few calls of its own, whatever else it could reach. */
+type KeyUse = ApiKeyLevel | "pipeline";
+
 /** The moment a key is created is the only moment its secret exists anywhere readable. */
 export function KeySecretDialog({ secret, onClose }: { secret: CreatedApiKey | null; onClose: () => void }) {
   const { t } = useTranslation(["settings-access", "common"]);
@@ -82,13 +85,16 @@ export function CreateKeyDialog({
   const user = useCurrentUser();
   const { data } = useQuery({ ...projectsQuery, enabled: open });
   const projects = data?.projects.map((project) => project.name) ?? [];
-  const [level, setLevel] = useState<ApiKeyLevel>("read");
+  const [use, setUse] = useState<KeyUse>("read");
   const [scope, setScope] = useState<string[] | null>(null);
   const form = useForm({
     t,
-    initialValues: { name: "", expiresInDays: String(API_KEY_DEFAULT_DAYS) },
+    initialValues: { name: "", expiresInDays: String(API_KEY_DEFAULT_DAYS), scope: "" },
     validate: ({ name, expiresInDays }) => {
-      const errors: Partial<Record<"name" | "expiresInDays", string>> = {};
+      const errors: Partial<Record<"name" | "expiresInDays" | "scope", string>> = {};
+      if (use === "pipeline" && scope === null) {
+        errors.scope = t("keys.errors.scope");
+      }
       if (name.trim() === "") {
         errors.name = t("errors.required");
       }
@@ -101,7 +107,7 @@ export function CreateKeyDialog({
     onSubmit: async ({ name, expiresInDays }) => {
       const body: CreateApiKeyRequest = {
         name,
-        level,
+        ...(use === "pipeline" ? { pipeline: true } : { level: use }),
         expiresInDays: Number(expiresInDays),
         projects: scope,
       };
@@ -115,18 +121,26 @@ export function CreateKeyDialog({
 
   useEffect(() => {
     if (open) {
-      reset({ name: "", expiresInDays: String(API_KEY_DEFAULT_DAYS) });
-      setLevel("read");
+      reset({ name: "", expiresInDays: String(API_KEY_DEFAULT_DAYS), scope: "" });
+      setUse("read");
       setScope(null);
     }
   }, [open, reset]);
 
-  const toggleProject = (project: string, checked: boolean) =>
+  const toggleProject = (project: string, checked: boolean) => {
+    form.set("scope", project);
     setScope((current) => {
       const list = current ?? [];
       const next = checked ? [...list, project] : list.filter((name) => name !== project);
       return next.length === 0 ? null : next;
     });
+  };
+  const scopeHint =
+    use === "pipeline"
+      ? t("keys.scopeHintPipeline")
+      : user?.role === "admin"
+        ? t("keys.scopeHintAdmin")
+        : t("keys.scopeHint");
 
   return (
     <Dialog
@@ -150,14 +164,18 @@ export function CreateKeyDialog({
         <Field label={t("keys.name")} error={form.errors.name} hint={t("keys.nameHint")}>
           <Input {...form.field("name")} autoFocus maxLength={64} />
         </Field>
-        <Field label={t("keys.level")} hint={t("keys.levelHint")}>
+        <Field
+          label={t("keys.level")}
+          hint={use === "pipeline" ? t("keys.pipelineHint") : t("keys.levelHint")}
+        >
           <Segmented
             label={t("keys.level")}
-            value={level}
-            onChange={setLevel}
+            value={use}
+            onChange={setUse}
             options={[
               { value: "read", label: t("keys.levels.read") },
               { value: "write", label: t("keys.levels.write") },
+              { value: "pipeline", label: t("keys.levels.pipeline") },
             ]}
           />
         </Field>
@@ -170,9 +188,12 @@ export function CreateKeyDialog({
         </Field>
         <fieldset className="grid gap-2">
           <legend className="text-sm font-medium">{t("keys.scope")}</legend>
-          <p className="text-xs text-muted">
-            {user?.role === "admin" ? t("keys.scopeHintAdmin") : t("keys.scopeHint")}
-          </p>
+          <p className="text-xs text-muted">{scopeHint}</p>
+          {form.errors.scope && (
+            <p role="alert" className="text-xs text-bad">
+              {form.errors.scope}
+            </p>
+          )}
           <div className="grid max-h-44 gap-1.5 overflow-y-auto">
             {projects.map((project) => (
               <Checkbox
@@ -208,7 +229,7 @@ export function KeyRow({ apiKey, onRevoke }: { apiKey: ApiKey; onRevoke: () => v
       <TD mono className="text-muted">{`${apiKey.prefix}…`}</TD>
       <TD>
         <Badge tone={apiKey.level === "write" ? "accent" : "neutral"}>
-          {t(`keys.levels.${apiKey.level}`)}
+          {t(`keys.levels.${apiKey.pipeline === true ? "pipeline" : apiKey.level}`)}
         </Badge>
       </TD>
       <TD className="text-xs text-muted">

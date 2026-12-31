@@ -4,18 +4,20 @@ import type { AppDeps } from "../../core/context";
 import { Lane } from "../../core/lane";
 import { findAction } from "../actions/repo";
 import { auditBranch, sources } from "../dependency-watch/service";
-import { enqueueWatchCheck } from "../service-tabs/box-dependencies/service";
-import { enqueueScan } from "../service-tabs/vulnerabilities/service";
-import { reachesServer } from "../services/reach";
-import { listServiceRecords, type ServiceRecord } from "../services/repo";
-import { requireProject, type ServiceTarget } from "../services/service";
+import { listNodeServices } from "../nodes/directory";
+import { listNodeRows, type NodeRow } from "../nodes/repo";
+import { listServiceRecords } from "../services/repo";
+import { requireProject } from "../services/service";
 import { memoryRefusal } from "./capacity";
+import { announceUnread } from "./events";
 import { watchId } from "./keys";
+import { awayBecause, lookThere, NeverEnded, notWatched, restingBecause, roomOn } from "./link";
+import { isOver, lookAt, plannedTargets } from "./look";
 import {
-  findResultByAction,
   findSurveyById,
   insertSurvey,
   linkResultToSurvey,
+  readWatchedNodes,
   resultsOfSurvey,
   runningSurveys,
   type SurveyRow,
@@ -28,10 +30,9 @@ export const ROOM_WAIT_MS = 30 * 60_000;
 const PANEL_STOPPED = "The panel stopped during the survey.";
 const ROOM_POLL_MS = 30_000;
 
-const FINISHED = new Set(["succeeded", "failed", "cancelled", "uncertain"]);
 const ZERO: VulnerabilityCounts = { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 };
 
-/** One survey at a time on a server: each scans images one after the other, which is heavy enough. */
+/** One survey at a time for a panel: each scans images one after the other, which is heavy enough. */
 const lanes = new WeakMap<AppDeps, Lane>();
 const laneOf = (deps: AppDeps): Lane => {
   let lane = lanes.get(deps);
@@ -42,71 +43,41 @@ const laneOf = (deps: AppDeps): Lane => {
   return lane;
 };
 
-export interface PlannedTarget {
+/** One thing a survey looks at: a service of this server, one of a node, or a tracked branch. */
+interface Item {
   serviceName: string;
-  branchId?: string;
   source: WatchSource;
   /** Why it is left out, decided before anything runs. */
   skip: string | null;
+  /** The node the service runs on. */
+  node?: NodeRow;
+  branchId?: string;
 }
 
-/**
- * What a survey looks at: the image of each app and database, and the packages of each box linked to
- * its repository. A box that reaches the server is left to a person who may reach it.
- */
-export function plannedTargets(records: readonly ServiceRecord[]): PlannedTarget[] {
-  return [...records]
-    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-    .map((record): PlannedTarget => {
-      const { compose, box } = record.spec;
-      if (compose !== null) {
-        return { serviceName: record.name, source: "image", skip: "A Compose stack runs several images." };
-      }
-      if (box !== null) {
-        if (box.repository === null || box.repository === undefined) {
-          return {
-            serviceName: record.name,
-            source: "dependencies",
-            skip: "This box is not linked to a repository.",
-          };
-        }
-        if (reachesServer(record)) {
-          return {
-            serviceName: record.name,
-            source: "dependencies",
-            skip: "This box reaches the server: only a person who may reach it checks it.",
-          };
-        }
-        return { serviceName: record.name, source: "dependencies", skip: null };
-      }
-      return { serviceName: record.name, source: "image", skip: null };
-    });
-}
-
-/** Resolves once the Action is over, however it ended. */
-function waitForAction(deps: AppDeps, id: string, signal: AbortSignal): Promise<ActionRow> {
-  return new Promise((resolve, reject) => {
-    signal.throwIfAborted();
-    const settle = (row: ActionRow) => {
-      unsubscribe();
-      signal.removeEventListener("abort", abort);
-      resolve(row);
-    };
-    const unsubscribe = deps.actions.onFinished((row) => {
-      if (row.id === id) {
-        settle(row);
-      }
-    });
-    const abort = () => {
-      unsubscribe();
-      reject(signal.reason ?? new Error("Cancelled."));
-    };
-    signal.addEventListener("abort", abort, { once: true });
-    const now = findAction(deps.db, id);
-    if (now !== undefined && FINISHED.has(now.status)) {
-      settle(now);
-    }
-  });
+/** The services of this server first, then those of each node, then the tracked branches. */
+function planOf(deps: AppDeps, project: string): Item[] {
+  const nodes = listNodeRows(deps.db);
+  const watched = readWatchedNodes(deps.db);
+  const elsewhere = listNodeServices(deps.db, { project });
+  return [
+    ...plannedTargets(listServiceRecords(deps.db, project)),
+    ...nodes.flatMap((node) =>
+      elsewhere
+        .filter(({ nodeId }) => nodeId === node.id)
+        .map(({ name, summary }): Item => {
+          const source = summary.type === "box" ? "dependencies" : "image";
+          return { serviceName: name, source, skip: node.id in watched ? null : notWatched(node), node };
+        }),
+    ),
+    ...sources(deps, project).map(
+      (branch): Item => ({
+        branchId: branch.id,
+        serviceName: `${branch.spec.repository}@${branch.spec.branch}`,
+        source: "dependencies",
+        skip: null,
+      }),
+    ),
+  ];
 }
 
 const sleep = (ms: number, signal: AbortSignal) =>
@@ -122,27 +93,55 @@ const sleep = (ms: number, signal: AbortSignal) =>
     signal.addEventListener("abort", stop, { once: true });
   });
 
-class CapacityTimeout extends Error {}
+/** Why this survey should wait before it looks at anything on a server. A node that is away is not full. */
+async function refusalOf(
+  deps: AppDeps,
+  node: NodeRow | undefined,
+  signal: AbortSignal,
+): Promise<string | null> {
+  if (node === undefined) {
+    return memoryRefusal(deps);
+  }
+  if (awayBecause(deps, node) !== null) {
+    return null;
+  }
+  try {
+    return await roomOn(deps, node, signal);
+  } catch {
+    signal.throwIfAborted();
+    return null;
+  }
+}
 
+/** Resolves to null once there is room on that server, or to why the survey gave up waiting for it. */
 async function waitForRoom(
   deps: AppDeps,
   ctx: ActionContext,
+  node: NodeRow | undefined,
+  patient: boolean,
   waiting: (reason: string | null) => void,
-): Promise<void> {
+): Promise<string | null> {
   const until = deps.now() + ROOM_WAIT_MS;
   let said = false;
+  const over = () => {
+    if (said) {
+      waiting(null);
+      ctx.phase("survey");
+    }
+  };
   for (;;) {
     ctx.signal.throwIfAborted();
-    const refusal = memoryRefusal(deps);
+    const refusal = await refusalOf(deps, node, ctx.signal);
     if (refusal === null) {
-      if (said) {
-        waiting(null);
-        ctx.phase("survey");
-      }
-      return;
+      over();
+      return null;
+    }
+    if (!patient) {
+      return refusal;
     }
     if (deps.now() >= until) {
-      throw new CapacityTimeout(`${refusal} The survey waited ${ROOM_WAIT_MS / 60_000} minutes and gave up.`);
+      over();
+      return `${refusal} The survey waited ${ROOM_WAIT_MS / 60_000} minutes and gave up.`;
     }
     if (!said) {
       ctx.phase("survey-room");
@@ -155,69 +154,93 @@ async function waitForRoom(
   }
 }
 
-function enqueueTarget(
-  deps: AppDeps,
-  target: ServiceTarget,
-  source: WatchSource,
-): Promise<ActionRow> | ActionRow {
-  return source === "image" ? enqueueScan(deps, target, undefined) : enqueueWatchCheck(deps, target);
+interface Found {
+  counts: VulnerabilityCounts;
+  new: number;
+  fixed: number;
 }
 
-async function surveyTarget(
-  deps: AppDeps,
-  ctx: ActionContext,
-  survey: SurveyRow,
-  planned: PlannedTarget,
-): Promise<WatchSurveyTarget> {
-  const base = { serviceName: planned.serviceName, source: planned.source, actionId: null, resultId: null };
-  if (planned.skip !== null) {
-    ctx.log(`${planned.serviceName}: left out. ${planned.skip}`);
-    return { ...base, status: "skipped", reason: planned.skip };
-  }
-  const target = { projectName: survey.projectName, serviceName: planned.serviceName };
-  let action: ActionRow;
-  try {
-    action = await enqueueTarget(deps, target, planned.source);
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    ctx.log(`${planned.serviceName}: left out. ${reason}`);
-    return { ...base, status: "skipped", reason };
-  }
-  ctx.log(
-    `${planned.serviceName}: ${planned.source === "image" ? "scanning its image" : "checking its packages"} (Action ${action.id}).`,
-  );
-  let finished: ActionRow;
-  try {
-    finished = await waitForAction(deps, action.id, ctx.signal);
-  } catch (error) {
+/** What came of one item, and what it found when nothing of it is written down on this server. */
+interface Seen {
+  target: WatchSurveyTarget;
+  found?: Found;
+  /** Why nothing more is to be asked of its server. */
+  gaveUp?: string;
+}
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+async function lookAtItem(deps: AppDeps, ctx: ActionContext, survey: SurveyRow, item: Item): Promise<Seen> {
+  const { serviceName, source, skip, node, branchId } = item;
+  const base = { serviceName, source, ...(node === undefined ? {} : { node: node.name }) };
+  const failed = (error: unknown, actionId: string | null): Seen => {
+    ctx.signal.throwIfAborted();
+    const reason = messageOf(error);
+    ctx.log(`${serviceName}: ${reason}`);
+    return { target: { ...base, status: "failed", reason, actionId, resultId: null } };
+  };
+  if (branchId !== undefined) {
     try {
-      deps.actions.cancel(action.id);
-    } catch {
-      // Over already: nothing to stop.
+      const { id, findings, added, fixed } = await auditBranch(deps, survey.projectName, branchId, ctx);
+      const counts = { ...ZERO };
+      for (const { severity } of findings) {
+        counts[severity] += 1;
+      }
+      return {
+        target: { ...base, status: "done", reason: null, actionId: ctx.id, resultId: id },
+        found: { counts, new: added.length, fixed: fixed.length },
+      };
+    } catch (error) {
+      return failed(error, ctx.id);
     }
-    throw error;
   }
-  if (finished.status !== "succeeded") {
-    const reason = finished.error ?? `It ended ${finished.status}.`;
-    ctx.log(`${planned.serviceName}: ${reason}`);
-    return { ...base, actionId: finished.id, status: "failed", reason };
+  const target = { projectName: survey.projectName, serviceName };
+  if (node !== undefined) {
+    if (skip !== null) {
+      return { target: { ...base, status: "skipped", reason: skip, actionId: null, resultId: null } };
+    }
+    try {
+      // Somebody who asks for it may have put that server right since.
+      const resting = survey.trigger === "manual" ? null : restingBecause(deps, node);
+      const away = awayBecause(deps, node) ?? resting;
+      if (away !== null) {
+        throw new Error(away);
+      }
+      const { result, ...looked } = await lookThere(deps, node, target, ctx);
+      return {
+        target: { ...base, ...looked, resultId: result?.id ?? null },
+        ...(result === null ? {} : { found: result }),
+      };
+    } catch (error) {
+      return { ...failed(error, null), ...(error instanceof NeverEnded ? { gaveUp: error.message } : {}) };
+    }
   }
-  const result = findResultByAction(deps.db, finished.id);
-  if (result === undefined) {
-    const reason = "What it found could not be written down.";
-    ctx.log(`${planned.serviceName}: ${reason}`);
-    return { ...base, actionId: finished.id, status: "failed", reason };
+  const { result, ...looked } = await lookAt(deps, ctx, target, item);
+  if (result !== null) {
+    linkResultToSurvey(deps.db, result.id, survey.id);
   }
-  linkResultToSurvey(deps.db, result.id, survey.id);
-  ctx.log(
-    `${planned.serviceName}: ${result.total} found, ${result.newCount} new, ${result.fixedCount} fixed, ${result.unchangedCount} unchanged${
-      result.partial ? " (partial)" : ""
-    }. Fingerprint ${result.fingerprint.slice(0, 16)}.`,
-  );
-  return { ...base, actionId: finished.id, resultId: result.id, status: "done", reason: null };
+  return { target: { ...base, ...looked, resultId: result?.id ?? null } };
 }
 
-async function runSurvey(deps: AppDeps, surveyId: string, ctx: ActionContext): Promise<void> {
+/**
+ * What a survey that nobody watches could not look at, for a reason of the server's: no scan failed there, so
+ * nothing else says it.
+ */
+function tellUnread(deps: AppDeps, survey: SurveyRow, targets: readonly WatchSurveyTarget[]): void {
+  if (survey.trigger === "manual") {
+    return;
+  }
+  for (const { serviceName, reason } of targets) {
+    announceUnread(deps, { projectName: survey.projectName, serviceName }, survey.windowDay, reason ?? "");
+  }
+}
+
+async function runSurvey(
+  deps: AppDeps,
+  surveyId: string,
+  patient: boolean,
+  ctx: ActionContext,
+): Promise<void> {
   await laneOf(deps).run(
     ctx.signal,
     () => ctx.log("Another survey is under way: this one waits for it to end."),
@@ -227,35 +250,34 @@ async function runSurvey(deps: AppDeps, surveyId: string, ctx: ActionContext): P
         throw new Error("This survey is no longer known.");
       }
       const targets: WatchSurveyTarget[] = [];
-      const branchCounts = { ...ZERO };
-      let branchNew = 0;
-      let branchFixed = 0;
-      let planned: PlannedTarget[] = [];
+      /** Those of them that nothing was found out about because of their server. */
+      const unread: WatchSurveyTarget[] = [];
+      /** What was found in branches and on nodes, which have it written down elsewhere. */
+      const elsewhere: Found[] = [];
+      /** The servers that had no room in time, by the id of the node, and what they were full of. */
+      const full = new Map<string | null, string>();
       const totals = () => {
-        const counts = { ...branchCounts };
-        let fresh = branchNew;
-        let fixed = branchFixed;
-        for (const result of resultsOfSurvey(deps.db, surveyId)) {
+        const counts = { ...ZERO };
+        let newCount = 0;
+        let fixedCount = 0;
+        const here = resultsOfSurvey(deps.db, surveyId).map((row) => ({
+          counts: row.counts,
+          new: row.newCount,
+          fixed: row.fixedCount,
+        }));
+        for (const found of [...here, ...elsewhere]) {
           for (const severity of Object.keys(counts) as (keyof VulnerabilityCounts)[]) {
-            counts[severity] += result.counts[severity];
+            counts[severity] += found.counts[severity];
           }
-          fresh += result.newCount;
-          fixed += result.fixedCount;
+          newCount += found.new;
+          fixedCount += found.fixed;
         }
-        return { counts, newCount: fresh, fixedCount: fixed };
+        return { counts, newCount, fixedCount };
       };
       try {
         ctx.phase("survey");
         requireProject(deps, survey.projectName);
-        planned = plannedTargets(listServiceRecords(deps.db, survey.projectName));
-        for (const branch of sources(deps, survey.projectName)) {
-          planned.push({
-            branchId: branch.id,
-            serviceName: `${branch.spec.repository}@${branch.spec.branch}`,
-            source: "dependencies",
-            skip: null,
-          });
-        }
+        const planned = planOf(deps, survey.projectName);
         ctx.log(
           planned.length === 0
             ? `${survey.projectName} has no service to look at.`
@@ -263,67 +285,71 @@ async function runSurvey(deps: AppDeps, surveyId: string, ctx: ActionContext): P
         );
         for (const item of planned) {
           ctx.signal.throwIfAborted();
-          if (item.skip === null) {
-            await waitForRoom(deps, ctx, (reason) => updateSurvey(deps.db, surveyId, { reason }));
+          const server = item.node?.id ?? null;
+          if (item.skip === null && !full.has(server)) {
+            const gaveUp = await waitForRoom(deps, ctx, item.node, patient, (reason) =>
+              updateSurvey(deps.db, surveyId, { reason }),
+            );
+            if (gaveUp !== null) {
+              ctx.log(gaveUp);
+              full.set(server, gaveUp);
+            }
           }
-          if (item.branchId) {
-            const base = { serviceName: item.serviceName, source: item.source, actionId: ctx.id };
-            try {
-              const result = await auditBranch(deps, survey.projectName, item.branchId, ctx);
-              for (const finding of result.findings) branchCounts[finding.severity]++;
-              branchNew += result.added.length;
-              branchFixed += result.fixed.length;
-              targets.push({ ...base, status: "done", reason: null, resultId: result.id });
-            } catch (error) {
-              ctx.signal.throwIfAborted();
-              const reason = error instanceof Error ? error.message : "The branch audit failed.";
-              ctx.log(reason);
-              targets.push({ ...base, status: "failed", reason, resultId: null });
+          const reason = full.get(server);
+          if (reason !== undefined) {
+            const { serviceName, source, node, skip } = item;
+            const on = node === undefined ? {} : { node: node.name };
+            const left = {
+              status: "skipped" as const,
+              reason: skip ?? reason,
+              actionId: null,
+              resultId: null,
+            };
+            const target = { serviceName, source, ...on, ...left };
+            targets.push(target);
+            if (skip === null) {
+              unread.push(target);
             }
           } else {
-            targets.push(await surveyTarget(deps, ctx, survey, item));
+            const { target, found, gaveUp } = await lookAtItem(deps, ctx, survey, item);
+            targets.push(target);
+            if (found !== undefined) {
+              elsewhere.push(found);
+            }
+            if (gaveUp !== undefined) {
+              full.set(server, gaveUp);
+            }
+            if (item.node !== undefined && target.status === "failed" && target.actionId === null) {
+              unread.push(target);
+            }
           }
           updateSurvey(deps.db, surveyId, { targets });
         }
       } catch (error) {
-        if (error instanceof CapacityTimeout) {
-          for (const { serviceName, source, skip } of planned.slice(targets.length)) {
-            targets.push({
-              serviceName,
-              source,
-              actionId: null,
-              resultId: null,
-              status: "skipped",
-              reason: skip ?? error.message,
-            });
-          }
-        }
         // A panel that stops ends its Actions as failed, not cancelled: nobody asked for it to stop.
         const stopped = ctx.signal.aborted && deps.actions.isStopping();
         const cancelled = ctx.signal.aborted && !stopped;
         updateSurvey(deps.db, surveyId, {
           status: cancelled ? "cancelled" : "failed",
-          reason: stopped
-            ? PANEL_STOPPED
-            : cancelled
-              ? "Cancelled."
-              : error instanceof Error
-                ? error.message
-                : String(error),
+          reason: stopped ? PANEL_STOPPED : cancelled ? "Cancelled." : messageOf(error),
           targets,
           ...totals(),
           finishedAt: new Date(deps.now()),
         });
         throw error;
       }
+      tellUnread(deps, survey, unread);
       const summary = totals();
-      const failed = targets.filter((item) => item.status === "failed");
+      const failed = targets.filter((item) => item.status === "failed").map((item) => item.serviceName);
+      const wrong = [
+        ...full.values(),
+        ...(failed.length === 0
+          ? []
+          : [`${failed.join(", ")}: ${failed.length === 1 ? "it" : "they"} could not be looked at.`]),
+      ];
       updateSurvey(deps.db, surveyId, {
-        status: failed.length === 0 ? "done" : "failed",
-        reason:
-          failed.length === 0
-            ? null
-            : `${failed.map((item) => item.serviceName).join(", ")}: ${failed.length === 1 ? "it" : "they"} could not be looked at.`,
+        status: wrong.length === 0 ? "done" : "failed",
+        reason: wrong.length === 0 ? null : wrong.join(" "),
         targets,
         ...summary,
         finishedAt: new Date(deps.now()),
@@ -331,8 +357,8 @@ async function runSurvey(deps: AppDeps, surveyId: string, ctx: ActionContext): P
       ctx.log(
         `Survey done: ${summary.newCount} new, ${summary.fixedCount} fixed, ${targets.filter((item) => item.status === "done").length} of ${targets.length} looked at.`,
       );
-      if (failed.length > 0) {
-        throw new Error(`${failed.map((item) => item.serviceName).join(", ")} could not be looked at.`);
+      if (wrong.length > 0) {
+        throw new Error(full.size > 0 ? wrong.join(" ") : `${failed.join(", ")} could not be looked at.`);
       }
     },
   );
@@ -351,12 +377,17 @@ export function enqueueSurvey(
   deps: AppDeps,
   project: string,
   trigger: SurveyRow["trigger"],
-  options: { actorEmail?: string; windowDay?: string | null } = {},
+  options: {
+    actorEmail?: string;
+    windowDay?: string | null;
+    /** False to leave out at once what is on a server that is full now, for want of time to wait. */
+    patient?: boolean;
+  } = {},
 ): StartedSurvey {
   requireProject(deps, project);
   const already = runningSurveys(deps.db).find((row) => row.projectName === project);
   const alreadyAction = already?.actionId == null ? undefined : findAction(deps.db, already.actionId);
-  if (already !== undefined && alreadyAction !== undefined && !FINISHED.has(alreadyAction.status)) {
+  if (already !== undefined && alreadyAction !== undefined && !isOver(alreadyAction)) {
     return { survey: already, action: alreadyAction };
   }
   const id = watchId();
@@ -365,7 +396,7 @@ export function enqueueSurvey(
     title: `Survey ${project} for known vulnerabilities`,
     projectName: project,
     actorEmail: options.actorEmail,
-    run: (ctx) => runSurvey(deps, id, ctx),
+    run: (ctx) => runSurvey(deps, id, options.patient !== false, ctx),
   });
   const survey = insertSurvey(deps.db, {
     id,
@@ -391,7 +422,7 @@ export function settleInterruptedSurveys(deps: AppDeps, finished?: ActionRow): v
       continue;
     }
     const action = finished ?? (survey.actionId === null ? undefined : findAction(deps.db, survey.actionId));
-    if (action && !FINISHED.has(action.status)) {
+    if (action && !isOver(action)) {
       continue;
     }
     const cancelled = action?.status === "cancelled";

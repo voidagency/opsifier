@@ -64,8 +64,12 @@ export function StartBuildDialog({
           true,
         ]),
       );
+      // Where a commit is, and so whether it gets a name of its own, is for the server to find out.
       const unnamed =
-        settings.data !== undefined && planOf(values) === null && namesIn(values.names).length === 0;
+        values.kind !== "commit" &&
+        settings.data !== undefined &&
+        planOf(values) === null &&
+        namesIn(values.names).length === 0;
       return {
         ...(values.ref.trim() === "" || refProblem
           ? { ref: t(values.kind === "commit" ? "errors.commit" : "errors.ref") }

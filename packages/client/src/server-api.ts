@@ -4,6 +4,8 @@ import type {
   ApplyPanelUpdateRequest,
   AttackWatch,
   AttackWatchRequest,
+  CapacityGateSettings,
+  CapacityGateState,
   CertificateList,
   DeployTemplateRequest,
   DomainsOverview,
@@ -47,6 +49,8 @@ export const SERVER_ROUTES = {
   serverOverview: { method: "GET", path: "/api/v1/server/overview" },
   serverPurpose: { method: "GET", path: "/api/v1/server-purpose" },
   exemptions: { method: "GET", path: "/api/v1/server-purpose/allowlist" },
+  capacityGate: { method: "GET", path: "/api/v1/server/capacity-gate" },
+  saveCapacityGate: { method: "PUT", path: "/api/v1/server/capacity-gate" },
   serverBackup: { method: "GET", path: "/api/v1/server/backup" },
   runServerBackup: { method: "POST", path: "/api/v1/server/backup/run" },
   serverBackupCopies: { method: "GET", path: "/api/v1/server/backup/snapshots" },
@@ -92,6 +96,10 @@ function oneServerApi(ask: Call) {
     purpose: () => ask<ServerPurposeState>(SERVER_ROUTES.serverPurpose),
     /** What is open without its password. */
     exemptions: () => ask<AllowlistState>(SERVER_ROUTES.exemptions),
+    /** The load past which it holds ephemeral projects back: a person's session only. */
+    capacityGate: () => ask<CapacityGateState>(SERVER_ROUTES.capacityGate),
+    saveCapacityGate: (settings: CapacityGateSettings) =>
+      ask<CapacityGateState>(SERVER_ROUTES.saveCapacityGate, {}, { body: settings }),
     backup: {
       state: () => ask<ServerBackupState>(SERVER_ROUTES.serverBackup),
       run: () => ask<ActionEntry>(SERVER_ROUTES.runServerBackup),

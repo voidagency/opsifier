@@ -1,10 +1,14 @@
 import {
   type CreateWatchExceptionRequest,
   MAX_EXCEPTION_DAYS,
+  MAX_PROJECT_FINDINGS,
+  type ProjectVulnerabilities,
   type ProjectWatch,
   type SecurityOverview,
+  type VulnerabilitySeverity,
   type WatchDiff,
   type WatchException,
+  type WatchedService,
   type WatchFinding,
   type WatchHistory,
   type WatchOpen,
@@ -16,9 +20,13 @@ import {
 } from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
 import { badRequest, notFound } from "../../core/errors";
+import { listNodeRows } from "../nodes/repo";
+import { requireNode } from "../nodes/service";
 import { listProjects } from "../projects/repo";
+import { listServiceRecords, type ServiceRecord } from "../services/repo";
 import { requireProject, requireService, type ServiceTarget } from "../services/service";
-import { classify, countBySeverity, exceptionKey, watchId } from "./keys";
+import { atLeast, classify, countBySeverity, exceptionKey, watchId, worstFirst } from "./keys";
+import { plannedTargets } from "./look";
 import {
   allOpenFindings,
   type ExceptionRow,
@@ -30,6 +38,7 @@ import {
   findResult,
   findSurvey,
   insertException,
+  lastReadings,
   lastResult,
   latestRanSurveys,
   latestSurveys,
@@ -38,10 +47,13 @@ import {
   listSurveys,
   openFindings,
   type ResultRow,
+  readingKey,
+  readWatchedNodes,
   readWatchSettings,
   resultBefore,
   runningSurveys,
   type SurveyRow,
+  saveWatchedNodes,
   saveWatchSettings,
   setProjectWatched,
   watchedFlags,
@@ -169,6 +181,31 @@ function openOf(
   };
 }
 
+const NOT_DEPLOYED = "It was never deployed: there is no image to read.";
+
+/** What the watch knows of each of these services, all of them on this server. */
+function watchedServices(
+  records: readonly ServiceRecord[],
+  readings: ReadonlyMap<string, Date>,
+): WatchedService[] {
+  return records.flatMap((record) =>
+    plannedTargets([record]).map(({ serviceName, source, skip }): WatchedService => {
+      const at = readings.get(readingKey({ projectName: record.projectName, serviceName }, source));
+      const base = { serviceName, node: null, source };
+      const why = skip ?? (source === "image" && record.deployed === null ? NOT_DEPLOYED : null);
+      if (why !== null) {
+        return { ...base, state: "left_out", readAt: null, reason: why };
+      }
+      return {
+        ...base,
+        state: at === undefined ? "never" : "read",
+        readAt: isoOrNull(at ?? null),
+        reason: null,
+      };
+    }),
+  );
+}
+
 function projectWatchOf(
   deps: AppDeps,
   project: { name: string; expiresAt: Date | null },
@@ -179,6 +216,8 @@ function projectWatchOf(
     ran: Map<string, SurveyRow>;
     findings: readonly FindingRow[];
     inForce: Map<string, WatchException>;
+    records: readonly ServiceRecord[];
+    readings: ReadonlyMap<string, Date>;
   },
 ): ProjectWatch {
   const watched = context.flags.get(project.name) !== false;
@@ -203,11 +242,19 @@ function projectWatchOf(
     lastSurvey: last === undefined ? null : toSurvey(last),
     surveyedAt: ran === undefined ? null : ran.startedAt.toISOString(),
     nextAt: next === null ? null : new Date(next).toISOString(),
+    services: watchedServices(
+      context.records.filter((record) => record.projectName === project.name),
+      context.readings,
+    ),
   };
 }
 
-function watchContext(deps: AppDeps, projects?: readonly string[]) {
+/** Of one project, or of all of them. */
+function watchContext(deps: AppDeps, project?: string) {
+  const projects = project === undefined ? undefined : [project];
   return {
+    records: listServiceRecords(deps.db, project),
+    readings: lastReadings(deps.db, projects),
     settings: readWatchSettings(deps.db),
     flags: watchedFlags(deps.db),
     latest: latestSurveys(deps.db),
@@ -231,7 +278,30 @@ export function readOverview(deps: AppDeps): SecurityOverview {
 
 export function readProjectWatch(deps: AppDeps, projectName: string): ProjectWatch {
   const project = requireProject(deps, projectName);
-  return projectWatchOf(deps, project, watchContext(deps, [projectName]));
+  return projectWatchOf(deps, project, watchContext(deps, projectName));
+}
+
+/** What this server found in its own services of a project and is still there, this severe or worse. */
+export function readProjectVulnerabilities(
+  deps: AppDeps,
+  projectName: string,
+  severity: VulnerabilitySeverity,
+): ProjectVulnerabilities {
+  requireProject(deps, projectName);
+  const inForce = exceptionsNow(deps);
+  const all = allOpenFindings(deps.db, [projectName])
+    .filter((row) => atLeast(row.severity, severity))
+    .sort(worstFirst);
+  return {
+    projectName,
+    services: watchedServices(listServiceRecords(deps.db, projectName), lastReadings(deps.db, [projectName])),
+    findings: all.slice(0, MAX_PROJECT_FINDINGS).map((row) => ({
+      ...toFinding(row, inForce.get(exceptionKey(row.projectName, row.serviceName, row.key))),
+      serviceName: row.serviceName,
+      node: null,
+    })),
+    omitted: Math.max(0, all.length - MAX_PROJECT_FINDINGS),
+  };
 }
 
 export function saveSettings(
@@ -245,6 +315,35 @@ export function saveSettings(
     title: settings.enabled
       ? `Survey projects between ${settings.windowStart}:00 and ${settings.windowEnd}:00 UTC, alert from ${settings.alertSeverity}, keep ${settings.retentionDays} days`
       : "Stop surveying projects by themselves",
+    actorEmail,
+  });
+  return readOverview(deps);
+}
+
+/**
+ * Has the watch look at the services of a node from now on, or stop. What it found there stays there, and what
+ * somebody scans by hand is kept there as before.
+ */
+export function setNodeWatched(
+  deps: AppDeps,
+  name: string,
+  watched: boolean,
+  actorEmail: string | undefined,
+): SecurityOverview {
+  const node = requireNode(deps, name);
+  const known = new Set(listNodeRows(deps.db).map(({ id }) => id));
+  const others = Object.entries(readWatchedNodes(deps.db)).filter(([id]) => known.has(id) && id !== node.id);
+  const since = readWatchedNodes(deps.db)[node.id] ?? deps.now();
+  saveWatchedNodes(
+    deps.db,
+    { ...Object.fromEntries(others), ...(watched ? { [node.id]: since } : {}) },
+    new Date(deps.now()),
+  );
+  deps.actions.record({
+    type: "security.node",
+    title: watched
+      ? `Have the watch look at the services of ${name}`
+      : `Stop the watch from looking at the services of ${name}`,
     actorEmail,
   });
   return readOverview(deps);

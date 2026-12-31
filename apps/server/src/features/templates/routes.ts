@@ -18,7 +18,7 @@ import { toActionEntry } from "../../core/actions";
 import { requirePrincipal } from "../../core/auth";
 import type { Feature } from "../../core/context";
 import { errorResponse, jsonBody, jsonResponse, optionalJsonBody } from "../../core/openapi";
-import { requestAccess, requireHostAccess } from "../access/guard";
+import { requestAccess, requireToGiveHostAccess } from "../access/guard";
 import { withNodeInstalls } from "../nodes/gather";
 import {
   enqueueInstallDeploy,
@@ -170,7 +170,7 @@ export const feature: Feature = {
     app.openapi(installRoute, async (c) => {
       const request = c.req.valid("json");
       if (request.acknowledgeHostAccess) {
-        requireHostAccess(requestAccess(deps, c));
+        requireToGiveHostAccess(deps, requestAccess(deps, c));
       }
       return c.json(
         await installTemplate(deps, c.req.valid("param").project, request, actorEmailOf(requirePrincipal(c))),

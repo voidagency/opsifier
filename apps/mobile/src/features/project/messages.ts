@@ -53,6 +53,7 @@ export const en = {
   security: {
     lead: "The panel looks for known vulnerabilities in the images of this project every night.",
     none: "No known vulnerability.",
+    noneSoFar: "No known vulnerability in what was read.",
     open: { one: "{{count}} open vulnerability", other: "{{count}} open vulnerabilities" },
     fresh: { one: "{{count}} new this week", other: "{{count}} new this week" },
     excepted: { one: "{{count}} accepted", other: "{{count}} accepted" },
@@ -69,6 +70,13 @@ export const en = {
     ephemeral: "An ephemeral project isn't watched at night.",
     look: "Look now",
     perService: "By service",
+    unread: "Nothing was read yet.",
+    state: {
+      read: "Looked at {{when}}",
+      never: "Never looked at",
+      leftOut: "Can't be looked at",
+      unknown: "Its server did not answer",
+    },
   },
   expiry: {
     row: "Expiry",
@@ -174,6 +182,7 @@ export const fr: Shape<typeof en> = {
   security: {
     lead: "Chaque nuit, le panneau cherche des vulnérabilités connues dans les images de ce projet.",
     none: "Aucune vulnérabilité connue.",
+    noneSoFar: "Aucune vulnérabilité connue dans ce qui a été lu.",
     open: { one: "{{count}} vulnérabilité ouverte", other: "{{count}} vulnérabilités ouvertes" },
     fresh: { one: "{{count}} nouvelle cette semaine", other: "{{count}} nouvelles cette semaine" },
     excepted: { one: "{{count}} acceptée", other: "{{count}} acceptées" },
@@ -190,6 +199,13 @@ export const fr: Shape<typeof en> = {
     ephemeral: "Un projet éphémère n'est pas relevé la nuit.",
     look: "Relever maintenant",
     perService: "Par service",
+    unread: "Rien n'a encore été lu.",
+    state: {
+      read: "Relevé {{when}}",
+      never: "Jamais relevé",
+      leftOut: "Ne peut pas être relevé",
+      unknown: "Son serveur n'a pas répondu",
+    },
   },
   expiry: {
     row: "Expiration",

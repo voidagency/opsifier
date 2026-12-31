@@ -162,6 +162,18 @@ describe("opsifier exemptions", () => {
     expect(await opened()).toEqual(["shop /files/*"]);
   });
 
+  it("asks for a person signed in too, once the service is in production", async () => {
+    const DECLARED = "/api/v1/projects/shop/pipeline/services/web";
+    await cli.signIn();
+    await panel.session("PUT", DECLARED, { environment: "production" });
+    try {
+      const { code, stderr } = await answered([...ADD, "--person", ...WHY], "approve");
+      expect([code, await opened()], stderr).toEqual([0, ["shop /files/*"]]);
+    } finally {
+      await panel.session("PUT", DECLARED, { environment: null });
+    }
+  });
+
   it("says what is missing before it asks anybody", async () => {
     const before = jsonOf<ApprovalList>(await cli.run(["approvals"])).approvals.length;
     for (const [argv, said] of [

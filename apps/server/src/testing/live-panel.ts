@@ -26,7 +26,7 @@ export interface LivePanel {
   /** The same request a client would make with this key, sent with no client in between. */
   direct<T = unknown>(key: string, method: string, path: string, body?: unknown): Promise<CallResult<T>>;
   createKey(
-    body: { name?: string; level?: "read" | "write"; projects?: string[] },
+    body: { name?: string; level?: "read" | "write"; projects?: string[]; pipeline?: boolean },
     cookie?: string,
   ): Promise<CreatedApiKey>;
   /** A signed-in member with these project roles. Returns its session cookie. */

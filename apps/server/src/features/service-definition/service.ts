@@ -2,7 +2,7 @@ import type { ServiceDetail } from "@opsifier/contract";
 import { saveDomainRequest } from "@opsifier/contract";
 import type { z } from "zod";
 import type { AppDeps } from "../../core/context";
-import { requireHostAccess } from "../access/guard";
+import { requireToGiveHostAccess } from "../access/guard";
 import type { Access } from "../access/rules";
 import { createDomain } from "../service-tabs/domains/changes";
 import { saveServiceSource } from "../service-tabs/source/service";
@@ -26,7 +26,7 @@ export async function createFromDefinition(
   const target: ServiceTarget = { projectName: project, serviceName: definition.name };
   // Before anything exists, so a refusal leaves nothing behind to clean up.
   if (definition.mounts.some((mount) => mount.type === "bind")) {
-    requireHostAccess(access);
+    requireToGiveHostAccess(deps, access);
   }
   await createService(deps, project, { name: definition.name, type: "app" }, actorEmail);
 

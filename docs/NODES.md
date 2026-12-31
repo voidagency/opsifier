@@ -136,6 +136,8 @@ Pages about a server, such as **Monitor**, **Certificates** and **Purpose**, sho
 
 When you create something on a server that already uses 80% of its memory, the form says so and names one that has more room. To go further, choose **Close to new services** in the server's menu: what runs there goes on and can be deployed, and nothing new can be put on it until you open it again.
 
+A server can also hold back the projects that have a date to go when it is busy: **Settings, General** has the limits of the server shown. The panel's own server starts with 80% of its memory, processor and disk. A node holds nothing back until you turn it on there.
+
 ## 6. Let services reach each other across servers
 
 On one server, the services of a project call each other by name: an app reaches the database `db` of the project `shop` at `shop_db:5432`. With the project's **private network** on, that same address works from every server the project is on. What they say to each other goes through an encrypted WireGuard tunnel between those servers, and none of it has to be opened to the internet.
@@ -265,8 +267,9 @@ You can also add it again, to the same panel or to another one. A panel takes in
 - A panel manages 32 nodes at most, and lists 1,000 services on each at most.
 - A service runs on one server: its replicas can't be spread over several, and no server takes over when another one stops.
 - Nothing warns you when two nodes use the same domain: DNS decides which one answers.
-- Some functions only know the services on the panel's own server, and say so where they appear: copying a project, the nightly security watch, tracked branches, a project's exported schema, its publication, maintenance, checks and events. The Studio works on the panel's own server.
-- What happens on a node is [notified](PRODUCTION.md#be-told-when-something-goes-wrong) like the rest: its deployments, backups and cleanups, a service of it that is down, its disk filling up, a certificate close to its end, and the node itself when it can't be reached. A script that missed its time there, or a vulnerability found by a scan there, is not: look at the service's page.
+- The nightly security watch looks at the services of a node once you turn it on for that node, on the **Security** page. The scanner takes about 2 GB of disk there, and memory while it works.
+- Some functions only know the services on the panel's own server, and say so where they appear: tracked branches, a project's exported schema, its publication, maintenance, checks and events. The Studio works on the panel's own server.
+- What happens on a node is [notified](PRODUCTION.md#be-told-when-something-goes-wrong) like the rest: its deployments, backups and cleanups, a service of it that is down, its disk filling up, a certificate close to its end, a new vulnerability in what it runs, and the node itself when it can't be reached. A script that missed its time or failed there is not: look at the service's page.
 
 ## Security
 

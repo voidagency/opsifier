@@ -66,6 +66,7 @@
     "scriptFailed": "Scheduled scripts that failed",
     "imageBuildFailed": "Images whose automatic build failed",
     "approvalAsked": "Programs that ask for a person's approval",
+    "pipelineStopped": "Delivery pipelines the panel stopped in a project",
     "scheduleMissed": "Surveys and schedules that did not run",
     "diskUsage": "Disk usage",
     "minPercent": "Above (%)",

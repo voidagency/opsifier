@@ -11,26 +11,28 @@ import {
   isExposedOnTheWire,
   normalizeApiPath,
 } from "@opsifier/client";
-import type {
-  ActionEntry,
-  CallerIdentity,
-  CreateDatabaseRequest,
-  EnvSummary,
-  LogSearchQuery,
-  ProjectSummary,
-  RegistryCopies,
-  RegistryCopy,
-  ReleaseEntry,
-  ReleaseList,
-  SaveSourceRequest,
-  ServiceDetail,
-  ServiceLogLine,
-  ServiceSummary,
-  SetProjectExpiryRequest,
+import {
+  type ActionEntry,
+  type CallerIdentity,
+  type CreateDatabaseRequest,
+  type EnvSummary,
+  endOfLog,
+  type LogSearchQuery,
+  type ProjectSummary,
+  type RegistryCopies,
+  type RegistryCopy,
+  type ReleaseEntry,
+  type ReleaseList,
+  type SaveSourceRequest,
+  type ServiceDetail,
+  type ServiceLogLine,
+  type ServiceSummary,
+  type SetProjectExpiryRequest,
 } from "@opsifier/contract";
 import { asPerson, endKeptSession, loginWithBrowser, usersCommand } from "./accounts";
 import { APPROVALS_COMMAND, type AskedCall, askOptions, askPerson } from "./approvals";
 import { BOX_COMMAND, boxRequest } from "./box";
+import { BUILDS_COMMAND } from "./builds";
 import { assertPlainDeploy, checkedDeployments, checkOptions, deployChecked, undoChecked } from "./checked";
 import { CHECKS_COMMAND } from "./checks";
 import { completionScript, SHELLS, type Shell } from "./completion";
@@ -52,9 +54,11 @@ import { MAINTENANCE_COMMAND } from "./maintenance";
 import type { MessageKey } from "./messages";
 import { chosenNode, NODES_COMMAND, nodeColumn, nodeField, nodeOption, projectsOn } from "./nodes";
 import { OPERATE_COMMANDS } from "./operate";
+import { PIPELINE_COMMAND } from "./pipeline";
 import { MANIFEST_COMMAND, PROFILE_COMMAND } from "./project-profile";
 import { PUBLICATION_COMMAND } from "./publication";
 import { GIT_COMMAND } from "./repository";
+import { requestOptions } from "./requests";
 import { SCAN_COMMAND } from "./scan";
 import { SECURITY_COMMAND } from "./security";
 import { assertProjectFolder, packToSend } from "./sending";
@@ -516,7 +520,7 @@ export const COMMANDS: readonly Command[] = [
               ? context.t("whoami.session")
               : context.t(credential.expiresAt === null ? "whoami.keyLineNever" : "whoami.keyLine", {
                   name: credential.name,
-                  level: credential.level,
+                  level: credential.pipeline === true ? context.t("whoami.pipeline") : credential.level,
                   expires: formatTime(credential.expiresAt),
                 });
           return renderFields([
@@ -556,6 +560,7 @@ export const COMMANDS: readonly Command[] = [
   EXEMPTIONS_COMMAND,
   APPROVALS_COMMAND,
   IMAGES_COMMAND,
+  BUILDS_COMMAND,
   {
     name: "status",
     group: "everyday",
@@ -657,7 +662,9 @@ export const COMMANDS: readonly Command[] = [
     name: "deploy",
     group: "everyday",
     args: "[<project>/<service>]",
-    more: ["deploy [<project>/<service>] --check [--tag <tag>] [--detach]"],
+    more: [
+      "deploy [<project>/<service>] --check [--tag <tag> | --image <image> --build <number>] [--detach]",
+    ],
     options: { force: { type: "boolean", description: "flag.force" }, ...waitOption, ...checkOptions },
     async run(context) {
       const { target, next } = await serviceAt(context, 0);
@@ -748,6 +755,7 @@ export const COMMANDS: readonly Command[] = [
     options: {
       confirm: { type: "string", description: "flag.confirmRollback" },
       "with-databases": { type: "boolean", description: "flag.withDatabases" },
+      ...requestOptions,
       ...waitOption,
     },
     async run(context) {
@@ -760,6 +768,7 @@ export const COMMANDS: readonly Command[] = [
         }
         return undoChecked(context, target);
       }
+      onlyFlags(context, "rollback", ["confirm", "wait"]);
       const list = await context.api.releases(target);
       const release =
         named === undefined ? previousRelease(context, target, list) : releaseNamed(context, list, named);
@@ -822,6 +831,7 @@ export const COMMANDS: readonly Command[] = [
   DEPS_COMMAND,
   SCAN_COMMAND,
   SECURITY_COMMAND,
+  PIPELINE_COMMAND,
   APPROVE_COMMAND,
   EXECUTIONS_COMMAND,
   PUBLICATION_COMMAND,
@@ -899,10 +909,15 @@ export const COMMANDS: readonly Command[] = [
     name: "action",
     group: "everyday",
     args: "<id>",
+    options: { lines: { type: "string", short: "n", description: "flag.lines" } },
     async run(context) {
       const id = argument(context, 0, "<id>");
       noMoreArguments(context, 1);
-      const action = await context.api.action(id);
+      const asked = textFlag(context, "lines");
+      const lines = asked === undefined ? undefined : positiveInteger(context, asked);
+      const found = await context.api.action(id, context.signal, lines === undefined ? {} : { lines });
+      // A panel of an earlier version gives all of it.
+      const action = endOfLog(found, lines);
       return {
         data: action,
         text: () => {

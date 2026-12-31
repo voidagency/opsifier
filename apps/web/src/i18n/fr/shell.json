@@ -42,6 +42,7 @@
     "backup": "Sauvegarde du serveur",
     "studio": "Studio",
     "imageBuilding": "Construction d'images",
+    "pipelines": "Chaînes de livraison",
     "about": "À propos",
     "nodes": "Nœuds"
   },

@@ -4,18 +4,21 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorMessage } from "../../lib/forms";
 import { Button, Field, FormBanner, Input, Skeleton, Switch, toast } from "../../ui";
-import { capacityGateKey, capacityGateQuery, projectExpiryApi } from "./api";
+import { useServerNode } from "../nodes/chosen";
+import { capacityGateQuery, projectExpiryApi } from "./api";
 
 type Limit = "memoryPercent" | "cpuPercent" | "diskPercent";
 const LIMITS: readonly Limit[] = ["memoryPercent", "cpuPercent", "diskPercent"];
 
 const shown = (value: number | null) => (value === null ? "—" : `${Math.round(value)} %`);
 
-/** Settings, General: the limits above which ephemeral projects are held back. */
+/** Settings, General: the limits above which the chosen server holds ephemeral projects back. */
 export function CapacityGateCard() {
   const { t } = useTranslation(["project-expiry", "common"]);
   const queryClient = useQueryClient();
-  const { data, isPending, isError, error } = useQuery(capacityGateQuery);
+  const node = useServerNode();
+  const query = capacityGateQuery(node);
+  const { data, isPending, isError, error } = useQuery(query);
   const [draft, setDraft] = useState<CapacityGateSettings | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
   const [banner, setBanner] = useState<string | null>(null);
@@ -37,8 +40,8 @@ export function CapacityGateCard() {
     setBanner(null);
     setFields({});
     try {
-      const saved = await projectExpiryApi.saveGate(draft);
-      queryClient.setQueryData(capacityGateKey, saved);
+      const saved = await projectExpiryApi.saveGate(node, draft);
+      queryClient.setQueryData(query.queryKey, saved);
       toast.success(t("gate.saved"));
     } catch (failure) {
       const named = (failure as { fields?: Record<string, string> }).fields;
@@ -55,7 +58,9 @@ export function CapacityGateCard() {
     <section className="grid gap-x-10 gap-y-3 lg:grid-cols-[minmax(0,260px)_minmax(0,1fr)]">
       <div>
         <h2 className="text-md font-medium">{t("gate.title")}</h2>
-        <p className="mt-1 text-sm text-muted">{t("gate.description")}</p>
+        <p className="mt-1 text-sm text-muted">
+          {t(node === null ? "gate.description" : "gate.nodeDescription")}
+        </p>
       </div>
       {isPending || draft === null ? (
         isError ? (

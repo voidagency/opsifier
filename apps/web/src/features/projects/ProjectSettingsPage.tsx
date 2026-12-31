@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { getRouteApi, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { getRouteApi, useLocation, useNavigate } from "@tanstack/react-router";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorMessage } from "../../lib/forms";
 import {
@@ -26,6 +26,7 @@ import { Events } from "../events/Events";
 import { Maintenance } from "../maintenance/Maintenance";
 import { LeftOutOfProject } from "../nodes/LeftOut";
 import { useServers } from "../nodes/servers";
+import { ProjectPipeline } from "../pipeline/ProjectPipeline";
 import { ProjectNetwork } from "../private-network/ProjectNetwork";
 import { DuplicateSection } from "../project-duplicate/DuplicateSection";
 import { ExpirySettings } from "../project-expiry/ExpirySettings";
@@ -38,6 +39,38 @@ import { projectEnvQuery, projectQuery, projectSchemaQuery, projectsApi, project
 import { ProjectAccess } from "./ProjectAccess";
 
 const route = getRouteApi("/app/projects/$project/settings");
+
+/** What a person does to move a page, after which it is theirs. */
+const MOVES = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+
+/**
+ * Keeps the section a link leads to in view while those above it are still being read: each of them pushes it
+ * down as it arrives. It ends with the first thing somebody does on the page.
+ */
+function useLedTo(place: RefObject<HTMLElement | null>, id: string | undefined) {
+  const { hash } = useLocation();
+  useEffect(() => {
+    const section = place.current;
+    const page = section?.parentElement;
+    if (id === undefined || hash !== id || !section || !page) {
+      return;
+    }
+    const follow = new ResizeObserver(() => section.scrollIntoView({ block: "start" }));
+    for (const other of page.children) {
+      follow.observe(other);
+    }
+    const stop = () => follow.disconnect();
+    for (const move of MOVES) {
+      window.addEventListener(move, stop, { once: true, passive: true });
+    }
+    return () => {
+      stop();
+      for (const move of MOVES) {
+        window.removeEventListener(move, stop);
+      }
+    };
+  }, [place, hash, id]);
+}
 
 function Section({
   pictogram,
@@ -56,8 +89,12 @@ function Section({
   id?: string;
   children: ReactNode;
 }) {
+  const place = useRef<HTMLElement>(null);
+  useLedTo(place, id);
+
   return (
     <section
+      ref={place}
       id={id}
       className="grid scroll-mt-4 gap-x-10 gap-y-4 border-b px-4 py-6 last:border-b-0 md:px-6 lg:grid-cols-[minmax(0,260px)_minmax(0,640px)] lg:px-8"
     >
@@ -215,7 +252,13 @@ function DangerSection({ project }: { project: string }) {
 }
 
 export function ProjectSettingsPage() {
-  const { t } = useTranslation(["projects", "project-duplicate", "project-move", "private-network"]);
+  const { t } = useTranslation([
+    "projects",
+    "pipeline",
+    "project-duplicate",
+    "project-move",
+    "private-network",
+  ]);
   const { project } = route.useParams();
   const severalServers = useServers().length > 1;
   // Who reaches a project is account administration, which only administrators can see or change.
@@ -244,6 +287,14 @@ export function ProjectSettingsPage() {
           <ProjectProfile project={project} />
         </Section>
       )}
+      <Section
+        id="pipeline"
+        pictogram="deployment"
+        title={t("pipeline:project.title")}
+        description={t("pipeline:project.description")}
+      >
+        <ProjectPipeline project={project} administrator={administrator} key={project} />
+      </Section>
       {administrator && (
         <Section
           pictogram="settings"

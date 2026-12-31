@@ -1,10 +1,12 @@
 import {
   DEFAULT_WATCH_RETENTION_DAYS,
   type ProjectWatch,
+  readingsOf,
   type SecurityOverview,
   VULNERABILITY_SEVERITIES,
   type VulnerabilitySeverity,
   type WatchException,
+  type WatchedNode,
   type WatchOpen,
   type WatchSettings,
   watchSettings,
@@ -39,9 +41,15 @@ import {
   toast,
 } from "../../ui";
 import { useCurrentUser } from "../auth/session";
-import { LeftOutOfPanel } from "../nodes/LeftOut";
 import { SeverityCounts } from "../services/tabs/vulnerabilities/Severity";
-import { allExceptionsQuery, formatDay, securityApi, securityKey, securityOverviewQuery } from "./api";
+import {
+  allExceptionsQuery,
+  formatDay,
+  securityApi,
+  securityKey,
+  securityOverviewQuery,
+  surveyState,
+} from "./api";
 import { ExceptionsTable } from "./ServiceWatch";
 
 const summaryOf = (open: WatchOpen) => ({ total: open.total, bySeverity: open.counts, fixable: 0 });
@@ -112,13 +120,49 @@ function LastSurvey({ project }: { project: ProjectWatch }) {
   if (survey === null) {
     return <Badge tone="busy">{t("page.neverSurveyed")}</Badge>;
   }
-  const tone = survey.status === "done" ? "ok" : survey.status === "running" ? "accent" : "bad";
+  const state = surveyState(survey);
+  const tone =
+    state === "done" ? "ok" : state === "running" ? "accent" : state === "nothing" ? "busy" : "bad";
   return (
     <span className="grid gap-0.5">
-      <Badge tone={tone}>{t(`statuses.${survey.status}`)}</Badge>
+      <Badge tone={tone}>{t(`statuses.${state}`)}</Badge>
       <span className="text-xs text-muted">
         {formatDateTime(survey.finishedAt ?? survey.startedAt, i18n.language)}
       </span>
+    </span>
+  );
+}
+
+const MAX_UNREAD_NAMED = 3;
+
+/** How many of its services were ever looked at. Without this, a project nobody read looks like a clean one. */
+function ServicesRead({ project }: { project: ProjectWatch }) {
+  const { t } = useTranslation("security");
+  const readings = readingsOf(project);
+  if (readings === null || readings.readable === 0) {
+    return <span className="text-muted">--</span>;
+  }
+  const { read, readable, unread } = readings;
+  // The server they are all on is said once, not after each of them.
+  const nodes = new Set(unread.map(({ node }) => node));
+  const [only = null] = nodes.size === 1 ? nodes : [];
+  const names = unread
+    .slice(0, MAX_UNREAD_NAMED)
+    .map(({ serviceName, node }) =>
+      node === null || node === only ? serviceName : `${serviceName} (${node})`,
+    );
+  const more = unread.length - names.length;
+  return (
+    <span className="grid gap-0.5">
+      <span className="tabular-nums">{t("page.read", { read, count: readable })}</span>
+      {names.length > 0 && (
+        <span className="text-xs text-muted [overflow-wrap:anywhere]">
+          {only === null
+            ? t("page.unread", { services: names.join(", ") })
+            : t("page.unreadOn", { node: only, services: names.join(", ") })}
+          {more > 0 && ` ${t("service.more", { count: more })}`}
+        </span>
+      )}
     </span>
   );
 }
@@ -162,13 +206,18 @@ function ProjectsTable({ overview }: { overview: SecurityOverview }) {
 
   return (
     <div className="overflow-x-auto">
-      <Table aria-label={t("page.projects")} className="min-w-[960px]">
+      <Table aria-label={t("page.projects")} className="min-w-[1080px]">
         <THead>
           <TR>
             <TH>{t("columns.project")}</TH>
             <TH>{t("columns.open")}</TH>
-            <TH numeric>{t("columns.newThisWeek")}</TH>
-            <TH>{t("columns.oldest")}</TH>
+            <TH>{t("columns.read")}</TH>
+            <TH numeric>
+              <span className="whitespace-normal">{t("columns.newThisWeek")}</span>
+            </TH>
+            <TH>
+              <span className="whitespace-normal">{t("columns.oldest")}</span>
+            </TH>
             <TH>{t("columns.lastSurvey")}</TH>
             <TH>{t("columns.next")}</TH>
             <TH>{t("columns.watched")}</TH>
@@ -189,11 +238,14 @@ function ProjectsTable({ overview }: { overview: SecurityOverview }) {
                   {project.projectName}
                 </Link>
               </TD>
-              <TD>
+              <TD className="min-w-[8rem]">
                 <SeverityCounts summary={summaryOf(project.open)} />
                 {project.open.excepted > 0 && (
                   <p className="text-xs text-muted">{t("page.excepted", { count: project.open.excepted })}</p>
                 )}
+              </TD>
+              <TD className="min-w-[10.5rem] py-2">
+                <ServicesRead project={project} />
               </TD>
               <TD numeric>{project.open.newThisWeek}</TD>
               <TD>
@@ -504,6 +556,48 @@ function SettingsSection({ settings }: { settings: WatchSettings }) {
   );
 }
 
+/** The panel's other servers, each looked at once an administrator says so: a scan takes room there. */
+function OtherServers({ nodes }: { nodes: readonly WatchedNode[] }) {
+  const { t } = useTranslation("security");
+  const queryClient = useQueryClient();
+  const [busy, setBusy] = useState<string | null>(null);
+  const watch = async (node: string, watched: boolean) => {
+    setBusy(node);
+    try {
+      queryClient.setQueryData(
+        securityOverviewQuery.queryKey,
+        await securityApi.setNodeWatched(node, watched),
+      );
+      await queryClient.invalidateQueries({ queryKey: securityKey });
+      toast.success(t(watched ? "page.nodes.on" : "page.nodes.off", { node }));
+    } catch (failure) {
+      toast.error(t("page.nodes.failed"), errorMessage(failure, t));
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <section className="grid gap-4">
+      <SectionIntro
+        pictogram="node"
+        title={t("page.nodes.title")}
+        description={t("page.nodes.description")}
+      />
+      <div className="grid gap-3">
+        {nodes.map(({ name, watched }) => (
+          <Switch
+            key={name}
+            label={t("page.nodes.watch", { node: name })}
+            checked={watched}
+            disabled={busy !== null}
+            onCheckedChange={(checked) => void watch(name, checked)}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
+
 /** What stops or slows the watch right now, said once at the top. */
 function Notices({ overview }: { overview: SecurityOverview }) {
   const { t, i18n } = useTranslation("security");
@@ -529,6 +623,22 @@ function Notices({ overview }: { overview: SecurityOverview }) {
   }
   if (overview.heldBack !== null) {
     notices.push({ key: "held", tone: "warning", text: t("page.heldBack", { reason: overview.heldBack }) });
+  }
+  if (overview.silent !== undefined && overview.silent.count > 0) {
+    const { count, names } = overview.silent;
+    notices.push({
+      key: "silent",
+      tone: "warning",
+      text: t("page.silent", { count, servers: names.join(", ") }),
+    });
+  }
+  const unwatched = (overview.nodes ?? []).filter(({ watched }) => !watched).map(({ name }) => name);
+  if (unwatched.length > 0) {
+    notices.push({
+      key: "nodes",
+      tone: "info",
+      text: t("page.nodesOff", { count: unwatched.length, servers: unwatched.join(", ") }),
+    });
   }
   if (notices.length === 0) {
     return null;
@@ -593,7 +703,6 @@ export function SecurityPage() {
         ) : (
           <>
             <Notices overview={data} />
-            <LeftOutOfPanel />
             <Totals overview={data} />
             <section className="grid gap-4">
               <SectionIntro
@@ -605,6 +714,7 @@ export function SecurityPage() {
             </section>
             <ExceptionsSection />
             <SettingsSection settings={data.settings} />
+            {data.nodes !== undefined && data.nodes.length > 0 && <OtherServers nodes={data.nodes} />}
           </>
         )}
       </div>

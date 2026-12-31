@@ -8,20 +8,24 @@ import {
   checkedDeployActionType,
   checkedRevertActionType,
   MAX_CHECKED_FRONTS,
-  type StartCheckedDeployRequest,
 } from "@opsifier/contract";
-import type { ActionRow } from "../../../core/actions";
+import { type ActionRow, currentSource } from "../../../core/actions";
 import type { AppDeps } from "../../../core/context";
 import { badRequest, conflict, notFound } from "../../../core/errors";
+import type { LinkMade } from "../../../core/link/protocol";
 import { holdToRequester, requireHostAccessFor, requireHostAccessNow } from "../../access/guard";
 import type { Access } from "../../access/rules";
 import { assertNoUnresolvedRestore } from "../../backups/service";
 import { isDatabaseRecord } from "../../databases/service";
+import { assertProgramMay, assertTakesWhatIsSet, mayChangeNow } from "../../pipeline/barrier";
 import { assertCapacityAllows } from "../../project-expiry/capacity";
 import { findReleaseRow } from "../../releases/repo";
 import { assertMayRunAgain } from "../../releases/rollback";
 import { activeNumberOf, hasReleases, refusalError, shareVolumes } from "../../releases/service";
+import { type Check, forReal } from "../../requests/dry-run";
+import { keyOf } from "../../requests/repo";
 import { compileDesired } from "../../services/applied";
+import { normalizeImageReference } from "../../services/foreign-images";
 import { assertHasReplicas } from "../../services/lifecycle";
 import { inspectOwnedService } from "../../services/ownership";
 import {
@@ -86,7 +90,7 @@ const speaksForOthers = ({ spec }: ServiceRecord): boolean => spec.box === null 
  * is only seen through the others, as a front is behind its web server, so those that run stand in for as long
  * as none that was chosen does.
  */
-function frontsInForce(deps: Pick<AppDeps, "db">, target: ServiceTarget): string[] {
+export function frontsInForce(deps: Pick<AppDeps, "db">, target: ServiceTarget): string[] {
   const { fronts } = readCheckedSettings(deps.db, target);
   const running = otherSites(deps, target).filter((site) => site.running);
   return siteOf(deps, target) !== null || running.some(({ record }) => fronts.includes(record.name))
@@ -160,6 +164,7 @@ function toCheckedDeploy(
   return {
     id: row.id,
     status: row.status,
+    requestKey: keyOf(deps.db, "action", row.id),
     ...known,
     databases: known.databases.map((database) => ({
       ...database,
@@ -278,6 +283,12 @@ export function withTag(image: string, tag: string): string {
   return `${colon > name.lastIndexOf("/") ? name.slice(0, colon) : name}:${tag}`;
 }
 
+/** The same for a name that leads to exactly one image. A service that was held to one by its digest stays so. */
+function withExactly(image: string, tag: string, digest: string): string {
+  const named = withTag(image, tag);
+  return image.includes("@") ? `${named}@${digest}` : named;
+}
+
 const isChecked = (type: string): boolean =>
   type === checkedDeployActionType || type === checkedRevertActionType;
 
@@ -356,6 +367,25 @@ async function prepare(deps: AppDeps, target: ServiceTarget): Promise<Involved> 
   };
 }
 
+/**
+ * The other services a deployment would take along as things are, whether or not it could go through: what
+ * it copies, what works with that, and the sites that say whether it holds.
+ */
+export async function companionsOf(deps: AppDeps, target: ServiceTarget): Promise<string[]> {
+  const record = requireService(deps, target);
+  if (whyNot(deps, target, record) !== null) {
+    return [];
+  }
+  const found = await projectDatabases(deps, target, record);
+  const databases = lookedAfter(readCheckedSettings(deps.db, target), found);
+  return namesIn({
+    databases,
+    sharers: sharersOf(databases),
+    newcomers: await newcomersTo(deps, target, copiedOf(databases)),
+    fronts: frontsInForce(deps, target),
+  });
+}
+
 const copiedOf = (databases: readonly ProjectDatabase[]): string[] =>
   databases.filter(({ copied }) => copied).map(({ service }) => service);
 
@@ -388,14 +418,19 @@ const namesIn = ({ databases, sharers, newcomers, fronts }: Involved): string[] 
 
 /**
  * The project's other apps and stacks, when the pages of others count: they may ask any of them for what they
- * show, and one that is deployed at that moment would have this one undone. They take no other part in it.
+ * show, and one that is deployed at that moment would have this one undone. They take no other part in it, so
+ * those that a program may not change are not kept from anybody for its sake.
  */
 const besideFronts = (
-  deps: Pick<AppDeps, "db">,
+  deps: Pick<AppDeps, "config" | "db">,
   target: ServiceTarget,
   fronts: readonly string[],
 ): string[] =>
-  fronts.length === 0 ? [] : neighbours(deps, target.projectName, target.serviceName).map(({ name }) => name);
+  fronts.length === 0
+    ? []
+    : neighbours(deps, target.projectName, target.serviceName)
+        .map(({ name }) => name)
+        .filter((name) => mayChangeNow(deps, { ...target, serviceName: name }));
 
 /** What takes part in it since it was asked for was never held, and may be changing right now. */
 function assertHeld(held: readonly ServiceTarget[], target: ServiceTarget, names: readonly string[]): void {
@@ -453,16 +488,71 @@ async function allowRestores(
   };
 }
 
+/** What a deployment is asked for with. */
+export interface AskedVersion {
+  tag?: string;
+  force?: boolean;
+  /** Finds what the build it is asked for by made. Looked for again when its turn comes. */
+  made?: () => LinkMade;
+}
+
+/** The version to put in place, as the service is saved at that moment. */
+interface Version {
+  /** The tag it was asked for under, whether or not it is the saved one. */
+  name: string | null;
+  /** Null when it goes with the saved name. */
+  image: { asked: string; saved: string } | null;
+  digest: string | null;
+  made: CheckedDeployRecord["made"];
+}
+
+const AS_SAVED: Version = { name: null, image: null, digest: null, made: null };
+
+/** The name a build gave its image where this service gets its own from. It never changes to another image. */
+function nameIn({ image, build, names }: LinkMade, target: ServiceTarget, saved: string): string {
+  const repository = normalizeImageReference(saved);
+  const found = names.find((name) => normalizeImageReference(name.repository) === repository);
+  if (found === undefined) {
+    throw conflict(
+      "other_image",
+      `${nameOf(target)} runs ${repository}, and build ${build} of ${image} was not sent there. A person chooses another image for a service, in its Source tab.`,
+      { image: "Not the image this service runs" },
+      { service: nameOf(target), repository, image, build },
+    );
+  }
+  return found.tag;
+}
+
+function versionOf(target: ServiceTarget, record: ServiceRecord, { tag, made: find }: AskedVersion): Version {
+  const { source } = record.spec;
+  if (source?.type !== "image" || (tag === undefined && find === undefined)) {
+    return AS_SAVED;
+  }
+  const saved = source.image;
+  const made = find?.() ?? null;
+  const name = made === null ? (tag ?? null) : nameIn(made, target, saved);
+  const asked =
+    name === null ? saved : made === null ? withTag(saved, name) : withExactly(saved, name, made.digest);
+  return {
+    name,
+    image: asked === saved ? null : { asked, saved },
+    digest: made?.digest ?? null,
+    made: made === null ? null : { image: made.image, build: made.build, commit: made.commit },
+  };
+}
+
 const newRecord = (
   deps: AppDeps,
   previousRelease: number | null,
-  tag: string | null,
+  { name, image, made }: Version,
   known: Pick<CheckedDeployRecord["internal"], "sharers" | "others">,
 ): CheckedDeployRecord => ({
   reason: null,
   detail: null,
-  tag,
+  tag: image === null ? null : name,
   image: null,
+  made,
+  originDetail: currentSource()?.detail ?? null,
   previousRelease,
   release: null,
   databases: [],
@@ -474,58 +564,109 @@ const newRecord = (
   internal: { ...known, replaced: false, stopped: false, paused: [], ahead: {} },
 });
 
-/** Queues a deployment that looks at the site before and after, and undoes itself when it got worse. */
-export async function startCheckedDeploy(
+/** All that is looked at before a deployment is queued, or told of. */
+async function prepareStart(
   deps: AppDeps,
   target: ServiceTarget,
-  { tag, force = false }: StartCheckedDeployRequest,
-  { access, actorEmail }: Requester,
-): Promise<ActionRow> {
+  asked: AskedVersion,
+  { access }: Requester,
+  check: Check,
+) {
   const record = requireService(deps, target);
-  if (tag !== undefined) {
+  const letThrough = (companions: readonly string[] = []) =>
+    assertProgramMay(deps, access.principal, target, { companions });
+  check(letThrough);
+  assertTakesWhatIsSet(access.principal, { tag: asked.tag, force: asked.force });
+  if (asked.tag !== undefined || asked.made !== undefined) {
     // Choosing what runs, which in a service that reaches the server is an administrator's.
     requireHostAccessFor(access, record);
     if (record.spec.source !== null && record.spec.source.type !== "image") {
       throw badRequest("validation_failed", "Some fields need attention.", {
-        tag: "This service is built from its code, and runs no image of a registry",
+        [asked.made === undefined ? "tag" : "image"]:
+          "This service is built from its code, and runs no image of a registry",
       });
     }
   }
+  const version = versionOf(target, record, asked);
   const involved = await prepare(deps, target);
-  assertCapacityAllows(deps, target.projectName);
-  const held = heldFor(target, [...namesIn(involved), ...besideFronts(deps, target, involved.fronts)]);
+  check(() => letThrough(namesIn(involved)));
+  check(() => assertCapacityAllows(deps, target.projectName));
   const stillAllowed = await allowRestores(deps, heldFor(target, copiedOf(involved.databases)), access);
-  assertNoneUnderWay(deps, target);
+  check(() => assertNoneUnderWay(deps, target));
+  return { record, version, involved, stillAllowed, letThrough };
+}
+
+const listed = (names: readonly string[]): string => names.join(", ");
+
+/** What a deployment would do, in the words of whoever reads it before it is asked for. */
+export async function describeCheckedDeploy(
+  deps: AppDeps,
+  target: ServiceTarget,
+  asked: AskedVersion,
+  requester: Requester,
+  check: Check,
+): Promise<string[]> {
+  const { record, version, involved } = await prepareStart(deps, target, asked, requester, check);
+  const { source } = record.spec;
+  const saved = source?.type === "image" ? source.image : "what its code gives";
+  const copied = copiedOf(involved.databases);
+  const sites = sitesToCheck(deps, target, frontsInForce(deps, target));
+  return [
+    ...sites.map(
+      ({ target: { serviceName }, paths }) =>
+        `Open ${listed(paths)} of ${serviceName}, on a computer's screen and on a phone's`,
+    ),
+    ...copied.map((name) => `Copy the database ${name}`),
+    `Put ${version.image?.asked ?? saved} in place on ${nameOf(target)}`,
+    ...followingScripts(deps, target).map(
+      ({ name }) => `Run the script "${name}", which follows a deployment`,
+    ),
+    "Open the same pages again, and compare",
+    `Go back to version ${activeNumberOf(deps, record)}${copied.length === 0 ? "" : `, with ${listed(copied)} as before`}, if a page gets worse or a script fails`,
+  ];
+}
+
+/** Queues a deployment that looks at the site before and after, and undoes itself when it got worse. */
+export async function startCheckedDeploy(
+  deps: AppDeps,
+  target: ServiceTarget,
+  asked: AskedVersion,
+  requester: Requester,
+): Promise<ActionRow> {
+  const { version, involved, stillAllowed, letThrough } = await prepareStart(
+    deps,
+    target,
+    asked,
+    requester,
+    forReal,
+  );
+  const { actorEmail } = requester;
+  const held = heldFor(target, [...namesIn(involved), ...besideFronts(deps, target, involved.fronts)]);
   return deps.actions.enqueue({
     type: checkedDeployActionType,
-    title: `Deploy ${nameOf(target)}${tag === undefined ? "" : ` at ${tag}`} and check it`,
+    title: `Deploy ${nameOf(target)}${version.name === null ? "" : ` at ${version.name}`} and check it`,
     ...target,
     actorEmail,
     holds: held,
     run: async (ctx) => {
+      letThrough();
       await stillAllowed();
       // Again, now that it is its turn: all of this was read before it was queued.
       const now = await prepare(deps, target);
+      letThrough(namesIn(now));
       assertHeld(held, target, namesIn({ ...now, newcomers: onTheirWay(deps, target, now.newcomers) }));
       const service = requireService(deps, target);
-      const { source } = service.spec;
-      const saved = source?.type === "image" ? source.image : null;
-      const asked = tag === undefined || saved === null ? null : withTag(saved, tag);
+      const wanted = versionOf(target, service, asked);
       const others = neighbours(deps, target.projectName, target.serviceName)
         .map(({ name }) => name)
         .filter((name) => !now.sharers.includes(name));
       const course = {
         id: ctx.id,
         target,
-        record: newRecord(
-          deps,
-          activeNumberOf(deps, service),
-          asked === null || asked === saved ? null : (tag ?? null),
-          {
-            sharers: marked(deps, target.projectName, now.sharers),
-            others: marked(deps, target.projectName, others),
-          },
-        ),
+        record: newRecord(deps, activeNumberOf(deps, service), wanted, {
+          sharers: marked(deps, target.projectName, now.sharers),
+          others: marked(deps, target.projectName, others),
+        }),
         fronts: frontsInForce(deps, target),
         sharers: now.sharers,
         actorEmail,
@@ -541,8 +682,9 @@ export async function startCheckedDeploy(
         finishedAt: null,
       });
       await new CheckedDeployment(deps, ctx, course).deploy({
-        force,
-        image: asked === null || saved === null || asked === saved ? null : { asked, saved },
+        force: asked.force === true,
+        image: wanted.image,
+        digest: wanted.digest,
         databases: now.databases.map(({ service: name }) => name),
       });
     },
@@ -601,18 +743,21 @@ const NOT_REVERTIBLE = () =>
     "This deployment can no longer be undone: something else was deployed since, or what was kept to go back is gone.",
   );
 
-/** Queues the way back of one that was kept: its databases as they were, then the version from before. */
-export async function revertCheckedDeploy(
+/** All that is looked at before a way back is queued, or told of. */
+async function prepareRevert(
   deps: AppDeps,
   target: ServiceTarget,
-  id: string,
-  confirm: string,
-  { access, actorEmail }: Requester,
-): Promise<ActionRow> {
+  { id, confirm }: { id: string; confirm: string },
+  { access }: Requester,
+  check: Check,
+) {
   const record = requireService(deps, target);
   // Going back changes what runs, which in a service that reaches the server is an administrator's.
   requireHostAccessFor(access, record);
   const row = requireRow(deps, target, id);
+  const letThrough = (companions: readonly string[], accepted: boolean) =>
+    assertProgramMay(deps, access.principal, target, { companions, accepted });
+  check(() => letThrough([], false));
   if (confirm !== target.serviceName) {
     throw conflict("confirmation_mismatch", "Type the service's exact name to confirm.", {
       confirm: "Does not match the service's name",
@@ -637,13 +782,58 @@ export async function revertCheckedDeploy(
     assertPasswordSettled(deps, database);
   }
   const copiedNames = copied.map(({ serviceName }) => serviceName);
-  const held = heldFor(target, [
+  const touched = [
     ...namesInRevert(deps, target, row, found),
     ...(await newcomersTo(deps, target, copiedNames)),
-    ...besideFronts(deps, target, comparedWith(row, target)),
-  ]);
+  ];
+  check(() => letThrough(touched, false));
   const stillAllowed = await allowRestores(deps, copied, access);
-  assertNoneUnderWay(deps, target);
+  check(() => assertNoneUnderWay(deps, target));
+  return { row, previousRelease, copiedNames, touched, stillAllowed, letThrough };
+}
+
+interface AskedRevert {
+  id: string;
+  /** The service's exact name. */
+  confirm: string;
+}
+
+/** What a way back would do, in the words of whoever reads it before it is asked for. */
+export async function describeRevert(
+  deps: AppDeps,
+  target: ServiceTarget,
+  asked: AskedRevert,
+  requester: Requester,
+  check: Check,
+): Promise<string[]> {
+  const { row, previousRelease, copiedNames } = await prepareRevert(deps, target, asked, requester, check);
+  const image = row.record.image ?? "the version it runs";
+  return [
+    ...copiedNames.map(
+      (name) => `Keep a copy of the database ${name}, then put it back as it was before the deployment`,
+    ),
+    `Put version ${previousRelease} of ${nameOf(target)} back in place of ${image}`,
+    "Open its pages again, and say whether they are as before",
+  ];
+}
+
+/** Queues the way back of one that was kept: its databases as they were, then the version from before. */
+export async function revertCheckedDeploy(
+  deps: AppDeps,
+  target: ServiceTarget,
+  asked: AskedRevert,
+  requester: Requester,
+): Promise<ActionRow> {
+  const { row, copiedNames, touched, stillAllowed, letThrough } = await prepareRevert(
+    deps,
+    target,
+    asked,
+    requester,
+    forReal,
+  );
+  const { id } = asked;
+  const { actorEmail } = requester;
+  const held = heldFor(target, [...touched, ...besideFronts(deps, target, comparedWith(row, target))]);
   return deps.actions.enqueue({
     type: checkedRevertActionType,
     title: `Undo the last deployment of ${nameOf(target)}`,
@@ -651,6 +841,8 @@ export async function revertCheckedDeploy(
     actorEmail,
     holds: held,
     run: async (ctx) => {
+      // Asking for it is what stops the pipelines of the project: this one goes on.
+      letThrough([], true);
       await stillAllowed();
       const newcomers = await newcomersTo(deps, target, copiedNames);
       const now = await projectDatabases(deps, target, requireService(deps, target));
@@ -658,10 +850,9 @@ export async function revertCheckedDeploy(
       if (!mayRevert(deps, requireService(deps, target), current, now)) {
         throw NOT_REVERTIBLE();
       }
-      assertHeld(held, target, [
-        ...namesInRevert(deps, target, current, now),
-        ...onTheirWay(deps, target, newcomers),
-      ]);
+      const names = namesInRevert(deps, target, current, now);
+      letThrough([...names, ...newcomers], true);
+      assertHeld(held, target, [...names, ...onTheirWay(deps, target, newcomers)]);
       await new CheckedDeployment(deps, ctx, {
         id,
         target,

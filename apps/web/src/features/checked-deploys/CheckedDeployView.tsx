@@ -8,6 +8,7 @@ import {
   seenProblems,
 } from "@opsifier/contract";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { Undo2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -241,7 +242,7 @@ function ScriptLine({ script }: { script: CheckedScript }) {
   );
 }
 
-function Facts({ deploy }: { deploy: CheckedDeployDetail }) {
+function Facts({ project, deploy }: { project: string; deploy: CheckedDeployDetail }) {
   const { t } = useTranslation("service-checked-deploys");
   const facts: { key: string; label: string; value: ReactNode; isLong?: boolean }[] = [
     {
@@ -249,7 +250,13 @@ function Facts({ deploy }: { deploy: CheckedDeployDetail }) {
       label: t("detail.duration"),
       value: formatDuration(deploy.startedAt, deploy.finishedAt),
     },
-    { key: "by", label: t("detail.by"), value: deploy.actorEmail ?? t("detail.automatic") },
+    {
+      key: "by",
+      label: t("detail.by"),
+      value: deploy.originDetail
+        ? t("detail.apiKey", { name: deploy.originDetail })
+        : (deploy.actorEmail ?? t("detail.automatic")),
+    },
   ];
   if (deploy.release !== null) {
     facts.unshift({
@@ -271,6 +278,37 @@ function Facts({ deploy }: { deploy: CheckedDeployDetail }) {
       label: t("detail.image"),
       value: <MonoValue value={deploy.image} />,
       // Its version comes last, which is what one looks for.
+      isLong: true,
+    });
+  }
+  // A server behind this version says neither of these two.
+  if (deploy.made) {
+    const { image, build, commit } = deploy.made;
+    facts.push({
+      key: "made",
+      label: t("detail.made"),
+      value: (
+        <>
+          <Link
+            to="/images/$project/$image/builds/$number"
+            params={{ project, image, number: String(build) }}
+            className="underline underline-offset-2"
+          >
+            {t("detail.build", { number: build, image })}
+          </Link>
+          <span className="block text-xs text-muted">
+            {t("detail.commit")} <MonoValue value={commit} />
+          </span>
+        </>
+      ),
+      isLong: true,
+    });
+  }
+  if (deploy.requestKey) {
+    facts.push({
+      key: "requestKey",
+      label: t("detail.requestKey"),
+      value: <MonoValue value={deploy.requestKey} />,
       isLong: true,
     });
   }
@@ -352,7 +390,7 @@ export function CheckedDeployView({
     return (
       <div className="grid grid-cols-1 gap-6">
         <Outcome deploy={data} />
-        <Facts deploy={data} />
+        <Facts project={project} deploy={data} />
         <section aria-label={t("detail.list")} className="grid grid-cols-1 gap-3">
           <h3 className="font-medium">{t("detail.list")}</h3>
           {pages.length === 0 ? (

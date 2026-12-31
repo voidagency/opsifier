@@ -1,25 +1,42 @@
 import {
   BOX_IDE_API_PREFIX,
   DEPLOY_TRIGGER_PATH,
+  endOfLog,
+  readActionQuery,
   revealServerBackupKeyRequest,
+  startCheckedDeployRequest,
   templateInstall,
 } from "@opsifier/contract";
 import type { Context, MiddlewareHandler } from "hono";
 import { hashToken, requireSessionPrincipal, toLinkActor } from "../../core/auth";
 import type { AppDeps, AppEnv } from "../../core/context";
-import { badRequest, conflict, serviceUnavailable } from "../../core/errors";
+import { badRequest, conflict, serviceUnavailable, validationResponse } from "../../core/errors";
+import { closed } from "../../core/openapi";
 import { requestAccess } from "../access/guard";
 import { isServerPage } from "../access/policy";
 import { findAction } from "../actions/repo";
 import { requireReadableAction, requireStoppableAction } from "../actions/service";
 import { createAuthService } from "../auth/service";
+import { madeBy } from "../images/made";
+import { keptFrom, refuseTrigger } from "../pipeline/barrier";
 import { prepareNode } from "../registry/cleanup/others";
 import { assertNotSwitching } from "../registry/copies/meanwhile";
+import { bodyOf } from "../requests/body";
+import { tryOut } from "../requests/dry-run";
 import { findServiceByToken, findServiceByWebhook } from "../service-tabs/deployments/trigger";
 import { findInstall } from "../templates/service";
 import { createOnNode, nameInstalled, renameOnNode } from "./creation";
 import { findByDeployToken, findByWebhook, findNodeService, type NodeServiceRow } from "./directory";
-import { assertSameVersion, bringUpToDate, isSafe, named, type Place, settle, succeeded } from "./exchange";
+import {
+  assertSameVersion,
+  bringUpToDate,
+  isOfAnotherVersion,
+  isSafe,
+  named,
+  type Place,
+  settle,
+  succeeded,
+} from "./exchange";
 import { type ForwardOptions, forwarded, toResponse } from "./forward";
 import { askNodes, nodesWith } from "./gather";
 import { nodesOf } from "./manager";
@@ -52,7 +69,8 @@ async function ask(
 ): Promise<Response> {
   const remote = nodesOf(deps).reach(node);
   await bringUpToDate(deps, node, remote);
-  const answer = await remote.send(forwarded(deps, c, options));
+  const text = c.req.bodyCache.text === undefined ? undefined : await c.req.text();
+  const answer = await remote.send(forwarded(deps, c, { ...options, text }));
   if (!isSafe(c.req.method) && succeeded(answer) && options.aside !== true) {
     await settle(remote, answer);
   }
@@ -68,6 +86,46 @@ function nodeOf(deps: Pick<AppDeps, "db">, row: Pick<NodeServiceRow, "nodeId">):
     throw new Error("The directory names a node that is gone.");
   }
   return node;
+}
+
+/** What a checked deployment may say, held to its fields as the route that takes one here holds it to them. */
+const checkedDeploy = closed(startCheckedDeployRequest);
+
+/**
+ * A checked deployment, which can be asked for by the number of a build. Images are built and named here, so
+ * the node is told what that build made, and which name leads to it.
+ */
+async function deployChecked(
+  deps: AppDeps,
+  c: Context<AppEnv>,
+  node: NodeRow,
+  project: string,
+): Promise<Response> {
+  const body = await bodyOf(c);
+  if (body === null) {
+    // Nothing was said, or nothing that a route could read: that server answers it as this one would.
+    return ask(deps, c, node);
+  }
+  const read = checkedDeploy.safeParse(body);
+  if (!read.success) {
+    // Never passed on as it came: what a build made is for this panel to tell, and for nobody else.
+    return validationResponse(c, read.error.issues);
+  }
+  const { image, build, dryRun } = read.data;
+  if (image === undefined || build === undefined) {
+    return ask(deps, c, node, { body: read.data });
+  }
+  const find = () => madeBy(deps, project, { image, build });
+  if (dryRun === true) {
+    const tried = await tryOut(async (check) => {
+      check(find);
+      return [];
+    });
+    if (!tried.wouldRun) {
+      return c.json(tried, 200);
+    }
+  }
+  return ask(deps, c, node, { body: { ...read.data, made: find() } });
 }
 
 /** `projects/{project}/services/{service}/…`: everything there is to do with a service on a node. */
@@ -111,6 +169,9 @@ async function fromService(
     (method === "POST" && rest[1] === "cleanup") || (method === "DELETE" && rest[1] === "tags");
   if (rest[0] === "registry" && asksWhatIsUsed) {
     await prepareNode(deps, node);
+  }
+  if (method === "POST" && rest.length === 1 && rest[0] === "checked-deploys") {
+    return deployChecked(deps, c, node, project);
   }
   if (method === "POST" && rest.length === 1 && rest[0] === "rename") {
     return renameOnNode(deps, c, node, { projectName: project, serviceName: service });
@@ -179,7 +240,13 @@ async function fromIde(
     return null;
   }
   const node = nodeOf(deps, row);
-  if (!nodesOf(deps).find(node.id)?.connectedNow) {
+  const isKept = () =>
+    keptFrom(deps, "key", { projectName: row.projectName, serviceName: row.name }) !== null;
+  if (
+    !nodesOf(deps).find(node.id)?.connectedNow ||
+    // Its server would write what this one was told to keep from every program.
+    (!isSafe(c.req.method) && isOfAnotherVersion(deps, node) && isKept())
+  ) {
     // Whoever asks has shown nothing yet, so this names nothing either.
     throw serviceUnavailable("ide_unreachable", "The server of this box can't be reached right now.");
   }
@@ -203,9 +270,22 @@ async function fromTrigger(
       row = findByDeployToken(deps.db, hashToken(token));
     }
   }
-  return row === undefined
-    ? null
-    : ask(deps, c, nodeOf(deps, row), { actor: { kind: "none" }, keepAuthorization: true });
+  if (row === undefined) {
+    return null;
+  }
+  const node = nodeOf(deps, row);
+  const target = { projectName: row.projectName, serviceName: row.name };
+  const refusal = keptFrom(deps, "key", target);
+  if (refusal !== null && first !== "hook") {
+    // It has shown the token of this very service.
+    throw refuseTrigger(deps, target, "trigger", refusal);
+  }
+  if (refusal !== null && isOfAnotherVersion(deps, node)) {
+    // Its server would deploy it. A push has shown nothing before its signature is checked, so this names nothing.
+    refuseTrigger(deps, target, "webhook", refusal);
+    throw serviceUnavailable("webhook_unavailable", "This webhook can't deploy anything right now.");
+  }
+  return ask(deps, c, node, { actor: { kind: "none" }, keepAuthorization: true });
 }
 
 /** `actions/{id}`: this panel has a copy of what ran on a node, and the node has its log. */
@@ -224,7 +304,8 @@ async function fromAction(
     requireStoppableAction(deps, row.id, access);
     return ask(deps, c, node, { names: true });
   }
-  if (part !== undefined || !isSafe(c.req.method)) {
+  const asked = readActionQuery.safeParse(c.req.query());
+  if (part !== undefined || !isSafe(c.req.method) || !asked.success) {
     return null;
   }
   requireReadableAction(deps, row.id, access);
@@ -240,6 +321,11 @@ async function fromAction(
         projectName: row.projectName,
         serviceName: row.serviceName,
       });
+      if (typeof action.log === "string") {
+        // A node of an earlier version gives all of it, whatever was asked for.
+        const read = { log: action.log, logTruncated: action.logTruncated === true };
+        Object.assign(action, endOfLog(read, asked.data.lines));
+      }
       ended = action.finishedAt !== null;
     },
   });

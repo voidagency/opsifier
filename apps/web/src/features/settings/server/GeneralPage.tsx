@@ -1287,11 +1287,11 @@ export function GeneralPage() {
     <div className="grid grid-cols-[minmax(0,1fr)] gap-8 px-4 py-6 md:px-6 lg:px-8">
       <ServerScope />
       <ServerStrip key={node} />
-      {/* The panel's address, its certificates' e-mail and what holds new projects back are its own. */}
+      {/* The panel's address and its certificates' e-mail are its own. */}
       {node === null && <PanelDomainCard />}
       <ServiceDomainCard key={`domain:${node}`} />
       {node === null && <LetsEncryptCard />}
-      {node === null && <CapacityGateCard />}
+      <CapacityGateCard key={`capacity:${node}`} />
     </div>
   );
 }

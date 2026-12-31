@@ -2,8 +2,8 @@
   "section": {
     "title": "Duplicate",
     "description": "A new project with this one's services, ready for a test, a review or a demonstration.",
-    "kept": "Settings, variables, passwords and members come along.",
-    "data": "Databases and volumes are copied as they are at that moment, while this project keeps running.",
+    "kept": "Settings, variables, passwords and members come along. Each service is copied on the server it runs on.",
+    "data": "Databases and volumes are copied as they are at that moment, while this project keeps running. A database outside the project is not.",
     "left": "The copy gets its own default domains, publishes no ports, and issues its own deploy tokens and webhooks. A box keeps the address of its Git repository, without the key or token that opens it. An image registry starts empty and closed: its images and its accesses stay here.",
     "button": "Duplicate this project"
   },
@@ -21,7 +21,7 @@
     "copyHint": "Each database is exported while it runs and each volume is copied. Every database to copy has to be running.",
     "noneHint": "The copy's databases and volumes start empty.",
     "deploy": "Deploy the copy",
-    "deployHint": "Starts the services that run here, databases first, once their data is in.",
+    "deployHint": "Starts the services that run here, databases first, once their data is in. One that works in a database outside the project, or in a folder of the server, is not started, for its copy would work in the same data: you can deploy it afterwards.",
     "submit": "Duplicate",
     "started": "Duplicating into {{name}}"
   }

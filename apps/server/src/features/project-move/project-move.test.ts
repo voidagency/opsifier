@@ -12,6 +12,7 @@ import { findNodeService } from "../nodes/directory";
 import { nodesOf } from "../nodes/manager";
 import { listNodeRows } from "../nodes/repo";
 import { endWork } from "../nodes/work";
+import { environmentOf } from "../pipeline/known";
 import { listRetainedVolumes } from "../retained-volumes/repo";
 import { readCheckedSettings } from "../service-tabs/checked-deploys/repo";
 import { rewriteAllRoutes } from "../service-tabs/domains/changes";
@@ -124,6 +125,7 @@ describe("moving a project to another server", () => {
     const before = serviceOn("main", "web");
     const checked = { databases: ["db"], fronts: [] };
     await servers.ask("PUT", "/projects/shop/services/web/checked-deploys/settings", checked);
+    await servers.ask("PUT", "/projects/shop/pipeline/services/web", { environment: "production" });
 
     const action = await servers.move("south");
 
@@ -139,6 +141,11 @@ describe("moving a project to another server", () => {
     expect(await isUp("south", "db")).toBe(true);
     expect(listSchedulesOf(there.deps.db, target("web"))).toMatchObject([{ scriptName: "cron" }]);
     expect(readCheckedSettings(there.deps.db, target("web"))).toEqual(checked);
+    // What it is for was said of the service, not of the server it was on.
+    const environments = [servers.context, there].map(({ deps }) =>
+      environmentOf(deps, "shop", before?.id ?? null),
+    );
+    expect(environments).toEqual(["production", "production"]);
 
     const known = await summary();
     expect(known.web).toMatchObject({ node: "south", status: "running" });

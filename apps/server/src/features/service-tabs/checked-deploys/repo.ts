@@ -52,6 +52,11 @@ export const findCheckedDeploy = (
     .where(and(isService(target), eq(checkedDeploys.id, id)))
     .get();
 
+/** What is known of one by its id alone, which is that of the Action that made it. */
+export const findCheckedStatus = (db: DbHandle, id: string): CheckedDeployStatus | undefined =>
+  db.select({ status: checkedDeploys.status }).from(checkedDeploys).where(eq(checkedDeploys.id, id)).get()
+    ?.status;
+
 /**
  * Lets the oldest go past KEPT_CHECKED_DEPLOYS, but for those still of use, and answers with them. Their
  * pictures go with the next sweep.

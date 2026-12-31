@@ -39,7 +39,9 @@ const survey = (overrides: Partial<WatchSurvey> = {}): WatchSurvey => ({
   counts: counts(1, 2),
   new: 0,
   fixed: 0,
-  targets: [],
+  targets: [
+    { serviceName: "web", source: "image", status: "done", reason: null, actionId: "a2", resultId: "r1" },
+  ],
   ...overrides,
 });
 
@@ -146,6 +148,64 @@ describe("the Security page", () => {
     expect(await screen.findByText("Not reachable from outside")).toBeTruthy();
   });
 
+  it("does not let a project nobody read look like a clean one", async () => {
+    const service = (
+      serviceName: string,
+      state: "read" | "never" | "left_out" | "unknown",
+      node?: string,
+    ) => ({
+      serviceName,
+      node: node ?? null,
+      source: "image" as const,
+      state,
+      readAt: state === "read" ? "2026-12-17T01:00:00.000Z" : null,
+      reason: null,
+    });
+    const target = { serviceName: "web", source: "image", actionId: null, resultId: null } as const;
+    installFakeServer({
+      "GET /projects": projects,
+      "GET /security": overview({
+        projects: [
+          project({
+            services: [
+              service("api", "never", "front"),
+              service("db", "read"),
+              service("files", "left_out"),
+              service("web", "unknown", "front"),
+            ],
+          }),
+          project({
+            projectName: "blog",
+            open: open(),
+            lastSurvey: survey({ targets: [{ ...target, status: "skipped", reason: "It has none." }] }),
+            services: [service("web", "left_out")],
+          }),
+          project({
+            projectName: "spread",
+            services: [service("api", "never", "front"), service("web", "never")],
+          }),
+          project({ projectName: "older", open: open() }),
+        ],
+        silent: { count: 1, names: ["front"] },
+      }),
+      "GET /security/exceptions": { items: [] },
+    });
+    renderApp("/security");
+
+    expect(await screen.findByText("front did not answer: what it found is missing here.")).toBeTruthy();
+    const row = (name: string) =>
+      within(screen.getByRole("table", { name: "Projects" }))
+        .getByRole("link", { name })
+        .closest("tr")?.textContent;
+    expect(row("shop")).toContain("1 of 3");
+    expect(row("shop")).toContain("Not read on front: api, web");
+    expect(row("spread")).toContain("Not read: api (front), web");
+    expect(row("blog")).toContain("Nothing to read");
+    expect(row("blog")).not.toContain("Done");
+    // A panel that does not say which services were read makes no claim about them.
+    expect(row("older")).toContain("--");
+  });
+
   it("leaves a project out of the nightly survey, and saves the settings", async () => {
     const server = installFakeServer({
       "GET /projects": projects,
@@ -184,6 +244,47 @@ describe("the Security page", () => {
         retentionDays: 500,
       });
     });
+  });
+
+  it("says which servers the watch leaves alone, and has it look at one", async () => {
+    let nodes = [
+      { name: "back", watched: true },
+      { name: "front", watched: false },
+    ];
+    const server = installFakeServer({
+      "GET /projects": projects,
+      "GET /security": () => overview({ nodes }),
+      "GET /security/exceptions": { items: [] },
+      "PUT /security/nodes/front": () => {
+        nodes = nodes.map(({ name }) => ({ name, watched: true }));
+        return overview({ nodes });
+      },
+    });
+    renderApp("/security");
+
+    const notice = /does not look at the services of front\./;
+    expect(await screen.findByText(notice)).toBeTruthy();
+    const choice = (node: string) => screen.getByRole("switch", { name: `Look at the services of ${node}` });
+    expect(choice("back").getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(choice("front"));
+    await waitFor(() =>
+      expect(server.calls.find(({ method }) => method === "PUT")).toMatchObject({
+        path: "/security/nodes/front",
+        body: { watched: true },
+      }),
+    );
+    await waitFor(() => expect(screen.queryByText(notice)).toBeNull());
+  });
+
+  it("has no other server to speak of on a panel that is alone", async () => {
+    installFakeServer({
+      "GET /projects": projects,
+      "GET /security": overview({ nodes: [] }),
+      "GET /security/exceptions": { items: [] },
+    });
+    renderApp("/security");
+    expect(await screen.findByRole("heading", { name: "Exceptions" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Other servers" })).toBeNull();
   });
 
   it("is kept for administrators", async () => {

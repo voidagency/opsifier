@@ -81,7 +81,8 @@
     "levelHint": "Read keys can only read.",
     "levels": {
       "read": "Read",
-      "write": "Write"
+      "write": "Write",
+      "pipeline": "Delivery pipeline"
     },
     "expires": "Expires",
     "expiresHint": "Days until it stops working, {{max}} at most.",
@@ -104,10 +105,13 @@
     "emptyTitle": "No API keys",
     "emptyDescription": "Create one to use the API from a script or a CI job.",
     "errors": {
-      "days": "Between 1 and {{max}} days."
+      "days": "Between 1 and {{max}} days.",
+      "scope": "Pick at least one project."
     },
     "nameHint": "A name to tell this key apart.",
-    "secretHint": "Copy it now. It isn't shown again."
+    "secretHint": "Copy it now. It isn't shown again.",
+    "pipelineHint": "For a program that builds images and deploys to staging. It can do nothing else, and never touches what is in production.",
+    "scopeHintPipeline": "Pick the projects this pipeline works on."
   },
   "invitations": {
     "invite": "Invite",

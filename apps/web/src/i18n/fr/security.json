@@ -13,7 +13,8 @@
     "done": "Terminé",
     "failed": "En échec",
     "cancelled": "Annulé",
-    "missed": "Manqué"
+    "missed": "Manqué",
+    "nothing": "Rien à lire"
   },
   "columns": {
     "severity": "Gravité",
@@ -28,6 +29,7 @@
     "service": "Service",
     "project": "Projet",
     "open": "Ouvertes",
+    "read": "Services lus",
     "newThisWeek": "Nouvelles cette semaine",
     "oldest": "La plus ancienne depuis",
     "lastSurvey": "Dernier relevé",
@@ -101,7 +103,14 @@
       "never": "Jamais relevés"
     },
     "projects": "Projets",
-    "projectsDescription": "Un projet est relevé dans la plage de nuit, sauf si un administrateur l'écarte. Un projet éphémère n'est relevé qu'à la demande.",
+    "projectsDescription": "Un projet est relevé dans la plage de nuit, sur chaque serveur où il a des services, sauf si un administrateur l'écarte. Un projet éphémère n'est relevé qu'à la demande.",
+    "read": "{{read}} sur {{count}}",
+    "unread": "Non lus : {{services}}",
+    "unreadOn": "Non lus sur {{node}} : {{services}}",
+    "silent_one": "{{servers}} n'a pas répondu : ce qu'il a trouvé manque ici.",
+    "silent_other": "{{servers}} n'ont pas répondu : ce qu'ils ont trouvé manque ici.",
+    "nodesOff_one": "La veille ne regarde pas les services de {{servers}}. Allumez-la dans les réglages ci-dessous.",
+    "nodesOff_other": "La veille ne regarde pas les services de {{servers}}. Allumez-la dans les réglages ci-dessous.",
     "noProjects": "Aucun projet pour l'instant.",
     "neverSurveyed": "Jamais",
     "excepted_one": "{{count}} écartée",
@@ -126,6 +135,14 @@
     },
     "export": "Exporter",
     "exportNothing": "Il n'y a rien à exporter.",
+    "nodes": {
+      "title": "Autres serveurs",
+      "description": "La veille regarde les services d'un serveur une fois allumée ici. L'outil d'analyse y prend environ 2 Go de disque, et de la mémoire pendant qu'il travaille, un service à la fois.",
+      "watch": "Regarder les services de {{node}}",
+      "on": "La veille regarde les services de {{node}} dès le prochain relevé.",
+      "off": "La veille ne regarde plus les services de {{node}}.",
+      "failed": "Le serveur n'a pas pu être modifié"
+    },
     "settings": {
       "title": "Réglages",
       "description": "Quand la veille relève les projets, à partir de quelle gravité une nouvelle vulnérabilité donne une alerte, et combien de temps les résultats sont gardés.",

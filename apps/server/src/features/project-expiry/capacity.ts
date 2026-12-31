@@ -6,10 +6,16 @@ import {
 } from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
 import { AppError } from "../../core/errors";
+import { listNodeRows } from "../nodes/repo";
 import { findProject } from "../projects/repo";
 import { getSetting, putSetting } from "../system/repo";
 
 const SETTING_KEY = "capacity_gate";
+/**
+ * On a node: which of the projects it holds a part of have a date to go. The date itself stays on the panel,
+ * which can change it while the node is out of reach.
+ */
+export const EPHEMERAL_SETTING = "link_ephemeral_projects";
 /** A reading older than this says nothing about now, and holds nothing back. */
 export const READING_FRESH_MS = 3 * 60_000;
 
@@ -32,10 +38,17 @@ function freshReading(deps: AppDeps): CapacityReading | null {
   return reading !== undefined && deps.now() - reading.at <= READING_FRESH_MS ? reading : null;
 }
 
-/** A setting this version can't read comes back as the default rather than taking the gate away. */
-export function readCapacityGate(deps: Pick<AppDeps, "db">): CapacityGateSettings {
-  const parsed = capacityGateSettings.safeParse(getSetting(deps.db, SETTING_KEY));
-  return parsed.success ? parsed.data : defaultCapacityGate;
+/**
+ * A setting this version can't read comes back as the default rather than taking the gate away. A node holds
+ * nothing back until somebody turns that on there: its projects were never held to a limit nobody had chosen.
+ */
+export function readCapacityGate(deps: Pick<AppDeps, "db" | "config">): CapacityGateSettings {
+  const stored = getSetting(deps.db, SETTING_KEY);
+  const parsed = capacityGateSettings.safeParse(stored);
+  if (parsed.success) {
+    return parsed.data;
+  }
+  return { ...defaultCapacityGate, enabled: deps.config.link === null || stored !== undefined };
 }
 
 export function saveCapacityGate(
@@ -109,7 +122,7 @@ function capacityExceeded(deps: AppDeps, reason: string): AppError {
   );
 }
 
-/** Before creating an ephemeral project. */
+/** Before something of an ephemeral project comes to this server. */
 export function assertCapacityForNewEphemeral(deps: AppDeps): void {
   const reason = capacityRefusal(deps);
   if (reason !== null) {
@@ -117,10 +130,27 @@ export function assertCapacityForNewEphemeral(deps: AppDeps): void {
   }
 }
 
+/**
+ * Before creating an ephemeral project with nothing in it yet. Where its services can also go on a node, this
+ * server's room is no reason to refuse: each server looks at its own when one of them comes to it.
+ */
+export function assertCapacityForNewProject(deps: AppDeps): void {
+  if (!listNodeRows(deps.db).some((node) => node.hostKeys.length > 0 && !node.closed)) {
+    assertCapacityForNewEphemeral(deps);
+  }
+}
+
+function isEphemeral(deps: Pick<AppDeps, "db">, projectName: string): boolean {
+  const told = getSetting(deps.db, EPHEMERAL_SETTING);
+  return (
+    findProject(deps.db, projectName)?.expiresAt != null ||
+    (Array.isArray(told) && told.includes(projectName))
+  );
+}
+
 /** Before deploying in a project: only an ephemeral one is held back. */
 export function assertCapacityAllows(deps: AppDeps, projectName: string): void {
-  if (findProject(deps.db, projectName)?.expiresAt == null) {
-    return;
+  if (isEphemeral(deps, projectName)) {
+    assertCapacityForNewEphemeral(deps);
   }
-  assertCapacityForNewEphemeral(deps);
 }

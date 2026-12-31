@@ -63,7 +63,8 @@ export function toApiKey(row: repo.ApiKeyRow): ApiKey {
     id: row.id,
     name: row.name,
     prefix: row.tokenPrefix,
-    level: row.level,
+    level: row.pipeline ? "write" : row.level,
+    ...(row.pipeline ? { pipeline: true } : {}),
     projects: row.projects ?? null,
     createdAt: row.createdAt.toISOString(),
     lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
@@ -566,12 +567,15 @@ export function createApiKey(
     name: request.name,
     now,
     level: request.level,
+    pipeline: request.pipeline,
     projects: request.projects,
     expiresAt: new Date(now + request.expiresInDays * MS_PER_DAY),
   });
   deps.actions.record({
     type: "auth.api-key-create",
-    title: `Create the API key ${request.name}`,
+    title: request.pipeline
+      ? `Create the API key ${request.name}, for a delivery pipeline`
+      : `Create the API key ${request.name}`,
     actorEmail: owner.user.email,
   });
   return { ...toApiKey(row), token };

@@ -30,6 +30,7 @@ import type {
   NodeSystem,
   PackageFinding,
   PanelProfile,
+  PipelineStop,
   ProjectGrant,
   PublicationGrant,
   PullRecord,
@@ -63,6 +64,7 @@ import {
   text,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
+import type { ActionSource } from "../actions/source";
 
 const millis = (name: string) => integer(name, { mode: "timestamp_ms" });
 
@@ -191,6 +193,11 @@ export const apiTokens = sqliteTable(
       .default("write"),
     /** The only projects the key reaches. Null means every project its owner reaches. */
     projects: text("projects", { mode: "json" }).$type<string[] | null>(),
+    /**
+     * Held by a delivery pipeline, which makes the few calls it needs and no other. Its `level` is `read`, so
+     * that a version that knows nothing of pipelines lets it change nothing.
+     */
+    pipeline: integer("pipeline", { mode: "boolean" }).notNull().default(false),
     createdAt: millis("created_at").notNull(),
     lastUsedAt: millis("last_used_at"),
     expiresAt: millis("expires_at"),
@@ -808,6 +815,8 @@ export const retainedVolumes = sqliteTable(
     serviceName: text("service_name").notNull(),
     kind: text("kind", { enum: ["app", "database", "compose", "registry"] }).notNull(),
     retainedAt: millis("retained_at").notNull(),
+    /** Programs were kept from the service it is of, and are from what it left behind. */
+    peopleOnly: integer("people_only", { mode: "boolean" }).notNull().default(false),
   },
   (table) => [
     index("retained_volumes_service_idx").on(table.projectName, table.serviceName),
@@ -1499,15 +1508,20 @@ export interface NewsFinding {
   installedVersion: string;
   fixedVersion: string | null;
   severity: VulnerabilitySeverity;
+  /** An exception covered it. Only said to the panel by a node, which passes it on all the same. */
+  excepted?: true;
 }
 
 /**
  * What the security watch has to say and has not said yet. A night of surveys makes one message: each
- * scan, check and survey leaves its part here, and the rows go once they are told.
+ * scan, check and survey leaves its part here, and the rows go once they are told. A node tells its panel,
+ * which tells people: `counts_again` is only ever written on a node.
  */
 export const securityNews = sqliteTable("security_news", {
   id: integer("id").primaryKey({ autoIncrement: true }),
-  kind: text("kind", { enum: ["new", "fixed", "scan_failed", "check_failed", "missed"] }).notNull(),
+  kind: text("kind", {
+    enum: ["new", "fixed", "counts_again", "scan_failed", "check_failed", "missed"],
+  }).notNull(),
   projectName: text("project_name").notNull(),
   /** The service, as `shop/web`, or the branch, as `org/app@main`. Null for the project as a whole. */
   place: text("place"),
@@ -1618,6 +1632,8 @@ export const scenarioRuns = sqliteTable(
     requestKey: text("request_key").notNull(),
     createdAt: millis("created_at").notNull(),
     finishedAt: millis("finished_at"),
+    /** On whose behalf its steps are done: whoever asked for it, then whoever decided last that it goes on. */
+    askedBy: text("asked_by", { mode: "json" }).$type<ActionSource>(),
     data: text("data", { mode: "json" }).$type<ScenarioRun>().notNull(),
   },
   (t) => [
@@ -1771,6 +1787,87 @@ export interface ServiceEndpoint {
 }
 
 /** Which node holds a service that isn't on this server, with what was last known of it. */
+/**
+ * What a service is for, as an administrator said of it, whichever server it runs on. It is known by its own id,
+ * which goes with it to a new name, another project or another server, and is never given to another: one that
+ * isn't in here has not been said, a copy of one that is included.
+ */
+export const serviceEnvironments = sqliteTable("service_environments", {
+  serviceId: text("service_id").primaryKey(),
+  /** The project it was in when somebody said so. */
+  projectName: text("project_name").notNull(),
+  environment: text("environment", { enum: ["staging", "production"] }).notNull(),
+  changedBy: text("changed_by"),
+  changedAt: millis("changed_at").notNull(),
+});
+
+/** Whether delivery pipelines may act in a project. In one that isn't in here, they may not. */
+export const pipelineProjects = sqliteTable("pipeline_projects", {
+  projectName: text("project_name")
+    .primaryKey()
+    .references(() => projects.name, { onDelete: "cascade" }),
+  isOn: integer("is_on", { mode: "boolean" }).notNull(),
+  /** Why the panel stopped them by itself, until somebody turns them on again. */
+  stop: text("stop", { mode: "json" }).$type<PipelineStop | null>(),
+  changedBy: text("changed_by"),
+  changedAt: millis("changed_at").notNull(),
+});
+
+/** What became of what a pipeline asked for, in the words of a checked deployment. */
+export type PipelineOutcome = Exclude<CheckedDeployStatus, "running">;
+
+/** What delivery pipelines had done to a service, and what became of it. */
+export const pipelineRequests = sqliteTable(
+  "pipeline_requests",
+  {
+    id: text("id").primaryKey(),
+    projectName: text("project_name")
+      .notNull()
+      .references(() => projects.name, { onDelete: "cascade" }),
+    serviceId: text("service_id").notNull(),
+    serviceName: text("service_name").notNull(),
+    kind: text("kind", { enum: ["deploy", "revert"] }).notNull(),
+    tokenId: text("token_id").notNull(),
+    tokenName: text("token_name").notNull(),
+    /** The node it is done on. Null for this server. */
+    nodeId: text("node_id"),
+    /** The Action that does it, whose id a checked deployment shares. Null until the server has said it. */
+    actionId: text("action_id"),
+    /** What became of it. Null for as long as nobody knows. */
+    outcome: text("outcome").$type<PipelineOutcome | null>(),
+    askedAt: millis("asked_at").notNull(),
+    endedAt: millis("ended_at"),
+  },
+  (table) => [
+    index("pipeline_requests_project_idx").on(table.projectName, table.outcome),
+    index("pipeline_requests_action_idx").on(table.actionId),
+  ],
+);
+
+/**
+ * What was asked for under a key somebody chose, and what it became. The same request sent again with the same
+ * key is answered from here and starts nothing.
+ */
+export const requestKeys = sqliteTable(
+  "request_keys",
+  {
+    projectName: text("project_name")
+      .notNull()
+      .references(() => projects.name, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    /** A digest of all that was asked, to tell another request that takes the same key. */
+    print: text("print").notNull(),
+    kind: text("kind", { enum: ["action", "build"] }).notNull(),
+    /** The id of the Action or of the build it became. */
+    subject: text("subject").notNull(),
+    askedAt: millis("asked_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectName, table.key] }),
+    index("request_keys_subject_idx").on(table.subject),
+  ],
+);
+
 export const nodeServices = sqliteTable(
   "node_services",
   {
@@ -2242,6 +2339,8 @@ export const imageBuilds = sqliteTable(
     fresh: integer("fresh", { mode: "boolean" }).notNull().default(false),
     /** Takes over names a registry gives to an image this panel didn't build. */
     replace: integer("replace", { mode: "boolean" }).notNull().default(false),
+    /** Only a delivery pipeline wants it: it goes when they are turned off before its turn. */
+    pipeline: integer("pipeline", { mode: "boolean" }).notNull().default(false),
     names: text("names", { mode: "json" }).$type<ImageBuildName[]>().notNull(),
     /** Where it goes, by registry and repository. */
     repositories: text("repositories", { mode: "json" }).$type<string[]>().notNull(),

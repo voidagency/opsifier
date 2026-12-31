@@ -1,14 +1,21 @@
 import type { ServiceRef } from "@opsifier/client";
 import {
+  foundNothingToRead,
   MAX_WATCH_HISTORY,
+  type ProjectVulnerabilities,
   type ProjectWatch,
+  readingsOf,
   type SecurityOverview,
+  type SilentServers,
   VULNERABILITY_SEVERITIES,
+  type VulnerabilitySeverity,
   type WatchDiff,
   type WatchException,
+  type WatchedService,
   type WatchFinding,
   type WatchHistory,
   type WatchSource,
+  type WatchSurvey,
   watchSources,
 } from "@opsifier/contract";
 import { formatTime, renderTable } from "./format";
@@ -219,15 +226,53 @@ function exceptionsTable(
   );
 }
 
+const surveyText = ({ t }: CommandContext, survey: WatchSurvey): string =>
+  t(foundNothingToRead(survey) ? "watch.status.nothing" : `watch.status.${survey.status}`);
+
+const placeOf = ({ serviceName, node }: Pick<WatchedService, "serviceName" | "node">): string =>
+  node === null ? serviceName : `${serviceName} (${node})`;
+
+/** Servers that did not answer: what they found is missing, which the figures alone don't show. */
+function warnSilent(context: CommandContext, silent: SilentServers | undefined): void {
+  if (silent !== undefined && silent.count > 0) {
+    context.warn(context.t("security.silent", { servers: silent.names.join(", ") }));
+  }
+}
+
+/**
+ * The services nobody knows the vulnerabilities of, among those that can be looked at: for want of a look, or
+ * of an answer from their server.
+ */
+export function warnUnread(
+  context: Pick<CommandContext, "t" | "warn">,
+  services: readonly WatchedService[],
+): void {
+  const unread = readingsOf({ services: [...services] })?.unread ?? [];
+  const isUnheard = ({ state }: WatchedService) => state === "unknown";
+  for (const [key, which] of [
+    ["security.unread", unread.filter((service) => !isUnheard(service))],
+    ["security.unheard", unread.filter(isUnheard)],
+  ] as const) {
+    if (which.length > 0) {
+      context.warn(context.t(key, { services: which.map(placeOf).join(", ") }));
+    }
+  }
+}
+
 function lastSurveyText(context: CommandContext, project: ProjectWatch): string {
   const survey = project.lastSurvey;
   if (survey === null) {
     return context.t("security.never.one");
   }
   return context.t("security.lastSurvey", {
-    status: context.t(`watch.status.${survey.status}`),
+    status: surveyText(context, survey),
     date: formatTime(survey.finishedAt ?? survey.startedAt),
   });
+}
+
+function readText(project: ProjectWatch): string {
+  const readings = readingsOf(project);
+  return readings === null || readings.readable === 0 ? "-" : `${readings.read}/${readings.readable}`;
 }
 
 function overviewText(context: CommandContext, document: SecurityOverview): string {
@@ -267,6 +312,7 @@ function overviewText(context: CommandContext, document: SecurityOverview): stri
     renderTable(
       [
         t("col.project"),
+        t("col.read"),
         t("col.open"),
         t("col.critical"),
         t("col.high"),
@@ -278,6 +324,7 @@ function overviewText(context: CommandContext, document: SecurityOverview): stri
       ],
       projects.map((project) => [
         project.projectName,
+        readText(project),
         String(project.open.total),
         String(project.open.counts.critical),
         String(project.open.counts.high),
@@ -297,13 +344,59 @@ function projectText(context: CommandContext, project: ProjectWatch): string {
   const survey = project.lastSurvey;
   return t("security.project", {
     project: project.projectName,
-    status: survey === null ? "-" : t(`watch.status.${survey.status}`),
+    status: survey === null ? "-" : surveyText(context, survey),
     total: project.open.total,
     critical: project.open.counts.critical,
     high: project.open.counts.high,
     new: survey?.new ?? 0,
     fixed: survey?.fixed ?? 0,
   });
+}
+
+function severityFrom(context: CommandContext): VulnerabilitySeverity | undefined {
+  const value = textFlag(context, "severity");
+  if (value !== undefined && !(VULNERABILITY_SEVERITIES as readonly string[]).includes(value)) {
+    throw usage(context.t("usage.severity", { value, severities: VULNERABILITY_SEVERITIES.join(", ") }));
+  }
+  return value as VulnerabilitySeverity | undefined;
+}
+
+function projectFindingsText(
+  context: CommandContext,
+  document: ProjectVulnerabilities,
+  limit: number,
+): string {
+  const { t, styles } = context;
+  const { projectName: project, findings, omitted } = document;
+  if (findings.length === 0) {
+    return t("security.listNone", { project });
+  }
+  const shown = findings.slice(0, limit);
+  const rest = findings.length - shown.length + omitted;
+  return [
+    t("security.listHeading", { project, count: findings.length + omitted }),
+    renderTable(
+      [
+        t("col.severity"),
+        t("col.advisory"),
+        t("col.service"),
+        t("col.package"),
+        t("col.installed"),
+        t("col.fixedIn"),
+        t("col.note"),
+      ],
+      shown.map((finding) => [
+        t(`severity.${finding.severity}`),
+        finding.advisory,
+        placeOf(finding),
+        finding.packageName,
+        finding.installedVersion === "" ? "-" : finding.installedVersion,
+        finding.fixedVersion ?? "-",
+        finding.exception === null ? "" : t("watch.excepted"),
+      ]),
+    ),
+    ...(rest > 0 ? [styles.dim(t("scan.more", { count: rest, limit: findings.length }))] : []),
+  ].join("\n");
 }
 
 /** The forms `opsifier scan` takes for the watch, beside the scan itself. */
@@ -418,22 +511,39 @@ export const WATCH_SCAN_USAGE = [
 const SECURITY_FORMS: Readonly<Record<string, Form>> = {
   "": {
     async run(context) {
-      const [document, { projects }] = await Promise.all([
-        context.api.watch.overview(),
-        context.api.projects(),
-      ]);
-      warnLeftOut(
-        context,
-        projects.flatMap(({ services }) => services),
-      );
+      const document = await context.api.watch.overview();
+      if (document.silent === undefined) {
+        // A panel of an earlier version, which looks at its own services only, and does not say so.
+        const { projects } = await context.api.projects();
+        warnLeftOut(
+          context,
+          projects.flatMap(({ services }) => services),
+        );
+      }
+      warnSilent(context, document.silent);
+      const unwatched = (document.nodes ?? []).filter(({ watched }) => !watched).map(({ name }) => name);
+      if (unwatched.length > 0) {
+        context.warn(context.t("security.nodesOff", { servers: unwatched.join(", ") }));
+      }
       return { data: document, text: () => overviewText(context, document) };
+    },
+  },
+  list: {
+    flags: ["severity", "limit"],
+    async run(context, next) {
+      const severity = severityFrom(context);
+      const limit = textFlag(context, "limit");
+      const shown = limit === undefined ? SHOWN_ROWS : positiveInteger(context, limit);
+      const project = oneArgument(context, next, "project");
+      const document = await context.api.watch.vulnerabilities(project, { severity });
+      warnUnread(context, document.services);
+      return { data: document, text: () => projectFindingsText(context, document, shown) };
     },
   },
   survey: {
     flags: ["detach"],
     async run(context, next) {
       const project = oneArgument(context, next, "project");
-      warnLeftOut(context, (await context.api.project(project)).services);
       const { action } = await context.api.watch.survey(project);
       if (context.flags.detach === true) {
         return queued(context, action, "work.queued", project, {
@@ -442,6 +552,11 @@ const SECURITY_FORMS: Readonly<Record<string, Form>> = {
       }
       await waitForAction(context, action, project);
       const watch = await context.api.watch.project(project);
+      if (watch.services === undefined) {
+        warnLeftOut(context, (await context.api.project(project)).services);
+      } else {
+        warnUnread(context, watch.services);
+      }
       return { data: watch, text: () => projectText(context, watch) };
     },
   },
@@ -450,6 +565,7 @@ const SECURITY_FORMS: Readonly<Record<string, Form>> = {
     async run(context) {
       const all = context.flags.all === true;
       const document = await context.api.watch.allExceptions(all ? "all" : "active");
+      warnSilent(context, document.silent);
       const { t } = context;
       return {
         data: document,
@@ -470,10 +586,16 @@ const SECURITY_FORMS: Readonly<Record<string, Form>> = {
 export const SECURITY_COMMAND: Command = {
   name: "security",
   group: "everyday",
-  verbs: ["survey", "exceptions"],
+  verbs: ["list", "survey", "exceptions"],
   args: "",
-  more: ["security survey <project> [--detach]", "security exceptions [--all]"],
+  more: [
+    "security list <project> [--severity high] [--limit 20]",
+    "security survey <project> [--detach]",
+    "security exceptions [--all]",
+  ],
   options: {
+    severity: { type: "string", description: "flag.severity" },
+    limit: { type: "string", description: "flag.limit" },
     all: { type: "boolean", description: "flag.watchAll" },
     ...detachOption,
   },

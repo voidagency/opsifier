@@ -10,6 +10,7 @@ import type {
 } from "@opsifier/contract";
 import { formatTime, renderTable } from "./format";
 import type { MessageKey } from "./messages";
+import { dryRunResult, isDryRun, requestKeyOf, requestOptions } from "./requests";
 import {
   type CommandContext,
   type CommandResult,
@@ -17,6 +18,7 @@ import {
   label,
   type OptionSpec,
   orMissing,
+  positiveInteger,
   queued,
   started,
   textFlag,
@@ -29,12 +31,18 @@ import { durationText, endedAction, followAction } from "./wait";
 export const checkOptions: Record<string, OptionSpec> = {
   check: { type: "boolean", description: "flag.check" },
   tag: { type: "string", description: "flag.tag" },
+  image: { type: "string", description: "flag.image" },
+  build: { type: "string", description: "flag.build" },
+  ...requestOptions,
   detach: { type: "boolean", short: "d", description: "flag.detachCheck" },
 };
 
+/** What a plain deployment does without. */
+const WITH_CHECK = Object.keys(checkOptions).filter((name) => name !== "check");
+
 /** Means nothing on a plain deployment: saying so beats deploying something else than what was asked. */
 export function assertPlainDeploy({ flags, t }: CommandContext): void {
-  const alone = ["tag", "detach"].find((name) => flags[name] !== undefined);
+  const alone = WITH_CHECK.find((name) => flags[name] !== undefined);
   if (alone !== undefined) {
     throw usage(t("usage.withCheck", { flag: `--${alone}` }));
   }
@@ -203,12 +211,21 @@ function failureOf(context: CommandContext, target: string, deploy: CheckedDeplo
  * like another, printed the same way: it ends the command with exit code 1, under a code of its own.
  */
 export async function deployChecked(context: CommandContext, target: ServiceRef): Promise<CommandResult> {
-  const { api, flags, mode } = context;
-  const tag = textFlag(context, "tag");
-  const action = await api.checkedDeploys.start(target, {
+  const { api, flags, mode, t } = context;
+  const [tag, image, build] = ["tag", "image", "build"].map((name) => textFlag(context, name));
+  if ((image === undefined) !== (build === undefined) || (image !== undefined && tag !== undefined)) {
+    throw usage(t("usage.imageAndBuild"));
+  }
+  const request = {
     ...(tag === undefined ? {} : { tag }),
+    ...(image === undefined || build === undefined ? {} : { image, build: positiveInteger(context, build) }),
     ...(flags.force === true ? { force: true } : {}),
-  });
+    ...requestKeyOf(context),
+  };
+  if (isDryRun(context)) {
+    return dryRunResult(context, await api.checkedDeploys.tryOut(target, request));
+  }
+  const action = await api.checkedDeploys.start(target, request);
   const name = label(target);
   if (flags.detach === true) {
     return queued(context, action, "checked.queued", name);
@@ -266,17 +283,76 @@ export async function checkedDeployments(
   return { data: document, text: () => listText(context, target, document) };
 }
 
+/**
+ * The deployment that was taken back with the very key of this request, whose answer was lost or is wanted again.
+ * A panel tells it of the right one only, and that the key is taken of any other. Trying it starts nothing.
+ */
+async function takenBackWith(
+  { api }: CommandContext,
+  target: ServiceRef,
+  items: readonly CheckedDeploy[],
+  asked: { requestKey?: string },
+): Promise<CheckedDeploy | undefined> {
+  if (asked.requestKey === undefined) {
+    return undefined;
+  }
+  for (const item of items) {
+    const said = await api.checkedDeploys.tryRevert(target, item.id, asked).catch((error: unknown) => {
+      // It can't be taken back by whoever asks, so it was not with this key.
+      if (error instanceof ClientError && (error.status === 403 || error.status === 404)) {
+        return undefined;
+      }
+      throw error;
+    });
+    const codes = said?.reasons.map(({ code }) => code) ?? [];
+    if (codes.includes("already_asked")) {
+      return item;
+    }
+    if (!codes.includes("key_reused")) {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
 /** Goes back to before the last one: its databases as they were, then the version from before. */
 export async function undoChecked(context: CommandContext, target: ServiceRef): Promise<CommandResult> {
   const { api, t } = context;
   const name = label(target);
   const { items, databases: known } = await api.checkedDeploys.list(target);
-  const deploy = items.find(({ canRevert }) => canRevert);
-  if (deploy === undefined) {
+  const last = items.find(({ canRevert }) => canRevert);
+  const asked = requestKeyOf(context);
+  const before = await takenBackWith(
+    context,
+    target,
+    last === undefined ? items : [last, ...items.filter((item) => item !== last)],
+    asked,
+  );
+  if (isDryRun(context)) {
+    const tried = before ?? last ?? items[0];
+    return dryRunResult(
+      context,
+      tried === undefined
+        ? {
+            dryRun: true,
+            wouldRun: false,
+            steps: [],
+            reasons: [
+              { code: "checked_deploy_not_revertible", message: t("checked.cannotUndo", { target: name }) },
+            ],
+          }
+        : await api.checkedDeploys.tryRevert(target, tried.id, asked),
+    );
+  }
+  if (before !== undefined) {
+    const action = await api.checkedDeploys.revert(target, before.id, { confirm: target.service, ...asked });
+    return started(context, action, "checked.undoneBefore", name);
+  }
+  if (last === undefined) {
     throw new ClientError("checked_deploy_not_revertible", t("checked.cannotUndo", { target: name }), 409);
   }
-  const version = deploy.previousRelease ?? "-";
-  const databases = databasesToPutBack(deploy);
+  const version = last.previousRelease ?? "-";
+  const databases = databasesToPutBack(last);
   const sharers = known.filter(({ service }) => databases.includes(service)).flatMap((one) => one.sharedWith);
   const confirm = confirmValue(
     context,
@@ -295,6 +371,6 @@ export async function undoChecked(context: CommandContext, target: ServiceRef): 
             ].join(" "),
     }),
   );
-  const action = await api.checkedDeploys.revert(target, deploy.id, confirm);
+  const action = await api.checkedDeploys.revert(target, last.id, { confirm, ...asked });
   return started(context, action, "checked.undoQueued", name, { version });
 }

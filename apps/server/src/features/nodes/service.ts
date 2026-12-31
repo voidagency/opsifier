@@ -16,6 +16,7 @@ import type { AppDeps } from "../../core/context";
 import { AppError, badRequest, conflict } from "../../core/errors";
 import { LINK_PREFIX } from "../../core/link/protocol";
 import { type Access, canReachHost, canSeeProject } from "../access/rules";
+import { assertProgramMayChange } from "../pipeline/barrier";
 import { isUnderWay, listOpenMoves, serversOf } from "../project-move/repo";
 import { findProject } from "../projects/repo";
 import { createProject } from "../projects/service";
@@ -264,6 +265,10 @@ export async function bringIn(
       undefined,
       { node: row.name, projects: unknown.join(", ") },
     );
+  }
+  for (const project of asked) {
+    // What comes in gets the variables and the network of all that is there, on a server that had neither.
+    assertProgramMayChange(deps, { projectName: project, serviceName: null });
   }
   for (const project of asked) {
     if (findProject(deps.db, project) === undefined) {

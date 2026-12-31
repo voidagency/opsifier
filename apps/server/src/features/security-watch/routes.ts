@@ -1,11 +1,15 @@
 import { createRoute } from "@hono/zod-openapi";
 import {
   createWatchExceptionRequest,
+  nodePath,
   projectPath,
+  projectVulnerabilities,
+  projectVulnerabilitiesQuery,
   projectWatch,
   securityOverview,
   securityProjectPath,
   servicePath,
+  setNodeWatchRequest,
   setProjectWatchRequest,
   startedWatchSurvey,
   watchDiff,
@@ -27,6 +31,13 @@ import { requirePrincipal } from "../../core/auth";
 import type { AppDeps, Feature } from "../../core/context";
 import { errorResponse, jsonResponse } from "../../core/openapi";
 import { announceMissedSchedules } from "./events";
+import {
+  exceptionsEverywhere,
+  overviewEverywhere,
+  projectEverywhere,
+  vulnerabilitiesEverywhere,
+} from "./everywhere";
+import { registerWatchEngine } from "./link";
 import { watchFinishedActions } from "./listener";
 import { startWatchScheduler, stopWatchScheduler } from "./scheduler";
 import {
@@ -36,11 +47,13 @@ import {
   readDiff,
   readHistory,
   readOverview,
+  readProjectVulnerabilities,
   readProjectWatch,
   readServiceExceptions,
   readSurvey,
   readSurveys,
   saveSettings,
+  setNodeWatched,
   setWatched,
   toSurvey,
 } from "./service";
@@ -101,6 +114,24 @@ const watchProjectRoute = createRoute({
   },
 });
 
+const watchNodeRoute = createRoute({
+  method: "put",
+  path: "/api/v1/security/nodes/{node}",
+  tags,
+  summary: "Have the watch look at the services of another server, or stop",
+  request: {
+    params: nodePath,
+    body: { content: { "application/json": { schema: setNodeWatchRequest } }, required: true },
+  },
+  responses: {
+    200: jsonResponse(securityOverview, "The overview, as the watch now sees it."),
+    400: invalid,
+    401: denied,
+    403: refused,
+    404: errorResponse("There is no such server."),
+  },
+});
+
 const allExceptionsRoute = createRoute({
   method: "get",
   path: "/api/v1/security/exceptions",
@@ -130,6 +161,24 @@ const projectRoute = createRoute({
   },
 });
 
+const projectVulnerabilitiesRoute = createRoute({
+  method: "get",
+  path: "/api/v1/projects/{project}/vulnerabilities",
+  tags,
+  summary: "Every known vulnerability of a project",
+  request: { params: projectPath, query: projectVulnerabilitiesQuery },
+  responses: {
+    200: jsonResponse(
+      projectVulnerabilities,
+      "What its services have now, the worst first, those under an exception included. Each service says whether it was ever looked at, and when: one whose state is `never` or `unknown` may have vulnerabilities nobody has seen.",
+    ),
+    400: invalid,
+    401: denied,
+    403: refused,
+    404: noProject,
+  },
+});
+
 const startSurveyRoute = createRoute({
   method: "post",
   path: "/api/v1/projects/{project}/security/surveys",
@@ -139,7 +188,7 @@ const startSurveyRoute = createRoute({
   responses: {
     202: jsonResponse(
       startedWatchSurvey,
-      "The survey and its Action: every image scanned and every linked box's packages checked, one after the other. A survey of the project already under way is returned instead of a second one. It waits while the server's memory is at its limit.",
+      "The survey and its Action: every image scanned and every linked box's packages checked, one after the other, on each server the project has services on. A survey of the project already under way is returned instead of a second one. It waits while the memory of the server it is about to look at is at its limit.",
     ),
     400: invalid,
     401: denied,
@@ -276,8 +325,8 @@ export const feature: Feature = {
   },
 
   ready(deps) {
-    // Tests drive the schedule themselves: nothing starts on a timer there. Nor on a node, whose
-    // surveys and alerts nobody would read: its services are scanned when somebody asks.
+    // Tests drive the schedule themselves: nothing starts on a timer there. Nor on a node: its panel has
+    // its services looked at, and tells people what changed there.
     if (deps.config.environment === "test" || deps.config.link !== null) {
       return;
     }
@@ -292,23 +341,48 @@ export const feature: Feature = {
   },
 
   register(app, deps) {
-    app.openapi(overviewRoute, (c) => c.json(readOverview(deps), 200));
+    if (deps.config.link !== null) {
+      registerWatchEngine(app, deps);
+    }
 
-    app.openapi(settingsRoute, (c) =>
-      c.json(saveSettings(deps, c.req.valid("json"), actorEmailOf(requirePrincipal(c))), 200),
+    app.openapi(overviewRoute, async (c) =>
+      c.json(await overviewEverywhere(deps, c, readOverview(deps)), 200),
     );
 
-    app.openapi(watchProjectRoute, (c) => {
-      const { project } = c.req.valid("param");
-      const { watched } = c.req.valid("json");
-      return c.json(setWatched(deps, project, watched, actorEmailOf(requirePrincipal(c))), 200);
+    app.openapi(settingsRoute, async (c) => {
+      const saved = saveSettings(deps, c.req.valid("json"), actorEmailOf(requirePrincipal(c)));
+      return c.json(await overviewEverywhere(deps, c, saved), 200);
     });
 
-    app.openapi(allExceptionsRoute, (c) =>
-      c.json({ items: readAllExceptions(deps, c.req.valid("query").state) }, 200),
-    );
+    app.openapi(watchProjectRoute, async (c) => {
+      const { project } = c.req.valid("param");
+      const { watched } = c.req.valid("json");
+      const changed = setWatched(deps, project, watched, actorEmailOf(requirePrincipal(c)));
+      return c.json(await projectEverywhere(deps, c, changed), 200);
+    });
 
-    app.openapi(projectRoute, (c) => c.json(readProjectWatch(deps, c.req.valid("param").project), 200));
+    app.openapi(watchNodeRoute, async (c) => {
+      const { node } = c.req.valid("param");
+      const { watched } = c.req.valid("json");
+      const changed = setNodeWatched(deps, node, watched, actorEmailOf(requirePrincipal(c)));
+      return c.json(await overviewEverywhere(deps, c, changed), 200);
+    });
+
+    app.openapi(allExceptionsRoute, async (c) => {
+      const items = readAllExceptions(deps, c.req.valid("query").state);
+      return c.json(await exceptionsEverywhere(deps, c, { items }), 200);
+    });
+
+    app.openapi(projectRoute, async (c) => {
+      const own = readProjectWatch(deps, c.req.valid("param").project);
+      return c.json(await projectEverywhere(deps, c, own), 200);
+    });
+
+    app.openapi(projectVulnerabilitiesRoute, async (c) => {
+      const { project } = c.req.valid("param");
+      const own = readProjectVulnerabilities(deps, project, c.req.valid("query").severity);
+      return c.json(await vulnerabilitiesEverywhere(deps, c, own), 200);
+    });
 
     app.openapi(startSurveyRoute, (c) => {
       const { project } = c.req.valid("param");

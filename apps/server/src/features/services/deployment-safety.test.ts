@@ -9,6 +9,7 @@ import type {
   ServiceSource,
 } from "@opsifier/contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { TaskInfo } from "../../core/docker";
 import {
   apiErrorOf,
   call,
@@ -373,6 +374,68 @@ describe("an update that fails", () => {
     expect((await swarm())?.spec.TaskTemplate.ContainerSpec.Image).toBe(await pinnedOf(IMAGE));
     expect(await running()).toHaveLength(1);
     expect((await running())[0]?.image).toBe(await pinnedOf(IMAGE));
+  });
+
+  /**
+   * Each container says which image it runs, and gives a secret away. As Docker does, this goes on listing the
+   * tasks that ended.
+   */
+  function talkative() {
+    const seen = new Map<string, TaskInfo>();
+    const list = context.docker.listTasks.bind(context.docker);
+    vi.spyOn(context.docker, "listTasks").mockImplementation(async (filter) => {
+      const tasks = await list(filter);
+      const past = [...seen.values()].filter(({ id }) => tasks.every((task) => task.id !== id));
+      for (const task of tasks) {
+        seen.set(task.id, task);
+      }
+      return [
+        ...tasks,
+        ...past.map((task) => ({ ...task, state: "shutdown", desiredState: "shutdown" }) as const),
+      ];
+    });
+    vi.spyOn(context.docker, "containerLogs").mockImplementation(async function* (id) {
+      const image = [...seen.values()].find(({ containerId }) => containerId === id)?.image;
+      yield { stream: "stderr" as const, line: `${image} refused hunter2-hunter2` };
+    });
+  }
+
+  it("keeps what the version that failed had to say, and none of its secrets", async () => {
+    await createWeb();
+    await api(`${SERVICE}/environment`, "PUT", { env: "PASSWORD=hunter2-hunter2" });
+    expect((await deploy()).status).toBe("succeeded");
+    talkative();
+    // One container of it, so that there would be room for what the version before printed.
+    context.deps.rollout.maxTaskFailures = 1;
+
+    const { log } = await brokenUpdate();
+
+    const told = log.slice(log.indexOf("The previous version is running again"));
+    expect(told).toContain("What the version taken back printed last, besides requests:");
+    expect(told).toMatch(/web \| broken\S* refused/);
+    expect(told).not.toContain(`web | ${IMAGE.split(":")[0]}`);
+    expect(log).not.toContain("hunter2");
+  });
+
+  it("says nothing of a version that somebody cancelled", async () => {
+    await publishing();
+    talkative();
+    await api(`${SERVICE}/source`, "PUT", { image: "other:1" });
+    const { rollout } = context.deps;
+    const { stableMs } = rollout;
+    rollout.stableMs = 60_000;
+    const { body } = await api<ActionEntry>(`${SERVICE}/deploy`, "POST");
+    await vi.waitFor(async () => {
+      const [task] = await running();
+      expect(task?.image).toBe(await pinnedOf("other:1"));
+    });
+    await api(`/actions/${body.id}/cancel`, "POST");
+    rollout.stableMs = stableMs;
+
+    const { status, log } = await waitForAction(body.id);
+    expect(status).toBe("cancelled");
+    expect(log).toContain("The previous version is running again");
+    expect(log).not.toContain("printed last");
   });
 
   it("keeps the saved settings, and says they are still waiting", async () => {

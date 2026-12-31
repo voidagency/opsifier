@@ -234,7 +234,11 @@ describe("working with a service on a node", () => {
       serviceName: "web",
       node: "front",
     });
-    expect(deployed.log).not.toBe("");
+    const lines = deployed.log.split("\n");
+    expect(lines.length).toBeGreaterThan(3);
+    const end = await get<ActionDetail>(`/api/v1/actions/${deployed.id}?lines=2`);
+    expect(end.body).toMatchObject({ node: "front", log: lines.slice(-3).join("\n"), logTruncated: true });
+    expect((await get(`/api/v1/actions/${deployed.id}?lines=none`)).status).toBe(400);
     const { body } = await get<ServiceDetail>(FRONT);
     expect(body).toMatchObject({ status: "running", node: "front" });
     const listed = (await get<ProjectSummary>(SHOP)).body.services.find(({ name }) => name === "web");

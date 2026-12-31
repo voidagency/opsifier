@@ -11,6 +11,7 @@ import { nanoid } from "nanoid";
 import type { ActionContext, ActionRow } from "../../core/actions";
 import type { AppDeps } from "../../core/context";
 import { type AppError, badRequest, conflict, forbidden, notFound } from "../../core/errors";
+import { assertProgramMayChange, assertProgramMayLead } from "../pipeline/barrier";
 import { panelNames } from "../server/panel-host";
 import { siteRelaysOf } from "../site-relay/panel";
 import { dnsAccountsOf } from "./accounts";
@@ -249,6 +250,16 @@ export async function startUndo(deps: AppDeps, id: string, by: Requester): Promi
   });
 }
 
+/** The visitors of what no program changes go where people send them, whichever of these names they come by. */
+function assertMayLead(deps: AppDeps, names: readonly string[], { answered }: LookedAt["place"]): void {
+  assertProgramMayLead(deps, names);
+  for (const { project, service } of names.flatMap((name) => answered.get(name)?.by ?? [])) {
+    if (project !== null) {
+      assertProgramMayChange(deps, { projectName: project, serviceName: service });
+    }
+  }
+}
+
 /** What would come of it, worked out before anything is asked of the provider. */
 async function foresee(deps: AppDeps, { name, open, place }: LookedAt, records: readonly RecordSet[]) {
   const remove = ownRecords(name.name, open);
@@ -262,6 +273,7 @@ async function foresee(deps: AppDeps, { name, open, place }: LookedAt, records: 
   assertPanelStays(deps, after, name.name, addresses);
   const followers = [open, after].flatMap((zone) => followersOf(name.name, zone, place.answered));
   const affected = [...new Set([name.name, ...followers])];
+  assertMayLead(deps, affected, place);
   return { remove, before, sets, addressesBefore, addresses, affected };
 }
 

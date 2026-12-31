@@ -40,7 +40,7 @@ The built file can be copied to any other machine that has Node.
 
 The command line is released with the panel, under the same number, and either can be a little older than the other. `opsifier --version` says which one you have, `opsifier <command> --help` describes what that one does, and `opsifier api` reaches what its own commands don't cover.
 
-Boxes, their packages and their repository, copies of a project, dates to go, imports and scans came to the command line in 0.29.0, and need a panel 0.28.0 or later; `--allow-broken-patches` needs a panel 0.30.0 or later, `opsifier tests` a command line and a panel 0.31.0 or later, the security watch (`scan history`, `scan diff`, `scan accept`, `scan exceptions` and `opsifier security`) 0.32.0 or later, and `deploy --check` with `rollback --with-databases` 0.49.0 or later. When a panel older than the command line has no such operation, the error says so, with both versions.
+Boxes, their packages and their repository, copies of a project, dates to go, imports and scans came to the command line in 0.29.0, and need a panel 0.28.0 or later; `--allow-broken-patches` needs a panel 0.30.0 or later, `opsifier tests` a command line and a panel 0.31.0 or later, the security watch (`scan history`, `scan diff`, `scan accept`, `scan exceptions` and `opsifier security`) 0.32.0 or later, `deploy --check` with `rollback --with-databases` 0.49.0 or later, `opsifier exemptions`, `opsifier approvals` and `api --ask` 0.51.0 or later, and `opsifier pipeline`, `opsifier builds`, `security list`, `capacity --node`, `action --lines`, and `--image`, `--build`, `--dry-run` and `--request-key` 0.52.0 or later. When a panel older than the command line has no such operation, the error says so, with both versions.
 
 ### Shell completion
 
@@ -88,6 +88,8 @@ The command prints a link and a code such as `BCDF-GHJK`, then waits. Open the l
 
 The command line then keeps a session of your own account, valid for a day, next to any key kept for that panel. Commands use the key when there is one, and the session otherwise. What takes a person always uses the session: `opsifier users`, `opsifier capacity`, `opsifier network port`, `opsifier dns accounts`, `opsifier box editor`, what links a box to its repository or opens it, `opsifier git push`, and any call of `opsifier api` with `--person`. Without a session, these stop before anything is sent, with exit code 3. `opsifier logout` ends the session on the panel too, and forgets the panel.
 
+A panel can have services declared [in production](PIPELINES.md#what-is-in-production). The command line reads them, and changes nothing there, whoever is signed in: a program could be the one that types. It is answered `browser_required`, or `production` with a key, with exit code 4. The panel's pages and its phone app are where a person does it, and [Ask a person](#ask-a-person) brings them there for what can be asked.
+
 ### Ask a person
 
 A program that only has a key can ask for some of what takes a person: letting a path, an address or a method through a server's password, or no longer, restarting a server's proxy, and which way the visitors of a node take. It names exactly what it wants done. You read it on the panel, in the panel's own words, and approve or refuse it there, on your phone if you like. The panel then does it once, as you.
@@ -104,7 +106,7 @@ opsifier approvals withdraw abc
 
 With a key, a command that asks prints the link to open and waits for the answer, 24 hours at most. Interrupted, it leaves the request there. `--detach` doesn't wait, and `opsifier approvals wait <id>` does later. It ends with 0 once it is approved and done, and with 4 when it was refused, taken back or left without an answer; what you wrote as you refused it is on standard error, and shows again if the same is asked for later. An approved call that failed ends with the exit code of that call.
 
-`opsifier exemptions add` finds the server whose password is in the way, the panel's own or the one the service is on, and leaves out what is open already. Name several services, and give `--path` or `--ip` several times, when it is one decision: it is then one request. `--method POST` with a `--path` lets only that method through. For a person signed in, with no key or with `--person`, both `add` and `remove` do it at once.
+`opsifier exemptions add` finds the server whose password is in the way, the panel's own or the one the service is on, and leaves out what is open already. Name several services, and give `--path` or `--ip` several times, when it is one decision: it is then one request. `--method POST` with a `--path` lets only that method through. For a person signed in, with no key or with `--person`, both `add` and `remove` do it at once, but for a service [in production](PIPELINES.md#what-is-in-production): that is asked too.
 
 When a call is refused and can be asked for, `opsifier api` says so, and `--ask` with a `--reason` asks for that very call. Accounts, keys, passwords and whatever else gives access can't be asked for. [Asking a person](API.md#asking-a-person) has the whole list.
 
@@ -152,6 +154,8 @@ opsifier open
 | Images a project can take              | `opsifier images shop`                                                  |
 | The versions of one                    | `opsifier images shop registry.example.com/team/site`                   |
 | The projects a registry is open to     | `opsifier images tools/images`                                          |
+| The builds of an image                 | `opsifier builds shop/site`                                             |
+| Build one, and follow it               | `opsifier builds start shop/site --branch main`                         |
 | Send a name here                       | `opsifier dns point shop.example.com --yes --wait`                      |
 | Recent logs                            | `opsifier logs shop/web`                                                |
 | Logs of the last hour, only errors     | `opsifier logs shop/web --since 1h --level error`                       |
@@ -160,10 +164,12 @@ opsifier open
 | Deploy                                 | `opsifier deploy shop/web`                                              |
 | Deploy without any build cache         | `opsifier deploy shop/web --force`                                      |
 | Deploy, go back if a page got worse    | `opsifier deploy shop/web --check --tag 2.4.1`                          |
+| The same with what a build made        | `opsifier deploy shop/web --check --image site --build 12`              |
+| What delivery pipelines may do         | `opsifier pipeline`, `opsifier pipeline shop`                           |
 | Restart                                | `opsifier restart shop/web`                                             |
 | Stop or start                          | `opsifier stop shop/web --yes`, `opsifier start shop/web`               |
 | Recent activity                        | `opsifier actions --project shop -n 20`                                 |
-| How did that deploy go                 | `opsifier action <id>`                                                  |
+| How did that deploy go                 | `opsifier action <id>`, its end only with `--lines 50`                  |
 | Deployment history                     | `opsifier deployments shop/web`                                         |
 | Cancel what is running                 | `opsifier cancel <id>`                                                  |
 | Deploy, and follow it to the end       | `opsifier deploy shop/web --wait`                                       |
@@ -202,7 +208,7 @@ A deployment, a restart and anything else slow is an Action on the panel: the co
 
 `--wait` keeps a command that starts something running until that has ended: `deploy`, `restart`, `start`, `stop`, `rollback`, `push`, `create --deploy`, `config ... --deploy`, `backups run`, `duplicate`, `move`, `import`, `box process restart`, and what changes a box with `--deploy`. At a terminal it prints the action's output as it comes, then how long it took; for a script it prints the finished action as JSON.
 
-Work that is only worth something once it has ended is followed without asking: `deploy --check`, `run`, `scan run`, `tests pages`, `tests run`, `deps check`, `deps update`, and what `opsifier git` does in a box. `--detach` starts it and returns at once.
+Work that is only worth something once it has ended is followed without asking: `deploy --check`, `builds start`, `run`, `scan run`, `tests pages`, `tests run`, `deps check`, `deps update`, and what `opsifier git` does in a box. `--detach` starts it and returns at once.
 
 An action that fails ends the command with exit code 1. A script then has the finished action on standard output and the reason on standard error. Interrupting stops the waiting only: the action goes on at the panel.
 
@@ -236,9 +242,35 @@ opsifier rollback shop/web --with-databases            # says what would go back
 
 `opsifier deploy --check` opens the site's pages, copies the databases the app uses, deploys, runs the scripts that follow its deployments, then opens the same pages again. When one of them got worse, the databases and the version from before come back by themselves. For an app without a domain, such as a front behind an nginx, the pages are those of the project's other sites: choose theirs with `opsifier tests set shop/nginx --path /,/contact`. [What counts as worse, and what never goes back](PRODUCTION.md#deploy-and-go-back-if-the-site-got-worse), is the same as in the panel.
 
-It is followed to its end, with what each page was before and after. It ends with exit code 0 when the new version stays and its pages hold, and 1 otherwise, whatever the reason, also when nobody could compare them because somebody changed the site's settings meanwhile: the result is on standard output, and the reason on standard error. `--detach` starts it and returns at once, and `opsifier deployments --checked` with its id shows it later. The tag given with `--tag` is saved only when the deployment is kept.
+It is followed to its end, with what each page was before and after. It ends with exit code 0 when the new version stays and its pages hold, and 1 otherwise, whatever the reason, also when nobody could compare them because somebody changed the site's settings meanwhile: the result is on standard output, and the reason on standard error. `--detach` starts it and returns at once, and `opsifier deployments --checked` with its id shows it later. The tag given with `--tag` is saved only when the deployment is kept. When a version goes back, what it printed last is in the log of its Action: `opsifier action <id> --text`.
 
 `opsifier rollback --with-databases` undoes the last one that was kept, for as long as nothing else was deployed since. What people wrote in the databases meanwhile is then in a safety backup only, until the next checked deployment. It says which other services work with the same databases, since they stop meanwhile. Run it again when a way back did not get to its end: until then, `opsifier start` is refused with the code `undo_unfinished`.
+
+### Build an image, and put it in place
+
+For the images that [the panel builds from their repository](IMAGES.md), named `project/image`:
+
+```sh
+opsifier builds shop/site                                     # the last builds, newest first
+opsifier builds shop/site 12                                  # one of them
+opsifier builds start shop/site --branch main                 # builds where that branch is now
+opsifier builds start shop/site --tag v1.4.0 --fresh          # a Git tag, every step done again
+opsifier deploy shop/web --check --image site --build 12      # puts exactly what build 12 made in place
+```
+
+`builds start` takes one of `--branch`, `--tag` and `--commit`, the last given whole. It follows the build to its end and prints its output as it comes. It ends with exit code 1 when no image came of it: the build is on standard output, and the reason on standard error. A name is given by [the rules of the image](IMAGES.md#say-what-to-build), and [a commit has one of its own](IMAGES.md#a-commit-by-itself). The key of a [delivery pipeline](PIPELINES.md) builds commits only.
+
+`deploy --check` with `--image` and `--build` gives the service that very image and no other. It has to run that image already, whichever version of it.
+
+**Try first.** `--dry-run`, with `builds start`, `deploy --check` or `rollback --with-databases`, says what the command would do and what is in its way now. It does nothing, and ends with exit code 0 either way: a script reads `wouldRun`.
+
+**Ask again without doing it twice.** `--request-key`, with the same three, names the request. When the connection was cut before the answer came, run the same command with the same key: it finds what the first one started, and follows it, or says it at once when the command doesn't wait. A way back found so is not asked to be confirmed again. [More about both](API.md#sending-a-request-again-and-trying-one-out).
+
+### Delivery pipelines
+
+`opsifier pipeline` says whether [programs that deliver to staging](PIPELINES.md) may act on the panel, at which hours they put nothing in place, and in which projects something was declared. `opsifier pipeline shop` lists the services of a project: what each one is for, the image of the project it is set to, and what would keep a pipeline from deploying it now. `--repository acme/shop` finds the projects with an image built from a repository, and `--tracker` the one an issue tracker calls by that name in its [profile](#project-profiles).
+
+It only reads. An administrator changes all of it on the panel's pages, and no command line can.
 
 ### The copies of a registry
 
@@ -299,7 +331,7 @@ opsifier actions --node edge -n 20
 
 When a node can't be reached, what runs on it goes on running. Its services stay in the lists as `out of reach`, which in JSON is a `staleSince` with the time, and a command about one of them stops with `node_unreachable`. `opsifier nodes` says since when, and tells an administrator why.
 
-Copying a project and the security watch only cover the services of the panel's own server for now. `opsifier duplicate` and `opsifier security` name the ones they leave out.
+`opsifier security` covers every server, and names the ones that did not answer and the ones an administrator has not had the watch look at yet.
 
 Adding a node gives a command to run on the other server. That takes an administrator signed in, and so does updating or removing one: do it in the panel, under **Settings, Nodes**, or from a terminal [as yourself](#sign-in-as-a-person), with `opsifier api POST /nodes --person -d '{"name": "edge"}'`.
 
@@ -342,13 +374,17 @@ opsifier expiry clear shop-try                                         # it stay
 
 `opsifier duplicate` makes a new project from one that exists, to try something without touching the first. The copy has the services with their settings, variables and passwords, the members, the saved scripts with their schedules, and the data of the databases and volumes, read while the source runs. Then it deploys the services that ran in the source. `--no-data` leaves the databases and volumes empty, and `--no-deploy` deploys nothing. Every database whose data is copied has to be running, and a Compose stack's volumes are not copied.
 
-The copy gets addresses of its own, and its services find each other under the names their variables already hold. What belongs to the source stays with it: its domains, published ports, webhooks and deployment token, and what opens the repository of a box. Scheduled scripts do come along and run in the copy too, on its data: when the source sends mail or calls other systems, copy with `--no-deploy`, change the variables that say where, then deploy.
+Each service is copied on the server it runs on, so a project spread over several gives a copy spread the same way. Each of those servers has to be connected and to run the panel's version.
 
-Duplicating takes an administrator, as creating a project does, or their key when it is not narrowed to some projects.
+A database outside the project is not copied. A service that is given the address of one, as with `DB_HOST=192.0.2.10`, would work in the source's data, so the copy has it without starting it, and the action's log names the variable. The same goes for a service that is given a folder of the server, or a volume by a name that a Compose file fixes. Say where the copy keeps its data, then deploy it, or deploy it as it is when that does no harm. On a project spread over several servers without a private network, the services that may call a database by a port it publishes on another server are not started either. Files kept out of the project, as in an S3 bucket, are shared too: the service is started, and the log names the variable, as what the copy deletes there is gone for the source. Only variables, commands, Compose files, the files mounted into a service and its scripts that run by themselves are read: what an image or a volume says is yours to check.
+
+The copy gets addresses of its own, and its services find each other under the names their variables already hold. What belongs to the source stays with it: its domains, published ports, webhooks and deployment token, and what opens the repository of a box. Variables that hold an address of the source, such as the one a front end calls, go on leading to the source until you change them, and the log names them too. Scheduled scripts do come along and run in the copy too, on its data: when the source sends mail or calls other systems, copy with `--no-deploy`, change the variables that say where, then deploy.
+
+Duplicating takes an administrator, as creating a project does, or their key when it is not narrowed to some projects. A project that counts on images opened to it by name in a registry of the panel is only copied for somebody signed in.
 
 `--expires` gives a new project a date to go: `12h`, `7d` or `2w` from now, or a date with its time such as `2026-12-31T18:00`, on this machine's clock, between fifteen minutes and a year ahead. When it comes, the panel removes the project with its services by itself. Their volumes are kept, unless `--delete-volumes` says that they go too, and backups always are. Say so for a copy made to try something: volumes that stay take room on the disk, and another copy of the same name is refused while they are there. A project that is already there gets its date with `opsifier expiry set`, which says what goes and waits for `--yes`. A date takes an administrator, as removing the project does.
 
-`opsifier capacity` shows the load past which the server takes no more of them: above 80% of its memory, processor or disk unless changed, no project with a date is created, and no service of one is deployed. Projects that stay always are. `opsifier capacity set --memory 85` moves a limit, `on` and `off` turn the whole check on and off, and all of it takes an administrator [signed in as a person](#sign-in-as-a-person).
+`opsifier capacity` shows the load past which the server takes no more of them: above 80% of its memory, processor or disk unless changed, no project with a date is created, and no service of one is deployed. Projects that stay always are. `opsifier capacity set --memory 85` moves a limit, `on` and `off` turn the whole check on and off, and all of it takes an administrator [signed in as a person](#sign-in-as-a-person). Each server has its own limits: `--node edge` shows or changes those of a node, which holds nothing back until you turn it on there with `opsifier capacity on --node edge`. Once something is [in production](PIPELINES.md#what-is-in-production) on the panel, or pipelines may act on it, these limits are changed on its pages only.
 
 ## Boxes
 
@@ -462,7 +498,7 @@ An administrator starts a named plan with `opsifier executions start shop reques
 
 For custom, read-only plans see [Compose a scenario](COMMUNITY.md#4-compose-a-scenario). The three built-in plans are `security-fix-composer`, `security-fix-node` and `post-deploy-checks`. The two fixes require a running, clean box at the validated commit, the advisory ID, and an exact package update. The panel checks the requested versions against the reported constraints before asking for approval. A check or publication step that cannot run blocks the plan.
 
-Only set `copyService` if the named service can run with an empty database and the project's environment settings. The disposable copy starts with all services stopped and expires after six hours. It inherits neither saved scripts nor automatic page checks. The plan starts just the named service. Cleanup requests immediate expiry and stops the verified box even if the copy needs manual review. Changing the expiry or volume deletion policy prevents the plan from starting or removing that copy.
+Only set `copyService` if the named service can run with an empty database and the project's environment settings. The disposable copy starts with all services stopped and expires after six hours. It inherits neither saved scripts nor automatic page checks. The plan starts just the named service, and stops instead when that one is given the address of a database outside the project or a folder of the server, where its copy would work in the source's data. Cleanup requests immediate expiry and stops the verified box even if the copy needs manual review. Changing the expiry or volume deletion policy prevents the plan from starting or removing that copy.
 
 ```json
 {
@@ -545,7 +581,7 @@ Surveys audit tracked branches even at an unchanged commit. For watched projects
 
 ### The security watch
 
-Every night the panel surveys each project: it scans each image and checks the packages of each box linked to its repository, one after the other, and keeps what each found. What alerts is what changed since the time before, never the total.
+Every night the panel surveys each project: it scans each image and checks the packages of each box linked to its repository, one after the other, on every server the project has services on that the watch looks at, and keeps what each found. What alerts is what changed since the time before, never the total.
 
 ```sh
 opsifier scan history shop/web                        # its results, newest first: counts, new, fixed
@@ -554,12 +590,13 @@ opsifier scan diff shop/site --source dependencies    # the same for the package
 opsifier scan accept shop/web CVE-2026-0001 --reason "Not reachable" --until 2027-03-31
 opsifier scan exceptions shop/web                     # its exceptions in force
 opsifier scan exceptions end shop/web <exception>     # counts again from now
+opsifier security list shop --severity high           # what all of its services have, the worst first
 opsifier security survey shop                         # surveys the project now, and waits for it
-opsifier security                                     # every project: what is open, the last survey, the next
+opsifier security                                     # every project: what is open, what was read, the last survey
 opsifier security exceptions --all                    # every exception, ended ones included
 ```
 
-`scan diff` compares the newest result with the one before, or the two that `--from` and `--to` name, ids from `scan history`. `scan accept` leaves one vulnerability out of the counts and the alerts until the day `--until` gives, a year ahead at most, with the reason, as an accepted risk or, with `--false-positive`, as a false positive. `--package`, `--installed` and `--location` narrow it to one package when the advisory is in several. At its end, or once ended with `scan exceptions end`, it counts again, and is announced as new if it is still there. `opsifier security` and its exceptions are for the panel's administrators; a survey can be started by an operator of the project. Each command has `--json`.
+`scan diff` compares the newest result with the one before, or the two that `--from` and `--to` name, ids from `scan history`. `scan accept` leaves one vulnerability out of the counts and the alerts until the day `--until` gives, a year ahead at most, with the reason, as an accepted risk or, with `--false-positive`, as a false positive. `--package`, `--installed` and `--location` narrow it to one package when the advisory is in several. At its end, or once ended with `scan exceptions end`, it counts again, and is announced as new if it is still there. `opsifier security` and its exceptions are for the panel's administrators; an operator of a project can list its vulnerabilities and start a survey of it. `SERVICES READ` says how many of a project's services were ever looked at, out of those that can be: a project with nothing open and `0/3` is one nobody has looked at. Each command has `--json`.
 
 ## Tests of a site
 
@@ -673,7 +710,7 @@ The exit code says what happened without any parsing:
 | Code | Meaning                                                                                      |
 | ---- | -------------------------------------------------------------------------------------------- |
 | 0    | Done                                                                                         |
-| 1    | The panel failed in some other way, an action followed to its end failed, or tests did       |
+| 1    | The panel failed in some other way, or what was followed to its end did: work, tests, builds |
 | 2    | Invalid use: a mistyped command, a missing confirmation, invalid values                      |
 | 3    | Not authenticated: no key, one revoked or expired, or no person signed in where it takes one |
 | 4    | Forbidden, or a person said no to what was asked for, or nothing                             |

@@ -151,15 +151,24 @@ function parseCommandArgs(command: Command, args: string[], t: Translate) {
   }
 }
 
+/**
+ * The panel answered every call: what it was asked to do ran, and failed there, or the tests it ran did, or the
+ * version it put in place did not stay, or a build made no image. Or something failed on this machine, such as a
+ * file that can't be read: asking the panel again would change nothing.
+ */
+const FAILED_THERE = new Set([
+  "action_failed",
+  "tests_failed",
+  "checked_deploy_not_kept",
+  "image_not_built",
+  "internal_error",
+]);
+
 export function exitCodeFor(error: ClientError): number {
   if (error.code === "cancelled") {
     return 130;
   }
-  // The panel answered every call: what it was asked to do ran, and failed there, or the tests it ran did,
-  // or the version it put in place did not stay.
-  // Or something failed on this machine, such as a file that can't be read: asking the panel again would
-  // change nothing.
-  if (["action_failed", "tests_failed", "checked_deploy_not_kept", "internal_error"].includes(error.code)) {
+  if (FAILED_THERE.has(error.code)) {
     return 1;
   }
   if (error.code === "usage" || error.code === "confirmation_required" || error.code === "invalid_path") {
@@ -230,9 +239,16 @@ const CLI_HINTS: Partial<Record<string, MessageKey>> = {
   image_not_shared: "hint.imageNotShared",
 };
 
+/** What a panel says of a field it has never heard of. */
+const UNKNOWN_FIELD = "Not a field this request accepts";
+
+/** Whether a panel could answer this for want of something that only a later version has. */
+const mayBeOlder = ({ code, message, fields }: ClientError): boolean =>
+  (code === "not_found" && message === BARE_NOT_FOUND) || Object.values(fields ?? {}).includes(UNKNOWN_FIELD);
+
 /**
  * A panel older than this command line answers what it does not have yet as it answers what is out of
- * reach. Its version is asked for before the second is given as the only reason.
+ * reach, or a field with a slip in it. Its version is asked for before that is given as the only reason.
  */
 async function cliHint(
   error: ClientError,
@@ -243,7 +259,7 @@ async function cliHint(
   if (key !== undefined) {
     return t(key);
   }
-  if (client === undefined || error.code !== "not_found" || error.message !== BARE_NOT_FOUND) {
+  if (client === undefined || !mayBeOlder(error)) {
     return undefined;
   }
   const panel = await panelApi(client)
@@ -251,7 +267,10 @@ async function cliHint(
     .catch(() => undefined);
   return panel === undefined || versionJump(panel.version, pkg.version) === null
     ? undefined
-    : t("hint.olderPanel", { panel: panel.version, cli: pkg.version });
+    : t(error.code === "not_found" ? "hint.olderPanel" : "hint.unknownField", {
+        panel: panel.version,
+        cli: pkg.version,
+      });
 }
 
 const originOf = (address: string): string | undefined => {

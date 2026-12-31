@@ -1,0 +1,95 @@
+{
+  "title": "Chaînes de livraison",
+  "description": "Une chaîne de livraison est un programme qui construit des images, met une version en place sur un site de préproduction, la vérifie, et revient en arrière si elle ne tient pas. Elle a sa propre clé, créée à la page Clés API. Elle ne fait rien tant que ce panneau, le projet et le service ne le permettent pas tous.",
+  "changed": "Modifié par {{by}} le {{when}}",
+  "environments": {
+    "unsaid": "Non déclaré",
+    "staging": "Préproduction",
+    "production": "Production"
+  },
+  "states": {
+    "on": "Allumées",
+    "off": "Éteintes",
+    "panelOff": "Allumées ici, éteintes sur le panneau",
+    "stopped": "Arrêtées"
+  },
+  "tag": {
+    "staging": "Une chaîne de livraison peut déployer ce service, dès qu'elle a le droit d'agir dans le projet.",
+    "production": "Aucun programme ne change ce service, quelle que soit sa clé, et la ligne de commande non plus. Les personnes le font, depuis les pages du panneau."
+  },
+  "panel": {
+    "save": "Enregistrer",
+    "switch": "Laisser les chaînes de livraison agir sur ce panneau",
+    "switchHint": "Éteintes, elles sont toutes refusées d'un coup, dans tous les projets. Ce qui tourne va au bout, ce qui attend est refusé quand vient son tour.",
+    "waits": "Pas pendant les heures de travail",
+    "waitsHint": "À ces heures, une chaîne ne met rien en place et ne revient pas en arrière. Elle peut toujours lire, et demander des images.",
+    "days": "Jours",
+    "from": "De",
+    "fromHint": "Ces jours-là.",
+    "to": "À",
+    "toHint": "Le lendemain, si c'est plus tôt.",
+    "timeZone": "Fuseau horaire",
+    "timeZoneHint": "Par exemple Europe/Paris.",
+    "timeThere": "Pour ce panneau, il y est {{time}}. Comparez avec une montre : certains pays ont changé d'heure récemment.",
+    "quietNow": "C'est une de ces heures en ce moment : les chaînes attendent.",
+    "saved": "Chaînes de livraison enregistrées",
+    "same": "Rien à enregistrer",
+    "projects": "Projets",
+    "projectsHint": "Ceux où quelque chose a été déclaré. Le reste est hors de portée de toutes les chaînes.",
+    "noProject": "Rien n'a encore été déclaré dans aucun projet. Ouvrez les réglages d'un projet pour commencer.",
+    "project": "Projet",
+    "state": "Chaînes",
+    "none": "Aucun"
+  },
+  "errors": {
+    "days": "Choisissez au moins un jour.",
+    "from": "Écrivez une heure, comme 08:00.",
+    "to": "Choisissez une autre heure que la première.",
+    "timeZone": "Ce fuseau horaire n'est pas connu."
+  },
+  "project": {
+    "title": "Chaîne de livraison",
+    "description": "Ce qu'un programme qui tient une clé de chaîne peut faire dans ce projet, et ce qui est en production, où aucun programme ne change rien.",
+    "switch": "Laisser les chaînes de livraison agir dans ce projet",
+    "switchHint": "Elles ne touchent qu'aux services en préproduction ci-dessous.",
+    "turnedOn": "Les chaînes peuvent agir dans ce projet",
+    "turnedOff": "Les chaînes ne font plus rien dans ce projet",
+    "isOn": "Les chaînes de livraison peuvent agir dans ce projet.",
+    "isOff": "Les chaînes de livraison ne font rien dans ce projet.",
+    "stoppedTitle": "Le panneau a arrêté les chaînes de ce projet",
+    "whatHappened": "Voir ce qui s'est passé",
+    "lookedAt": "J'ai regardé : les rallumer",
+    "panelOffTitle": "Les chaînes de livraison sont éteintes sur ce panneau",
+    "panelOff": "Les allumer dans les réglages",
+    "panelOffMember": "Seul un administrateur peut les allumer.",
+    "quietNow": "Des personnes travaillent peut-être en ce moment : les chaînes ne mettent rien en place à cette heure.",
+    "underWay": "Une autre version est en cours de mise en place dans ce projet : les chaînes attendent la fin.",
+    "services": "À quoi sert chaque service",
+    "servicesHint": "N'en déclarez un en préproduction que si ses données sont à lui : le panneau ne peut pas voir une base extérieure au projet, ni une base que le site en ligne utilise aussi. Dès qu'un service est en production, ce que personne n'a déclaré ici est lui aussi protégé des programmes.",
+    "environmentOf": "Environnement de {{service}}",
+    "declared": "Environnement de {{service}} enregistré",
+    "open": "Les chaînes peuvent y toucher.",
+    "reachable": "Les chaînes peuvent y toucher, dès qu'elles peuvent agir dans le projet.",
+    "image": "Son image, {{image}}, est construite dans ce projet.",
+    "imageElsewhere": "Aucune image n'est construite pour lui dans ce projet : une chaîne n'en a aucune à y mettre.",
+    "besideProduction": "Personne n'a dit à quoi il sert. Ce projet a un service en production : aucun programme ne le change.",
+    "noService": "Ce projet n'a pas encore de service."
+  },
+  "stops": {
+    "reverted": "Le {{when}}, une version mise en place sur {{service}} par une chaîne n'a pas tenu, et le panneau est revenu en arrière.",
+    "stuck": "Le {{when}}, le retour en arrière d'une version mise en place sur {{service}} par une chaîne n'est pas allé au bout.",
+    "interrupted": "Le {{when}}, un déploiement d'une chaîne sur {{service}} a été coupé : personne ne sait ce qu'il vaut.",
+    "asked": "Le {{when}}, une personne ou une chaîne a demandé de revenir en arrière sur {{service}}."
+  },
+  "refusals": {
+    "automation_off": "Les chaînes n'ont pas le droit d'agir ici.",
+    "environment_not_set": "Personne n'a dit à quoi il sert : aucune chaîne n'y touche.",
+    "production": "En production : aucun programme ne le change, et la ligne de commande non plus. Les personnes le font, depuis les pages du panneau.",
+    "server_in_production": "Son serveur est en production : aucune chaîne n'y touche.",
+    "production_address": "Il répond à une adresse de production du projet, ou un service déployé avec lui y répond : aucune chaîne n'y touche.",
+    "tied_to_production": "Il se déploie avec un service en production, comme sa base, ou avec un service que personne n'a déclaré : aucun programme ne le fait.",
+    "quiet_hours": "Des personnes travaillent peut-être en ce moment.",
+    "deployment_under_way": "Une autre version est en cours de mise en place dans ce projet.",
+    "server_unreachable": "Son serveur ne répond pas, ou est d'une autre version."
+  }
+}

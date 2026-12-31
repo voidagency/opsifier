@@ -14,6 +14,7 @@ import {
 } from "../../testing/nodes";
 import { findProject } from "../projects/repo";
 import { findService } from "../services/repo";
+import { nodesOf } from "./manager";
 
 let context: TestContext;
 let ssh: SimulatedSsh;
@@ -123,6 +124,49 @@ describe("moving a service of a node to another project", () => {
       async () => findProject(engine.context.deps.db, "shop"),
       (project) => project === undefined,
     );
+  });
+
+  it("goes on to its end when whoever asked for it left, whatever the node lists meanwhile", async () => {
+    await deploy();
+    await run("stop");
+    const { docker } = engine.context;
+    const remove = docker.removeService.bind(docker);
+    let begin = () => {};
+    let goOn = () => {};
+    const begun = new Promise<void>((resolve) => {
+      begin = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      goOn = resolve;
+    });
+    docker.removeService = async (...args) => {
+      begin();
+      await gate;
+      return remove(...args);
+    };
+    const page = new AbortController();
+    const { app } = context;
+    const request: typeof app.request = (path, init, env) =>
+      app.request(path, { ...init, signal: page.signal }, env);
+    const asked = call({ request } as typeof app, `${SHOP}/services/web/rename`, {
+      ...as(admin),
+      body: { name: "web", projectName: "blog" },
+    });
+    await begun;
+    page.abort();
+    expect((await asked).status).toBe(503);
+
+    for (const remote of nodesOf(context.deps).connected()) {
+      await remote.refresh();
+    }
+    await allTold();
+    goOn();
+
+    const there = await until(
+      () => namesOf("blog"),
+      (names) => names.length > 0,
+    );
+    expect(there).toEqual(["web@front"]);
   });
 
   it("takes the right to change both, and an administrator for a node the other is not on", async () => {

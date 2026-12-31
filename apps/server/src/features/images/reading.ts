@@ -64,16 +64,25 @@ export function noteReading(
   }
 }
 
-/** Reads the repository some images share, and keeps with them what was in the way. */
+/**
+ * Reads the repository some images share, and keeps with them what was in the way, unless this is for something
+ * that is to leave no trace.
+ */
 export async function readFor<T>(
   deps: AppDeps,
   images: readonly [ImageRow, ...ImageRow[]],
   read: (remote: GitRemote) => Promise<T>,
+  { kept = true }: { kept?: boolean } = {},
 ): Promise<T> {
   const [{ source }] = images;
+  const note = (problem: ImageProblem | null): void => {
+    if (kept) {
+      noteReading(deps, images, problem);
+    }
+  };
   try {
     const answer = await read(openRepository(deps, images[0]));
-    noteReading(deps, images, null);
+    note(null);
     return answer;
   } catch (cause) {
     if (!(cause instanceof AppError)) {
@@ -81,14 +90,14 @@ export async function readFor<T>(
     }
     if (cause.code === "ref_missing") {
       // It was read, and has no such branch or tag.
-      noteReading(deps, images, null);
+      note(null);
       throw cause;
     }
     const { error, shared } = await explained(deps, source, cause);
-    if (shared !== null) {
+    if (kept && shared !== null) {
       noteTrouble(deps, "host", hostOf(source), shared);
     }
-    noteReading(deps, images, shared ?? problemOf(cause));
+    note(shared ?? problemOf(cause));
     throw error;
   }
 }

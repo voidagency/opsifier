@@ -60,15 +60,18 @@ export function nodeColumn(context: CommandContext, items: readonly Placed[]) {
 export const nodeField = (context: CommandContext, { node }: Placed): Array<[string, string]> =>
   node == null ? [] : [[context.t("field.node"), node]];
 
+/** Those that are on a node, each with its name. */
+export const namesAway = (services: readonly ServiceSummary[]): string =>
+  services
+    .filter(({ node }) => node != null)
+    .map(({ projectName, name, node }) => `${projectName}/${name} (${node})`)
+    .join(", ");
+
 /** Says on the way which services something leaves out for now, because they are on a node. */
 export function warnLeftOut(context: CommandContext, services: readonly ServiceSummary[]): void {
-  const away = services.filter(({ node }) => node != null);
-  if (away.length > 0) {
-    context.warn(
-      context.t("node.leftOut", {
-        services: away.map(({ projectName, name, node }) => `${projectName}/${name} (${node})`).join(", "),
-      }),
-    );
+  const away = namesAway(services);
+  if (away !== "") {
+    context.warn(context.t("node.leftOut", { services: away }));
   }
 }
 

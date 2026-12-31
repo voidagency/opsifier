@@ -356,6 +356,20 @@ export function impersonate(engine: TestEngine, answer: Impostor): void {
   app.fetch = (request, ...rest) => answer(new URL(request.url).pathname) ?? real(request, ...rest);
 }
 
+/** Has whatever is asked of an engine on this path come to nothing, done or not, while the link to it stays up. */
+export function loseAnswers(engine: TestEngine, path: string): void {
+  const { app } = engine.context;
+  const real = app.fetch.bind(app);
+  app.fetch = (request, ...rest) => {
+    if (new URL(request.url).pathname !== path) {
+      return real(request, ...rest);
+    }
+    const [{ outgoing }] = rest as [{ outgoing: { destroy: () => void } }];
+    outgoing.destroy();
+    return new Response(null);
+  };
+}
+
 /**
  * Speaks in the place of an engine about what happens on its server, once the link was opened anew. An
  * event is sent as it stands, and a string as a line of its own.

@@ -1,12 +1,13 @@
 import type { ActionRow } from "../../core/actions";
 import type { AppDeps } from "../../core/context";
+import type { NewsFinding } from "../../core/db/schema";
 import { emit } from "../events/outbox";
 import { emitEvent } from "../notifications/service";
 import { CHECK_ACTION_TYPE } from "../service-tabs/box-dependencies/service";
 import { listDueSchedules } from "../service-tabs/scripts/repo";
 import { SCRIPT_ACTION_TYPE } from "../service-tabs/scripts/run";
 import { SCAN_ACTION_TYPE } from "../service-tabs/vulnerabilities/service";
-import { atLeast, exceptionKey, type FoundVulnerability } from "./keys";
+import { atLeast, exceptionKey } from "./keys";
 import { noteNews, toNews } from "./news";
 import type { Recorded } from "./record";
 import {
@@ -21,10 +22,52 @@ import {
 /** A schedule due this long before the panel came back was missed, not just late. */
 export const MISSED_AFTER_MS = 5 * 60_000;
 
+/** What came or went in the vulnerabilities of one service, wherever it runs, or counts again there. */
+export interface Change {
+  kind: "new" | "fixed" | "counts_again";
+  projectName: string;
+  serviceName: string;
+  /** What tells this change from any other: the result that made it. */
+  reference: string;
+  findings: readonly NewsFinding[];
+}
+
 /**
- * The gap a result made, for the watch's next message: what is new at the watch's severity or worse,
- * apart from what an exception covers, and what is gone. The total never alerts by itself.
+ * Tells the programs that follow the project, and keeps what is at the watch's severity or worse for its next
+ * message, apart from what an exception covers. A node passes all of it on: its panel knows whom to tell.
  */
+export function tellChange(deps: AppDeps, change: Change): void {
+  const { kind, projectName, serviceName, reference, findings } = change;
+  if (findings.length === 0) {
+    return;
+  }
+  const place = `${projectName}/${serviceName}`;
+  if (deps.config.link !== null) {
+    noteNews(deps, { kind, projectName, place, findings: [...findings] });
+    return;
+  }
+  for (const { advisory, packageName, installedVersion, severity, excepted } of findings) {
+    if (kind === "fixed" || excepted !== true) {
+      emit(
+        deps,
+        kind === "fixed" ? "vulnerability.fixed" : "vulnerability.new",
+        projectName,
+        serviceName,
+        { reference, advisory, package: packageName, version: installedVersion },
+        severity,
+      );
+    }
+  }
+  const { alertSeverity } = readWatchSettings(deps.db);
+  const told = findings.filter(
+    ({ severity, excepted }) => excepted !== true && atLeast(severity, alertSeverity),
+  );
+  if (told.length > 0) {
+    noteNews(deps, { kind, projectName, place, findings: told });
+  }
+}
+
+/** The gap a result made: what is new, and what is gone. The total never alerts by itself. */
 export function announceRecorded(deps: AppDeps, recorded: Recorded): void {
   const { result, added, removed } = recorded;
   // The first result of a service has nothing to be compared with: it is where the watch starts from,
@@ -32,41 +75,54 @@ export function announceRecorded(deps: AppDeps, recorded: Recorded): void {
   if (!recorded.hadBefore) {
     return;
   }
-  const place = `${result.projectName}/${result.serviceName}`;
-  const { alertSeverity } = readWatchSettings(deps.db);
+  const { projectName, serviceName } = result;
   const excepted = new Set(
     exceptionsInForce(deps.db, result.createdAt)
-      .filter((row) => row.projectName === result.projectName && row.serviceName === result.serviceName)
+      .filter((row) => row.projectName === projectName && row.serviceName === serviceName)
       .map((row) => row.key),
   );
-  for (const f of added)
-    if (!excepted.has(f.key))
-      emit(
-        deps,
-        "vulnerability.new",
-        result.projectName,
-        result.serviceName,
-        { reference: result.id, advisory: f.advisory, package: f.packageName, version: f.installedVersion },
-        f.severity,
-      );
-  for (const f of removed)
-    emit(
-      deps,
-      "vulnerability.fixed",
-      result.projectName,
-      result.serviceName,
-      { reference: result.id, advisory: f.advisory, package: f.packageName, version: f.installedVersion },
-      f.severity,
-    );
-  const counts = (item: FoundVulnerability) =>
-    !excepted.has(item.key) && atLeast(item.severity, alertSeverity);
-  const [fresh, gone] = [added.filter(counts), removed.filter(counts)];
-  const { projectName } = result;
-  if (fresh.length > 0) {
-    noteNews(deps, { kind: "new", projectName, place, findings: fresh.map(toNews) });
+  const news = (found: Parameters<typeof toNews>[0]) => ({
+    ...toNews(found),
+    ...(excepted.has(found.key) ? { excepted: true as const } : {}),
+  });
+  const about = { projectName, serviceName, reference: result.id };
+  tellChange(deps, { ...about, kind: "new", findings: added.map(news) });
+  tellChange(deps, { ...about, kind: "fixed", findings: removed.map(news) });
+}
+
+/** A vulnerability whose exception ended, and that is still there: it is announced as new, once. */
+export function tellCountsAgain(
+  deps: AppDeps,
+  {
+    projectName,
+    serviceName,
+    reference,
+    finding,
+  }: { projectName: string; serviceName: string; reference: string; finding: NewsFinding },
+): void {
+  const place = `${projectName}/${serviceName}`;
+  if (deps.config.link !== null) {
+    noteNews(deps, { kind: "counts_again", projectName, place, findings: [finding] });
+    return;
   }
-  if (gone.length > 0) {
-    noteNews(deps, { kind: "fixed", projectName, place, findings: gone.map(toNews) });
+  const { advisory, packageName, installedVersion, fixedVersion, severity } = finding;
+  emit(
+    deps,
+    "vulnerability.new",
+    projectName,
+    serviceName,
+    { reference, advisory, package: packageName, version: installedVersion },
+    severity,
+  );
+  if (atLeast(severity, readWatchSettings(deps.db).alertSeverity)) {
+    emitEvent(deps, {
+      id: `exception-end:${reference}`,
+      name: "vulnerabilityNew",
+      title: `${advisory} counts again in ${place}: its exception ended`,
+      body: `${severity} ${advisory}: ${packageName} ${installedVersion}${
+        fixedVersion === null ? "" : `, fixed in ${fixedVersion}`
+      }`,
+    });
   }
 }
 
@@ -79,7 +135,6 @@ export function announceEndedExceptions(deps: AppDeps, now: Date): void {
   if (due.length === 0) {
     return;
   }
-  const settings = readWatchSettings(deps.db);
   const keyOf = (row: ExceptionRow) => exceptionKey(row.projectName, row.serviceName, row.key);
   const end = (row: ExceptionRow) => (row.endedAt ?? row.endsAt).getTime();
   const covered = new Set(exceptionsInForce(deps.db, now).map(keyOf));
@@ -104,31 +159,9 @@ export function announceEndedExceptions(deps: AppDeps, now: Date): void {
     }
     const target = { projectName: exception.projectName, serviceName: exception.serviceName };
     const finding = openFindings(deps.db, target, exception.source).find((row) => row.key === exception.key);
-    if (finding)
-      emit(
-        deps,
-        "vulnerability.new",
-        target.projectName,
-        target.serviceName,
-        {
-          reference: exception.id,
-          advisory: finding.advisory,
-          package: finding.packageName,
-          version: finding.installedVersion,
-        },
-        finding.severity,
-      );
-    if (finding === undefined || !atLeast(finding.severity, settings.alertSeverity)) {
-      continue;
+    if (finding !== undefined) {
+      tellCountsAgain(deps, { ...target, reference: exception.id, finding: toNews(finding) });
     }
-    emitEvent(deps, {
-      id: `exception-end:${exception.id}`,
-      name: "vulnerabilityNew",
-      title: `${finding.advisory} counts again in ${target.projectName}/${target.serviceName}: its exception ended`,
-      body: `${finding.severity} ${finding.advisory}: ${finding.packageName} ${finding.installedVersion}${
-        finding.fixedVersion === null ? "" : `, fixed in ${finding.fixedVersion}`
-      }`,
-    });
   }
 }
 
@@ -181,6 +214,16 @@ export function announceMissedSchedules(deps: AppDeps, bootAt: number): void {
       body: "The panel was not running then. The script runs once now, then keeps to its schedule.",
     });
   }
+}
+
+/** A service that a survey nobody was watching could not look at, and that no scan of its own speaks for. */
+export function announceUnread(
+  deps: AppDeps,
+  { projectName, serviceName }: { projectName: string; serviceName: string },
+  windowDay: string | null,
+  reason: string,
+): void {
+  noteNews(deps, { kind: "missed", projectName, place: `${projectName}/${serviceName}`, reason, windowDay });
 }
 
 export function announceMissedSurvey(deps: AppDeps, project: string, day: string, reason: string): void {

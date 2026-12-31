@@ -1,61 +1,45 @@
-import { mkdir } from "node:fs/promises";
-import {
-  type DuplicateDataMode,
-  type DuplicateProjectFields,
-  duplicateActionType,
-  type ProjectSummary,
-} from "@opsifier/contract";
+import type { DuplicateDataMode, DuplicateProjectFields, ProjectSummary } from "@opsifier/contract";
+import { duplicateActionType } from "@opsifier/contract";
 import type { ActionContext, ActionRow } from "../../core/actions";
 import type { AppDeps } from "../../core/context";
 import { AppError, conflict } from "../../core/errors";
-import { requireHostAccess } from "../access/guard";
+import { requireToGiveHostAccess } from "../access/guard";
 import type { Access } from "../access/rules";
-import { findAction } from "../actions/repo";
-import { backupOpsFor } from "../backups/engines";
-import { hasRunningTask } from "../backups/service";
-import { isDatabaseRecord, pickVolumeName } from "../databases/service";
-import { listNodeServices } from "../nodes/directory";
+import { leaveNameToNode, listNodeServices, releaseName, reserveName } from "../nodes/directory";
+import { assertSameVersion } from "../nodes/exchange";
+import { nodesWith } from "../nodes/gather";
+import { nodesOf } from "../nodes/manager";
 import { assertTakesNew } from "../nodes/panel-server";
+import { unreachable } from "../nodes/remote";
+import type { NodeRow } from "../nodes/repo";
+import type { WorkContext } from "../nodes/work";
+import { readProject } from "../private-network/plan";
+import { isNetworked, setNetworked } from "../private-network/repo";
+import { projectMoving } from "../project-move/hold";
+import { findOpenMove } from "../project-move/repo";
 import { deleteProject, findProject, updateProjectEnv } from "../projects/repo";
 import { createProject } from "../projects/service";
 import { openToCopy, openToSource } from "../registry/projects/copied-project";
-import { newStoredRegistry } from "../registry/service";
-import { copyCheckedSettings } from "../service-tabs/checked-deploys/repo";
-import { type DomainRow, mainDomain } from "../service-tabs/domains/repo";
-import { assignDefaultDomain, type DomainTreatment, listDomainRows } from "../service-tabs/domains/service";
-import { saveSchedule } from "../service-tabs/scripts/repo";
-import { nextRunOf } from "../service-tabs/scripts/schedule";
-import { copyTestSettings } from "../service-tabs/site-tests/repo";
-import { formerNames, networkNames } from "../services/compile/names";
-import { enqueueDeploy } from "../services/lifecycle";
-import { assertNameFreeInDocker } from "../services/ownership";
-import { reachesServer } from "../services/reach";
-import { insertService, listServiceRecords, type ServiceRecord } from "../services/repo";
-import {
-  assertAddressFree,
-  assertNameFits,
-  requireProject,
-  type ServiceTarget,
-  serviceDir,
-} from "../services/service";
-import { indexActiveActions, readLiveState, summarize } from "../services/status";
-import { assertSettled, copyDatabase, copyUploadedArchive, copyVolume } from "./copy";
-import { copyMemberships } from "./repo";
-import { copiedSpec, type OwnParts, publishesPorts } from "./spec";
+import { networkNames } from "../services/compile/names";
+import { countServices } from "../services/repo";
+import { assertNameFits, requireProject } from "../services/service";
+import { copyMemberships, namesOnNode } from "./repo";
+import { here, type Side, there } from "./sides";
+import type { PlannedService } from "./wire";
 
-/** One service of the copy, and what it takes from the source. */
-interface PlannedService {
-  name: string;
-  /** Volumes whose files are copied. */
-  volumes: string[];
-  /** Whether the database server's data is exported and loaded into the copy. */
-  database: boolean;
-  /** Whether it was built from an uploaded archive, which the copy needs too. */
-  upload: boolean;
-  /** Whether it ran in the source, so that the copy runs too. */
-  deploy: boolean;
-  /** Notes for the log, about what the copy does not take. */
-  notes: string[];
+export const copyTiming = {
+  /** How long a server has to say what it would copy, while somebody waits for the answer. */
+  planMs: 60_000,
+  /** How long it has to make its services, which is a matter of moments. */
+  writeMs: 60_000,
+};
+
+/** The services of the project that one server runs, and copies. */
+interface Part {
+  side: Side;
+  services: PlannedService[];
+  /** Whether a node was asked to make them: from then on, it is its list that says which names are in use. */
+  asked: boolean;
 }
 
 interface DuplicatePlan {
@@ -63,88 +47,28 @@ interface DuplicatePlan {
   copy: string;
   data: DuplicateDataMode;
   deploy: boolean;
-  /** Databases first, since what connects to them comes after. */
-  services: PlannedService[];
-  /** What the project has on nodes, in words: none of it comes along. */
+  parts: Part[];
+  /** What the project has on nodes, in words, when none of it comes along. */
   leftOut: string[];
   /** What a registry of the panel opens to the copy as it does to the source, in words. */
   opened: string[];
 }
 
-/** A source that was never deployed, or that was stopped, stays that way in the copy. */
-const IDLE = new Set(["undeployed", "stopped"]);
-
-const targetOf = (projectName: string, serviceName: string): ServiceTarget => ({ projectName, serviceName });
-
-function databaseNotRunning(service: string): AppError {
-  return new AppError(
-    409,
-    "database_not_running",
-    `${service} is not running, so its data can't be read. Start it, or copy the configuration only.`,
-    undefined,
-    undefined,
-    { service },
-  );
-}
-
-/** What the copy of one service takes, and what it leaves out. */
-function planService(record: ServiceRecord, data: DuplicateDataMode, running: boolean): PlannedService {
-  const { spec } = record;
-  const notes: string[] = [];
-  if (publishesPorts(spec)) {
-    notes.push(`${record.name}: its published ports stay with the source, so the copy publishes none`);
-  }
-  const copyData = data === "copy";
-  // Files read while a registry writes them would not make one, and nothing pulls from the copy yet.
-  const volumes =
-    copyData && spec.registry === null
-      ? spec.mounts.flatMap((mount) => (mount.type === "volume" ? [mount.name] : []))
-      : [];
-  if (spec.registry !== null) {
-    notes.push(
-      `${record.name}: its images and its accesses stay with the source, so the copy starts empty and closed. What pulls from the source goes on doing so`,
-    );
-  }
-  let database = false;
-  if (isDatabaseRecord(record) && copyData) {
-    database = backupOpsFor(record.spec.database.engine) !== null;
-    if (!database) {
-      notes.push(`${record.name}: this engine has no export, so the copy's server starts empty`);
-    }
-  }
-  if (spec.compose !== null && copyData) {
-    notes.push(`${record.name}: the volumes of a Compose stack are not copied, so the copy's start empty`);
-  }
-  return {
-    name: record.name,
-    volumes,
-    database,
-    upload: spec.source?.type === "upload",
-    deploy: running,
-    notes,
-  };
-}
-
-/** Dependencies first: a database comes before anything that connects to it. */
-const byDependency = (a: ServiceRecord, b: ServiceRecord): number =>
-  Number(!isDatabaseRecord(a)) - Number(!isDatabaseRecord(b));
+/** For what is asked while somebody waits for the answer, and says nothing on the way. */
+const quietly = (signal: AbortSignal): WorkContext => ({ signal, log: () => {} });
 
 /**
  * The copy's services keep answering to the source's names, and `shop` + `a-b` is also what `shop-a` +
  * `b` is called. Two of them can't share an address, so such a name for the copy is refused.
  */
-function assertNamesApart(copy: string, records: readonly ServiceRecord[]): void {
-  const taken = records.some((record) => {
-    const former = formerNames([
-      ...record.spec.copyOf,
-      { project: record.projectName, service: record.name },
-    ]);
-    return records.some(
+function assertNamesApart(copy: string, services: readonly PlannedService[]): void {
+  const taken = services.some((service) =>
+    services.some(
       (other) =>
-        other !== record &&
-        [...networkNames(copy, other.name), other.name].some((name) => former.includes(name)),
-    );
-  });
+        other !== service &&
+        [...networkNames(copy, other.name), other.name].some((name) => service.formerNames.includes(name)),
+    ),
+  );
   if (taken) {
     throw conflict(
       "address_taken",
@@ -154,104 +78,92 @@ function assertNamesApart(copy: string, records: readonly ServiceRecord[]): void
   }
 }
 
-/**
- * Checks everything that can be checked before anything is made: the copy's names on this panel and
- * on Docker, and that each database to read is running. Read only.
- */
-async function assertCopyPossible(
-  deps: AppDeps,
-  copy: string,
-  records: readonly ServiceRecord[],
-  data: DuplicateDataMode,
-): Promise<void> {
-  for (const record of records) {
-    assertNameFits(copy, record.name);
-    assertAddressFree(deps, targetOf(copy, record.name));
+/** The servers that have something of a project, each of which makes its own part of the copy. */
+function sidesOf(deps: AppDeps, project: string, unattended: boolean): Side[] {
+  const sides: Side[] = [];
+  if (countServices(deps.db, project) > 0) {
+    assertTakesNew(deps, null);
+    sides.push(here(deps));
   }
-  assertNamesApart(copy, records);
-  for (const record of records) {
-    await assertNameFreeInDocker(deps, targetOf(copy, record.name));
+  // The steps of a scenario only know what is on this server.
+  for (const node of unattended ? [] : nodesWith(deps, project)) {
+    assertTakesNew(deps, node);
+    assertSameVersion(deps, node);
+    sides.push(there(deps, node));
   }
-  if (data !== "copy") {
-    return;
-  }
-  for (const record of records) {
-    if (!isDatabaseRecord(record) || backupOpsFor(record.spec.database.engine) === null) {
-      continue;
-    }
-    const target = targetOf(record.projectName, record.name);
-    if (!(await hasRunningTask(deps, target))) {
-      throw databaseNotRunning(record.name);
-    }
-    assertSettled(deps, target);
-  }
+  return sides;
 }
 
 /**
- * The copy's requests are treated as the source's: its middlewares may be what keeps people out, and
- * the certificate of an HTTPS upstream goes on naming the source's host.
+ * What a node says of the services this panel knows it has, and of no other. Null when it leaves one out, which
+ * is there no more or not yet.
  */
-const treatmentOf = (domain: DomainRow): DomainTreatment => ({
-  destinationProtocol: domain.destinationProtocol,
-  destinationPath: domain.destinationPath,
-  upstreamServerName:
-    domain.upstreamServerName ??
-    (domain.destinationProtocol === "https" && !domain.wildcard ? domain.host : null),
-  upstreamCa: domain.upstreamCa,
-  middlewares: domain.middlewares,
-});
-
-/** Writes the copy's rows: its variables, members, services, a domain for each that had one, schedules. */
-function writeCopy(
+function answeredFor(
   deps: AppDeps,
-  sourceName: string,
-  copy: string,
-  services: ReadonlyArray<{ record: ServiceRecord; own: OwnParts }>,
-  unattended: boolean,
-): void {
-  const source = requireProject(deps, sourceName);
-  const now = new Date(deps.now());
-  deps.db.transaction((tx) => {
-    updateProjectEnv(tx, copy, source.sealedEnv, source.sealedRetired, now);
-    copyMemberships(tx, sourceName, copy, now);
-    for (const { record, own } of services) {
-      const target = targetOf(copy, record.name);
-      const spec = copiedSpec(record, own);
-      // A scenario authorizes only the steps in its plan. Never inherit scheduled or deployment jobs.
-      if (unattended) {
-        spec.stopped = true;
-        spec.scripts = [];
-      }
-      insertService(tx, copy, record.name, record.type, spec, now);
-      if (!unattended) {
-        copyTestSettings(tx, targetOf(sourceName, record.name), target);
-        copyCheckedSettings(tx, targetOf(sourceName, record.name), target);
-      }
-      const primary = mainDomain(listDomainRows(tx, targetOf(sourceName, record.name)));
-      if (primary !== undefined) {
-        // Hosts are unique on the server, so the copy gets a default one of its own.
-        assignDefaultDomain(deps, tx, target, now, {
-          port: primary.port,
-          https: primary.https,
-          composeService: primary.composeService,
-          route: treatmentOf(primary),
+  project: string,
+  node: NodeRow,
+  services: readonly PlannedService[],
+): PlannedService[] | null {
+  const said = new Map(services.map((service) => [service.name, service]));
+  const known = namesOnNode(deps.db, project, node.id);
+  return known.every((name) => said.has(name)) ? known.flatMap((name) => said.get(name) ?? []) : null;
+}
+
+/** Asks each server what it would copy. */
+async function planParts(
+  deps: AppDeps,
+  sides: readonly Side[],
+  {
+    source,
+    copy,
+    data,
+    ephemeral,
+  }: { source: string; copy: string; data: DuplicateDataMode; ephemeral: boolean },
+  asker: AbortSignal,
+): Promise<Part[]> {
+  const parts = await Promise.all(
+    sides.map(async (side): Promise<Part> => {
+      const { node } = side;
+      // What it still has of a project that was just deleted goes first, or it would seem to be in the way.
+      await side.tell();
+      const limit = AbortSignal.timeout(copyTiming.planMs);
+      const { services } = await side
+        .run("plan", { project: source, copy, data, ephemeral }, quietly(AbortSignal.any([asker, limit])))
+        .catch((error: unknown) => {
+          // It is there, and never comes to an answer.
+          throw node !== null && limit.aborted && !asker.aborted ? unreachable(node.name) : error;
         });
+      if (node === null) {
+        return { side, services, asked: false };
       }
-      for (const script of spec.scripts) {
-        const next = script.schedule === null ? null : nextRunOf(script.schedule, deps.now());
-        if (next !== null) {
-          saveSchedule(tx, target, script.name, new Date(next));
-        }
+      let answered = answeredFor(deps, source, node, services);
+      if (answered === null) {
+        await side.read();
+        answered = answeredFor(deps, source, node, services);
       }
-    }
-  });
+      // A copy that went without one of them would look whole, and not be.
+      if (answered === null) {
+        throw new AppError(
+          409,
+          "node_out_of_step",
+          `Something of ${source} is being made or removed on ${node.name}. Try again in a moment.`,
+          undefined,
+          undefined,
+          { node: node.name },
+        );
+      }
+      return { side, services: answered, asked: false };
+    }),
+  );
+  return parts.filter(({ services }) => services.length > 0);
 }
 
 /**
- * Makes a new project with the source's settings and services, then copies their data and deploys
- * them in an Action. Everything that can be refused is refused before the project is made. A source
- * that reaches the server can only be copied by someone allowed to give a service that access. What is open
- * to the source in a registry of the panel is opened to the copy, which could not run without.
+ * Makes a new project with the source's settings and services, then copies their data and deploys them in an
+ * Action. Each service goes on the server its original is on, which does its own part. Everything that can be
+ * refused is refused before the project is made. A source that reaches the server can only be copied by someone
+ * allowed to give a service that access. What is open to the source in a registry of the panel is opened to
+ * the copy, which could not run without. `asker` lets go when nobody waits for the answer any more.
  */
 export async function duplicateProject(
   deps: AppDeps,
@@ -259,163 +171,324 @@ export async function duplicateProject(
   request: DuplicateProjectFields,
   access: Access | null,
   actorEmail: string | undefined,
+  asker: AbortSignal = new AbortController().signal,
 ): Promise<ActionRow> {
   requireProject(deps, sourceName);
-  assertTakesNew(deps, null);
   // Said first: every other check would only find the same name in use.
   if (findProject(deps.db, request.name) !== undefined) {
     throw conflict("project_exists", "A project with this name already exists.", {
       name: "This name is taken",
     });
   }
-  const records = listServiceRecords(deps.db, sourceName).sort(byDependency);
-  if (records.some(reachesServer)) {
+  // To its very end: what has moved is still in both places while the first is being cleared.
+  if (findOpenMove(deps.db, sourceName) !== undefined) {
+    throw projectMoving(sourceName);
+  }
+  const sides = sidesOf(deps, sourceName, access === null);
+  const asked = {
+    source: sourceName,
+    copy: request.name,
+    data: request.data,
+    ephemeral: request.expiry !== undefined,
+  };
+  const parts = await planParts(deps, sides, asked, asker);
+  const services = parts.flatMap((part) => part.services);
+  for (const { name } of services) {
+    assertNameFits(request.name, name);
+  }
+  assertNamesApart(request.name, services);
+  if (services.some(({ reachesServer }) => reachesServer)) {
     if (!access) throw conflict("unsafe_copy", "Unattended copies cannot reach the server.");
-    requireHostAccess(access);
+    requireToGiveHostAccess(deps, access);
   }
-  await assertCopyPossible(deps, request.name, records, request.data);
-  const open = await openToSource(deps, sourceName, access);
+  const open = await openToSource(
+    deps,
+    sourceName,
+    access,
+    sides.map(({ node }) => node?.id ?? null),
+  );
 
-  const services: Array<{ record: ServiceRecord; own: OwnParts }> = [];
-  for (const record of records) {
-    const isDatabase = isDatabaseRecord(record);
-    services.push({
-      record,
-      own: {
-        databaseVolume: isDatabase ? await pickVolumeName(deps, request.name, record.name) : null,
-        registry: record.spec.registry === null ? null : await newStoredRegistry(deps),
-      },
-    });
-  }
-  const live = await readLiveState(deps);
-  const active = indexActiveActions(deps);
   const plan: DuplicatePlan = {
     source: sourceName,
     copy: request.name,
     data: request.data,
     deploy: request.deploy,
-    services: records.map((record) =>
-      planService(record, request.data, !IDLE.has(summarize(deps, record, live, active).status)),
-    ),
-    leftOut: listNodeServices(deps.db, { project: sourceName }).map(
-      ({ name, nodeName }) => `${name} is on ${nodeName}, and is not copied`,
-    ),
+    parts,
+    leftOut:
+      access === null
+        ? listNodeServices(deps.db, { project: sourceName }).map(
+            ({ name, nodeName }) => `${name} is on ${nodeName}, and is not copied`,
+          )
+        : [],
     opened: [],
   };
 
+  deps.actions.assertCanEnqueue({ type: duplicateActionType, projectName: request.name });
   const created: ProjectSummary = await createProject(
     deps,
     { name: request.name, expiry: request.expiry },
     actorEmail,
+    // Each server with a part of it was asked. For an empty project, none was.
+    { roomChecked: sides.length > 0 },
   );
   try {
-    writeCopy(deps, sourceName, created.name, services, access === null);
-    for (const record of records) {
-      await mkdir(serviceDir(deps, created.name, record.name), { recursive: true, mode: 0o700 });
+    startCopy(deps, plan);
+    const own = parts.find(({ side }) => side.node === null);
+    if (own !== undefined) {
+      await own.side.run(
+        "write",
+        writingOf(plan, own, access === null),
+        quietly(new AbortController().signal),
+      );
     }
     plan.opened = await openToCopy(deps, open, created.name, actorEmail);
+    const row = deps.actions.enqueue({
+      type: duplicateActionType,
+      title: `Duplicate ${sourceName} as ${created.name}`,
+      projectName: created.name,
+      actorEmail,
+      run: (ctx) => runDuplicate(deps, plan, ctx),
+    });
+    giveBackWhenOver(deps, plan, row.id);
+    return row;
   } catch (error) {
+    // The names taken on nodes and what a registry opened go with it.
     deleteProject(deps.db, created.name);
     throw error;
   }
-
-  return deps.actions.enqueue({
-    type: duplicateActionType,
-    title: `Duplicate ${sourceName} as ${created.name}`,
-    projectName: created.name,
-    actorEmail,
-    run: (ctx) => runDuplicate(deps, plan, actorEmail, ctx),
-  });
 }
 
-const FINISHED = new Set(["succeeded", "failed", "cancelled", "uncertain"]);
-
-/** Resolves once the Action is over, however it ended. */
-function waitForAction(deps: AppDeps, id: string, signal: AbortSignal): Promise<ActionRow> {
-  return new Promise((resolve, reject) => {
-    const settle = (row: ActionRow) => {
-      unsubscribe();
-      signal.removeEventListener("abort", abort);
-      resolve(row);
-    };
-    const unsubscribe = deps.actions.onFinished((row) => {
-      if (row.id === id) {
-        settle(row);
+/** Gives the copy its variables and its people, and takes the names of what will be made on other servers. */
+function startCopy(deps: AppDeps, { source: sourceName, copy, parts }: DuplicatePlan): void {
+  const source = requireProject(deps, sourceName);
+  const now = new Date(deps.now());
+  deps.db.transaction((tx) => {
+    updateProjectEnv(tx, copy, source.sealedEnv, source.sealedRetired, now);
+    copyMemberships(tx, sourceName, copy, now);
+    // Services that call each other from one server to another go on doing so in the copy.
+    if (parts.length > 1 && isNetworked(tx, sourceName)) {
+      setNetworked(tx, copy, true, now);
+    }
+    for (const { side, services } of parts) {
+      if (side.node !== null) {
+        for (const { name } of services) {
+          reserveName(tx, side.node.id, copy, name, now);
+        }
       }
-    });
-    const abort = () => {
-      unsubscribe();
-      reject(signal.reason ?? new Error("Cancelled."));
-    };
-    signal.addEventListener("abort", abort, { once: true });
-    const now = findAction(deps.db, id);
-    if (now !== undefined && FINISHED.has(now.status)) {
-      settle(now);
     }
   });
 }
 
-const outcomeOf = (row: ActionRow): string =>
-  row.status === "failed" ? (row.error ?? "it failed") : `it ended ${row.status}`;
+const writingOf = ({ source, copy }: DuplicatePlan, { services }: Part, unattended: boolean) => ({
+  project: source,
+  copy,
+  services: services.map(({ name }) => name),
+  unattended,
+});
+
+/** Gives back the names taken for what a node was to have, but for those it has. */
+function giveBack(deps: AppDeps, copy: string, { side: { node }, services }: Part): void {
+  if (node !== null) {
+    for (const { name } of services) {
+      releaseName(deps.db, node.id, copy, name);
+    }
+    nodesOf(deps).changed();
+  }
+}
+
+function leaveToNode(deps: AppDeps, copy: string, { side: { node }, services }: Part): void {
+  if (node !== null) {
+    for (const { name } of services) {
+      leaveNameToNode(deps.db, node.id, copy, name, new Date(deps.now()));
+    }
+  }
+}
 
 /**
- * Each service's data goes in through an Action of its own on that service, so that nothing else runs
- * on it meanwhile, a deploy started by hand included. Nothing is deployed until all of it is in.
+ * Gives back, once the copy is over, the names of what no node was asked to make. It can fail on another server
+ * first, or be cancelled before it begins, and a project that seems to hold services can't be deleted.
  */
-async function runDuplicate(
+function giveBackWhenOver(deps: AppDeps, { copy, parts }: DuplicatePlan, id: string): void {
+  const unsubscribe = deps.actions.onFinished((ended) => {
+    if (ended.id === id) {
+      unsubscribe();
+      for (const part of parts.filter(({ asked }) => !asked)) {
+        giveBack(deps, copy, part);
+      }
+    }
+  });
+}
+
+/** Has a node make its services of the copy, and this panel know of them. */
+async function writeOnNode(
   deps: AppDeps,
   plan: DuplicatePlan,
-  actorEmail: string | undefined,
+  part: Part,
   ctx: ActionContext,
 ): Promise<void> {
-  ctx.log(`Copying ${plan.source} into ${plan.copy}`);
+  const { side, services } = part;
+  ctx.log(`Making ${services.map(({ name }) => name).join(", ")} on ${side.label}`);
+  try {
+    await side.tell();
+    ctx.signal.throwIfAborted();
+    part.asked = true;
+    try {
+      // The node goes on to its end whoever waits for it. Cancelled or not, so does this, to know what there is.
+      await side.run("write", writingOf(plan, part, false), {
+        signal: AbortSignal.timeout(copyTiming.writeMs),
+        log: ctx.log,
+      });
+      await side.read();
+    } catch (error) {
+      // An answer can be lost, and what it was about be there: the node's list says, now or as soon as it can be had.
+      await side.read().then(
+        () => giveBack(deps, plan.copy, part),
+        () => leaveToNode(deps, plan.copy, part),
+      );
+      throw error;
+    }
+  } catch (error) {
+    ctx.signal.throwIfAborted();
+    throw new Error(
+      `The services of the copy could not be made on ${side.label} (${reasonOf(error)}), so nothing was copied.`,
+      { cause: error },
+    );
+  }
+  ctx.signal.throwIfAborted();
+}
+
+const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/**
+ * Has every server take the others' services in, now that all of them are known. The copy goes on without it:
+ * the source may do so too.
+ */
+async function joinServers({ source, copy, parts }: DuplicatePlan, ctx: ActionContext): Promise<void> {
+  for (const { side } of parts) {
+    try {
+      await side.tell();
+      await side.run("network", { project: source, copy }, ctx);
+    } catch (error) {
+      ctx.signal.throwIfAborted();
+      ctx.log(`The private network is not in place on ${side.label} yet: ${reasonOf(error)}`);
+    }
+  }
+}
+
+/** Waits until each server finds the databases that the copy has on others: many an app gives up without. */
+async function reachDatabases(
+  deps: AppDeps,
+  { source, copy, parts }: DuplicatePlan,
+  left: ReadonlySet<string>,
+  ctx: ActionContext,
+): Promise<void> {
+  const databases = new Set(
+    parts.flatMap(({ services }) =>
+      services.filter(({ isDatabase, deploy }) => isDatabase && deploy).map(({ name }) => name),
+    ),
+  );
+  const placed = readProject(deps.db, copy).services.filter(({ name }) => databases.has(name));
+  for (const { side, services } of parts) {
+    const others = placed.flatMap(({ id, name, server, endpoint }) => {
+      const port = endpoint?.port ?? null;
+      return port === null || server === (side.node?.id ?? null) ? [] : [{ id, name, port }];
+    });
+    const starts = services.some(({ name, isDatabase, deploy }) => !isDatabase && deploy && !left.has(name));
+    if (others.length === 0 || !starts) {
+      continue;
+    }
+    try {
+      const { missing } = await side.run("reach", { project: source, copy, services: others }, ctx);
+      if (missing.length > 0) {
+        ctx.log(`From ${side.label}, nothing answers under the name of ${missing.join(" and ")} yet`);
+      }
+    } catch (error) {
+      ctx.signal.throwIfAborted();
+      ctx.log(`Whether ${side.label} reaches the copy's databases could not be told: ${reasonOf(error)}`);
+    }
+  }
+}
+
+/**
+ * What is not started by itself, for its copy would work in the source's data: what is given the address of a
+ * database, and, without a private network, what may call one on another server by a port published there, as the
+ * copy's publish none. The second is only known here, and said in `notes`.
+ */
+function leftDown(
+  { source, parts }: DuplicatePlan,
+  networked: boolean,
+): { names: Set<string>; notes: string[] } {
+  const names = new Set<string>();
+  const notes: string[] = [];
+  for (const { side, services } of parts) {
+    const published = networked
+      ? []
+      : parts.flatMap((other) =>
+          other.side === side
+            ? []
+            : other.services.flatMap(({ name, published }) =>
+                published ? [`${name} on ${other.side.label}`] : [],
+              ),
+        );
+    for (const { name, isDatabase, outside } of services) {
+      if (isDatabase || (!outside && published.length === 0)) {
+        continue;
+      }
+      names.add(name);
+      if (!outside) {
+        notes.push(
+          `${name}: without a private network, it may call ${published.join(" and ")} by a port published there. Its copy would call the one of ${source}, so it is not started by itself`,
+        );
+      }
+    }
+  }
+  return { names, notes };
+}
+
+/**
+ * Each service's data goes in through an Action of its own, on the server that runs it. Nothing is deployed
+ * until all of it is in, wherever that is.
+ */
+async function runDuplicate(deps: AppDeps, plan: DuplicatePlan, ctx: ActionContext): Promise<void> {
+  const { source, copy, parts } = plan;
+  const nodes = parts.filter(({ side }) => side.node !== null);
+  const where = nodes.length === 0 ? "" : `, on ${parts.map(({ side }) => side.label).join(" and ")}`;
+  ctx.log(`Copying ${source} into ${copy}${where}`);
+  // Databases first, wherever they are, since what connects to them comes after.
+  const steps = parts
+    .flatMap(({ side, services }) => services.map((service) => ({ side, service })))
+    .sort((a, b) => Number(!a.service.isDatabase) - Number(!b.service.isDatabase));
+  const networked = parts.length > 1 && isNetworked(deps.db, copy);
+  const left = leftDown(plan, networked);
   for (const note of [
     ...plan.leftOut,
     ...plan.opened,
-    ...plan.services.flatMap((service) => service.notes),
+    ...steps.flatMap(({ service }) => service.notes),
+    ...left.notes,
   ]) {
     ctx.log(note);
   }
   if (plan.data === "none") {
     ctx.log("Configuration only: the copy's databases and volumes start empty.");
   }
+  for (const part of nodes) {
+    await writeOnNode(deps, plan, part, ctx);
+  }
+  if (networked) {
+    await joinServers(plan, ctx);
+  }
 
-  const carrying = plan.services.filter(
-    (service) => service.upload || service.volumes.length > 0 || service.database,
+  const carrying = steps.filter(
+    ({ service }) => service.upload || service.volumes.length > 0 || service.database,
   );
   // Files first, which are quick, then database servers.
   const ordered = [
-    ...carrying.filter((service) => !service.database),
-    ...carrying.filter((service) => service.database),
+    ...carrying.filter(({ service }) => !service.database),
+    ...carrying.filter(({ service }) => service.database),
   ];
-  for (const service of ordered) {
+  for (const { side, service } of ordered) {
     ctx.phase(service.database ? "copy-databases" : "copy-volumes");
-    const from = targetOf(plan.source, service.name);
-    const to = targetOf(plan.copy, service.name);
-    const row = deps.actions.enqueue({
-      type: duplicateActionType,
-      title: `Copy the data of ${plan.source}/${service.name}`,
-      projectName: plan.copy,
-      serviceName: service.name,
-      actorEmail,
-      run: async (inner) => {
-        if (service.upload) {
-          await copyUploadedArchive(deps, from, to, inner);
-        }
-        for (const volume of service.volumes) {
-          await copyVolume(deps, from, to, volume, inner);
-        }
-        if (service.database) {
-          await copyDatabase(deps, from, to, inner);
-        }
-      },
-    });
-    const finished = await waitForAction(deps, row.id, ctx.signal);
-    if (finished.status !== "succeeded") {
-      throw new Error(
-        `${service.name}: its data could not be copied (${outcomeOf(finished)}), so nothing was deployed. Its own Action has the details.`,
-      );
-    }
+    await side.run("carry", { project: source, copy, service }, ctx);
     ctx.log(`${service.name}: data copied`);
   }
 
@@ -424,18 +497,29 @@ async function runDuplicate(
     return;
   }
   ctx.phase("deploy-copy");
-  for (const service of plan.services) {
+  let waited = !networked;
+  const waiting: string[] = [];
+  for (const { side, service } of steps) {
     if (!service.deploy) {
-      ctx.log(`${service.name} was not running in ${plan.source}, so it is left as it was`);
+      ctx.log(`${service.name} was not running in ${source}, so it is left as it was`);
       continue;
     }
-    ctx.log(`Deploying ${service.name}`);
-    const row = enqueueDeploy(deps, targetOf(plan.copy, service.name), actorEmail);
-    const finished = await waitForAction(deps, row.id, ctx.signal);
-    if (finished.status !== "succeeded") {
-      throw new Error(`${service.name}: its deployment did not succeed (${outcomeOf(finished)}).`);
+    if (left.names.has(service.name)) {
+      ctx.log(`${service.name} is not started: it would work in the data of ${source}, as said above`);
+      waiting.push(service.name);
+      continue;
     }
+    if (!waited && !service.isDatabase) {
+      waited = true;
+      await reachDatabases(deps, plan, left.names, ctx);
+    }
+    ctx.log(`Deploying ${service.name}`);
+    await side.run("deploy", { project: source, copy, service: service.name }, ctx);
     ctx.log(`${service.name} is up`);
   }
-  ctx.log(`${plan.copy} is ready`);
+  ctx.log(
+    waiting.length === 0
+      ? `${copy} is ready`
+      : `${copy} is ready, but not started: ${waiting.join(", ")}. Say where the copy keeps its data, then deploy, or deploy as it is`,
+  );
 }

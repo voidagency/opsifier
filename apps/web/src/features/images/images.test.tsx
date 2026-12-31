@@ -332,6 +332,33 @@ describe("the page of an image", () => {
     expect(dialog.queryByRole("textbox", { name: "Names" })).toBeNull();
   });
 
+  it.each([
+    ["a maintainer", AS_MAINTAINER],
+    ["an operator", AS_OPERATOR],
+  ])("builds a commit for %s who gives it no name, and says why it can't", async (_, role) => {
+    const notFollowed = {
+      code: "commit_not_followed",
+      message: "No branch leads there.",
+      params: { commit: COMMIT.slice(0, 12) },
+    };
+    const server = installFakeServer(
+      routes({ ...role, [`POST ${IMAGE}/builds`]: withStatus(409, { error: notFollowed }) }),
+    );
+    renderApp("/images/shop/app");
+    fireEvent.click(await screen.findByRole("button", { name: "Build" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Build app" }));
+    fireEvent.click(await dialog.findByRole("button", { name: "Commit" }));
+    fireEvent.change(dialog.getByRole("textbox", { name: "Commit" }), { target: { value: COMMIT } });
+    expect(await dialog.findByText(/called after the commit and the number of its build/)).toBeTruthy();
+    fireEvent.click(dialog.getByRole("button", { name: "Build" }));
+    expect((await dialog.findByRole("alert")).textContent).toContain(
+      `No branch and no Git tag that the rules of this image take leads to ${COMMIT.slice(0, 12)}.`,
+    );
+    expect(posted(server.calls).map(({ body }) => body)).toEqual([
+      { ref: { kind: "commit", name: COMMIT }, fresh: false, replace: false },
+    ]);
+  });
+
   it("looks at the repository there and then, and tells what it found", async () => {
     const server = installFakeServer(
       routes({ [`POST ${IMAGE}/look`]: { builds: 0, tooMany: null, moved: ["v1.2.3"] } }),
@@ -394,6 +421,7 @@ describe("the page of a build", () => {
         digest: null,
         sizeBytes: null,
         names: [{ name: "1.2.3", moves: false, outcomes: { [HUB]: "pending" } }],
+        requestKey: "ticket-12/build",
       }),
       "GET /actions/act7": LOG,
     });
@@ -407,6 +435,7 @@ describe("the page of a build", () => {
     expect(names.getByRole("columnheader", { name: HUB })).toBeTruthy();
     expect(names.getByText("Waiting for the build")).toBeTruthy();
     expect(screen.getByText("docker/Dockerfile")).toBeTruthy();
+    expect(screen.getByText("ticket-12/build")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
   });
 

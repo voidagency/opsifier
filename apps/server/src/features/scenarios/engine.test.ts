@@ -841,6 +841,28 @@ describe("temporary scenario copies", () => {
     expect(findService(db, source, "box")?.spec.stopped).toBe(true);
     expect(read().steps.at(-1)?.evidence).toMatchObject({ copyAbsent: true, boxStopped: true });
   });
+  it("does not start what would work in the data of the project it was copied from", async () => {
+    const { copy } = run;
+    const variables = { env: "DB_HOST=192.0.2.10" };
+    const options = { method: "PUT", body: variables, cookie: admin, origin: TEST_ORIGIN };
+    const saved = await call(c.app, `/api/v1/projects/${copy}/services/web/environment`, options);
+    expect(saved.status).toBeLessThan(300);
+
+    await vi.waitFor(
+      async () => {
+        await tick(c.deps, drive);
+        expect(read().steps.find((s) => s.type === "start")?.status).toBe("failed");
+      },
+      { timeout: 5000, interval: 20 },
+    );
+
+    expect(read().reason).toBe("start_review");
+    expect(read().steps.find((s) => s.type === "start")).toMatchObject({
+      actionId: null,
+      evidence: { sharesSourceData: true },
+    });
+    expect(findService(c.deps.db, copy, "web")?.deployed).toBeNull();
+  });
   it.each(["expiry", "volume policy"])("does not start or delete a copy whose %s changed", async (change) => {
     const expiresAt = new Date(c.deps.now() + (change === "expiry" ? 24 : 6) * 3600000);
     saveExpiry(
