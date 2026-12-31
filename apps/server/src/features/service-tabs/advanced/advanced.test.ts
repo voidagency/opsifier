@@ -180,6 +180,7 @@ describe("deploy settings", () => {
       },
       ports: [],
       stopped: false,
+      databaseFolder: null,
     });
   });
 

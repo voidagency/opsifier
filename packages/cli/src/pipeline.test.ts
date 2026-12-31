@@ -171,6 +171,16 @@ describe("opsifier builds", () => {
     }
   });
 
+  it("says when an image weighs much more than the one before", async () => {
+    images.images.layers = [...images.images.layers, 400_000_000];
+    images.push("branch", "main");
+    await images.built({ kind: "branch", name: "main" });
+    expect(await textOf("builds", "shop/app", "1")).not.toContain("than the image before");
+    expect(await textOf("builds", "shop/app", "2")).toMatch(
+      /Size +517\.0 MB, 400\.0 MB more than the image before/i,
+    );
+  });
+
   it("shows its output as it comes, and starts one and leaves when told to", async () => {
     images.push("branch", "main");
     const followed = await office.run(["builds", "start", "shop/app", "--branch", "main", "--text"]);

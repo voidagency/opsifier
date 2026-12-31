@@ -162,6 +162,11 @@ export const advancedDocument = z.object({
   ports: z.array(portSpec),
   /** A stopped service may be set to zero replicas. A running one needs at least one. */
   stopped: z.boolean(),
+  /**
+   * Where an app keeps the files of a database server, such as `/var/lib/mysql`. Two servers on the same files
+   * damage them, so this one stops before a new one starts, whatever `zeroDowntime` says. Null for any other.
+   */
+  databaseFolder: z.string().nullable().default(null),
 });
 export type AdvancedDocument = z.infer<typeof advancedDocument>;
 

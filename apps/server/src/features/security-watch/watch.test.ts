@@ -265,6 +265,64 @@ const C: Vuln = { id: "CVE-C", pkg: "curl", version: "7.88.0", severity: "MEDIUM
 const D: Vuln = { id: "CVE-D", pkg: "libxml2", version: "2.9.14", severity: "HIGH" };
 const E: Vuln = { id: "CVE-E", pkg: "sqlite", version: "3.40.0", severity: "MEDIUM" };
 
+describe("a script that failed on a node", () => {
+  /** What the node says it did: it has nobody of its own to tell. */
+  const onFront = (id: string, change: Partial<Parameters<typeof context.deps.actions.mirror>[1]> = {}) => {
+    const at = new Date(context.deps.now());
+    context.deps.actions.mirror("front", {
+      id,
+      type: "service.script",
+      title: "Run nightly on shop/web",
+      status: "failed",
+      projectName: "shop",
+      serviceName: "web",
+      actorEmail: null,
+      origin: "system",
+      originDetail: null,
+      hasLog: true,
+      logTruncated: false,
+      phase: null,
+      error: "Exit code 1",
+      createdAt: at,
+      startedAt: at,
+      finishedAt: at,
+      ...change,
+    });
+  };
+
+  it("is told by the panel when nobody was watching, once", () => {
+    onFront("nightly");
+    onFront("nightly");
+    expect(sent).toEqual([
+      {
+        name: "scriptFailed",
+        id: "action:nightly",
+        title: "Run nightly on shop/web: failed",
+        body: "Exit code 1",
+      },
+    ]);
+  });
+
+  it("is not told to whoever started it, nor when it ends well", () => {
+    onFront("by-hand", { origin: "session", actorEmail: "ada@example.com" });
+    onFront("by-a-key", { origin: "api_key", actorEmail: "ada@example.com" });
+    onFront("fine", { status: "succeeded", error: null });
+    expect(sent).toEqual([]);
+  });
+
+  it("is not told when the node only started again before its turn came", () => {
+    onFront("waiting", { error: "The panel shut down before this action could start." });
+    onFront("running", { error: "The panel restarted while this action was running." });
+    expect(sent).toEqual([]);
+  });
+
+  it("leaves its scans to what the watch gathers there", () => {
+    onFront("scan", { type: "service.scan" });
+    settle();
+    expect(sent).toEqual([]);
+  });
+});
+
 describe("the watch over a service's image", () => {
   it("writes down each scan and alerts on the gap, never on the total", async () => {
     await deployedProject("shop", [A, B, C]);

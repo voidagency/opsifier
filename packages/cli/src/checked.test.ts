@@ -107,6 +107,10 @@ describe("a deployment that proves itself", () => {
     expect((await panel.session("GET", `${WEB}/source`)).body).toMatchObject({
       source: { image: "nginx:1.28" },
     });
+    // It has a database, and nothing that could have updated it.
+    expect((await cli.run(["deployments", "shop/web", reverted.id, "--checked", "--text"])).stdout).toContain(
+      "opsifier scripts add shop/web <name>",
+    );
   });
 
   it("tells a person what got worse, once whichever the screen, and what went back", async () => {
@@ -169,6 +173,32 @@ describe("a deployment that proves itself", () => {
     // One was not there before either, and the other already failed.
     expect(shown.stdout).not.toContain("logo.png");
     expect(shown.stdout).not.toContain("/api/old");
+  });
+
+  it("reads one from before the panel knew what a cache still shows, and an older panel's", async () => {
+    const { db } = panel.context.deps;
+    const id = (await documentOf()).items[0]?.id as string;
+    const row = findCheckedDeploy(db, { projectName: "shop", serviceName: "web" }, id) as CheckedDeployRow;
+    const { stillShown: _, ...record } = row.record;
+    updateCheckedDeploy(db, id, { status: row.status, record: record as CheckedDeployRow["record"] });
+    const answered = await panel.session<CheckedDeployDetail>("GET", `${WEB}/checked-deploys/${id}`);
+    expect(answered.body.stillShown).toEqual([]);
+
+    const ask = globalThis.fetch;
+    let left = "";
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (...args) => {
+      const answer = await ask(...args);
+      left = (await answer.text()).replaceAll('"stillShown":[],', "");
+      return new Response(left, answer);
+    });
+    const shown = await cli.run(["deployments", "shop/web", "--checked", id, "--text"]);
+    vi.restoreAllMocks();
+    updateCheckedDeploy(db, id, { status: row.status, record: row.record });
+
+    expect(left).toContain('"stillWorse"');
+    expect(left).not.toContain("stillShown");
+    expect(shown.code).toBe(0);
+    expect(shown.stdout).toContain("Pages that got worse: 1 of 1.");
   });
 
   it("lists those the panel keeps, the newest first", async () => {

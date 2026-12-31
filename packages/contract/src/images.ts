@@ -538,6 +538,11 @@ export const imageBuild = z.object({
   digest: z.string().nullable(),
   /** What a server downloads of it, all layers together. */
   sizeBytes: z.number().nullable(),
+  /**
+   * The same for the image built before it, for the same processor. Null for a first one. A server behind this version
+   * does not say.
+   */
+  sizeBefore: z.number().nullable().default(null),
   /** The build whose image it gave names to, when the same code was already built. */
   reusedBuild: z.number().int().nullable(),
   problem: imageProblem.nullable(),
@@ -550,6 +555,23 @@ export const imageBuild = z.object({
   finishedAt: z.iso.datetime().nullable(),
 });
 export type ImageBuild = z.infer<typeof imageBuild>;
+
+const MB = 1_000_000;
+
+/**
+ * What an image gained on the one before it, once that is worth a word: a fifth more, and 50 MB at least. Something
+ * was often left in it that no container needs, and every server that runs it finds room for that.
+ */
+export function gainedBytes({
+  sizeBytes,
+  sizeBefore,
+}: Pick<ImageBuild, "sizeBytes" | "sizeBefore">): number | null {
+  if (sizeBytes === null || sizeBefore === null) {
+    return null;
+  }
+  const gained = sizeBytes - sizeBefore;
+  return gained >= 50 * MB && gained >= sizeBefore / 5 ? gained : null;
+}
 
 /** What a build that was asked for is answered with. */
 export const askedImageBuild = imageBuild.extend(asRepeated);
@@ -651,6 +673,11 @@ export const imageEntry = z.object({
   /** The server chosen for it, once that one is no longer the panel's: somebody has to choose another. */
   lostServer: z.string().nullable(),
   repositories: z.array(z.string()),
+  /**
+   * The branches and tags of its repository that its rules take, in their order. None for a viewer, and from a
+   * server behind this version.
+   */
+  rules: z.array(z.object({ on: imageRefKind, pattern: z.string() })).default([]),
   watch: z.boolean(),
   /** Whether what its rules take is built by itself: the panel looks at the repository, or is told of a push. */
   followed: z.boolean(),

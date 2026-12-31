@@ -343,7 +343,10 @@ export const studioMessageRequest = z
   .object({
     text: z.string().max(20_000).default(""),
     images: z.array(studioImage).max(4).default([]),
-    /** The agent server's model profile for a conversation being started. Its active one when left out. */
+    /**
+     * The agent server's model profile the conversation works with, from this message on. Left out, one being
+     * started takes the active one, and one under way keeps its own.
+     */
     model: z
       .string()
       .min(1)

@@ -1,3 +1,5 @@
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { ActionPage, DomainList, ServiceDetail, StorageDocument } from "@opsifier/contract";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -87,18 +89,19 @@ describe("creating a service from a definition", () => {
     const unknown = await create({ name: "web", source: { type: "image", image: "a/b:1" }, surprise: true });
     expect(unknown.status).toBe(400);
 
-    await create({
-      name: "first",
-      source: { type: "image", image: "a/b:1" },
-      domains: [{ host: "taken.example.test" }],
-    });
-    const refused = await create({
-      name: "second",
-      source: { type: "image", image: "a/b:1" },
-      domains: [{ host: "taken.example.test" }],
-    });
+    const taken = { source: { type: "image", image: "a/b:1" }, domains: [{ host: "taken.example.test" }] };
+    await create({ name: "first", ...taken });
+    const refused = await create({ name: "second", ...taken });
     expect(refused.status).toBe(409);
     expect(apiErrorOf(refused).code).toBe("domain_taken");
     expect((await get("/api/v1/projects/shop/services/second")).status).toBe(404);
+    const folderOf = (name: string) => join(context.dataDir, "projects", "shop", name);
+    expect([existsSync(folderOf("first")), existsSync(folderOf("second"))]).toEqual([true, false]);
+
+    // A former service of that name may have left its volumes there.
+    const kept = join(folderOf("third"), "volumes", "data");
+    mkdirSync(kept, { recursive: true });
+    expect((await create({ name: "third", ...taken })).status).toBe(409);
+    expect(existsSync(kept)).toBe(true);
   });
 });

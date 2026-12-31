@@ -192,6 +192,102 @@ describe("building an image", () => {
     expect(readdirSync(join(context.dataDir, "tmp"))).toEqual([]);
   });
 
+  /** A step that ended with an error, after `said`. Another one, still running, had its own words. */
+  const stepFailed = (...said: string[]) => ({
+    exitCode: 1,
+    tail: [
+      "#8 [test 2/2] RUN npm test",
+      "#8 1.2 ok 4 - gives up after ETIMEDOUT",
+      "#9 [build 4/7] RUN npm ci",
+      ...said.map((line) => `#9 31.4 ${line}`),
+      '#9 ERROR: process "/bin/sh -c npm ci" did not complete successfully: exit code: 1',
+      "------",
+      " > [build 4/7] RUN npm ci:",
+      ...said.map((line) => `31.4 ${line}`),
+      "------",
+      'ERROR: failed to build: failed to solve: process "/bin/sh -c npm ci" did not complete successfully: exit code: 1',
+    ],
+  });
+  const builds = () => tools.callsTo("docker").filter(isBuild).length;
+
+  it.each([
+    "npm error code ETIMEDOUT",
+    "curl error 28 while downloading https://repo.example.com/p2/acme.json: Timeout was reached",
+    "Temporary failure resolving 'deb.example.com'",
+    "WARNING: fetching https://dl.example.com/main: temporary error (try again later)",
+    "fatal: unable to access 'https://git.example.com/a.git/': Could not resolve host: git.example.com",
+  ])("goes on, once, when the network failed a step: %s", async (said) => {
+    let answers = [stepFailed(said)];
+    simulated.onBuild = () => answers.shift();
+    const { digest } = await build();
+    expect(digest).toMatch(/^sha256:/);
+    expect(builds()).toBe(2);
+    expect(lines).toContain("The network failed this build: trying again, once");
+
+    tools.calls.length = 0;
+    answers = [stepFailed(said), stepFailed(said), stepFailed(said)];
+    expect(await codeOf(build())).toBe("build_failed");
+    expect(builds()).toBe(2);
+  });
+
+  it("goes on, once, when a registry that answers did not at first", async () => {
+    const answers = [
+      {
+        exitCode: 1,
+        tail: [
+          "ERROR: failed to solve: node:24: failed to resolve source metadata for docker.io/library/node:24: failed to do request: Head: net/http: TLS handshake timeout",
+        ],
+      },
+    ];
+    simulated.onBuild = () => answers.shift();
+    await build();
+    expect(builds()).toBe(2);
+  });
+
+  it("does not try again a step that failed for another reason, whatever another step says", async () => {
+    simulated.onBuild = () => stepFailed("npm error code E404");
+    expect(await codeOf(build())).toBe("build_failed");
+    expect(builds()).toBe(1);
+    expect(lines.join("\n")).not.toContain("trying again");
+  });
+
+  it("does not take a command for what it printed", async () => {
+    const command = "npm ci || (echo 'connection timed out' && exit 1)";
+    const ended = `process "/bin/sh -c ${command}" did not complete successfully: exit code: 1`;
+    simulated.onBuild = () => ({
+      exitCode: 1,
+      tail: [
+        `#9 [build 4/7] RUN ${command}`,
+        "#9 31.4 npm error code E404",
+        `#9 ERROR: ${ended}`,
+        "------",
+        ` > [build 4/7] RUN ${command}:`,
+        "31.4 npm error code E404",
+        "------",
+        "Dockerfile:12",
+        "--------------------",
+        `  12 | >>> RUN ${command}`,
+        "--------------------",
+        `ERROR: failed to build: failed to solve: ${ended}`,
+      ],
+    });
+    expect(await codeOf(build())).toBe("build_failed");
+    expect(builds()).toBe(1);
+  });
+
+  it("does not start over what it would have no time to end", async () => {
+    let tookMs = context.deps.config.buildTimeoutMs * 0.6;
+    simulated.onBuild = () => {
+      context.advance(tookMs);
+      return stepFailed("npm error code ETIMEDOUT");
+    };
+    expect(await codeOf(build())).toBe("build_failed");
+    expect(builds()).toBe(1);
+    tookMs = context.deps.config.buildTimeoutMs * 0.4;
+    expect(await codeOf(build())).toBe("build_failed");
+    expect(builds()).toBe(3);
+  });
+
   it("stops one that takes too long", async () => {
     simulated.onBuild = () => {
       throw new ToolTimeoutError("docker", 1);

@@ -27,6 +27,31 @@ import { Troubles } from "./Troubles";
 /** From how many images on it is quicker to type than to look. */
 const SEARCH_FROM = 8;
 
+/** What it is built from by itself, such as the tags that look like versions. Its settings are where that changes. */
+function Rules({ image: { projectName, name, rules } }: { image: ImageEntry }) {
+  const { t } = useTranslation("images");
+  const taken = (["tag", "branch"] as const).flatMap((kind) => {
+    const patterns = rules.filter(({ on }) => on === kind).map(({ pattern }) => pattern);
+    return patterns.length === 0
+      ? []
+      : [t(`list.rules.${kind}`, { count: patterns.length, patterns: patterns.join(", ") })];
+  });
+  if (taken.length === 0) {
+    return null;
+  }
+  const words = taken.join(" · ");
+  return (
+    <Link
+      to="/images/$project/$image/settings"
+      params={{ project: projectName, image: name }}
+      title={words}
+      className="line-clamp-3 min-w-0 text-xs break-words text-muted underline-offset-2 hover:underline"
+    >
+      {words}
+    </Link>
+  );
+}
+
 function ImageRow({ image, now }: { image: ImageEntry; now: number }) {
   const { t } = useTranslation("images");
   const said = useProblemWords();
@@ -50,6 +75,7 @@ function ImageRow({ image, now }: { image: ImageEntry; now: number }) {
         <p className="truncate font-mono text-xs text-muted" title={image.repositories.join(", ")}>
           {image.repositories.join(", ")}
         </p>
+        <Rules image={image} />
         <p className="text-xs text-muted">
           {[
             t(`state.${words}`),

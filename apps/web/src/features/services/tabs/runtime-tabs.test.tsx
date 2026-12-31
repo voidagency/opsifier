@@ -404,7 +404,13 @@ describe("the advanced tab", () => {
     sysctls: {},
     groups: [],
   };
-  const document = (overrides: object = {}) => ({ deploy, ports: [], stopped: false, ...overrides });
+  const document = (overrides: object = {}) => ({
+    deploy,
+    ports: [],
+    stopped: false,
+    databaseFolder: null,
+    ...overrides,
+  });
 
   it("saves deploy settings typed as text, as the lists the API wants", async () => {
     const server = installFakeServer(
@@ -493,6 +499,26 @@ describe("the advanced tab", () => {
     renderApp("/projects/shop/app/web/advanced");
 
     expect(await screen.findByText(/a new task can't bind a port/)).toBeTruthy();
+  });
+
+  it("explains why it is off while the service keeps a database, before anything else", async () => {
+    installFakeServer(
+      base({
+        [`GET ${SERVICE}/advanced`]: document({
+          ports: [{ protocol: "tcp", published: 30306, target: 3306 }],
+          databaseFolder: "/var/lib/mysql",
+        }),
+      }),
+    );
+    renderApp("/projects/shop/app/web/advanced");
+
+    expect(await screen.findByText(/keeps a database at \/var\/lib\/mysql: two servers/)).toBeTruthy();
+    expect(screen.queryByText(/a new task can't bind a port/)).toBeNull();
+
+    // Nor can it have several at once, which is its owner's to choose all the same.
+    expect(screen.queryByText(/one more server on the same files/)).toBeNull();
+    fireEvent.change(screen.getByLabelText("Replicas"), { target: { value: "2" } });
+    expect(await screen.findByText(/one more server on the same files at \/var\/lib\/mysql/)).toBeTruthy();
   });
 
   it("adds a port from a dialog", async () => {

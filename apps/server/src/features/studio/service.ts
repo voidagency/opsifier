@@ -163,7 +163,7 @@ const stringOrNull = (value: unknown): string | null => (typeof value === "strin
 export interface StudioMessage {
   text: string;
   images: string[];
-  /** The agent server's model profile, for a conversation being started. */
+  /** The agent server's model profile the conversation works with, from this message on. */
   model?: string;
 }
 
@@ -586,12 +586,7 @@ async function startConversationOn(
     throw serviceUnavailable("studio_agent_error", "The agent server has no active agent profile.");
   }
   if (message.model !== undefined) {
-    const known = toStudioModels(expectJson(setup.replies[2], setup.keyFound)).models;
-    if (!known.some((model) => model.profile === message.model)) {
-      throw badRequest("studio_model_unknown", "The agent server has no such model profile.", {
-        model: "No such model profile",
-      });
-    }
+    assertModelKnown(message.model, setup.replies[2], setup.keyFound);
   }
   const llmProfile = message.model ?? defaultModelFor(profiles, profileId, setup.replies[2]);
   const names = (isRecord(secrets) && Array.isArray(secrets.secrets) ? secrets.secrets : [])
@@ -658,6 +653,97 @@ async function startConversationOn(
   return toConversation(row, mode);
 }
 
+/** Refuses a model the agent server does not have, from what it says of its own. */
+function assertModelKnown(profile: string, reply: AgentReply | undefined, keyFound: boolean): void {
+  const { models } = toStudioModels(expectJson(reply, keyFound));
+  if (!models.some((model) => model.profile === profile)) {
+    throw badRequest("studio_model_unknown", "The agent server has no such model profile.", {
+      model: "No such model profile",
+    });
+  }
+}
+
+/**
+ * What an agent server says when it knows no such call, runs an agent that brings a model of its own, or does not
+ * hand a saved model over whole.
+ */
+const KEEPS_ITS_MODEL = new Set([400, 404, 405, 409, 422]);
+/** What the script says of a conversation at work, see {@link AgentCall.whenIdle}. */
+const AT_WORK = 423;
+
+const stillAtWork = () =>
+  conflict(
+    "studio_model_while_working",
+    "The agent is still at work: wait for its answer, or stop it, before it goes on with another model.",
+  );
+
+/**
+ * Has a conversation go on with another model, which reads all that was said in it, or take its own again as it is
+ * set today. Never while the agent is at work. `bringModels` brings the saved models to an agent server that only
+ * holds a copy of them.
+ */
+async function changeModel(
+  deps: AppDeps,
+  agent: StudioAgent,
+  id: string,
+  profile: string,
+  bringModels: () => Promise<unknown>,
+): Promise<void> {
+  const path = `/api/conversations/${id}`;
+  const { keyFound, replies } = await callAgent(deps, agent, [
+    { method: "GET", path, shape: "conversation" },
+    { method: "GET", path: "/api/profiles" },
+  ]);
+  const conversation = expectJson(replies[0], keyFound);
+  if (isRecord(conversation) && toStudioStatus(conversation.execution_status) === "running") {
+    const current = conversationModel(conversation.llm, safeJson(replies[1]?.text ?? ""));
+    if (current?.profile === profile) {
+      return;
+    }
+    throw stillAtWork();
+  }
+  await bringModels();
+  const switched = await callAgent(deps, agent, [
+    { method: "POST", path: `${path}/switch_llm`, profile, whenIdle: path },
+  ]);
+  const status = switched.replies[0]?.status ?? 0;
+  if (status === AT_WORK) {
+    throw stillAtWork();
+  }
+  if (KEEPS_ITS_MODEL.has(status)) {
+    // One it does not have is another matter than one it does not let a conversation take.
+    const listed = await callAgent(deps, agent, [{ method: "GET", path: "/api/profiles" }]);
+    assertModelKnown(profile, listed.replies[0], listed.keyFound);
+    throw conflict(
+      "studio_model_fixed",
+      "The agent server does not let this conversation change its model: start a new conversation to work with another.",
+    );
+  }
+  expectJson(switched.replies[0], switched.keyFound);
+}
+
+/** By database, the last message on its way to each conversation. */
+const onTheirWay = new WeakMap<AppDeps["db"], Map<string, Promise<unknown>>>();
+
+/**
+ * One message of a conversation after the other. A model and the message sent for it go together: between the two,
+ * another person's message could hand the conversation to a model this one was not written for.
+ */
+async function inTurn<T>(db: AppDeps["db"], id: string, work: () => Promise<T>): Promise<T> {
+  const last = onTheirWay.get(db) ?? new Map<string, Promise<unknown>>();
+  onTheirWay.set(db, last);
+  const mine = (last.get(id) ?? Promise.resolve()).then(work);
+  const settled = mine.catch(() => undefined);
+  last.set(id, settled);
+  try {
+    return await mine;
+  } finally {
+    if (last.get(id) === settled) {
+      last.delete(id);
+    }
+  }
+}
+
 export async function sendStudioMessage(
   deps: AppDeps,
   target: ServiceTarget,
@@ -665,32 +751,51 @@ export async function sendStudioMessage(
   message: StudioMessage,
   actorEmail?: string,
 ): Promise<StudioConversation> {
-  const row = requireConversation(deps, target, id);
   // Until the agent server has the message: its folder does not move meanwhile.
-  const held = holdForMessage(deps.db, row.app.serviceId);
+  const held = holdForMessage(deps.db, requireConversation(deps, target, id).app.serviceId);
   try {
-    const mode = agentModeOf(deps, readStudioSettings(deps), row.app);
-    if (mode !== "shared" && row.sharedAgent) {
-      throw readOnlyConversation();
-    }
-    const agent = await conversationAgent(deps, row, actorEmail, true);
-    if (asksForRestore(message)) {
-      await refuseRestoreWhileBusy(deps, row.app, agent, !row.sharedAgent);
-    }
-    const { keyFound, replies } = await callAgent(deps, agent, [
-      {
-        method: "POST",
-        path: `/api/conversations/${id}/events`,
-        body: { role: "user", content: messageContent(message), run: true },
-      },
-    ]);
-    expectJson(replies[0], keyFound);
-    const updatedAt = new Date(deps.now());
-    repo.updateConversation(deps.db, id, { updatedAt });
-    return toConversation({ ...row, updatedAt }, mode);
+    return await inTurn(deps.db, id, () => deliverMessage(deps, target, id, message, actorEmail));
   } finally {
     held();
   }
+}
+
+async function deliverMessage(
+  deps: AppDeps,
+  target: ServiceTarget,
+  id: string,
+  message: StudioMessage,
+  actorEmail: string | undefined,
+): Promise<StudioConversation> {
+  const row = requireConversation(deps, target, id);
+  const settings = readStudioSettings(deps);
+  const mode = agentModeOf(deps, settings, row.app);
+  if (mode !== "shared" && row.sharedAgent) {
+    throw readOnlyConversation();
+  }
+  const agent = await conversationAgent(deps, row, actorEmail, true);
+  if (asksForRestore(message)) {
+    await refuseRestoreWhileBusy(deps, row.app, agent, !row.sharedAgent);
+  }
+  if (message.model !== undefined) {
+    await changeModel(deps, agent, id, message.model, async () => {
+      // As for a new conversation: a project's own agent server only holds a copy of them.
+      if (!row.sharedAgent) {
+        await ensureOwnAgent(deps, requireModel(deps, settings), row.app, actorEmail);
+      }
+    });
+  }
+  const { keyFound, replies } = await callAgent(deps, agent, [
+    {
+      method: "POST",
+      path: `/api/conversations/${id}/events`,
+      body: { role: "user", content: messageContent(message), run: true },
+    },
+  ]);
+  expectJson(replies[0], keyFound);
+  const updatedAt = new Date(deps.now());
+  repo.updateConversation(deps.db, id, { updatedAt });
+  return toConversation({ ...row, updatedAt }, mode);
 }
 
 /** A message that asks the agent to bring an earlier version back, which writes the whole folder. */

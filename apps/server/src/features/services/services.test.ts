@@ -724,6 +724,54 @@ describe("stop, start and restart", () => {
     expect((await tasks()).filter((task) => task.state === "running")[0]?.id).not.toBe(first?.id);
   });
 
+  it("stops first from the next restart on when its settings say so, and starts first only once deployed", async () => {
+    const order = async () => (await swarm())?.spec.UpdateConfig?.Order;
+    const zeroDowntime = async (on: boolean) =>
+      expect((await api(`${SERVICE}/advanced/deploy`, "PUT", { zeroDowntime: on })).status).toBe(200);
+    expect((await run(`${SERVICE}/restart`)).status).toBe("succeeded");
+    expect(await order()).toBe("start-first");
+
+    await zeroDowntime(false);
+    expect((await run(`${SERVICE}/restart`)).status).toBe("succeeded");
+    expect((await swarm())?.spec.UpdateConfig).toMatchObject({ Order: "stop-first", FailureAction: "pause" });
+
+    await zeroDowntime(true);
+    expect((await run(`${SERVICE}/restart`)).status).toBe("succeeded");
+    expect(await order()).toBe("stop-first");
+    expect((await run(`${SERVICE}/deploy`)).status).toBe("succeeded");
+    expect(await order()).toBe("start-first");
+  });
+
+  it("never runs two database servers on the same files, not even at the restart of one deployed before", async () => {
+    const mount = { type: "volume", name: "data", mountPath: "/var/lib/mysql" };
+    expect((await api(`${SERVICE}/storage/mounts`, "POST", mount)).status).toBe(201);
+    expect((await run(`${SERVICE}/deploy`)).status).toBe("succeeded");
+    const deployed = await swarm();
+    if (deployed === null) {
+      throw new Error("Not deployed.");
+    }
+    expect(deployed.spec.UpdateConfig?.Order).toBe("stop-first");
+    expect((await api(`${SERVICE}/advanced`)).body).toMatchObject({
+      deploy: { zeroDowntime: true },
+      databaseFolder: "/var/lib/mysql",
+    });
+
+    // As an earlier version of the panel deployed it. What counts is what it runs with, not what was saved since.
+    expect((await api(`${SERVICE}/storage/mounts/0`, "DELETE")).status).toBeLessThan(300);
+    expect((await api(`${SERVICE}/advanced`)).body).toMatchObject({ databaseFolder: null });
+    const UpdateConfig = { ...deployed.spec.UpdateConfig, Order: "start-first" };
+    await context.docker.updateService("shop_web", { ...deployed.spec, UpdateConfig });
+    expect((await run(`${SERVICE}/restart`)).status).toBe("succeeded");
+    expect((await swarm())?.spec.UpdateConfig?.Order).toBe("stop-first");
+  });
+
+  it("restarts an app without a cut for as long as a database's folder is only saved", async () => {
+    const mount = { type: "volume", name: "data", mountPath: "/var/lib/mysql" };
+    expect((await api(`${SERVICE}/storage/mounts`, "POST", mount)).status).toBe(201);
+    expect((await run(`${SERVICE}/restart`)).status).toBe("succeeded");
+    expect((await swarm())?.spec.UpdateConfig?.Order).toBe("start-first");
+  });
+
   describe("with pulls and builds forbidden (REQ-471)", () => {
     const forbidBuildsAndPulls = () => {
       const pull = vi

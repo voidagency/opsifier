@@ -9,6 +9,7 @@ import {
   getTableColumns,
   gte,
   inArray,
+  isNotNull,
   lt,
   max,
   ne,
@@ -263,6 +264,39 @@ export const findBuiltRef = (
     .orderBy(desc(imageBuilds.number))
     .limit(1)
     .get();
+
+/**
+ * What this image weighed the time before, by the same recipe and for the same processor: a stage made to develop
+ * weighs nothing like the one that is delivered. Null when it was never built that way.
+ */
+export const sizeBefore = (
+  db: DbHandle,
+  {
+    imageId,
+    number,
+    platform,
+    dockerfile,
+    context,
+    stage,
+  }: Pick<BuildRow, "imageId" | "number" | "platform" | "dockerfile" | "context" | "stage">,
+): number | null =>
+  db
+    .select({ sizeBytes: imageBuilds.sizeBytes })
+    .from(imageBuilds)
+    .where(
+      and(
+        eq(imageBuilds.imageId, imageId),
+        lt(imageBuilds.number, number),
+        eq(imageBuilds.platform, platform),
+        eq(imageBuilds.dockerfile, dockerfile),
+        eq(imageBuilds.context, context),
+        eq(imageBuilds.stage, stage),
+        isNotNull(imageBuilds.sizeBytes),
+      ),
+    )
+    .orderBy(desc(imageBuilds.number))
+    .limit(1)
+    .get()?.sizeBytes ?? null;
 
 /** One more than asked tells whether there are others. */
 export function listBuilds(

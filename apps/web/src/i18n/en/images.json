@@ -156,6 +156,7 @@
     "returned_one": "went back in line once",
     "returned_other": "went back in line {{count}} times",
     "size": "Size",
+    "gained": "{{size}} more than the image before",
     "server": "Built on",
     "fresh": "every step done again",
     "digest": "Digest",
@@ -185,7 +186,13 @@
     "waiting_other": "{{count}} builds waiting",
     "held": "On hold",
     "notFollowed": "Only built by hand",
-    "neverBuilt": "Nothing built yet"
+    "neverBuilt": "Nothing built yet",
+    "rules": {
+      "tag_one": "Tag {{patterns}}",
+      "tag_other": "Tags {{patterns}}",
+      "branch_one": "Branch {{patterns}}",
+      "branch_other": "Branches {{patterns}}"
+    }
   },
   "setup": {
     "title": "Before the first image",

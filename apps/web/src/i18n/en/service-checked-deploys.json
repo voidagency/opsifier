@@ -114,6 +114,8 @@
     "automatic": "Automatic",
     "apiKey": "The API key {{name}}",
     "still": "Still not as before, now that the earlier version is back: {{pages}}",
+    "shown": "Still showing what the version that left showed: {{pages}}. Something outside the databases may be keeping it, such as a cache in Redis: clear it, and add a script that does after each deployment.",
+    "lacksScript": "No script followed it. If a new version of this service has to update its database or clear its caches first, add a script that runs after each deployment, on the Scripts tab.",
     "before": "Before",
     "after": "After",
     "notSeen": "Not seen again",

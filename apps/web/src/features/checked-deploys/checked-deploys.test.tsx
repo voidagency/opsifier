@@ -68,6 +68,7 @@ const kept: CheckedDeploy = {
   release: 5,
   pages: { compared: 3, worse: 0 },
   stillWorse: [],
+  stillShown: [],
   databases: [
     {
       service: "db",
@@ -186,7 +187,9 @@ describe("the checked deployments of a service", () => {
   it("says at once which pages are still not what they were, though the version from before is back", async () => {
     installFakeServer(
       routes({
-        [`GET ${PATH}`]: settled({ items: [{ ...wentBack, stillWorse: ["web /", "front /news"] }, kept] }),
+        [`GET ${PATH}`]: settled({
+          items: [{ ...wentBack, stillWorse: ["web /", "front /news"], stillShown: ["web /about"] }, kept],
+        }),
       }),
     );
     renderApp(TAB);
@@ -194,6 +197,8 @@ describe("the checked deployments of a service", () => {
     const [, back, stays] = within(await section()).getAllByRole("row");
     expect(back?.textContent).toMatch(/Still not as before.*web \/, front \/news/);
     expect(stays?.textContent).not.toContain("Still not as before");
+    expect(back?.textContent).toMatch(/Still showing what the version that left showed: web \/about\./);
+    expect(stays?.textContent).not.toContain("Still showing");
   });
 
   it.each([
@@ -767,6 +772,7 @@ const seen = (overrides: Partial<CheckedPageView> = {}): CheckedPageView => ({
   url: "https://shop.example.test/",
   title: "The shop",
   words: 400,
+  fingerprint: null,
   durationMs: 300,
   picture: "before-1.jpg",
   problems: [],
@@ -909,17 +915,44 @@ describe("one checked deployment", () => {
           { name: "Update the database", runId: "r2", status: "succeeded", exitCode: 0, during: "undo" },
         ],
         stillWorse: ["web /contact"],
+        stillShown: ["web /about"],
       }),
     );
 
     expect(await box.findByText("SQLSTATE[42S01]: Base table already exists")).toBeTruthy();
     expect(box.getByText(/A script that follows the deployments failed\./)).toBeTruthy();
     expect(box.getByText(/Still not as before.*web \/contact/)).toBeTruthy();
+    expect(box.getByText(/Still showing.*web \/about\. .* add a script/)).toBeTruthy();
     const scripts = within(box.getByRole("region", { name: "Scripts" })).getAllByRole("listitem");
     expect(scripts.map(({ textContent }) => textContent)).toEqual([
       expect.stringContaining("failed (1)"),
       expect.stringContaining("succeeded · after the way back"),
     ]);
+  });
+
+  const LACKS = /No script followed it\. .* on the Scripts tab\./;
+  const updated = {
+    name: "Update the database",
+    runId: "r1",
+    status: "succeeded" as const,
+    exitCode: 0,
+    during: "deploy" as const,
+  };
+
+  it("says that a script may be all it lacked, on a service with a database", async () => {
+    const { box } = await open(detail({ reason: "worse", scripts: [] }));
+    expect(await box.findByText(LACKS)).toBeTruthy();
+  });
+
+  it.each([
+    ["a script followed it", { scripts: [updated] }],
+    ["there is no database to update", { databases: [] }],
+    ["it is something else that failed", { reason: "script-failed" as const }],
+    ["somebody asked for it", { reason: "asked" as const }],
+  ])("says nothing of the kind when %s", async (_, overrides) => {
+    const { box } = await open(detail({ reason: "worse", scripts: [], ...overrides }));
+    expect(await box.findByRole("region", { name: "Scripts" })).toBeTruthy();
+    expect(box.queryByText(LACKS)).toBeNull();
   });
 });
 

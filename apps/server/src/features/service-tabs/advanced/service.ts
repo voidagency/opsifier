@@ -13,6 +13,7 @@ import { requireHostAccessFor, requireToGiveHostAccess } from "../../access/guar
 import type { Access } from "../../access/rules";
 import { isDatabaseRecord } from "../../databases/service";
 import { assertNotRegistry } from "../../registry/limits";
+import { databaseFolder } from "../../services/compile/database-folder";
 import { firstPortInUse } from "../../services/host-ports";
 import { saveServiceSpec } from "../../services/repo";
 import { assertRuntimeCertain } from "../../services/runtime-state";
@@ -24,8 +25,14 @@ const PROXY_PORTS: readonly number[] = [80, 443];
 const anyServiceSpec = z.object({ ports: z.array(portSpec).catch([]) }).catch({ ports: [] });
 
 export function getAdvanced(deps: AppDeps, target: ServiceTarget): AdvancedDocument {
-  const { deploy, ports, stopped } = requireService(deps, target).spec;
-  return { deploy, ports, stopped };
+  const record = requireService(deps, target);
+  const { deploy, ports, stopped } = record.spec;
+  return {
+    deploy,
+    ports,
+    stopped,
+    databaseFolder: isDatabaseRecord(record) ? null : databaseFolder(record.spec),
+  };
 }
 
 const sameGroups = (a: readonly string[], b: readonly string[]): boolean =>

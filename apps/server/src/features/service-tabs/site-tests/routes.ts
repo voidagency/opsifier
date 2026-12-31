@@ -22,6 +22,7 @@ import { requestAccess } from "../../access/guard";
 import type { Upload } from "../../data-import/receive";
 import {
   announceFailure,
+  announceFailureElsewhere,
   checkAfterDeployment,
   listSuites,
   type Requester,
@@ -188,7 +189,7 @@ const uploadOf = (c: Context<AppEnv>): Upload => {
 /** Actions that take services away, and with them the runs whose files are still here. */
 const REMOVALS: ReadonlySet<string> = new Set(["service.destroy", "project.destroy"]);
 
-const unsubscribers = new WeakMap<AppDeps, () => void>();
+const unsubscribers = new WeakMap<AppDeps, Array<() => void>>();
 
 export const feature: Feature = {
   // A suite can be larger than the API's general limit, and is counted as it comes in.
@@ -196,8 +197,7 @@ export const feature: Feature = {
 
   async boot(deps) {
     await sweepTestFiles(deps);
-    unsubscribers.set(
-      deps,
+    unsubscribers.set(deps, [
       deps.actions.onFinished((action) => {
         announceFailure(deps, action);
         checkAfterDeployment(deps, action);
@@ -205,11 +205,14 @@ export const feature: Feature = {
           void sweepTestFiles(deps);
         }
       }),
-    );
+      deps.actions.onEndedElsewhere((action) => announceFailureElsewhere(deps, action)),
+    ]);
   },
 
   shutdown(deps) {
-    unsubscribers.get(deps)?.();
+    for (const unsubscribe of unsubscribers.get(deps) ?? []) {
+      unsubscribe();
+    }
     unsubscribers.delete(deps);
   },
 

@@ -50,7 +50,14 @@ describe("the images page", () => {
               problem: { code: "build_out_of_memory", message: "Killed" },
             }),
           }),
-          entryOf({ name: "tools", lastBuild: null, watch: false, followed: false, watchedAt: null }),
+          entryOf({
+            name: "tools",
+            lastBuild: null,
+            rules: [],
+            watch: false,
+            followed: false,
+            watchedAt: null,
+          }),
         ],
       }),
     });
@@ -72,6 +79,32 @@ describe("the images page", () => {
     expect(worker?.getByText(/The build needed more memory/)).toBeTruthy();
     // One failure among them is what the page counts first.
     expect(screen.getByText("1 problem")).toBeTruthy();
+  });
+
+  it("says which tags and branches each is built from, and leads to where that changes", async () => {
+    const rules = [
+      { on: "branch", pattern: "main" },
+      { on: "tag", pattern: "v{version}" },
+      { on: "branch", pattern: "release/{name}" },
+    ] as const;
+    installFakeServer({
+      "GET /images": listOf({
+        items: [entryOf({ rules: [...rules] }), entryOf({ name: "tools", rules: [] })],
+      }),
+      [`GET ${IMAGE}`]: entryOf({ rules: [...rules] }),
+      [`GET ${IMAGE}/settings`]: settingsOf(),
+    });
+    const page = renderApp("/images");
+
+    const all = within(await screen.findByRole("region", { name: "All images" }));
+    const [app, tools] = all.getAllByRole("listitem").filter((row) => row.querySelector("a") !== null);
+    expect(within(tools as HTMLElement).getAllByRole("link")).toHaveLength(1);
+    fireEvent.click(
+      within(app as HTMLElement).getByRole("link", {
+        name: "Tag v{version} · Branches main, release/{name}",
+      }),
+    );
+    await expectLocation(page, "/images/shop/app/settings");
   });
 
   it("says once what holds several images, and leaves each its own state", async () => {
@@ -437,6 +470,19 @@ describe("the page of a build", () => {
     expect(screen.getByText("docker/Dockerfile")).toBeTruthy();
     expect(screen.getByText("ticket-12/build")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+  });
+
+  it.each([
+    [660_000_000, true],
+    [260_000_000, false],
+  ])("says it weighs much more than the image before, and only then: %d", async (sizeBytes, isSaid) => {
+    installFakeServer({
+      [`GET ${IMAGE}/builds/7`]: buildOf({ sizeBytes, sizeBefore: 250_000_000 }),
+      "GET /actions/act7": { ...LOG, status: "succeeded", finishedAt: LONG_AGO },
+    });
+    renderApp("/images/shop/app/builds/7");
+    expect(await screen.findByRole("heading", { level: 1, name: "Build #7" })).toBeTruthy();
+    expect(screen.queryByText(/^\d+(\.\d+)? MB more than the image before$/) !== null).toBe(isSaid);
   });
 
   it("says why it failed, in the reader's words then in the program's, and starts it again", async () => {

@@ -20,6 +20,36 @@ const CUT_OFF =
 const cutOff = (host: string): AppError =>
   failure("server_cut_off", `This server can't reach ${host}.`, { host });
 
+/** What npm, Composer, curl, pip, apt or apk print when the network lets them down in the middle of a step. */
+const LOST_NETWORK =
+  /\b(?:ETIMEDOUT|ESOCKETTIMEDOUT|ERR_SOCKET_TIMEOUT|ECONNRESET|EAI_AGAIN|ENETUNREACH)\b|\bcurl error (?:6|7|28|35|52|56)\b|temporary failure (?:in name resolution|resolving)|could not resolve host|connection reset by peer|(?:connection|operation|read) timed out|tls handshake timeout|socket disconnected before secure tls|temporary error \(try again later\)/i;
+
+/** How the end of a step that failed is told, with the whole of its command. */
+const STEP_ENDED = /did not complete successfully/;
+
+/**
+ * Whether the network failed a build, going by its last lines: the way to a registry, or something that the step
+ * that failed was fetching. Only what that step printed counts: not what others did, such as the results of a
+ * test, nor its command, which comes back with the error and with the lines of the Dockerfile around it.
+ */
+export function lostNetwork(tail: readonly string[]): boolean {
+  if (tail.some((line) => line.startsWith("ERROR: ") && !STEP_ENDED.test(line) && CUT_OFF.test(line))) {
+    return true;
+  }
+  const number = tail
+    .map((line) => /^#(\d+) ERROR: /.exec(line)?.[1])
+    .findLast((found) => found !== undefined);
+  // What a step prints comes after the seconds it had been running for, then again at the end, between two rules.
+  const printed = number === undefined ? null : new RegExp(`^#${number} \\d+\\.\\d* `);
+  const title = tail.findLastIndex((line) => /^\s*> \[/.test(line));
+  const end = tail.findIndex((line, at) => at > title && line === "------");
+  return tail.some(
+    (line, at) =>
+      (printed?.test(line) || (title !== -1 && at > title && (end === -1 || at < end))) &&
+      LOST_NETWORK.test(line),
+  );
+}
+
 /** One that refuses an account does answer: that is a matter for the panel, which signs in there too. */
 async function assertAnswer(
   deps: AppDeps,

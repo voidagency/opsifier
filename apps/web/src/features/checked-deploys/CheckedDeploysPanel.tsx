@@ -222,6 +222,11 @@ export function CheckedDeploysPanel({
                       {t("detail.still", { pages: deploy.stillWorse.join(", ") })}
                     </p>
                   )}
+                  {deploy.stillShown.length > 0 && (
+                    <p className="max-w-prose min-w-56 text-sm">
+                      {t("detail.shown", { pages: deploy.stillShown.join(", ") })}
+                    </p>
+                  )}
                 </TD>
                 <TD>
                   <VersionCell {...deploy} />

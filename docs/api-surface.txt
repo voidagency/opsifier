@@ -1,6 +1,6 @@
 # The public API, one fact per line. Generated: see apps/server/src/api-surface.test.ts.
 # Operation, then its inputs and each field of its answers (`!` means required).
-# documented-changes: 160
+# documented-changes: 165
 GET /api/v1/actions
   200 items![].actorEmail!: null|string
   200 items![].createdAt!: string
@@ -1474,6 +1474,7 @@ GET /api/v1/images
   200 items![].lastBuild!.returns!: integer
   200 items![].lastBuild!.reusedBuild!: integer|null
   200 items![].lastBuild!.server!: null|string
+  200 items![].lastBuild!.sizeBefore: null|number
   200 items![].lastBuild!.sizeBytes!: null|number
   200 items![].lastBuild!.startedAt!: null|string
   200 items![].lastBuild!.status!: enum(cancelled|failed|running|succeeded|waiting)
@@ -1492,6 +1493,8 @@ GET /api/v1/images
   200 items![].repositoryProblem!.code!: string
   200 items![].repositoryProblem!.message!: string
   200 items![].repositoryProblem!.params: object
+  200 items![].rules[].on!: enum(branch|tag)
+  200 items![].rules[].pattern!: string
   200 items![].server!: null|string
   200 items![].tags![].actorEmail!: null|string
   200 items![].tags![].build!: integer
@@ -1535,6 +1538,7 @@ GET /api/v1/images
   200 queue![].returns!: integer
   200 queue![].reusedBuild!: integer|null
   200 queue![].server!: null|string
+  200 queue![].sizeBefore: null|number
   200 queue![].sizeBytes!: null|number
   200 queue![].startedAt!: null|string
   200 queue![].status!: enum(cancelled|failed|running|succeeded|waiting)
@@ -3737,6 +3741,7 @@ GET /api/v1/projects/{project}/images/{image}
   200 lastBuild!.returns!: integer
   200 lastBuild!.reusedBuild!: integer|null
   200 lastBuild!.server!: null|string
+  200 lastBuild!.sizeBefore: null|number
   200 lastBuild!.sizeBytes!: null|number
   200 lastBuild!.startedAt!: null|string
   200 lastBuild!.status!: enum(cancelled|failed|running|succeeded|waiting)
@@ -3755,6 +3760,8 @@ GET /api/v1/projects/{project}/images/{image}
   200 repositoryProblem!.code!: string
   200 repositoryProblem!.message!: string
   200 repositoryProblem!.params: object
+  200 rules[].on!: enum(branch|tag)
+  200 rules[].pattern!: string
   200 server!: null|string
   200 tags![].actorEmail!: null|string
   200 tags![].build!: integer
@@ -3883,6 +3890,7 @@ GET /api/v1/projects/{project}/images/{image}/builds
   200 items![].returns!: integer
   200 items![].reusedBuild!: integer|null
   200 items![].server!: null|string
+  200 items![].sizeBefore: null|number
   200 items![].sizeBytes!: null|number
   200 items![].startedAt!: null|string
   200 items![].status!: enum(cancelled|failed|running|succeeded|waiting)
@@ -3938,6 +3946,7 @@ POST /api/v1/projects/{project}/images/{image}/builds
   202 returns!: integer
   202 reusedBuild!: integer|null
   202 server!: null|string
+  202 sizeBefore: null|number
   202 sizeBytes!: null|number
   202 startedAt!: null|string
   202 status!: enum(cancelled|failed|running|succeeded|waiting)
@@ -3993,6 +4002,7 @@ GET /api/v1/projects/{project}/images/{image}/builds/{number}
   200 returns!: integer
   200 reusedBuild!: integer|null
   200 server!: null|string
+  200 sizeBefore: null|number
   200 sizeBytes!: null|number
   200 startedAt!: null|string
   200 status!: enum(cancelled|failed|running|succeeded|waiting)
@@ -4040,6 +4050,7 @@ POST /api/v1/projects/{project}/images/{image}/builds/{number}/cancel
   200 returns!: integer
   200 reusedBuild!: integer|null
   200 server!: null|string
+  200 sizeBefore: null|number
   200 sizeBytes!: null|number
   200 startedAt!: null|string
   200 status!: enum(cancelled|failed|running|succeeded|waiting)
@@ -4088,6 +4099,7 @@ POST /api/v1/projects/{project}/images/{image}/builds/{number}/retry
   202 returns!: integer
   202 reusedBuild!: integer|null
   202 server!: null|string
+  202 sizeBefore: null|number
   202 sizeBytes!: null|number
   202 startedAt!: null|string
   202 status!: enum(cancelled|failed|running|succeeded|waiting)
@@ -5522,6 +5534,7 @@ GET /api/v1/projects/{project}/services/{service}
   path project!: string
   path service!: string
 GET /api/v1/projects/{project}/services/{service}/advanced
+  200 databaseFolder: null|string
   200 deploy!.capAdd[]: string
   200 deploy!.capDrop[]: string
   200 deploy!.command: null|string
@@ -6884,6 +6897,7 @@ GET /api/v1/projects/{project}/services/{service}/checked-deploys
   200 items![].simulated!: boolean
   200 items![].startedAt!: string
   200 items![].status!: enum(failed|interrupted|kept|reverted|running|stuck)
+  200 items![].stillShown[]: string
   200 items![].stillWorse[]: string
   200 items![].tag!: null|string
   200 paths![]: string
@@ -6983,9 +6997,11 @@ GET /api/v1/projects/{project}/services/{service}/checked-deploys/{id}
   200 simulated!: boolean
   200 startedAt!: string
   200 status!: enum(failed|interrupted|kept|reverted|running|stuck)
+  200 stillShown[]: string
   200 stillWorse![]: string
   200 tag!: null|string
   200 views![].after!.durationMs!: integer|null
+  200 views![].after!.fingerprint: null|string
   200 views![].after!.httpStatus!: integer|null
   200 views![].after!.picture!: null|string
   200 views![].after!.problems![].code!: enum(blank|broken-image|console-error|crashed|download|http-status|left-site|request-failed|request-status|script-error|slow-load|timeout|unreachable|wide-page)
@@ -6999,6 +7015,7 @@ GET /api/v1/projects/{project}/services/{service}/checked-deploys/{id}
   200 views![].after!.url!: null|string
   200 views![].after!.words!: integer|null
   200 views![].before!.durationMs!: integer|null
+  200 views![].before!.fingerprint: null|string
   200 views![].before!.httpStatus!: integer|null
   200 views![].before!.picture!: null|string
   200 views![].before!.problems![].code!: enum(blank|broken-image|console-error|crashed|download|http-status|left-site|request-failed|request-status|script-error|slow-load|timeout|unreachable|wide-page)
@@ -10333,6 +10350,7 @@ GET /api/v1/projects/{project}/services/{service}/tests
   200 latest!.tests![].errors![]: string
   200 latest!.tests![].file!: null|string
   200 latest!.tests![].line!: integer|null
+  200 latest!.tests![].page!.fingerprint: null|string
   200 latest!.tests![].page!.httpStatus!: integer|null
   200 latest!.tests![].page!.title!: null|string
   200 latest!.tests![].page!.url!: null|string
@@ -10439,6 +10457,7 @@ GET /api/v1/projects/{project}/services/{service}/tests/runs/{run}
   200 tests![].errors![]: string
   200 tests![].file!: null|string
   200 tests![].line!: integer|null
+  200 tests![].page!.fingerprint: null|string
   200 tests![].page!.httpStatus!: integer|null
   200 tests![].page!.title!: null|string
   200 tests![].page!.url!: null|string

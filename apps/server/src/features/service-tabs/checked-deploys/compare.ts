@@ -259,6 +259,27 @@ export function errorsIn(
   );
 }
 
+/**
+ * Pages that go on showing what the version that left showed, now that the one before runs again. What they say is
+ * word for word what they said then, and is not what they said at first: something outside the databases keeps
+ * them, such as a cache. A screen on which both versions say the same tells nothing, and one on which the page says
+ * anything else tells that it was made anew. One that changes by itself, between a few ways of saying things, can
+ * come back to the same one by chance: this is a hint for a person, and decides nothing.
+ */
+export function stillShown(left: readonly CheckedPage[], now: readonly CheckedPage[]): string[] {
+  const then = new Map(left.map((page) => [viewKey(page), page.after?.fingerprint ?? null]));
+  const [kept, anew] = [new Set<string>(), new Set<string>()];
+  for (const page of now) {
+    // Not known of a page that an earlier version of the panel looked at.
+    const [first, last] = [page.before.fingerprint ?? null, then.get(viewKey(page)) ?? null];
+    const current = page.after?.fingerprint ?? null;
+    if (first !== null && last !== null && current !== null && first !== last) {
+      (current === last ? kept : anew).add(pageKey(page));
+    }
+  }
+  return [...kept].filter((page) => !anew.has(page));
+}
+
 /** Pages, whichever the screen, by the service and the path a person knows them by. */
 export const namesOf = (pages: readonly Pick<CheckedPage, "service" | "path">[]): string[] => [
   ...new Set(pages.map(pageKey)),

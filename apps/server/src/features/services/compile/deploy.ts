@@ -17,8 +17,8 @@ export interface DeployInput {
   stopped: boolean;
   /** Docker's counter: raising it rolls the tasks even when nothing else changed. */
   forceUpdate: number;
-  /** A new task can't bind a host port its predecessor still holds, so those must stop first. */
-  publishesPorts?: boolean;
+  /** Two tasks can't run side by side, whatever the settings ask: the one that runs has to stop first. */
+  oneAtATime?: boolean;
 }
 
 export interface CompiledDeploy {
@@ -123,7 +123,7 @@ export function compileDeploy({
   settings,
   stopped,
   forceUpdate,
-  publishesPorts = false,
+  oneAtATime = false,
 }: DeployInput): CompiledDeploy {
   return {
     container: containerOptions(settings),
@@ -133,7 +133,7 @@ export function compileDeploy({
       ForceUpdate: forceUpdate,
     },
     Mode: { Replicated: { Replicas: stopped ? 0 : settings.replicas } },
-    UpdateConfig: rollingUpdate(settings.zeroDowntime && !publishesPorts ? "start-first" : "stop-first"),
+    UpdateConfig: rollingUpdate(settings.zeroDowntime && !oneAtATime ? "start-first" : "stop-first"),
     RollbackConfig: rollingUpdate("stop-first"),
   };
 }

@@ -652,6 +652,49 @@ describe("checking the pages of a site", () => {
     expect(events).toHaveLength(1);
   });
 
+  it("says it for a node too, which has nobody to tell", async () => {
+    const at = new Date(context.deps.now());
+    const onFront = (id: string, change: Partial<Parameters<typeof context.deps.actions.mirror>[1]>) =>
+      context.deps.actions.mirror("front", {
+        id,
+        type: "service.pages-check",
+        title: "Check the pages of shop/web",
+        status: "failed",
+        projectName: "shop",
+        serviceName: "web",
+        actorEmail: null,
+        origin: "system",
+        originDetail: "After a deployment",
+        hasLog: true,
+        logTruncated: false,
+        phase: null,
+        error: "1 of 1 page failed.",
+        createdAt: at,
+        startedAt: at,
+        finishedAt: at,
+        ...change,
+      });
+    onFront("asked-by-somebody", { origin: "session" });
+    onFront("went-well", { status: "succeeded", error: null });
+    onFront("another-kind", { type: "service.deploy" });
+    onFront("cut-short", { error: "The panel shut down while this action was running." });
+    onFront("of-a-project-unknown-here", { projectName: null, serviceName: null });
+    expect(events).toEqual([]);
+
+    onFront("after-a-deployment", { status: "running", error: null, finishedAt: null });
+    onFront("after-a-deployment", {});
+    // The node says it again once it is back.
+    onFront("after-a-deployment", {});
+    expect(events).toEqual([
+      {
+        id: "tests-failed:after-a-deployment",
+        name: "testsFailed",
+        title: "The pages of shop/web have a problem",
+        body: "1 of 1 page failed.",
+      },
+    ]);
+  });
+
   it("follows a service to its new name, and leaves with it", async () => {
     await deployWeb();
     await save({ paths: ["/contact"] });

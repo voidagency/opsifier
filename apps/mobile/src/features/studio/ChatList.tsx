@@ -258,7 +258,7 @@ function OwnMessage({
   );
 }
 
-/** An error the agent stopped on. When a new conversation is the cure, it says so in plain words. */
+/** An error the agent stopped on. When a new conversation is the cure, or lets another model be chosen, it says so. */
 function Stopped({
   text,
   last,

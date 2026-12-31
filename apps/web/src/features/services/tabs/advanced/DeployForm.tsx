@@ -72,12 +72,14 @@ export function DeployForm({
   settings,
   stopped,
   publishesPorts,
+  databaseFolder,
 }: {
   project: string;
   service: string;
   settings: DeploySettings;
   stopped: boolean;
   publishesPorts: boolean;
+  databaseFolder: string | null;
 }) {
   const isAdmin = useCurrentUser()?.role === "admin";
   const { t } = useTranslation(["service-advanced", "common"]);
@@ -113,7 +115,13 @@ export function DeployForm({
       {form.banner && <FormBanner>{form.banner}</FormBanner>}
       <Field
         label={t("deploy.replicas")}
-        hint={stopped ? t("deploy.replicasStoppedHint") : undefined}
+        hint={
+          stopped
+            ? t("deploy.replicasStoppedHint")
+            : databaseFolder != null && Number(form.values.replicas) > 1
+              ? t("deploy.replicasWithDatabase", { folder: databaseFolder })
+              : undefined
+        }
         error={form.errors.replicas}
         className="max-w-[450px]"
       >
@@ -121,7 +129,13 @@ export function DeployForm({
       </Field>
       <Switch
         label={t("deploy.zeroDowntime")}
-        hint={publishesPorts ? t("deploy.zeroDowntimeWithPorts") : t("deploy.zeroDowntimeHint")}
+        hint={
+          databaseFolder != null
+            ? t("deploy.zeroDowntimeWithDatabase", { folder: databaseFolder })
+            : publishesPorts
+              ? t("deploy.zeroDowntimeWithPorts")
+              : t("deploy.zeroDowntimeHint")
+        }
         checked={form.values.zeroDowntime}
         onCheckedChange={(checked) => form.set("zeroDowntime", checked)}
       />
@@ -135,7 +149,7 @@ export function DeployForm({
         <Input {...form.field("command")} mono autoComplete="off" spellCheck={false} />
       </Field>
       <div className="grid gap-4 md:grid-cols-2">
-        <Field label={t("deploy.stopSignal")} hint={t("deploy.stopSignalHint")}>
+        <Field label={t("deploy.stopSignal")} hint={t("deploy.stopSignalHint")} className="grid-cols-1">
           <Select
             value={form.values.stopSignal}
             onValueChange={(value) => form.set("stopSignal", value)}

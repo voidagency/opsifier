@@ -560,6 +560,30 @@ describe("going back to a kept version", () => {
     expect((await pending()).changes.filter((change) => change.name === "networks")).toEqual([]);
   });
 
+  it("stops a database before the version from before starts, though that one was deployed to run beside", async () => {
+    const mount = { type: "volume", name: "data", mountPath: "/var/lib/mysql" };
+    expect((await api(`${SERVICE}/storage/mounts`, "POST", mount)).status).toBe(201);
+    await twoVersions();
+    expect((await swarm())?.spec.UpdateConfig?.Order).toBe("stop-first");
+    // As a version of the panel that didn't know better kept it.
+    const serviceId = findService(context.deps.db, "shop", "web")?.id as string;
+    const row = listReleaseRows(context.deps.db, serviceId).find((item) => item.number === 1);
+    const snapshot = openSnapshot(context.deps, row as NonNullable<typeof row>);
+    const effective = snapshot.effective as { swarm: { UpdateConfig: { Order: string } } };
+    for (const { UpdateConfig } of [snapshot.swarm, effective.swarm]) {
+      Object.assign(UpdateConfig as object, { Order: "start-first" });
+    }
+    context.deps.db.$client
+      .prepare("UPDATE service_releases SET snapshot = ? WHERE service_id = ? AND number = 1")
+      .run(context.deps.secrets.seal(JSON.stringify(snapshot), "release-snapshot"), serviceId);
+
+    expect((await rollBackTo(1)).status).toBe("succeeded");
+
+    expect((await swarm())?.spec.UpdateConfig?.Order).toBe("stop-first");
+    // Nor is anything left waiting for a deployment, which would change nothing.
+    expect((await pending()).changes.filter(({ area }) => area === "advanced")).toEqual([]);
+  });
+
   it("refuses a version whose variables reach into another project", async () => {
     await setImage(OLD);
     await setEnv("DB=postgres://u:p@other-pg:5432/x");

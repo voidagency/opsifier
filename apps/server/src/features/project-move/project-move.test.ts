@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { join } from "node:path";
 import type { ActionEntry, ProjectMovePlan, ProjectSummary } from "@opsifier/contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { TaskInfo } from "../../core/docker";
 import type { FakeTools } from "../../core/tools";
 import { apiErrorOf, call, signInMember, type TestContext } from "../../testing/harness";
 import { as, SimulatedSsh, TEST_LINK_TIMING, until, waitForNode } from "../../testing/nodes";
@@ -289,14 +290,21 @@ describe("moving a project to another server", () => {
       }
       return create(spec, options);
     });
-    vi.spyOn(docker, "serviceLogs").mockImplementation(async function* () {
+    const list = docker.listTasks.bind(docker);
+    const fallen = { id: "t1", containerId: "c1", createdAt: "2030-01-01T00:00:00Z" } as TaskInfo;
+    vi.spyOn(docker, "listTasks").mockImplementation(async (filter) =>
+      filter?.service === "shop_web" ? [fallen] : list(filter),
+    );
+    vi.spyOn(docker, "containerLogs").mockImplementation(async function* () {
       yield { stream: "stderr" as const, line: "exec format error" };
     });
 
     const action = await servers.move("south");
 
     expect(action.error).toContain("web does not start there. no such command");
-    expect(action.log).toContain("web | exec format error");
+    // Once, and not as if a version from before had taken its place.
+    expect(action.log?.split("web | exec format error")).toHaveLength(2);
+    expect(action.log).toContain("What it printed last, besides requests:");
     await expectAllAt("main", "south");
   });
 

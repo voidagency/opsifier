@@ -5,6 +5,7 @@
  *
  *   node pages.mjs <input.json> <output folder>
  */
+import { createHash } from "node:crypto";
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium, devices } from "playwright-core";
@@ -28,6 +29,8 @@ const MAX_CONSOLE_PROBLEMS = 5;
 const MAX_TEXT = 400;
 const MAX_URL = 1_000;
 const MAX_LINKS = 40;
+/** What a page says past this is not read again to tell it from another. */
+const MAX_COMPARED_TEXT = 500_000;
 /** Past this, a page's picture is cut: nobody reads one further, and it would weigh megabytes. */
 const MAX_PICTURE_HEIGHT = 6_000;
 
@@ -44,6 +47,13 @@ const cut = (text, length = MAX_TEXT) => {
   const whole = String(text).trim();
   return whole.length > length ? `${whole.slice(0, length)}…` : whole;
 };
+
+/** The same for two looks at a page that says the same thing. What it says never leaves this container. */
+const fingerprintOf = (title, text) =>
+  createHash("sha256")
+    .update([title ?? "", ...text.split(/\s+/)].join(" "))
+    .digest("base64url")
+    .slice(0, 22);
 
 const firstLine = (text) => String(text).split("\n")[0] ?? "";
 
@@ -163,7 +173,7 @@ const levelOf = (request) =>
   isOwn(request.url()) && ["script", "stylesheet"].includes(request.resourceType()) ? "error" : "warning";
 
 /** What a page shows, read once it is complete. Runs in the page. */
-function readPage() {
+function readPage(mostText) {
   const root = document.documentElement;
   const isShown = (element) => {
     const box = element.getBoundingClientRect();
@@ -184,6 +194,7 @@ function readPage() {
     // Without the calls that led there: they can hold what they were given, such as a password.
     phpError: lastWords?.split(/\s+Stack trace:/)[0] ?? null,
     words,
+    text: text.slice(0, mostText),
     brokenImages: [...document.images]
       .filter((image) => image.complete && image.naturalWidth === 0 && image.currentSrc !== "")
       .map((image) => image.currentSrc)
@@ -198,7 +209,7 @@ function readPage() {
 /** A page that goes elsewhere while it is read can be read once it is there. Null when it never is. */
 async function read(page) {
   for (let attempt = 1; ; attempt += 1) {
-    const seen = await page.evaluate(readPage).catch(() => null);
+    const seen = await page.evaluate(readPage, MAX_COMPARED_TEXT).catch(() => null);
     if (seen !== null || attempt === READINGS) {
       return seen;
     }
@@ -300,6 +311,7 @@ async function visit(browser, { path, device, index }) {
     title: null,
     httpStatus: null,
     words: null,
+    fingerprint: null,
     durationMs: null,
     problems: [],
     screenshot: null,
@@ -372,6 +384,7 @@ async function visit(browser, { path, device, index }) {
     const seen = await read(page);
     if (seen !== null) {
       outcome.words = seen.words;
+      outcome.fingerprint = fingerprintOf(outcome.title, seen.text);
       outcome.durationMs = seen.loadMs ?? outcome.durationMs;
       if (seen.blank && (outcome.httpStatus ?? 200) < 400) {
         problems.add("error", "blank");

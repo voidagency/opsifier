@@ -136,6 +136,8 @@ A registry can also answer that it takes no more requests for now, as Docker Hub
 
 **A server that was cut off** is given builds again once it has stayed for 30 seconds: a machine that wakes up often goes away once more as it starts what ran there. What it was building is built again, once: cut off a second time in the middle of it, the build fails and says so. A build is never started over for ever: past twelve times in line, whatever sent it back, it fails, and you are told.
 
+**A step that the network fails**, in the middle of `npm ci` or `composer install` for one, is tried again, once. The build goes on from there, with the steps that went well, unless it was asked to keep nothing, and its log says so. One that took more than half of the time it is allowed is not tried again: it would have no time to end.
+
 **When you remove a server that builds** from the panel, the window says what becomes of its images. Those that name no server go to the usual one that takes its place. Those that name this one wait, and their page asks for another: nothing is built on a server that nobody chose.
 
 From a terminal, `opsifier builds shop/site` lists them, and `opsifier builds start` [starts one and follows it](CLI.md#build-an-image-and-put-it-in-place).

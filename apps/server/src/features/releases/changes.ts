@@ -1,4 +1,6 @@
 import type { ConfigChange, ConfigChangeArea } from "@opsifier/contract";
+import type { SwarmServiceSpec } from "../../core/docker";
+import { neverTwoAtOnce } from "../services/compile/database-folder";
 import { START_SETTINGS_LABEL } from "../services/compile/registry";
 
 /**
@@ -222,8 +224,14 @@ function diffAdvanced(before: unknown, after: unknown): ConfigChange[] {
   );
 }
 
+/** Deployed to start a second task beside the first, an app that holds a database's files stops first all the same. */
+const asReplaced = (swarm: Fields): Fields =>
+  asFields(asFields(swarm.TaskTemplate).ContainerSpec).Image === undefined
+    ? swarm
+    : asFields(neverTwoAtOnce(swarm as unknown as SwarmServiceSpec));
+
 function diffSwarm(before: Fields, after: Fields): ConfigChange[] {
-  const wasSpec = asFields(before.swarm);
+  const wasSpec = asReplaced(asFields(before.swarm));
   const isSpec = asFields(after.swarm);
   const wasTask = asFields(wasSpec.TaskTemplate);
   const isTask = asFields(isSpec.TaskTemplate);

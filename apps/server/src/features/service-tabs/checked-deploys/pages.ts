@@ -172,6 +172,7 @@ export async function lookAt(
                 url: page?.url ?? null,
                 title: page?.title ?? null,
                 words: page?.words ?? null,
+                fingerprint: page?.fingerprint ?? null,
                 durationMs,
                 picture: name,
                 problems,

@@ -25,7 +25,7 @@ import { imageRepositoryOf } from "../service-tabs/source/identity";
 import { imageNotAllowed, readDockerfileImages, refusalsOf } from "../services/foreign-images";
 import { BUILDER, builderOf } from "./builder";
 import { withWorkFolder } from "./code";
-import { lackBehind } from "./needs";
+import { lackBehind, lostNetwork } from "./needs";
 import { isDigest, RegistryError } from "./oci/client";
 import { registrySession } from "./oci/reach";
 import { builderStopped, failure, OUT_OF_MEMORY } from "./problems";
@@ -380,38 +380,49 @@ async function buildIn(
   if (secrets.length > 0) {
     ctx.log(`Secrets: ${secrets.map(({ key }) => key).join(", ")}`);
   }
-  const { exitCode, tail } = await deps.tools
-    .run({
-      command: "docker",
-      args: buildArguments(
-        order,
-        { dockerfile, context, metadata },
-        { arguments: given.map(({ key }) => key), secrets: secrets.map(({ key }) => key) },
-      ),
-      cwd: context,
-      env: {
-        ...Object.fromEntries([...given, ...secrets].map(({ key, value }) => [key, value])),
-        // Last, so that nothing a build is given can set them.
-        ...builderOf(deps).env(dockerConfig),
-        EXPERIMENTAL_BUILDKIT_SOURCE_POLICY: "",
-      },
-      signal: ctx.signal,
-      timeoutMs: deps.config.buildTimeoutMs,
-      redact,
-      onLine: ctx.log,
-    })
-    .catch((error: unknown) => {
-      if (error instanceof ToolTimeoutError) {
-        const minutes = Math.round(deps.config.buildTimeoutMs / 60_000);
-        throw failure("build_timeout", `The build was stopped after ${minutes} minutes.`, { minutes });
-      }
-      throw error;
-    });
-  if (exitCode !== 0) {
-    throw (
-      (await lackBehind(deps, order, tail, ctx.signal)) ??
-      explainFailure(tail, [...read.images, ...read.frontends])
-    );
+  const startedAt = deps.now();
+  const endsAt = startedAt + deps.config.buildTimeoutMs;
+  const attempt = async () => {
+    const { exitCode, tail } = await deps.tools
+      .run({
+        command: "docker",
+        args: buildArguments(
+          order,
+          { dockerfile, context, metadata },
+          { arguments: given.map(({ key }) => key), secrets: secrets.map(({ key }) => key) },
+        ),
+        cwd: context,
+        env: {
+          ...Object.fromEntries([...given, ...secrets].map(({ key, value }) => [key, value])),
+          // Last, so that nothing a build is given can set them.
+          ...builderOf(deps).env(dockerConfig),
+          EXPERIMENTAL_BUILDKIT_SOURCE_POLICY: "",
+        },
+        signal: ctx.signal,
+        timeoutMs: endsAt - deps.now(),
+        redact,
+        onLine: ctx.log,
+      })
+      .catch((error: unknown) => {
+        if (error instanceof ToolTimeoutError) {
+          const minutes = Math.round(deps.config.buildTimeoutMs / 60_000);
+          throw failure("build_timeout", `The build was stopped after ${minutes} minutes.`, { minutes });
+        }
+        throw error;
+      });
+    const isDone = exitCode === 0;
+    return { isDone, tail, lack: isDone ? null : await lackBehind(deps, order, tail, ctx.signal) };
+  };
+  let ended = await attempt();
+  // With less time left than it took, the second try would only end as one that takes too long.
+  const hasTime = endsAt - deps.now() > deps.now() - startedAt;
+  // A cut that passes would otherwise fail it for good, and leave somebody to start it again by hand.
+  if (!ended.isDone && ended.lack === null && hasTime && lostNetwork(ended.tail)) {
+    ctx.log("The network failed this build: trying again, once");
+    ended = await attempt();
+  }
+  if (!ended.isDone) {
+    throw ended.lack ?? explainFailure(ended.tail, [...read.images, ...read.frontends]);
   }
   const digest = metadataDigest(await readFile(metadata, "utf8"));
   if (digest === null) {

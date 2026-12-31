@@ -71,7 +71,14 @@
         "title": "The conversation is too long for the model",
         "text": "The agent stopped: the conversation is longer than the model can read at once. The work already done stays in the project: open a new conversation for what follows, with what is left to do."
       },
+      "model": {
+        "title": "The model did not answer",
+        "text": "The agent stopped: its model can't be reached, is gone from its address, or turned the agent down. The work already done stays in the project. If it happens again, an administrator checks the model in Settings, Studio."
+      },
       "newConversation": "Open a new conversation",
+      "goOnWith": "Go on with {{model}}",
+      "tryAgainWith": "Try again with {{model}}",
+      "goOn": "Go on from where you stopped: the model had not answered.",
       "detail": "Details of the error"
     }
   },
@@ -222,7 +229,8 @@
     "unknownHost": "its provider's address",
     "pick": "Model",
     "privateShort": "private network",
-    "externalShort": "outside provider"
+    "externalShort": "outside provider",
+    "fromNext": "From your next message on. It reads the whole conversation."
   },
   "tasks": {
     "label": "The agent's plan",

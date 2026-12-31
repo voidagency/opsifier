@@ -114,6 +114,8 @@
     "automatic": "Automatique",
     "apiKey": "La clé d'API {{name}}",
     "still": "Toujours pas comme avant, maintenant que la version précédente est revenue : {{pages}}",
+    "shown": "Montre encore ce que montrait la version retirée : {{pages}}. Un cache, dans Redis par exemple, le garde peut-être en dehors des bases : videz-le, et ajoutez un script qui le fait après chaque déploiement.",
+    "lacksScript": "Aucun script ne l'a suivi. Si une nouvelle version de ce service doit d'abord mettre sa base à jour ou vider ses caches, ajoutez un script qui se lance après chaque déploiement, dans l'onglet Scripts.",
     "before": "Avant",
     "after": "Après",
     "notSeen": "Pas revue",

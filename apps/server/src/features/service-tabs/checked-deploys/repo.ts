@@ -169,6 +169,8 @@ export function moveCheckedRecords(
 /** The other services of its project look after it, and remember it, by its name. */
 function renameWithin(db: DbHandle, projectName: string, from: string, to: string): void {
   const renamed = (name: string): string => (name === from ? to : name);
+  const renamedPage = (page: string): string =>
+    page.startsWith(`${from} `) ? `${to}${page.slice(from.length)}` : page;
   const inProject = db.select().from(settingsTable).where(eq(settingsTable.projectName, projectName)).all();
   for (const { serviceName, settings } of inProject) {
     writeCheckedSettings(
@@ -184,9 +186,8 @@ function renameWithin(db: DbHandle, projectName: string, from: string, to: strin
         ...record,
         databases: record.databases.map((one) => ({ ...one, service: renamed(one.service) })),
         views: record.views.map((one) => ({ ...one, service: renamed(one.service) })),
-        stillWorse: record.stillWorse.map((page) =>
-          page.startsWith(`${from} `) ? `${to}${page.slice(from.length)}` : page,
-        ),
+        stillWorse: record.stillWorse.map(renamedPage),
+        stillShown: record.stillShown?.map(renamedPage) ?? [],
       },
     });
   }

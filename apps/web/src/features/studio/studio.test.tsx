@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import "../../testing/browser-stubs";
 import type { StudioApp, StudioAppDetail, StudioEventPage, StudioRemark } from "@opsifier/contract";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   type FakeRoute,
@@ -1451,10 +1451,15 @@ describe("a Studio project", () => {
     );
     renderApp("/studio/lovable/sample-studio-preview");
 
-    expect(await screen.findByText("· private network (100.89.0.1)")).toBeTruthy();
-    fireEvent.click(screen.getByRole("combobox", { name: "Model" }));
+    const picker = await screen.findByRole("combobox", { name: "Model" });
+    expect(picker.textContent).toContain("private network");
+    expect(screen.getByText("100.89.0.1")).toBeTruthy();
+    fireEvent.click(picker);
     fireEvent.click(await screen.findByRole("option", { name: "claude-sonnet-4-5 · outside provider" }));
-    expect(await screen.findByText("· outside provider: its provider's address")).toBeTruthy();
+    await waitFor(() => expect(picker.textContent).toContain("outside provider"));
+    expect(screen.queryByText("100.89.0.1")).toBeNull();
+    // The first message starts the conversation with it: there is no other model to leave.
+    expect(screen.queryByText(/^From your next message on/)).toBeNull();
     fireEvent.change(screen.getByLabelText("Message to the agent"), { target: { value: "Bonjour" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
 
@@ -1578,7 +1583,7 @@ describe("a Studio project", () => {
               kind: "error",
               id: "e4",
               timestamp: "2026-11-15T12:10:00Z",
-              text: "litellm.APIConnectionError: Connection refused",
+              text: "litellm.BadRequestError: this model takes no image",
             },
           ],
         }),
@@ -1587,9 +1592,415 @@ describe("a Studio project", () => {
     renderApp("/studio/lovable/sample-studio-preview");
 
     expect(
-      await screen.findByText("The agent stopped: litellm.APIConnectionError: Connection refused"),
+      await screen.findByText("The agent stopped: litellm.BadRequestError: this model takes no image"),
     ).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Open a new conversation" })).toBeNull();
+  });
+
+  describe("another model in the same conversation", () => {
+    const MESSAGES = `POST ${APP}/conversations/${CONVERSATION}/messages`;
+    const EVENTS = `GET ${APP}/conversations/${CONVERSATION}/events`;
+    const gone = (id: string) => ({
+      kind: "error" as const,
+      id,
+      timestamp: "2026-11-15T12:10:00Z",
+      text: "litellm.NotFoundError: NotFoundError: OpenAIException - 404 page not found",
+    });
+    const sentOf = (server: ReturnType<typeof installFakeServer>) =>
+      server.calls.filter((call) => call.path.endsWith("/messages")).map((call) => call.body);
+    const pick = async (label: string) => {
+      fireEvent.click(await screen.findByRole("combobox", { name: "Model" }));
+      fireEvent.click(await screen.findByRole("option", { name: label }));
+      expect(await screen.findByText(/^From your next message on/)).toBeTruthy();
+      return screen.getByRole("combobox", { name: "Model" });
+    };
+    const write = (text: string) => {
+      fireEvent.change(screen.getByLabelText("Message to the agent"), { target: { value: text } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    };
+
+    it("is one click away when its own is gone, and the conversation goes on from there", async () => {
+      const server = installFakeServer(
+        base({
+          "GET /studio/models": { active: "qwen-rtx", models: [QWEN, CLOUD] },
+          [EVENTS]: page({ status: "error", items: [...page().items, gone("e4")], cursor: "e4" }),
+          [MESSAGES]: conversation,
+        }),
+      );
+      renderApp("/studio/lovable/sample-studio-preview");
+
+      expect(await screen.findByText("The model did not answer")).toBeTruthy();
+      // The error itself is one click away, and a new conversation would start with the same model.
+      expect(
+        screen.getByText("litellm.NotFoundError: NotFoundError: OpenAIException - 404 page not found"),
+      ).toBeTruthy();
+      expect(screen.queryByRole("link", { name: "Open a new conversation" })).toBeNull();
+      // Its own comes last: it may be back.
+      const ways = await screen.findAllByRole("button", { name: /^(?:Go on|Try again) with/ });
+      expect(ways.map((way) => way.textContent)).toEqual([
+        "Go on with claude-sonnet-4-5 · outside provider",
+        "Try again with Qwen3.6-27B · private network",
+      ]);
+      server.set({
+        [EVENTS]: page({ status: "running", items: [], cursor: "e4", model: CLOUD }),
+      });
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Go on with claude-sonnet-4-5 · outside provider" }),
+      );
+
+      await waitFor(() =>
+        expect(sentOf(server)).toEqual([
+          {
+            text: "Go on from where you stopped: the model had not answered.",
+            images: [],
+            model: "cloud",
+          },
+        ]),
+      );
+      // The conversation says which model it works with from then on.
+      await waitFor(() =>
+        expect(screen.getByRole("combobox", { name: "Model" }).textContent).toContain(
+          "claude-sonnet-4-5 · outside provider",
+        ),
+      );
+    });
+
+    it("is offered next to a new conversation when its own was too slow, but not when it can't read it all", async () => {
+      const stopped = (text: string) =>
+        installFakeServer(
+          base({
+            "GET /studio/models": { active: "qwen-rtx", models: [QWEN, CLOUD] },
+            [EVENTS]: page({ status: "error", items: [{ ...gone("e4"), text }] }),
+          }),
+        );
+      stopped("litellm.Timeout: LLM hard timeout after 300 seconds");
+      const { unmount } = renderApp("/studio/lovable/sample-studio-preview");
+      expect(await screen.findByRole("button", { name: /Go on with claude/ })).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Open a new conversation" })).toBeTruthy();
+      unmount();
+
+      const server = stopped("litellm.ContextWindowExceededError: maximum context length is 262144 tokens");
+      renderApp("/studio/lovable/sample-studio-preview");
+      expect(await screen.findByRole("link", { name: "Open a new conversation" })).toBeTruthy();
+      await waitFor(() => expect(server.calls.some(({ path }) => path === "/studio/models")).toBe(true));
+      expect(screen.queryByRole("button", { name: /Go on with/ })).toBeNull();
+    });
+
+    it("is only offered after the last stop, by a project that takes messages, when there is one", async () => {
+      const server = installFakeServer(
+        base({
+          "GET /studio/models": { active: "qwen-rtx", models: [QWEN] },
+          [EVENTS]: page({
+            status: "error",
+            items: [
+              gone("e4"),
+              {
+                kind: "message",
+                id: "e5",
+                timestamp: "2026-11-15T12:20:00Z",
+                role: "user",
+                text: "Continue",
+                images: [],
+                suggestions: [],
+              },
+              gone("e6"),
+            ],
+          }),
+        }),
+      );
+      server.set({ [MESSAGES]: conversation });
+      const { unmount } = renderApp("/studio/lovable/sample-studio-preview");
+      // Nothing else to go on with: the same one, which is taken as it is set by then.
+      expect(await screen.findAllByText("The model did not answer")).toHaveLength(2);
+      const again = await screen.findAllByRole("button", { name: /^Try again with Qwen/ });
+      expect(again).toHaveLength(1);
+      expect(screen.queryByRole("button", { name: /Go on with/ })).toBeNull();
+      expect(screen.queryByRole("combobox", { name: "Model" })).toBeNull();
+      expect(screen.queryByText(/another model/)).toBeNull();
+      fireEvent.click(again[0] as HTMLElement);
+      await waitFor(() =>
+        expect(sentOf(server)).toEqual([
+          {
+            text: "Go on from where you stopped: the model had not answered.",
+            images: [],
+            model: "qwen-rtx",
+          },
+        ]),
+      );
+      unmount();
+
+      installFakeServer(
+        base({
+          "GET /studio/models": { active: "qwen-rtx", models: [QWEN, CLOUD] },
+          [EVENTS]: page({ status: "error", items: [gone("e4"), gone("e6")] }),
+        }),
+      );
+      renderApp("/studio/lovable/sample-studio-preview");
+      expect(await screen.findAllByRole("button", { name: /Go on with/ })).toHaveLength(1);
+    });
+
+    it("waits for a sleeping agent to say which one it worked with", async () => {
+      const server = installFakeServer(
+        base({
+          "GET /studio/models": { active: "qwen-rtx", models: [QWEN, CLOUD] },
+          [EVENTS]: page({ items: [gone("e4")], model: null, asleep: true }),
+        }),
+      );
+      renderApp("/studio/lovable/sample-studio-preview");
+
+      expect(await screen.findByText("The model did not answer")).toBeTruthy();
+      await waitFor(() => expect(server.calls.some(({ path }) => path === "/studio/models")).toBe(true));
+      expect(screen.queryByRole("button", { name: /(?:Go on|Try again) with/ })).toBeNull();
+      expect(screen.queryByRole("combobox", { name: "Model" })).toBeNull();
+    });
+
+    it("waits in its conversation while another one is read, even one that works with it", async () => {
+      const SECOND = "c0ffee00-0000-4000-8000-000000000002";
+      installFakeServer(
+        base({
+          "GET /studio/models": { active: "qwen-rtx", models: [QWEN, CLOUD] },
+          [`GET ${APP}`]: detail({
+            conversations: [conversation, { ...conversation, id: SECOND, title: "Pied de page" }],
+          }),
+          [`GET ${APP}/conversations/${SECOND}/events`]: page({ model: CLOUD }),
+        }),
+      );
+      const { router } = renderApp(`/studio/lovable/sample-studio-preview?c=${CONVERSATION}`);
+      const goTo = async (id: string, model: string) => {
+        await act(() =>
+          router.navigate({
+            to: "/studio/$project/$service",
+            params: { project: "lovable", service: "sample-studio-preview" },
+            search: { c: id },
+          }),
+        );
+        await waitFor(() =>
+          expect(screen.getByRole("combobox", { name: "Model" }).textContent).toContain(model),
+        );
+      };
+      const chosen = "claude-sonnet-4-5 · outside provider";
+
+      fireEvent.click(await screen.findByRole("combobox", { name: "Model" }));
+      fireEvent.click(await screen.findByRole("option", { name: chosen }));
+      expect(await screen.findByText(/^From your next message on/)).toBeTruthy();
+      await goTo(SECOND, chosen);
+      // It works with that model already: nothing waits there.
+      await waitFor(() => expect(screen.queryByText(/^From your next message on/)).toBeNull());
+      await goTo(CONVERSATION, chosen);
+
+      expect(await screen.findByText(/^From your next message on/)).toBeTruthy();
+    });
+
+    it("is named by its profile too when another one has the same name and place", async () => {
+      const twin = { ...CLOUD, profile: "cloud-team" };
+      const server = installFakeServer(
+        base({
+          "GET /studio/models": { active: "qwen-rtx", models: [QWEN, CLOUD, twin] },
+          [EVENTS]: page({ status: "error", items: [gone("e4")], model: twin }),
+          [MESSAGES]: conversation,
+        }),
+      );
+      renderApp("/studio/lovable/sample-studio-preview");
+
+      const picker = await screen.findByRole("combobox", { name: "Model" });
+      expect(picker.textContent).toBe("claude-sonnet-4-5 · outside provider · cloud-team");
+      const ways = await screen.findAllByRole("button", { name: /^(?:Go on|Try again) with/ });
+      expect(ways.map((way) => way.textContent)).toEqual([
+        "Go on with Qwen3.6-27B · private network",
+        "Go on with claude-sonnet-4-5 · outside provider · cloud",
+        "Try again with claude-sonnet-4-5 · outside provider · cloud-team",
+      ]);
+      fireEvent.click(ways[1] as HTMLElement);
+      await waitFor(() => expect(sentOf(server)).toMatchObject([{ model: "cloud" }]));
+    });
+
+    it("is not taken for the one saved under its name since, which is somewhere else", async () => {
+      // A project's own agent server works with what the name stood for when it was last given it.
+      const before = { ...QWEN, host: "models.example.com", private: false };
+      const server = installFakeServer(
+        base({
+          "GET /studio/models": { active: "qwen-rtx", models: [QWEN, CLOUD] },
+          [EVENTS]: page({ status: "error", items: [gone("e4")], model: before }),
+          [MESSAGES]: conversation,
+        }),
+      );
+      renderApp("/studio/lovable/sample-studio-preview");
+
+      const picker = await screen.findByRole("combobox", { name: "Model" });
+      expect(picker.textContent).toBe("Qwen3.6-27B · outside provider");
+      const ways = await screen.findAllByRole("button", { name: /^(?:Go on|Try again) with/ });
+      expect(ways.map((way) => way.textContent)).toEqual([
+        "Go on with Qwen3.6-27B · private network",
+        "Go on with claude-sonnet-4-5 · outside provider",
+      ]);
+
+      await pick("Qwen3.6-27B · private network");
+      expect(picker.textContent).toBe("Qwen3.6-27B · private network");
+      write("Bonjour");
+
+      await waitFor(() =>
+        expect(sentOf(server)).toEqual([{ text: "Bonjour", images: [], model: "qwen-rtx" }]),
+      );
+    });
+
+    it("is still named when the agent server does not list it any more", async () => {
+      installFakeServer(
+        base({
+          "GET /studio/models": { active: "qwen-rtx", models: [QWEN, CLOUD] },
+          [EVENTS]: page({ model: { profile: "old", name: "Old-7B", host: "10.0.0.7", private: true } }),
+        }),
+      );
+      renderApp("/studio/lovable/sample-studio-preview");
+
+      const picker = await screen.findByRole("combobox", { name: "Model" });
+      expect(picker.textContent).toBe("Old-7B · private network");
+      fireEvent.click(picker);
+      expect((await screen.findAllByRole("option")).map((one) => one.textContent)).toEqual([
+        "Qwen3.6-27B · private network",
+        "claude-sonnet-4-5 · outside provider",
+      ]);
+    });
+
+    it("is not asked for once it was taken away, and the menu says so", async () => {
+      const server = installFakeServer(
+        base({
+          "GET /studio/models": {
+            active: "qwen-rtx",
+            models: [QWEN, CLOUD, { ...CLOUD, profile: "third", name: "third" }],
+          },
+          [MESSAGES]: () => {
+            server.set({
+              "GET /studio/models": {
+                active: "qwen-rtx",
+                models: [QWEN, { ...CLOUD, profile: "third", name: "third" }],
+              },
+              [MESSAGES]: conversation,
+            });
+            return withStatus(400, {
+              error: { code: "studio_model_unknown", message: "The agent server has no such model profile." },
+            });
+          },
+        }),
+      );
+      renderApp("/studio/lovable/sample-studio-preview");
+      const picker = await screen.findByRole("combobox", { name: "Model" });
+      fireEvent.click(picker);
+      fireEvent.click(await screen.findByRole("option", { name: "claude-sonnet-4-5 · outside provider" }));
+      const write = () => {
+        fireEvent.change(screen.getByLabelText("Message to the agent"), { target: { value: "Bonjour" } });
+        fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      };
+      await screen.findByText(/^From your next message on/);
+      write();
+
+      expect(await screen.findByText("The agent server has no such model.")).toBeTruthy();
+      await waitFor(() => expect(picker.textContent).toBe("Qwen3.6-27B · private network"));
+      expect(screen.queryByText(/^From your next message on/)).toBeNull();
+      write();
+      await waitFor(() => expect(sentOf(server)).toHaveLength(2));
+      expect(sentOf(server)[1]).toEqual({ text: "Bonjour", images: [] });
+    });
+
+    it("can be chosen at any time, goes with the next message, and is not asked for again", async () => {
+      const server = installFakeServer(
+        base({
+          "GET /studio/models": { active: "qwen-rtx", models: [QWEN, CLOUD] },
+          [MESSAGES]: conversation,
+        }),
+      );
+      renderApp("/studio/lovable/sample-studio-preview");
+
+      const picker = await screen.findByRole("combobox", { name: "Model" });
+      fireEvent.click(picker);
+      fireEvent.click(await screen.findByRole("option", { name: "claude-sonnet-4-5 · outside provider" }));
+      expect(await screen.findByText(/^From your next message on/)).toBeTruthy();
+      // Where what is written goes is said before it is sent.
+      expect(picker.textContent).toContain("claude-sonnet-4-5 · outside provider");
+      const named: string[] = [];
+      const watching = new MutationObserver(() => named.push(picker.textContent ?? ""));
+      watching.observe(picker, { childList: true, characterData: true, subtree: true });
+      const write = (text: string) => {
+        fireEvent.change(screen.getByLabelText("Message to the agent"), { target: { value: text } });
+        fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      };
+      write("Bonjour");
+      await waitFor(() => expect(sentOf(server)).toHaveLength(1));
+      server.set({ [EVENTS]: page({ items: [], model: CLOUD }) });
+      // Until the conversation is asked again, which it is every few seconds.
+      await waitFor(() => expect(screen.queryByText(/^From your next message on/)).toBeNull(), {
+        timeout: 8_000,
+      });
+      write("Encore");
+      await waitFor(() => expect(sentOf(server)).toHaveLength(2));
+      watching.disconnect();
+
+      expect(sentOf(server)).toEqual([
+        { text: "Bonjour", images: [], model: "cloud" },
+        { text: "Encore", images: [] },
+      ]);
+      // The one it leaves is not named again, not even for a moment.
+      expect(named.filter((name) => name.includes("Qwen"))).toEqual([]);
+    });
+
+    it("waits for the agent someone else set to work meanwhile, and holds no message back", async () => {
+      const server = installFakeServer(
+        base({
+          "GET /studio/models": { active: "qwen-rtx", models: [QWEN, CLOUD] },
+          [MESSAGES]: conversation,
+        }),
+      );
+      renderApp("/studio/lovable/sample-studio-preview");
+      const picker = await pick("claude-sonnet-4-5 · outside provider");
+
+      server.set({ [EVENTS]: page({ status: "running", items: [] }) });
+
+      // Named again: what is written now goes to the one at work.
+      await waitFor(() => expect(picker.textContent).toBe("Qwen3.6-27B · private network"), {
+        timeout: 8_000,
+      });
+      expect(screen.queryByText(/^From your next message on/)).toBeNull();
+      write("Et le pied de page");
+      await waitFor(() => expect(sentOf(server)).toEqual([{ text: "Et le pied de page", images: [] }]));
+      server.set({ [EVENTS]: page({ items: [] }) });
+      expect(await screen.findByText(/^From your next message on/, {}, { timeout: 8_000 })).toBeTruthy();
+      expect(picker.textContent).toBe("claude-sonnet-4-5 · outside provider");
+    });
+
+    it("gives way to the one the conversation is asked to go on with", async () => {
+      const third = { profile: "third", name: "Third-7B", host: "10.0.0.7", private: true };
+      const server = installFakeServer(
+        base({
+          "GET /studio/models": { active: "qwen-rtx", models: [QWEN, CLOUD, third] },
+          [EVENTS]: page({ status: "error", items: [gone("e4")] }),
+          [MESSAGES]: conversation,
+        }),
+      );
+      renderApp("/studio/lovable/sample-studio-preview");
+      const picker = await pick("Third-7B · private network");
+
+      server.set({ [EVENTS]: page({ items: [], model: CLOUD }) });
+      fireEvent.click(screen.getByRole("button", { name: /^Go on with claude/ }));
+
+      await waitFor(() => expect(sentOf(server)).toMatchObject([{ model: "cloud" }]));
+      await waitFor(() => expect(screen.queryByText(/^From your next message on/)).toBeNull());
+      expect(picker.textContent).toBe("claude-sonnet-4-5 · outside provider");
+      write("Encore");
+      await waitFor(() => expect(sentOf(server)).toHaveLength(2));
+      expect(sentOf(server)[1]).toEqual({ text: "Encore", images: [] });
+    });
+
+    it("waits for an agent at work", async () => {
+      installFakeServer(
+        base({
+          "GET /studio/models": { active: "qwen-rtx", models: [QWEN, CLOUD] },
+          [EVENTS]: page({ status: "running" }),
+        }),
+      );
+      renderApp("/studio/lovable/sample-studio-preview");
+
+      const picker = await screen.findByRole("combobox", { name: "Model" });
+      await waitFor(() => expect((picker as HTMLButtonElement).disabled).toBe(true));
+    });
   });
 
   it("builds a preview that never ran as the project opens, for whoever opens it", async () => {

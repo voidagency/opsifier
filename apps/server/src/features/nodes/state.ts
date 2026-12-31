@@ -1,3 +1,5 @@
+import { rmdir } from "node:fs/promises";
+import { join } from "node:path";
 import { isProtectedPurpose, parseEnvText } from "@opsifier/contract";
 import { asc, eq, inArray, or, sql } from "drizzle-orm";
 import type { AppDeps } from "../../core/context";
@@ -360,6 +362,8 @@ async function dropEmptyProjects(deps: AppDeps, wanted: ReadonlySet<string>): Pr
       // Asked again: a service may have been made in it while its networks were going.
       if (countServices(deps.db, name) === 0) {
         deleteProject(deps.db, name);
+        // Only an empty folder can go, so the volumes its former services left there stay.
+        await rmdir(join(deps.config.dataDir, "projects", name)).catch(() => undefined);
       }
     } catch (error) {
       deps.logger.warn({ err: error, project: name }, "Could not remove a project this node no longer has");

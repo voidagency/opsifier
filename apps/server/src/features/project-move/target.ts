@@ -47,7 +47,6 @@ import { volumeName } from "../services/compile/mounts";
 import type { DeployRequest, ExactImage } from "../services/deploy-request";
 import { assertDeploySpace, buildDiskNeed, imageDiskNeed } from "../services/disk-check";
 import { firstPortInUse } from "../services/host-ports";
-import { tellLastWords } from "../services/last-words";
 import {
   logDatabaseAvailability,
   pullExactly,
@@ -494,7 +493,6 @@ export async function startServices(
       }
     } catch (error) {
       own.signal.throwIfAborted();
-      await tellLastWords(deps, target, own);
       throw new Error(`${name} does not start there. ${error instanceof Error ? error.message : error}`, {
         cause: error,
       });

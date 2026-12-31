@@ -201,6 +201,11 @@ export const testEntry = z.object({
       httpStatus: z.number().int().nullable(),
       /** How many words it shows. Null when they were not counted, as in runs from before they were. */
       words: z.number().int().nonnegative().nullable().default(null),
+      /**
+       * A digest of its title and its text: the same for two pages that say the same. Null when it was not read,
+       * and from a server behind this version.
+       */
+      fingerprint: z.string().nullable().default(null),
     })
     .nullable(),
   problems: z.array(pageProblem),

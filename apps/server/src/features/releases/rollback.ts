@@ -13,6 +13,7 @@ import { assertStaysInProject } from "../projects/isolation";
 import { releaseProxyFromProjectNetwork } from "../projects/network";
 import { awaitItsDatabases } from "../service-tabs/checked-deploys/newcomers";
 import { assertMayDeploy } from "../service-tabs/checked-deploys/revertible";
+import { neverTwoAtOnce } from "../services/compile/database-folder";
 import { appNetworks } from "../services/compile/names";
 import {
   prepareNetwork,
@@ -88,16 +89,19 @@ export async function runRollback(
   // A version says nothing about the network: it joins the project's networks of today, whichever
   // layout it was deployed on, as any deployment now would.
   const networks = appNetworks(target.projectName, target.serviceName, record.spec.copyOf);
-  const swarmSpec = {
-    ...pinned,
-    TaskTemplate: {
-      ...pinned.TaskTemplate,
-      ForceUpdate: (existing.spec.TaskTemplate.ForceUpdate ?? 0) + 1,
-      Networks: networks,
-      // The kept image is on this server. Another node has nothing to run it from, and no pull is allowed.
-      Placement: nodeId === null ? pinned.TaskTemplate.Placement : pinnedToNode(pinned, nodeId),
+  const swarmSpec = neverTwoAtOnce(
+    {
+      ...pinned,
+      TaskTemplate: {
+        ...pinned.TaskTemplate,
+        ForceUpdate: (existing.spec.TaskTemplate.ForceUpdate ?? 0) + 1,
+        Networks: networks,
+        // The kept image is on this server. Another node has nothing to run it from, and no pull is allowed.
+        Placement: nodeId === null ? pinned.TaskTemplate.Placement : pinnedToNode(pinned, nodeId),
+      },
     },
-  };
+    [row.image],
+  );
 
   const answering = await replaceRunningTasks(deps, target, ctx, {
     swarmSpec,

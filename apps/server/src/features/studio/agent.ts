@@ -17,6 +17,16 @@ export interface AgentCall {
   /** Root-relative, as the agent server's API names it: `/api/conversations`. */
   path: string;
   body?: unknown;
+  /**
+   * A saved model, sent as the body's `llm` with its key and what it is set to today. The script reads it and hands
+   * it on inside the container: nothing of it comes back, nor what the agent server has to say of it.
+   */
+  profile?: string;
+  /**
+   * With `profile`, the path of the conversation that takes it. It is asked again right before: one at work is left
+   * alone, and the answer is a 423. The agent server would wait for the answer under way, and answer nobody meanwhile.
+   */
+  whenIdle?: string;
   shape?: AgentShape;
 }
 
@@ -45,7 +55,7 @@ const PIECE_CHARS = 30_000;
  * shows in a process list.
  */
 export const AGENT_SCRIPT = `
-import base64, json, os, sys, urllib.error, urllib.request
+import base64, json, os, sys, urllib.error, urllib.parse, urllib.request
 request = json.load(sys.stdin)
 key = os.environ.get("SESSION_API_KEY") or os.environ.get("OH_SESSION_API_KEYS_0")
 if not key and request.get("keyFile"):
@@ -96,7 +106,7 @@ def shaped(shape, text):
     elif shape == "conversation":
         llm = (data.get("agent") or {}).get("llm") or {}
         data = pick(data, ("id", "title", "execution_status"))
-        data["llm"] = pick(llm, ("model", "base_url"))
+        data["llm"] = pick(llm, ("model", "base_url", "usage_id"))
     return json.dumps(data)
 def with_key(body):
     # The key goes only where the panel asked for it, in the headers the agent server looks its own
@@ -108,23 +118,65 @@ def with_key(body):
             if isinstance(headers, dict) and headers.get("X-Session-API-Key") == request["placeholder"]:
                 headers["X-Session-API-Key"] = key or ""
     return body
-answers = []
-for call in request["calls"]:
-    body = call.get("body")
-    data = None
-    if body is not None:
-        data = json.dumps(with_key(body)).encode()
+def ask(method, path, body=None, expose=None, timeout=25):
     headers = {"Content-Type": "application/json"}
     if key:
         headers["X-Session-API-Key"] = key
-    sent = urllib.request.Request(request["url"] + call["path"], data=data, method=call["method"], headers=headers)
+    if expose:
+        headers["X-Expose-Secrets"] = expose
+    data = None if body is None else json.dumps(body).encode()
+    sent = urllib.request.Request(request["url"] + path, data=data, method=method, headers=headers)
     try:
-        with urllib.request.urlopen(sent, timeout=25) as answer:
-            status, text = answer.status, answer.read().decode("utf-8", "replace")
+        with urllib.request.urlopen(sent, timeout=timeout) as answer:
+            return answer.status, answer.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as error:
-        status, text = error.code, error.read().decode("utf-8", "replace")
+        return error.code, error.read().decode("utf-8", "replace")
     except Exception as error:
-        status, text = 0, str(error)
+        return 0, str(error)
+def saved_model(name):
+    path = "/api/profiles/" + urllib.parse.quote(name, safe="")
+    status, text = ask("GET", path, expose="encrypted", timeout=8)
+    if status == 503:
+        # An agent server without an encryption key keeps its secrets as they are, and hands them so.
+        status, text = ask("GET", path, expose="plaintext", timeout=8)
+    if status != 200:
+        return status, None
+    try:
+        found = json.loads(text)
+        config = dict(found["config"])
+    except (ValueError, KeyError, TypeError):
+        return 502, None
+    if found.get("api_key_set") and not config.get("api_key") and not config.get("provider_connection_id"):
+        # Without its key, it would answer nobody.
+        return 409, None
+    # A name of its own among the conversation's models, and answers piece by piece: a saved model never says it,
+    # and the agent server adds it to the one a conversation starts with.
+    config.update(usage_id="profile:" + name, stream=True)
+    return 200, config
+def held_back(path):
+    # Only a clear answer that the conversation is idle lets a model through: changed at work, it would hold the
+    # whole agent server still until the model under way has answered.
+    status, text = ask("GET", path, timeout=8)
+    try:
+        if status == 200:
+            return 423 if json.loads(text)["execution_status"] == "running" else None
+    except (ValueError, KeyError, TypeError):
+        pass
+    return 0
+answers = []
+for call in request["calls"]:
+    body = call.get("body")
+    if call.get("profile"):
+        status, model = saved_model(call["profile"])
+        held = held_back(call["whenIdle"]) if model is not None and call.get("whenIdle") else None
+        if held is not None:
+            status, model = held, None
+        if model is not None:
+            status, text = ask(call["method"], call["path"], dict(body or {}, llm=model))
+        # The agent server repeats what it refuses, the model's key included.
+        answers.append({"status": status, "text": "{}"})
+        continue
+    status, text = ask(call["method"], call["path"], None if body is None else with_key(body))
     if 200 <= status < 300:
         text = shaped(call.get("shape"), text)
     answers.append({"status": status, "text": text})

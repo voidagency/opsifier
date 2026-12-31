@@ -29,6 +29,7 @@ import {
   namesOf,
   notReadyIn,
   type SeenPage,
+  stillShown,
   wasThere,
   withSecondLook,
 } from "./compare";
@@ -312,11 +313,18 @@ export class CheckedDeployment {
   private outcome(stop: Stop): string {
     const { record, target } = this.course;
     const databases = record.databases.some(({ restored }) => restored);
+    // One that an earlier version of the panel made says nothing of it.
+    const shown = record.stillShown ?? [];
     return [
       sentenceOf(stop, record, target),
       `Version ${record.previousRelease} runs again${databases ? ", with its databases as they were" : ""}.`,
       ...(record.stillWorse.length > 0
         ? [`Still not as before: ${listed(pagesAsSaid(record.stillWorse, target))}.`]
+        : []),
+      ...(shown.length > 0
+        ? [
+            `Still showing what the version that left showed: ${listed(pagesAsSaid(shown, target))}. Something outside the databases may be keeping it, such as a cache: clear it, and add a script that does after each deployment.`,
+          ]
         : []),
     ].join(" ");
   }
@@ -778,17 +786,21 @@ export class CheckedDeployment {
     const { target, record } = this.course;
     let silence: string | null = null;
     let others = record.views.filter(({ before }) => wasThere(before));
+    let kept: string[] = [];
     try {
       const leftMs = await this.untilItAnswers(unhurried);
       if (leftMs === null) {
         const ports = (record.internal.ports ?? []).join(", ");
         silence = `${target.serviceName} still does not answer on port ${ports}, as it did before.`;
       }
-      others = doubtful(await this.lookAgain(unhurried, leftMs ?? 0));
+      const now = await this.lookAgain(unhurried, leftMs ?? 0);
+      others = doubtful(now);
+      const unsure = namesOf(others);
+      kept = stillShown(record.views, now).filter((page) => !unsure.includes(page));
     } catch (error) {
       unhurried.log(`Its pages could not be opened again: ${describeError(error)}`);
     }
-    this.save({ stillWorse: namesOf(others) });
+    this.save({ stillWorse: namesOf(others), stillShown: kept });
     return { asBefore: silence === null && others.length === 0, silence };
   }
 

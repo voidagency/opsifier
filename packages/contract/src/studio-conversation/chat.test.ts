@@ -90,7 +90,33 @@ describe("an error the agent stopped on", () => {
     ).toBe("context");
     expect(agentStopOf("The prompt is too long for this model")).toBe("context");
     // Anything else shows as it came.
-    expect(agentStopOf("litellm.APIConnectionError: Connection refused")).toBeNull();
+    expect(agentStopOf("litellm.BadRequestError: this model takes no image")).toBeNull();
     expect(agentStopOf("The agent stopped on an error.")).toBeNull();
+  });
+
+  it("is read for a model that is not there, which another model cures", () => {
+    for (const text of [
+      "litellm.NotFoundError: NotFoundError: OpenAIException - 404 page not found",
+      "litellm.APIConnectionError: Connection refused",
+      "litellm.ServiceUnavailableError: OpenAIException - no available server",
+      "litellm.InternalServerError: InternalServerError: OpenAIException - 502 Bad Gateway",
+      "litellm.AuthenticationError: AuthenticationError: OpenAIException - Incorrect API key provided",
+      "litellm.RateLimitError: You exceeded your current quota",
+      "litellm.APIError: APIError: OpenAIException - 503 Service Temporarily Unavailable",
+      "litellm.BadRequestError: OpenAIException - /chat/completions: Invalid model name passed in model=qwen",
+      "litellm.BadRequestError: OpenAIException - The model `qwen` does not exist.",
+      'litellm.BadRequestError: OpenAIException - {"error": {"code": "model_not_found"}}',
+      // The agent server's own words, in place of the error.
+      "Your LLM API key appears to be invalid or has expired.",
+    ]) {
+      expect(agentStopOf(text), text).toBe("model");
+    }
+    // The words of a page or a file the agent worked on are no failure of its model.
+    expect(agentStopOf("NotFoundError: no such file")).toBeNull();
+    expect(agentStopOf("The model of the page does not exist")).toBeNull();
+    expect(agentStopOf("grep: 'Your LLM API key appears to be invalid' is not in this file")).toBeNull();
+    // Too slow, or too long to read, says more than that the call failed.
+    expect(agentStopOf("litellm.APIConnectionError: Request timed out")).toBe("timeout");
+    expect(agentStopOf("litellm.APIError: the prompt is too long: 270000 tokens")).toBe("context");
   });
 });

@@ -179,9 +179,13 @@ describe("who may do what", () => {
       );
     };
     const inside = /private-step|private-words|acme\/shop"?,"platform|Dockerfile/;
-    expect(await as("operator")).toMatch(inside);
+    const worked = await as("operator");
+    expect(worked).toMatch(inside);
+    expect(worked).toContain('"rules":[{"on":"');
     const seen = await as("viewer");
     expect(seen).not.toMatch(inside);
+    expect(seen).toContain('"rules":[]');
+    expect(seen).not.toContain('"rules":[{');
     expect(seen).not.toContain("github.com/acme/shop");
     expect(seen).toContain('"code":"build_failed"');
     expect(seen).toContain('"code":"repository_host_unreachable"');

@@ -417,6 +417,41 @@ describe("an update that fails", () => {
     expect(log).not.toContain("hunter2");
   });
 
+  it("keeps what a first version had to say too, though there is none to put back", async () => {
+    await createWeb(BROKEN_IMAGE);
+    await api(`${SERVICE}/environment`, "PUT", { env: "PASSWORD=hunter2-hunter2" });
+    failTasksOf(BROKEN_IMAGE);
+    talkative();
+
+    const { status, error, log } = await deploy();
+
+    expect(status).toBe("failed");
+    expect(error).toContain("non-zero exit");
+    expect(log).toContain("What it printed last, besides requests:");
+    expect(log).toMatch(/web \| broken\S* refused/);
+    expect(log).not.toContain("hunter2");
+    expect(log).not.toContain("previous version");
+  });
+
+  it("puts a database back once the version that failed is down, though it was deployed to run beside it", async () => {
+    await createWeb();
+    const mount = { type: "volume", name: "data", mountPath: "/var/lib/mysql" };
+    expect((await api(`${SERVICE}/storage/mounts`, "POST", mount)).status).toBe(201);
+    expect((await deploy()).status).toBe("succeeded");
+    const deployed = (await swarm()) as NonNullable<Awaited<ReturnType<typeof swarm>>>;
+    const UpdateConfig = { ...deployed.spec.UpdateConfig, Order: "start-first" };
+    await context.docker.updateService("shop_web", { ...deployed.spec, UpdateConfig });
+    const update = vi.spyOn(context.docker, "updateService");
+
+    const { log } = await brokenUpdate();
+
+    expect(log).toContain("The previous version is running again");
+    expect(update.mock.calls.map(([, spec]) => spec.UpdateConfig?.Order)).toEqual([
+      "stop-first",
+      "stop-first",
+    ]);
+  });
+
   it("says nothing of a version that somebody cancelled", async () => {
     await publishing();
     talkative();

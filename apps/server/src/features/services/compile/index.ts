@@ -1,6 +1,7 @@
 import { REGISTRY_TYPE } from "@opsifier/contract";
 import type { SwarmServiceSpec } from "../../../core/docker";
 import type { AppServiceSpec } from "../spec";
+import { databaseFolder } from "./database-folder";
 import { compileDeploy } from "./deploy";
 import { type CompiledDomains, compileDomains, type DomainInput } from "./domains";
 import { compileEnv } from "./env";
@@ -13,6 +14,10 @@ import { REGISTRY_START_MARK, registrySettingsMount, START_SETTINGS_LABEL } from
 import { compileResources } from "./resources";
 
 const DEFAULT_PORT = 80;
+
+/** Two tasks can't hold the same port of the server, and two database servers on the same files damage them. */
+const runsOneAtATime = (spec: AppServiceSpec): boolean =>
+  spec.ports.length > 0 || databaseFolder(spec) !== null;
 
 export interface CompileDomain extends DomainInput {
   primary: boolean;
@@ -124,7 +129,7 @@ export function compileService(input: CompileInput): CompiledService {
     settings: spec.deploy,
     stopped: spec.stopped,
     forceUpdate: input.forceUpdate,
-    publishesPorts: spec.ports.length > 0,
+    oneAtATime: runsOneAtATime(spec),
   });
 
   const swarmSpec: SwarmServiceSpec = {

@@ -32,6 +32,7 @@ import {
 } from "@opsifier/contract/studio-conversation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import type { TFunction } from "i18next";
 import {
   ArrowDown,
   ArrowLeft,
@@ -556,16 +557,36 @@ function ConversationPane({
   const readOnly = app.conversations.find((one) => one.id === conversationId)?.readOnly === true;
   const [sharing, setSharing] = useState(false);
   const newRemarks = remarks.filter((remark) => remark.status === "new").length;
-  const models = useQuery({ ...studioModelsQuery, enabled: conversationId === null });
+  const models = useQuery({ ...studioModelsQuery, enabled: !readOnly });
   // The screenshot of the remark handed over goes with it, among the message's images.
   const handedShot = useQuery({
     ...studioRemarkScreenshotQuery(app.project, app.service, handed?.id ?? ""),
     enabled: handed?.screenshot === true,
   });
-  const [chosenModel, setChosenModel] = useState<string | null>(null);
-  const nextProfile = chosenModel ?? models.data?.active ?? null;
-  const nextModel =
-    models.data?.models.find((model) => model.profile === nextProfile) ?? models.data?.models[0] ?? null;
+  const offered = offeredModels(t, models.data?.models ?? []);
+  // A choice is for the conversation it was made in, where another one goes on with its own model, and for as long
+  // as the agent server has that model.
+  const [choice, setChoice] = useState<{ conversationId: string | null; profile: string } | null>(null);
+  const picked =
+    choice?.conversationId === conversationId
+      ? offered.find(({ profile }) => profile === choice.profile)
+      : undefined;
+  // The agent finishes what it is at with the model it started it with, whatever is sent to it meanwhile.
+  const chosen = busy ? undefined : picked;
+  const chosenModel = chosen?.profile ?? null;
+  const currentModel =
+    conversationId === null
+      ? (offered.find((model) => model.profile === models.data?.active) ?? models.data?.models[0] ?? null)
+      : conversation.model;
+  const nextModel = chosen ?? currentModel;
+  // Once the conversation works with it, there is nothing more to ask for. Not as soon as the message is sent: the
+  // menu would name the one before for a moment.
+  const isItsOwn = picked !== undefined && isSameModel(picked, conversation.model);
+  useEffect(() => {
+    if (isItsOwn) {
+      setChoice(null);
+    }
+  }, [isItsOwn]);
 
   // The message being sent goes once the conversation shows it.
   useEffect(() => {
@@ -604,6 +625,8 @@ function ConversationPane({
     files: readonly File[] = [],
     // A message of its own, which takes nothing of what waits in the composer.
     alone = false,
+    // The model it goes to, when it is not the conversation's own.
+    model = chosenModel,
   ): Promise<boolean> => {
     if (sending) {
       return false;
@@ -656,7 +679,7 @@ function ConversationPane({
             studioApi.start(app.project, app.service, {
               text: full,
               images,
-              ...(chosenModel === null ? {} : { model: chosenModel }),
+              ...(model === null ? {} : { model }),
             }),
           setAgentStarting,
           () => alive.current,
@@ -673,7 +696,12 @@ function ConversationPane({
         }
       } else {
         await whenAgentReady(
-          () => studioApi.send(app.project, app.service, into, { text: full, images }),
+          () =>
+            studioApi.send(app.project, app.service, into, {
+              text: full,
+              images,
+              ...(model === null ? {} : { model }),
+            }),
           setAgentStarting,
           () => alive.current,
         );
@@ -697,6 +725,10 @@ function ConversationPane({
       // Someone showed an earlier version meanwhile: the page says so, and how to go back.
       if (reason instanceof ApiError && reason.code === "studio_viewing_version") {
         void queryClient.invalidateQueries({ queryKey: [...studioKey, "apps", app.project, app.service] });
+      }
+      // The model chosen was taken away meanwhile: the menu names those that are left.
+      if (reason instanceof ApiError && reason.code === "studio_model_unknown") {
+        void queryClient.invalidateQueries({ queryKey: studioModelsQuery.queryKey });
       }
       return false;
     } finally {
@@ -867,29 +899,26 @@ function ConversationPane({
       )}
       {/* Hidden rather than taken away, so that what is being typed waits for the person to come back. */}
       <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", tab === "remarks" && "hidden")}>
-        {conversationId === null && (models.data?.models.length ?? 0) > 1 && (
-          <div className="flex min-w-0 items-center gap-2 border-b px-3 py-1.5 text-xs">
-            <span className="shrink-0 text-muted">{t("model.pick")}</span>
-            <Select
-              aria-label={t("model.pick")}
-              value={nextProfile ?? undefined}
-              onValueChange={setChosenModel}
-              options={(models.data?.models ?? []).flatMap((model) =>
-                model.profile === null
-                  ? []
-                  : [
-                      {
-                        value: model.profile,
-                        label: `${model.name} · ${model.private ? t("model.privateShort") : t("model.externalShort")}`,
-                      },
-                    ],
-              )}
-            />
-          </div>
+        {nextModel !== null && (
+          <ModelLine
+            model={nextModel}
+            pending={conversationId !== null && !isSameModel(nextModel, conversation.model)}
+          >
+            {offered.length > 1 && !readOnly && (conversationId === null || conversation.model !== null) && (
+              <Select
+                size="sm"
+                aria-label={t("model.pick")}
+                // One the agent server does not list any more is still named, and can't be picked again.
+                value={offered.find((model) => isSameModel(model, nextModel))?.profile ?? ""}
+                placeholder={modelLabel(t, nextModel)}
+                // The agent finishes what it is at with the model it started it with.
+                disabled={busy}
+                onValueChange={(profile) => setChoice({ conversationId, profile })}
+                options={offered.map(({ profile, label }) => ({ value: profile, label }))}
+              />
+            )}
+          </ModelLine>
         )}
-        {conversationId === null
-          ? nextModel !== null && <ModelLine model={nextModel} />
-          : conversation.model !== null && <ModelLine model={conversation.model} />}
 
         <EventList
           key={conversationId ?? "new"}
@@ -912,6 +941,19 @@ function ConversationPane({
           }
           onViewVersion={onViewVersion}
           onRestoreVersion={(version) => void restore(version)}
+          models={
+            // While its agent sleeps nothing says which one it worked with, so which ones are the others.
+            readOnly || conversation.model === null || app.viewing !== null || app.paused !== null
+              ? []
+              : offered
+          }
+          ownModel={conversation.model}
+          sending={sending}
+          onGoOnWith={(profile) => {
+            // In place of the one that waited for the next message, if one did.
+            setChoice({ conversationId, profile });
+            void send(t("conversation.stopped.goOn"), [], [], true, profile);
+          }}
         />
 
         {/* Not while it wakes: opening the project or a message is already starting it. */}
@@ -1026,6 +1068,10 @@ function EventList({
   versionsBlocked,
   onViewVersion,
   onRestoreVersion,
+  models,
+  ownModel,
+  sending,
+  onGoOnWith,
 }: {
   app: StudioAppDetail;
   conversationId: string | null;
@@ -1042,6 +1088,12 @@ function EventList({
   versionsBlocked: string | null;
   onViewVersion: (version: StudioVersion) => void;
   onRestoreVersion: (version: StudioVersion) => void;
+  /** The models the conversation could go on with after a stop. */
+  models: readonly OfferedModel[];
+  /** The one it works with. */
+  ownModel: StudioModel | null;
+  sending: boolean;
+  onGoOnWith: (profile: string) => void;
 }) {
   const { t } = useTranslation(["studio", "common"]);
   const scroller = useRef<HTMLDivElement>(null);
@@ -1153,6 +1205,10 @@ function EventList({
                           app={app}
                           // Only the conversation's last word offers to start another.
                           last={index === items.length - 1 && !busy && pending === null}
+                          models={models}
+                          ownModel={ownModel}
+                          sending={sending}
+                          onGoOnWith={onGoOnWith}
                         />
                         {version !== undefined && (
                           <VersionCard
@@ -1281,24 +1337,84 @@ function RestoreChip({ subject }: { subject: string }) {
   );
 }
 
+/** A model, and whether what it is sent stays on private addresses. */
+const modelLabel = (t: TFunction<"studio">, model: StudioModel): string =>
+  `${model.name} · ${model.private ? t("model.privateShort") : t("model.externalShort")}`;
+
+/** A model the agent server has a name for: one a conversation can be given, under a label no other one has. */
+interface OfferedModel extends StudioModel {
+  profile: string;
+  label: string;
+}
+
+function offeredModels(t: TFunction<"studio">, models: readonly StudioModel[]): OfferedModel[] {
+  const offered = models.flatMap((model) =>
+    model.profile === null ? [] : [{ ...model, profile: model.profile, label: modelLabel(t, model) }],
+  );
+  // Only the name an administrator gave them tells apart one model saved twice, such as with two keys.
+  return offered.map((model) =>
+    offered.some((other) => other !== model && other.label === model.label)
+      ? { ...model, label: `${model.label} · ${model.profile}` }
+      : model,
+  );
+}
+
+/**
+ * Whether both are one model at one place. The name an administrator saved it under is not enough: a project's own
+ * agent server can still work with what that name stood for before, somewhere else.
+ */
+const isSameModel = (one: StudioModel, other: StudioModel | null): boolean =>
+  one.profile === other?.profile && one.name === other.name && one.host === other.host;
+
 /** Which model the agent works with, and whether what it is sent stays on private addresses. */
-function ModelLine({ model }: { model: StudioModel }) {
+function ModelLine({
+  model,
+  pending,
+  children: picker,
+}: {
+  model: StudioModel;
+  /** The conversation still works with another one, until the next message. */
+  pending: boolean;
+  /** What another one is picked with, when there is one: it names this one, and where it is. */
+  children?: ReactNode;
+}) {
   const { t } = useTranslation("studio");
   const where = model.private
     ? t("model.private", { host: model.host ?? "" })
     : t("model.external", { host: model.host ?? t("model.unknownHost") });
   return (
-    <p className="flex min-w-0 items-center gap-1.5 border-b px-3 py-1.5 text-xs text-muted">
+    <div
+      className={cn(
+        "flex min-w-0 items-center gap-1.5 border-b px-3 py-1.5 text-xs text-muted",
+        Boolean(picker) && "flex-wrap",
+      )}
+    >
       {model.private ? (
         <Lock aria-hidden="true" className="size-3.5 shrink-0 text-ok" />
       ) : (
         <Globe aria-hidden="true" className="size-3.5 shrink-0 text-busy" />
       )}
-      <span className="sr-only">{t("model.label")}</span>
-      <span className="shrink-0 font-medium text-ink">{model.name}</span>
-      {model.profile !== null && <span className="shrink-0">· {model.profile}</span>}
-      <span className="min-w-0 truncate">· {where}</span>
-    </p>
+      {picker ? (
+        <>
+          <div className="min-w-0 max-w-[85%]">{picker}</div>
+          {pending ? (
+            <span className="min-w-0">{t("model.fromNext")}</span>
+          ) : (
+            // It takes the room that is left, and never a line of its own.
+            <span title={where} className="min-w-0 flex-1 basis-0 truncate">
+              {model.host}
+            </span>
+          )}
+        </>
+      ) : (
+        <>
+          <span className="sr-only">{t("model.label")}</span>
+          <span className="shrink-0 font-medium text-ink">{model.name}</span>
+          {model.profile !== null && <span className="shrink-0">· {model.profile}</span>}
+          <span className="min-w-0 truncate">· {where}</span>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -1403,12 +1519,20 @@ function RemarkChip({ tag, onRemove }: { tag: RemarkTag; onRemove?: () => void }
 function ChatEntry({
   item,
   app,
-  last = false,
+  last,
+  models,
+  ownModel,
+  sending,
+  onGoOnWith,
 }: {
   item: Exclude<ChatItem, { kind: "work" }>;
   app: Pick<StudioAppDetail, "project" | "service">;
-  /** The conversation's last word: a stop it ends on offers to go on in a new conversation. */
-  last?: boolean;
+  /** The conversation's last word: a stop it ends on offers a way to go on. */
+  last: boolean;
+  models: readonly OfferedModel[];
+  ownModel: StudioModel | null;
+  sending: boolean;
+  onGoOnWith: (profile: string) => void;
 }) {
   const { t } = useTranslation("studio");
   if (item.kind === "error") {
@@ -1420,12 +1544,36 @@ function ChatEntry({
         </p>
       );
     }
-    // A stop a new conversation cures says so in plain words, with the error itself one click away.
+    // A stop there is something to do about says so in plain words, with the error itself one click away.
     return (
       <div className="grid min-w-0 gap-1.5 rounded-md border border-bad/40 px-3 py-2 text-xs">
         <p className="font-medium text-bad">{t(`conversation.stopped.${stop}.title`)}</p>
         <p className="text-muted">{t(`conversation.stopped.${stop}.text`)}</p>
-        {last && (
+        {last && stop !== "context" && models.length > 0 && (
+          <div className="flex min-w-0 flex-wrap gap-1.5">
+            {/* The others first. Its own may answer again by now, and is taken as it is set today. */}
+            {[
+              ...models.filter((model) => !isSameModel(model, ownModel)),
+              ...models.filter((model) => isSameModel(model, ownModel)),
+            ].map((model) => (
+              <Button
+                key={model.profile}
+                variant="secondary"
+                size="sm"
+                disabled={sending}
+                onClick={() => onGoOnWith(model.profile)}
+              >
+                {t(
+                  isSameModel(model, ownModel)
+                    ? "conversation.stopped.tryAgainWith"
+                    : "conversation.stopped.goOnWith",
+                  { model: model.label },
+                )}
+              </Button>
+            ))}
+          </div>
+        )}
+        {last && stop !== "model" && (
           <Link
             to="/studio/$project/$service"
             params={{ project: app.project, service: app.service }}

@@ -166,6 +166,8 @@ function toCheckedDeploy(
     status: row.status,
     requestKey: keyOf(deps.db, "action", row.id),
     ...known,
+    // One that an earlier version of the panel made says nothing of it.
+    stillShown: known.stillShown ?? [],
     databases: known.databases.map((database) => ({
       ...database,
       restored: database.restored && !isBroken(deps, record.projectName, database),
@@ -560,6 +562,7 @@ const newRecord = (
   simulated: deps.tools.kind === "fake",
   views: [],
   stillWorse: [],
+  stillShown: [],
   notes: [],
   internal: { ...known, replaced: false, stopped: false, paused: [], ahead: {} },
 });

@@ -4,6 +4,7 @@ import {
   type CheckedPage,
   type CheckedPageView,
   type CheckedScript,
+  mayLackScript,
   problemKey,
   seenProblems,
 } from "@opsifier/contract";
@@ -339,6 +340,10 @@ function Outcome({ deploy }: { deploy: CheckedDeployDetail }) {
       {deploy.stillWorse.length > 0 && (
         <FormBanner tone="warning">{t("detail.still", { pages: deploy.stillWorse.join(", ") })}</FormBanner>
       )}
+      {deploy.stillShown.length > 0 && (
+        <FormBanner tone="warning">{t("detail.shown", { pages: deploy.stillShown.join(", ") })}</FormBanner>
+      )}
+      {mayLackScript(deploy) && <FormBanner tone="info">{t("detail.lacksScript")}</FormBanner>}
       {deploy.simulated && <FormBanner tone="info">{t("simulated")}</FormBanner>}
       {deploy.notes.map((note) => (
         <FormBanner key={`${note.code}:${note.detail}`} tone="warning">

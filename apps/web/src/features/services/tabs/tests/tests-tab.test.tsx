@@ -87,7 +87,13 @@ const page = (
   line: null,
   retries: 0,
   errors: [],
-  page: { url: `${SITE}${title}`, title: `Title of ${title}`, httpStatus: 200, words: 120 },
+  page: {
+    url: `${SITE}${title}`,
+    title: `Title of ${title}`,
+    httpStatus: 200,
+    words: 120,
+    fingerprint: null,
+  },
   problems,
 });
 

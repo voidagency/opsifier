@@ -486,6 +486,24 @@ describe("a build", () => {
     expect(run?.args.join(" ")).not.toContain("acme/shop:");
   });
 
+  it("says what the image before it weighed", async () => {
+    const panel = await open();
+    const first = await panel.built({ kind: "branch", name: "main" });
+    expect(first).toMatchObject({ sizeBytes: 117_001_000, sizeBefore: null });
+    panel.images.layers = [...panel.images.layers, 400_000_000];
+    panel.push("branch", "main");
+    const second = await panel.built({ kind: "branch", name: "main" });
+    expect(second).toMatchObject({ sizeBytes: 517_001_000, sizeBefore: 117_001_000 });
+    // One that has no weight yet has nothing to be compared with either.
+    panel.images.onBuild = () => ({ exitCode: 1, tail: ["ERROR: failed to solve: something"] });
+    panel.push("branch", "main");
+    const failed = await panel.settled(await panel.start({ kind: "branch", name: "main" }));
+    expect(failed).toMatchObject({ status: "failed", sizeBytes: null, sizeBefore: null });
+    panel.images.onBuild = undefined;
+    panel.push("branch", "main");
+    expect(await panel.built({ kind: "branch", name: "main" })).toMatchObject({ sizeBefore: 517_001_000 });
+  });
+
   it("follows the recipe of the rule that takes the ref", async () => {
     const panel = await open({
       dockerfile: "docker/new/Dockerfile",
@@ -515,6 +533,8 @@ describe("a build", () => {
       context: "/docker/old",
       stage: "legacy",
     });
+    // Two recipes are two images: what one weighs says nothing of the other.
+    expect([old.sizeBefore, recent.sizeBefore]).toEqual([null, null]);
     expect(recent.recipe).toEqual({ dockerfile: "docker/new/Dockerfile", context: "/", stage: "" });
 
     const runs = buildsRun(panel) as unknown as Array<{ args: string[]; env: Record<string, string> }>;

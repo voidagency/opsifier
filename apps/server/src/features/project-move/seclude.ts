@@ -1,12 +1,20 @@
 import type { AppDeps } from "../../core/context";
 import { type SwarmServiceSpec, waitForRollout } from "../../core/docker";
+import { imageNamesOf, neverTwoAtOnce } from "../services/compile/database-folder";
 import { identityFor } from "../services/lifecycle";
 import { inspectOwnedService } from "../services/ownership";
+import { findService } from "../services/repo";
 import type { ServiceTarget } from "../services/service";
 import type { MoveContext } from "./context";
 
 /** On a service that was shut off: the networks and ports it had, to be given back to it. */
 const SHUT_OFF_LABEL = "opsifier.move.shut-off";
+
+/** The names its settings give to its image, which can run under its id. */
+const imagesOf = (deps: Pick<AppDeps, "db">, { projectName, serviceName }: ServiceTarget): string[] => {
+  const record = findService(deps.db, projectName, serviceName);
+  return record === undefined ? [] : imageNamesOf(record.spec);
+};
 
 type Reach = Pick<SwarmServiceSpec, "EndpointSpec"> & Pick<SwarmServiceSpec["TaskTemplate"], "Networks">;
 
@@ -20,7 +28,10 @@ async function update(
 ): Promise<void> {
   const desired = spec.Mode?.Replicated?.Replicas ?? 0;
   const previous = new Set((await deps.docker.listTasks({ service: name })).map(({ id }) => id));
-  const next = { ...spec, Labels, TaskTemplate: { ...spec.TaskTemplate, Networks }, EndpointSpec };
+  const next = neverTwoAtOnce(
+    { ...spec, Labels, TaskTemplate: { ...spec.TaskTemplate, Networks }, EndpointSpec },
+    imagesOf(deps, target),
+  );
   await deps.docker.updateService(name, next, { registryAuth: identityFor(deps, target, next) });
   if (desired > 0) {
     await waitForRollout({

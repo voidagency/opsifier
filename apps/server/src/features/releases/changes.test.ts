@@ -18,6 +18,19 @@ describe("what a deployment would change", () => {
     expect(diffEffective(after, database({}))).toEqual([]);
   });
 
+  it("leaves out that a database now stops first, as it does from its next restart on", () => {
+    const held = (Order: string, Target = "/var/lib/mysql") => ({
+      swarm: {
+        ...database({ Mounts: [{ Type: "volume", Source: "shop_db_data", Target }] }).swarm,
+        UpdateConfig: { Order },
+      },
+    });
+    expect(diffEffective(held("start-first"), held("stop-first"))).toEqual([]);
+    expect(diffEffective(held("start-first", "/srv"), held("stop-first", "/srv"))).toEqual([
+      expect.objectContaining({ name: "UpdateConfig.Order", before: "start-first", after: "stop-first" }),
+    ]);
+  });
+
   it("still names a setting nothing else speaks for", () => {
     const changes = diffEffective(database({}), database({ Init: true }));
     expect(changes).toEqual([{ area: "advanced", name: "Init", kind: "added", before: null, after: "true" }]);

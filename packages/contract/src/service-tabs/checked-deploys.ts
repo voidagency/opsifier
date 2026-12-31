@@ -142,6 +142,8 @@ export const checkedPageView = z.object({
   url: z.string().nullable(),
   title: z.string().nullable(),
   words: z.number().int().nonnegative().nullable(),
+  /** The same for two looks at which it said the same. Null when it was not read, or by a server behind this version. */
+  fingerprint: z.string().nullable().default(null),
   durationMs: z.number().int().nonnegative().nullable(),
   /** Its picture, at `…/checked-deploys/{id}/files/{file}`. */
   picture: z.string().nullable(),
@@ -235,6 +237,12 @@ export const checkedDeploy = z.object({
    * `service path`. A server behind this version does not say it in a list.
    */
   stillWorse: z.array(z.string()).default([]),
+  /**
+   * Pages that go on showing what the version that left showed, though the one before runs again, as
+   * `service path`: something outside the databases may be keeping them, such as a cache in Redis. A server behind this
+   * version does not say.
+   */
+  stillShown: z.array(z.string()).default([]),
   databases: z.array(checkedDatabase),
   scripts: z.array(checkedScript),
   /** It can still be undone, by whoever may deploy the service. */
@@ -246,6 +254,17 @@ export const checkedDeploy = z.object({
   simulated: z.boolean(),
 });
 export type CheckedDeploy = z.infer<typeof checkedDeploy>;
+
+/**
+ * Whether a script may be all that a version undone for its pages lacked. A site whose database has to be updated
+ * first, or its caches cleared, shows errors until something does it, and nothing did.
+ */
+export const mayLackScript = ({
+  reason,
+  scripts,
+  databases,
+}: Pick<CheckedDeploy, "reason" | "scripts" | "databases">): boolean =>
+  reason === "worse" && scripts.length === 0 && databases.length > 0;
 
 export const checkedDeployDetail = checkedDeploy.extend({
   stillWorse: z.array(z.string()),

@@ -65,6 +65,10 @@ export const checkedEn = {
   "checked.script.other": "ended without an answer",
   "checked.script.undo": "after the way back",
   "checked.still": "Still not as before, now that the earlier version is back: {pages}",
+  "checked.shown":
+    "Still showing what the version that left showed: {pages}. Something outside the databases may be keeping it, such as a cache in Redis: clear it, and add a script that does after each deployment.",
+  "checked.lacksScript":
+    'No script followed it. If a new version has to update its database or clear its caches first, add one: opsifier scripts add {target} <name> --command "<script>" --after-deploy',
   "checked.nextUndo": "Undo it, databases included: opsifier rollback {target} --with-databases",
   "checked.notKept": "The new version of {target} did not stay: {reason}",
   "checked.notChecked": "The new version of {target} stays, but nobody knows whether it holds: {reason}",
@@ -153,6 +157,10 @@ export const checkedFr: Record<keyof typeof checkedEn, string> = {
   "checked.script.other": "terminé sans réponse",
   "checked.script.undo": "après le retour en arrière",
   "checked.still": "Toujours pas comme avant, la version d'avant étant revenue : {pages}",
+  "checked.shown":
+    "Montre encore ce que montrait la version retirée : {pages}. Un cache, dans Redis par exemple, le garde peut-être en dehors des bases : videz-le, et ajoutez un script qui le fait après chaque déploiement.",
+  "checked.lacksScript":
+    "Aucun script ne l'a suivi. Si une nouvelle version doit d'abord mettre sa base à jour ou vider ses caches, ajoutez-en un : opsifier scripts add {target} <nom> --command \"<script>\" --after-deploy",
   "checked.nextUndo": "Revenir en arrière, bases comprises : opsifier rollback {target} --with-databases",
   "checked.notKept": "La nouvelle version de {target} n'est pas restée : {reason}",
   "checked.notChecked":

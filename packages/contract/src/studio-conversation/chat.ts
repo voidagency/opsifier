@@ -102,13 +102,23 @@ export function versionsByAnswer(
   return byAnswer;
 }
 
-/** Why the agent stopped, when a new conversation is the cure: what the conversation then advises. */
-export type AgentStop = "timeout" | "context";
+/** Why the agent stopped, when there is something a person can do about it: what the conversation then advises. */
+export type AgentStop = "timeout" | "context" | "model";
+
+/** What a call to a model ends on when the model is not there, or turns every call down, as LiteLLM names it. */
+const MODEL_GONE =
+  /litellm\.(?:NotFound|APIConnection|ServiceUnavailable|BadGateway|InternalServer|Authentication|PermissionDenied|RateLimit|API)Error\b/;
+/** The same, said by a gateway that takes a model it does not have for a bad request. */
+const MODEL_UNKNOWN =
+  /litellm\.\w+Error\b.*(?:invalid model name|model_not_found|\bmodel\b.{0,100}\bdoes not exist)/is;
+/** What the agent server says in place of the error, when the model turned its key down. */
+const KEY_REFUSED = /^Your LLM API key appears to be invalid/;
 
 /**
- * Reads an error the agent stopped on for the stops a new conversation cures: a conversation longer
- * than the model can read, and the model answering too slowly, which a long conversation makes more
- * likely. Anything else is shown as it came.
+ * Reads an error the agent stopped on for the stops a person can do something about. A new conversation
+ * cures two of them: a conversation longer than the model can read, and the model answering too slowly,
+ * which a long conversation makes more likely. Another model cures the third: this one can't be reached,
+ * is gone from its address, or turns the agent down. Anything else is shown as it came.
  */
 export function agentStopOf(text: string): AgentStop | null {
   if (/context ?window|context length|maximum context|too many tokens|prompt is too long/i.test(text)) {
@@ -117,5 +127,5 @@ export function agentStopOf(text: string): AgentStop | null {
   if (/litellm\.Timeout|APITimeoutError|timed out|timeout after|hard timeout/i.test(text)) {
     return "timeout";
   }
-  return null;
+  return MODEL_GONE.test(text) || MODEL_UNKNOWN.test(text) || KEY_REFUSED.test(text) ? "model" : null;
 }

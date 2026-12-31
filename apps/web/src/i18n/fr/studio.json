@@ -71,7 +71,14 @@
         "title": "La conversation est trop longue pour le modèle",
         "text": "L'agent s'est arrêté : la conversation dépasse ce que le modèle peut lire en une fois. Le travail déjà fait reste dans le projet : ouvrez une nouvelle conversation pour la suite, en y reprenant ce qui reste à faire."
       },
+      "model": {
+        "title": "Le modèle n'a pas répondu",
+        "text": "L'agent s'est arrêté : son modèle est injoignable, n'est plus à son adresse, ou a refusé de répondre. Le travail déjà fait reste dans le projet. Si cela se reproduit, un administrateur vérifie le modèle dans Réglages, Studio."
+      },
       "newConversation": "Ouvrir une nouvelle conversation",
+      "goOnWith": "Continuer avec {{model}}",
+      "tryAgainWith": "Réessayer avec {{model}}",
+      "goOn": "Continue là où tu t'es arrêté : le modèle n'avait pas répondu.",
       "detail": "Détail de l'erreur"
     }
   },
@@ -222,7 +229,8 @@
     "unknownHost": "l'adresse de son fournisseur",
     "pick": "Modèle",
     "privateShort": "réseau privé",
-    "externalShort": "fournisseur externe"
+    "externalShort": "fournisseur externe",
+    "fromNext": "À partir de votre prochain message. Il lira toute la conversation."
   },
   "tasks": {
     "label": "Le plan de l'agent",

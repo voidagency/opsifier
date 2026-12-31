@@ -28,14 +28,12 @@ interface Said {
   /** By container. */
   containers?: Record<string, (string | LogLine)[]>;
   tasks?: Partial<TaskInfo>[];
-  /** What Docker answers of the service as a whole. */
-  service?: (string | LogLine)[];
 }
 
 /** What the log says of a version whose containers printed this. */
 async function told(
-  { containers = {}, tasks = [], service }: Said,
-  ids?: readonly string[],
+  { containers = {}, tasks = [] }: Said,
+  ids: readonly string[],
   signal = new AbortController().signal,
 ): Promise<{ log: string[]; read: string[] }> {
   const log: string[] = [];
@@ -53,14 +51,13 @@ async function told(
   }
   const docker = {
     listTasks: async () => tasks,
-    serviceLogs: () => print(service),
     containerLogs: (id: string) => {
       read.push(id);
       return print(containers[id]);
     },
   } as unknown as DockerDriver;
   const ctx = { log: (line: string) => log.push(line), signal };
-  const its = ids && (await containersOf({ docker }, TARGET, ({ id }) => ids.includes(id)));
+  const its = await containersOf({ docker }, TARGET, ({ id }) => ids.includes(id));
   await tellLastWords({ ...context.deps, docker }, TARGET, ctx, its);
   return { log, read };
 }
@@ -151,14 +148,10 @@ describe("what a version printed last", () => {
     expect(log.slice(1)).toEqual(["web | fell", "web | fell again"]);
   });
 
-  it("is all that the service printed when no task is named", async () => {
-    expect((await told({ service: ["no such command"] })).log.at(-1)).toBe("web | no such command");
-  });
-
   it("is left out when there is none, or when Docker doesn't say", async () => {
     expect((await one([' "GET / HTTP/1.1" 200 '])).log).toEqual([]);
     expect((await told({}, ["a"])).log).toEqual([]);
-    expect((await told({ service: undefined })).log).toEqual([]);
+    expect((await told({ tasks: [{ id: "a", containerId: "gone", createdAt: "" }] }, ["a"])).log).toEqual([]);
   });
 
   it("is told as far as it could be read", async () => {

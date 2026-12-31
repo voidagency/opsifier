@@ -1,4 +1,4 @@
-import type { ImageBuild } from "@opsifier/contract";
+import { gainedBytes, type ImageBuild } from "@opsifier/contract";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
@@ -43,6 +43,7 @@ function Facts({ build, now }: { build: ImageBuild; now: number }) {
   const serverName = useServerName();
   const startedBy = useStartedBy();
   const { recipe, digest, reusedBuild } = build;
+  const gained = gainedBytes(build);
   return (
     <dl className="grid grid-cols-2 gap-x-6 gap-y-4 md:grid-cols-3 xl:grid-cols-4">
       <Fact label={t("build.from")}>
@@ -82,7 +83,12 @@ function Facts({ build, now }: { build: ImageBuild; now: number }) {
           <span className="block text-xs text-muted">{t("build.returned", { count: build.returns })}</span>
         )}
       </Fact>
-      <Fact label={t("build.size")}>{formatBytes(build.sizeBytes)}</Fact>
+      <Fact label={t("build.size")}>
+        {formatBytes(build.sizeBytes)}
+        {gained !== null && (
+          <span className="block text-xs text-muted">{t("build.gained", { size: formatBytes(gained) })}</span>
+        )}
+      </Fact>
       <Fact label={t("build.server")}>
         {build.server === null ? "–" : serverName(build.server)}
         <span className="block text-xs text-muted">

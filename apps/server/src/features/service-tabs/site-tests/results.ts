@@ -95,6 +95,11 @@ const foundPages = z.object({
       title: optionalLine(MAX_TITLE_CHARS),
       httpStatus: z.number().int().nullable().catch(null),
       words: wholeNumber.nullable().catch(null),
+      fingerprint: z
+        .string()
+        .regex(/^[\w-]{22}$/)
+        .nullable()
+        .catch(null),
       durationMs: wholeNumber.nullable().catch(null),
       problems: list(foundProblem),
       screenshot: z.string().nullable().catch(null),
@@ -266,6 +271,7 @@ export async function readPagesOutcome(
         title: page.title,
         httpStatus: page.httpStatus,
         words: page.words,
+        fingerprint: page.fingerprint,
       },
       problems: page.problems.map(cleanProblem),
     });

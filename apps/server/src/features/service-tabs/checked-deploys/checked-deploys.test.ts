@@ -158,6 +158,8 @@ interface Shown {
   path?: string;
   status?: number;
   words?: number | null;
+  /** What it says, in a word. The browser says of its text only whether it is the same. */
+  says?: string;
   url?: string;
   problems?: Partial<PageProblem>[];
 }
@@ -251,7 +253,7 @@ function show(answer: (look: number) => Shown[] | Promise<unknown> | undefined):
     const pages = await answer(looks());
     if (Array.isArray(pages)) {
       const found = (pages as Shown[]).flatMap(
-        ({ path = "/", status = 200, words = 200, url, problems = [] }) =>
+        ({ path = "/", status = 200, words = 200, says = "", url, problems = [] }) =>
           ["desktop", "phone"].map((device) => ({
             path,
             device,
@@ -259,6 +261,7 @@ function show(answer: (look: number) => Shown[] | Promise<unknown> | undefined):
             title: "Shop",
             httpStatus: status,
             words,
+            fingerprint: says.padEnd(22, "-"),
             durationMs: 400,
             problems: [
               ...(status < 400 ? [] : [{ level: "error", code: "http-status", status }]),
@@ -780,6 +783,54 @@ describe("a checked deployment", () => {
     expect(action.error).toBe("1 of 1 page got worse: /. Version 1 runs again. Still not as before: /.");
     expect((await detailOf(action.id)).stillWorse).toEqual(["web /"]);
     expect(await newest()).toMatchObject({ status: "reverted", stillWorse: ["web /"] });
+  });
+
+  describe("when something outside the databases keeps the pages of the version that left", () => {
+    const KEPT_BY_A_CACHE =
+      "Still showing what the version that left showed: /. Something outside the databases may be keeping it, such as a cache: clear it, and add a script that does after each deployment.";
+    /** The home page says which version made it, and the cart breaks with the new one. */
+    const visits = (now: string) =>
+      show((look) => [
+        { path: "/", says: look === 1 ? "old" : look <= 3 ? "new" : now },
+        { path: "/cart", status: look === 1 || look > 3 ? 200 : 500 },
+      ]);
+
+    beforeEach(async () => {
+      await deploy();
+      const own = { ...defaultSiteTestSettings, paths: ["/", "/cart"] };
+      expect((await api(`${WEB}/tests/settings`, "PUT", own)).status).toBe(200);
+    });
+
+    it("says which, and that it went back all the same", async () => {
+      visits("new");
+      const action = await check({ tag: "1.27" });
+      expect(action.error).toBe(`1 of 2 pages got worse: /cart. Version 1 runs again. ${KEPT_BY_A_CACHE}`);
+      expect(await runs(OLD)).toBe(true);
+      expect(await newest()).toMatchObject({ status: "reverted", stillWorse: [], stillShown: ["web /"] });
+      expect((await detailOf(action.id)).stillShown).toEqual(["web /"]);
+    });
+
+    it("says nothing of it once they are made anew", async () => {
+      visits("old");
+      const action = await check({ tag: "1.27" });
+      expect(action.error).toBe("1 of 2 pages got worse: /cart. Version 1 runs again.");
+      expect(await newest()).toMatchObject({ status: "reverted", stillWorse: [], stillShown: [] });
+    });
+
+    it("says it too when somebody undoes one that was kept, and follows the service to its new name", async () => {
+      show((look) => [{ path: "/", says: look === 1 ? "old" : "new" }, { path: "/cart" }]);
+      const { id } = await check({ tag: "1.27" });
+      expect(await newest()).toMatchObject({ status: "kept", stillShown: [] });
+      const action = await waitFor((await revert(id)).body.id);
+      expect(action.status).toBe("succeeded");
+      expect(action.log).toContain(KEPT_BY_A_CACHE);
+      expect(await newest()).toMatchObject({ status: "reverted", stillShown: ["web /"] });
+      await run(`${WEB}/stop`);
+      const names = { projectName: "shop", name: "shopfront" };
+      expect((await api(`${WEB}/rename`, "POST", names)).status).toBe(200);
+      const renamed = await api<CheckedDeploysDocument>("/projects/shop/services/shopfront/checked-deploys");
+      expect(renamed.body.items[0]?.stillShown).toEqual(["shopfront /"]);
+    });
   });
 
   it("goes back when the new version does not start", async () => {

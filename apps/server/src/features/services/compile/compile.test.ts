@@ -378,8 +378,8 @@ describe("the deploy settings compiler", () => {
 
   it("stops first while ports are published, so a new task can bind them", () => {
     expect(
-      compileDeploy({ settings: settings(), stopped: false, forceUpdate: 0, publishesPorts: true })
-        .UpdateConfig.Order,
+      compileDeploy({ settings: settings(), stopped: false, forceUpdate: 0, oneAtATime: true }).UpdateConfig
+        .Order,
     ).toBe("stop-first");
   });
 

@@ -54,6 +54,10 @@ export const en = {
         title: "The conversation is too long for the model",
         text: "The work already done stays in the project: open a new conversation for what follows, with what is left to do.",
       },
+      model: {
+        title: "The model did not answer",
+        text: "It can't be reached, is gone from its address, or turned the agent down. The work already done stays in the project: open a new conversation, with another model if there is one, and say what is left to do.",
+      },
       detail: "Details of the error",
     },
     copied: "Message copied",
@@ -342,6 +346,10 @@ export const fr: Shape<typeof en> = {
       context: {
         title: "La conversation est trop longue pour le modèle",
         text: "Le travail déjà fait reste dans le projet : ouvrez une nouvelle conversation pour la suite, en y reprenant ce qui reste à faire.",
+      },
+      model: {
+        title: "Le modèle n'a pas répondu",
+        text: "Il est injoignable, n'est plus à son adresse, ou a refusé de répondre. Le travail déjà fait reste dans le projet : ouvrez une nouvelle conversation, avec un autre modèle s'il y en a un, et reprenez-y ce qui reste à faire.",
       },
       detail: "Détail de l'erreur",
     },

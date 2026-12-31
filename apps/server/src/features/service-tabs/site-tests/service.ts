@@ -11,7 +11,7 @@ import {
   type UploadedSuite,
   type WorkspaceSuites,
 } from "@opsifier/contract";
-import type { ActionContext, ActionRow } from "../../../core/actions";
+import { type ActionContext, type ActionRow, interruptedByRestart } from "../../../core/actions";
 import { runAs } from "../../../core/actions/source";
 import type { AppDeps } from "../../../core/context";
 import { AppError, badRequest, conflict, notFound } from "../../../core/errors";
@@ -511,6 +511,27 @@ export function announceFailure(deps: AppDeps, action: ActionRow): void {
             failed.length > 5 ? "…" : ""
           }`.trim(),
   });
+}
+
+/**
+ * The same for a node. What its check found stays there, and it has nobody to tell: the panel hears how it ended. One
+ * cut short because the node started again says nothing of the pages.
+ */
+export function announceFailureElsewhere(deps: AppDeps, action: ActionRow): void {
+  const { id, node, type, status, origin, projectName, serviceName, error } = action;
+  const isTheirs = node !== null && type === PAGES_ACTION_TYPE && origin === "system";
+  if (!isTheirs || status !== "failed" || interruptedByRestart(action)) {
+    return;
+  }
+  // The names of a project that this panel doesn't know there never come with it.
+  if (projectName !== null && serviceName !== null) {
+    emitEvent(deps, {
+      id: `tests-failed:${id}`,
+      name: "testsFailed",
+      title: `The pages of ${nameOf({ projectName, serviceName })} have a problem`,
+      body: error ?? "",
+    });
+  }
 }
 
 /** Profile checks reuse the isolated runner and its screenshots, without the box environment. */

@@ -48,18 +48,19 @@ function lastOf(printed: readonly LogLine[]): LogLine[] {
 }
 
 /**
- * Writes what a version printed last in the log of the Action that takes it back: its output goes with its
- * containers, and can be all there is to say what was wrong with it. Without `containers`, it is what the whole
- * service printed. It only helps whoever looks for the cause, so nothing fails because of it.
+ * Writes what the containers of a version printed last in the log of the Action that takes it back: its output goes
+ * with them, and can be all there is to say what was wrong with it. It only helps whoever looks for the cause, so
+ * nothing fails because of it. `whose` names the version, for one that is not taken back.
  */
 export async function tellLastWords(
   deps: Pick<AppDeps, "docker" | "db" | "secrets" | "logger">,
   target: ServiceTarget,
   ctx: Pick<ActionContext, "log" | "signal">,
-  containers?: readonly string[],
+  containers: readonly string[],
+  whose = "the version taken back",
 ): Promise<void> {
   const { docker } = deps;
-  const { projectName, serviceName } = target;
+  const { serviceName } = target;
   const options: LogOptions = {
     tail: LINES_READ,
     timestamps: true,
@@ -79,10 +80,7 @@ export async function tellLastWords(
     }
   };
   try {
-    if (containers === undefined) {
-      await read(docker.serviceLogs(qualifiedName(projectName, serviceName), options));
-    }
-    for (const id of containers?.slice(0, MAX_CONTAINERS) ?? []) {
+    for (const id of containers.slice(0, MAX_CONTAINERS)) {
       await read(docker.containerLogs(id, options));
     }
   } catch {
@@ -92,7 +90,7 @@ export async function tellLastWords(
     return;
   }
   const at = ({ timestamp }: LogLine) => comparable(timestamp ?? null);
-  ctx.log("What the version taken back printed last, besides requests:");
+  ctx.log(`What ${whose} printed last, besides requests:`);
   for (const { line } of said.sort((one, other) => at(one).localeCompare(at(other))).slice(-LINES_TOLD)) {
     ctx.log(`${serviceName} | ${line.slice(0, MAX_LINE_CHARS)}`);
   }

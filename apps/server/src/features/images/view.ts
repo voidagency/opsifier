@@ -23,6 +23,7 @@ import {
   listTags,
   type OpenBuild,
   type ShownTag,
+  sizeBefore,
 } from "./repo";
 import { repositoryOf } from "./source";
 import { isFollowed } from "./watch";
@@ -126,6 +127,7 @@ export function toBuild(
     platform: build.platform,
     digest: build.digest,
     sizeBytes: build.sizeBytes,
+    sizeBefore: build.sizeBytes === null ? null : sizeBefore(deps.db, build),
     reusedBuild: build.reusedBuild,
     problem: inBrief(build.problem, all),
     actionId: build.actionId,
@@ -153,6 +155,7 @@ export function toEntry(
     server: builder === null ? null : serverOfBuilder(deps, builder),
     lostServer: image.lostServer,
     repositories: targetsOf(deps, image).map(({ key }) => key),
+    rules: all ? image.rules.map(({ on, pattern }) => ({ on, pattern })) : [],
     watch: image.watch,
     followed: isFollowed(image),
     watchedAt: image.watchedAt?.toISOString() ?? null,

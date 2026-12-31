@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import type {
   ActionPage,
   StudioAppDetail,
@@ -52,6 +55,13 @@ const OWN_AGENT = "studio-sample-landing_agent";
 
 type Raw = Record<string, unknown>;
 type Script = "folder" | "seed-read" | "seed-write" | "clone" | "sync" | "attach" | "versions" | "agent";
+interface AgentRequest {
+  method: string;
+  path: string;
+  body?: unknown;
+  /** The saved model the script sends with it. */
+  profile?: string;
+}
 interface Exec {
   service: string;
   script: Script;
@@ -83,7 +93,15 @@ const kindOf = (script: string): Script =>
 function installFakeAgents() {
   const state = {
     execs: [] as Exec[],
-    conversations: new Map<string, { service: string; started: Raw; status: string; events: Raw[] }>(),
+    conversations: new Map<
+      string,
+      { service: string; started: Raw; status: string; events: Raw[]; switchedTo?: Raw }
+    >(),
+    /** The models saved in the model's agent server, which each project's own holds a copy of. */
+    models: [
+      { name: "qwen-rtx", model: "openai/Qwen", base_url: "http://100.89.0.1:8000/v1", api_key: "first" },
+    ] as Raw[],
+    copiedModels: new Map<string, Raw[]>(),
     seeded: new Map<string, string>(),
     folders: new Map<string, Raw>(),
     /** What the copy answers; GitHub lets every token in unless a test says otherwise. */
@@ -157,7 +175,10 @@ function installFakeAgents() {
     };
   };
 
-  const answer = (service: string, request: { method: string; path: string; body?: unknown }) => {
+  const modelsOf = (service: string): Raw[] =>
+    service === "lovable_openhands" ? state.models : (state.copiedModels.get(service) ?? []);
+
+  const answer = (service: string, request: AgentRequest) => {
     const url = new URL(request.path, "http://127.0.0.1:18000");
     const parts = url.pathname.split("/").filter(Boolean);
     if (url.pathname === "/api/agent-profiles") {
@@ -166,7 +187,7 @@ function installFakeAgents() {
     if (url.pathname === "/api/profiles") {
       return ok({
         active_profile: "qwen-rtx",
-        profiles: [{ name: "qwen-rtx", model: "openai/Qwen", base_url: "http://100.89.0.1:8000/v1" }],
+        profiles: modelsOf(service).map(({ api_key: _, ...profile }) => profile),
       });
     }
     if (url.pathname === "/api/settings/secrets") {
@@ -213,6 +234,14 @@ function installFakeAgents() {
       conversation.events.push(message("user", "Encore"), message("agent", "C'est fait."));
       return ok({ success: true });
     }
+    if (request.method === "POST" && parts[3] === "switch_llm") {
+      const model = modelsOf(service).find(({ name }) => name === request.profile);
+      if (model === undefined) {
+        return { status: 404, text: "{}" };
+      }
+      conversation.switchedTo = model;
+      return { status: 200, text: "{}" };
+    }
     if (request.method === "POST" && (parts[3] === "pause" || parts[3] === "interrupt")) {
       conversation.status = "paused";
       return ok({ success: true });
@@ -250,14 +279,21 @@ function installFakeAgents() {
           };
           return { output: `opsifier-studio-folder ${JSON.stringify(report)}\nopsifier-ok\n`, exitCode: 0 };
         }
-        case "seed-read":
+        case "seed-read": {
+          const archive = Buffer.from(JSON.stringify(modelsOf(service)));
+          const digest = createHash("sha256").update(archive).digest("hex");
           return {
-            output: `opsifier-studio-seed archive ${Buffer.from("settings").toString("base64")}\nopsifier-studio-seed digest ${"a".repeat(64)}\nopsifier-ok\n`,
+            output: `opsifier-studio-seed archive ${archive.toString("base64")}\nopsifier-studio-seed digest ${digest}\nopsifier-ok\n`,
             exitCode: 0,
           };
+        }
         case "seed-write": {
           const before = state.seeded.get(service);
           state.seeded.set(service, String(request.digest));
+          state.copiedModels.set(
+            service,
+            JSON.parse(Buffer.from(String(request.archive), "base64").toString()) as Raw[],
+          );
           const said =
             before === request.digest ? "same" : before === undefined ? "written key-changed" : "written";
           return { output: `opsifier-studio-seed ${said}\nopsifier-ok\n`, exitCode: 0 };
@@ -274,7 +310,7 @@ function installFakeAgents() {
             exitCode: 0,
           }));
         default: {
-          const calls = request.calls as { method: string; path: string; body?: unknown }[];
+          const calls = request.calls as AgentRequest[];
           const reply = () => {
             const answers = calls.map((one) => answer(service, one));
             const encoded = Buffer.from(JSON.stringify({ keyFound: true, answers })).toString("base64");
@@ -482,6 +518,46 @@ describe("an agent server for each project", () => {
 
     const page = await api(`${ADDED}/preview/studio/conversations/${started.id}/events`);
     expect(page.status).toBe(200);
+  });
+
+  it("gives a conversation under way a model saved since, and its own as it is set today", async () => {
+    await addOwnProject();
+    const { id } = await startConversation(`${ADDED}/preview`, "Bonjour");
+    const conversation = agents.conversations.get(id);
+    const send = async (model: string) => {
+      const sent = await api(`${ADDED}/preview/studio/conversations/${id}/messages`, "POST", {
+        text: "Encore",
+        model,
+      });
+      return sent.status;
+    };
+    if (conversation === undefined) {
+      throw new Error("The conversation did not start");
+    }
+    // An administrator gives the Studio another model, and this one's key again.
+    const cloud = { name: "cloud", model: "anthropic/claude", base_url: null, api_key: "other" };
+    agents.models = [...agents.models.map((one) => ({ ...one, api_key: "second" })), cloud];
+    agents.execs.length = 0;
+
+    // Nothing is copied under an agent at work.
+    expect(await send("cloud")).toBe(409);
+    expect(agents.execs.filter(({ script }) => script === "seed-write")).toEqual([]);
+
+    conversation.status = "finished";
+    expect(await send("cloud")).toBe(200);
+    expect(conversation.switchedTo).toEqual(cloud);
+
+    conversation.status = "error";
+    expect(await send("qwen-rtx")).toBe(200);
+    expect(conversation.switchedTo).toMatchObject({ name: "qwen-rtx", api_key: "second" });
+
+    // It stays in the project's own agent server when agents per project are turned off, and so do its models.
+    await saveSettings({ agentPerProject: false });
+    const late = { ...cloud, name: "late" };
+    agents.models = [...agents.models, late];
+    conversation.status = "finished";
+    expect(await send("late")).toBe(200);
+    expect(conversation.switchedTo).toEqual(late);
   });
 
   it("shows a conversation from the panel's copy while its agent server sleeps, then goes on", async () => {
@@ -1198,6 +1274,24 @@ describe("a project moved to an agent server of its own", () => {
     expect(apiErrorOf(refused).code).toBe("studio_folder_credentials");
     expect(apiErrorOf(refused).message).toContain("remote.origin.url");
     expect((await api("/projects/studio-sample-studio")).status).toBe(404);
+    expect((await api(`${OLD}/studio`)).status).toBe(200);
+  });
+
+  it("leaves nothing behind when its agent server can't be made", async () => {
+    await linkShared();
+    await saveSettings({ agentPerProject: true });
+    // Docker runs something else under the name it would have.
+    await context.docker.createService({
+      Name: "studio-sample-studio_agent",
+      TaskTemplate: { ContainerSpec: { Image: "nginx:alpine" } },
+    });
+
+    const refused = await api(`${OLD}/studio/isolate`, "POST");
+
+    expect(refused.status).toBe(409);
+    expect(apiErrorOf(refused).code).toBe("service_not_owned");
+    expect((await api("/projects/studio-sample-studio")).status).toBe(404);
+    expect(existsSync(join(context.dataDir, "projects", "studio-sample-studio"))).toBe(false);
     expect((await api(`${OLD}/studio`)).status).toBe(200);
   });
 

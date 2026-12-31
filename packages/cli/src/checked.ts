@@ -1,12 +1,13 @@
 import { ClientError, type ServiceRef } from "@opsifier/client";
-import type {
-  CheckedDatabase,
-  CheckedDeploy,
-  CheckedDeployDetail,
-  CheckedDeploysDocument,
-  CheckedPage,
-  CheckedScript,
-  PageProblem,
+import {
+  type CheckedDatabase,
+  type CheckedDeploy,
+  type CheckedDeployDetail,
+  type CheckedDeploysDocument,
+  type CheckedPage,
+  type CheckedScript,
+  mayLackScript,
+  type PageProblem,
 } from "@opsifier/contract";
 import { formatTime, renderTable } from "./format";
 import type { MessageKey } from "./messages";
@@ -158,6 +159,8 @@ const databasesToPutBack = ({ databases }: CheckedDeploy): string[] => [
 function detailText(context: CommandContext, target: ServiceRef, deploy: CheckedDeployDetail): string {
   const { t, styles } = context;
   const { status, release, previousRelease, image, databases, scripts } = deploy;
+  // An older panel says nothing of it.
+  const shown = deploy.stillShown ?? [];
   const pages = pagesOf(context, target.service, deploy.views);
   const blocks = [
     [
@@ -179,6 +182,7 @@ function detailText(context: CommandContext, target: ServiceRef, deploy: Checked
       ...(deploy.stillWorse.length === 0
         ? []
         : [t("checked.still", { pages: deploy.stillWorse.join(", ") })]),
+      ...(shown.length === 0 ? [] : [t("checked.shown", { pages: shown.join(", ") })]),
       ...(databases.length === 0
         ? []
         : [t("checked.databases", { list: databases.map((one) => databaseText(context, one)).join(", ") })]),
@@ -186,6 +190,7 @@ function detailText(context: CommandContext, target: ServiceRef, deploy: Checked
         ? []
         : [t("checked.scripts", { list: scripts.map((one) => scriptText(context, one)).join(", ") })]),
     ],
+    mayLackScript(deploy) ? [t("checked.lacksScript", { target: label(target) })] : [],
     deploy.canRevert ? [styles.dim(t("checked.nextUndo", { target: label(target) }))] : [],
   ];
   return blocks

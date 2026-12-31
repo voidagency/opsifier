@@ -1,3 +1,5 @@
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type {
   ActionDetail,
   ActionEntry,
@@ -154,6 +156,31 @@ describe("what a node is for", () => {
     await soon(() => openEnv(engine.context.deps, findProject(there(), "shop")?.sealedEnv ?? "") !== "");
     expect(await purposeOf("/api/v1/server-purpose")).toBe("production");
     expect(await purposeOf("/api/v1/nodes/front/server-purpose")).toBeNull();
+  });
+});
+
+describe("a project a node has no part in any more", () => {
+  const folderThere = () => join(engine.context.dataDir, "projects", "shop");
+
+  it.each([
+    ["leaves no folder there", false],
+    ["leaves the volumes its services kept there", true],
+  ])("%s", async (_, keepsVolume) => {
+    const volume = join(folderThere(), "web", "volumes", "data");
+    if (keepsVolume) {
+      mkdirSync(join(volume, "uploads"), { recursive: true });
+    }
+    expect(existsSync(join(folderThere(), "web"))).toBe(true);
+
+    expect((await send("DELETE", FRONT, { confirm: "web" })).status).toBeLessThan(300);
+    await soon(() => findProject(there(), "shop") === undefined);
+
+    if (keepsVolume) {
+      // Long enough for a folder to go, had its volumes gone with it.
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    await soon(() => existsSync(folderThere()) === keepsVolume);
+    expect(existsSync(volume)).toBe(keepsVolume);
   });
 });
 

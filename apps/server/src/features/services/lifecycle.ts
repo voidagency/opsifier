@@ -55,6 +55,7 @@ import { isAlreadyHere } from "./already-here";
 import { compileDesired, effectiveOf, recordApplied } from "./applied";
 import { checkAnswering } from "./availability";
 import { type CompiledService, qualifiedName } from "./compile";
+import { imageNamesOf, neverTwoAtOnce, stoppingFirst } from "./compile/database-folder";
 import { RESTART_POLICY } from "./compile/deploy";
 import type { MountFile } from "./compile/mounts";
 import { builtImageName, heldImageName } from "./compile/names";
@@ -323,8 +324,9 @@ async function restorePrevious(
     (task) => replaced.taskIds.has(task.id) && task.state === "running" && task.desiredState === "running",
   );
   const desired = currentReplicas(replaced.spec);
-  const spec =
-    imageMoved && replaced.heldImage !== null ? withImage(replaced.spec, replaced.heldImage) : replaced.spec;
+  // The version that failed may still be up, and hold the same files.
+  const before = neverTwoAtOnce(replaced.spec, imageNamesOf(requireService(deps, target).spec));
+  const spec = imageMoved && replaced.heldImage !== null ? withImage(before, replaced.heldImage) : before;
 
   await deps.docker.updateService(name, spec, { registryAuth: identityFor(deps, target, spec) });
   await waitForRollout({
@@ -354,11 +356,15 @@ async function settleFailedDeployment(
 ): Promise<unknown> {
   const { error, replaced, uncertainBefore } = failure;
   const { projectName, serviceName } = target;
+  const isCancelled = ctx.signal.aborted;
   if (replaced === null) {
     saveRuntimeUncertain(deps.db, projectName, serviceName, uncertainBefore);
+    // Nothing ran before it to put back: it stays, and Docker goes on trying. An exit code alone says little.
+    if (!isCancelled) {
+      await tellLastWords(deps, target, ctx, await containersOf(deps, target, () => true), "it");
+    }
     return error;
   }
-  const isCancelled = ctx.signal.aborted;
   const failed = await containersOf(deps, target, ({ id }) => !replaced.taskIds.has(id));
   try {
     await writeMountFiles(replaced.files);
@@ -867,10 +873,15 @@ async function runRestart(
 
   ctx.log(`Replacing the tasks of ${name}`);
   const { TaskTemplate } = swarm.spec;
-  const spec: SwarmServiceSpec = {
+  const again: SwarmServiceSpec = {
     ...swarm.spec,
     TaskTemplate: { ...TaskTemplate, ...changes, ForceUpdate: (TaskTemplate.ForceUpdate ?? 0) + 1 },
   };
+  // It runs what it ran, until the next deployment. Settings that ask it to stop first can't wait for one: who
+  // turned zero downtime off did it for the task that runs.
+  const spec = record.spec.deploy.zeroDowntime
+    ? neverTwoAtOnce(again, imageNamesOf(record.spec))
+    : stoppingFirst(again);
   await deps.docker.updateService(name, spec, { registryAuth: identityFor(deps, target, spec) });
   await waitForRollout({
     docker: deps.docker,

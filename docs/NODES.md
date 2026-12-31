@@ -269,7 +269,7 @@ You can also add it again, to the same panel or to another one. A panel takes in
 - Nothing warns you when two nodes use the same domain: DNS decides which one answers.
 - The nightly security watch looks at the services of a node once you turn it on for that node, on the **Security** page. The scanner takes about 2 GB of disk there, and memory while it works.
 - Some functions only know the services on the panel's own server, and say so where they appear: tracked branches, a project's exported schema, its publication, maintenance, checks and events. The Studio works on the panel's own server.
-- What happens on a node is [notified](PRODUCTION.md#be-told-when-something-goes-wrong) like the rest: its deployments, backups and cleanups, a service of it that is down, its disk filling up, a certificate close to its end, a new vulnerability in what it runs, and the node itself when it can't be reached. A script that missed its time or failed there is not: look at the service's page.
+- What happens on a node is [notified](PRODUCTION.md#be-told-when-something-goes-wrong) like the rest: its deployments, backups and cleanups, a service of it that is down, its disk filling up, a certificate close to its end, a new vulnerability in what it runs, a script that fails or a page that no longer opens after a deployment, and the node itself when it can't be reached. A script that missed its time there is not: look at the service's page.
 
 ## Security
 

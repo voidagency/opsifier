@@ -45,6 +45,7 @@ export function AdvancedTab() {
           settings={data.deploy}
           stopped={data.stopped}
           publishesPorts={data.ports.length > 0}
+          databaseFolder={data.databaseFolder}
         />
       </section>
     </div>

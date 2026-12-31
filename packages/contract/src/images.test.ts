@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   createImageDestinationRequest,
   createImageRequest,
+  gainedBytes,
   registryAddress,
   registryRepository,
   startImageBuildRequest,
@@ -16,6 +17,27 @@ const fieldsOf = (value: unknown) => {
   const result = createImageRequest.safeParse(value);
   return result.success ? [] : result.error.issues.map((issue) => issue.path.join("."));
 };
+
+describe("what an image gained on the one before", () => {
+  const MB = 1_000_000;
+  const gained = (sizeBytes: number | null, sizeBefore: number | null) =>
+    gainedBytes({ sizeBytes, sizeBefore });
+
+  it("is told from a fifth more on, and 50 MB", () => {
+    expect(gained(660 * MB, 250 * MB)).toBe(410 * MB);
+    expect(gained(300 * MB, 250 * MB)).toBe(50 * MB);
+    // Twice as much, of very little.
+    expect(gained(60 * MB, 30 * MB)).toBeNull();
+    // Much, and little next to the rest.
+    expect(gained(2_100 * MB, 2_000 * MB)).toBeNull();
+  });
+
+  it("is nothing for a lighter one, a first one, or one nobody could weigh", () => {
+    expect(gained(100 * MB, 900 * MB)).toBeNull();
+    expect(gained(900 * MB, null)).toBeNull();
+    expect(gained(null, 900 * MB)).toBeNull();
+  });
+});
 
 describe("the address of a registry", () => {
   it.each([

@@ -77,4 +77,27 @@ describe("the Studio's models", () => {
     });
     expect(conversationModel(null, PROFILES)).toBeNull();
   });
+
+  it("tells two profiles of one model apart once a conversation was given one of them", () => {
+    const twins = {
+      active_profile: "team",
+      profiles: ["team", "mine"].map((name) => ({ name, model: "openai/gpt-5", base_url: null })),
+    };
+    const on = (usage_id?: string) =>
+      conversationModel({ model: "openai/gpt-5", base_url: null, usage_id }, twins)?.profile;
+
+    expect(on("profile:mine")).toBe("mine");
+    expect(on("profile:team")).toBe("team");
+    // The agent server does not say which for the first model of a conversation, nor for one renamed since.
+    expect(on("default")).toBe("team");
+    expect(on()).toBe("team");
+    expect(on("profile:gone")).toBe("team");
+    // One whose address changed since is not the one the conversation works with.
+    expect(
+      conversationModel(
+        { model: "openai/gpt-5", base_url: "https://old.example.com", usage_id: "profile:mine" },
+        twins,
+      )?.profile,
+    ).toBeNull();
+  });
 });

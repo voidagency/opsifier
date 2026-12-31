@@ -156,6 +156,7 @@
     "returned_one": "remise en attente une fois",
     "returned_other": "remise en attente {{count}} fois",
     "size": "Taille",
+    "gained": "{{size}} de plus que l'image d'avant",
     "server": "Construite sur",
     "fresh": "toutes les étapes refaites",
     "digest": "Empreinte",
@@ -185,7 +186,13 @@
     "waiting_other": "{{count}} constructions en attente",
     "held": "En pause",
     "notFollowed": "Construite seulement à la main",
-    "neverBuilt": "Rien de construit pour l'instant"
+    "neverBuilt": "Rien de construit pour l'instant",
+    "rules": {
+      "tag_one": "Étiquette {{patterns}}",
+      "tag_other": "Étiquettes {{patterns}}",
+      "branch_one": "Branche {{patterns}}",
+      "branch_other": "Branches {{patterns}}"
+    }
   },
   "setup": {
     "title": "Avant la première image",

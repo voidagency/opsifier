@@ -22,6 +22,8 @@ The server also has a say. When its own purpose is production, or a service answ
 
 Then set how its deployments are checked: which pages, under **Tests**; which databases and which other sites judge it, in the dialog of **Deploy and check** on its **Deployments** page, which keeps these choices; and which scripts run afterwards, under **Scripts**. A pipeline takes these as they are. Check one deployment yourself before a program does.
 
+If your app keeps pages or data outside its databases, such as in Redis or Memcached, one of these scripts has to clear them. Neither is copied nor put back, so without it visitors can still be shown pages of a version that left. The scripts run after each deployment, and again when a version is taken back. One that asks another app of the project to do it calls that app at its address inside the project, such as `http://shop_web:80/`, which its Domains tab shows after →. Its public address may ask for the server's password, and the script would be refused.
+
 ## What a pipeline can ask
 
 | To                                           | Call, under `/api/v1`                                                                                                |

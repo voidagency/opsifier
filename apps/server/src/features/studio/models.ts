@@ -88,7 +88,13 @@ export function toStudioModels(answer: unknown): StudioModels {
   };
 }
 
-/** The model of a conversation, named after the profile it matches when one does. */
+/** How the agent server files a model that a conversation was given on the way, by the profile it comes from. */
+const GIVEN_PROFILE = /^profile:(.+)$/s;
+
+/**
+ * The model of a conversation, named after the profile it matches when one does. Two can match, such as one model
+ * with two keys: the agent server then says which it is for a model given on the way, and never for the first one.
+ */
 export function conversationModel(llm: unknown, profilesAnswer: unknown): StudioModel | null {
   if (!isRecord(llm)) {
     return null;
@@ -98,8 +104,10 @@ export function conversationModel(llm: unknown, profilesAnswer: unknown): Studio
     return null;
   }
   const baseUrl = text(llm.base_url);
-  const match = readProfiles(profilesAnswer).profiles.find(
+  const matching = readProfiles(profilesAnswer).profiles.filter(
     (profile) => profile.model === model && (profile.baseUrl ?? null) === baseUrl,
   );
+  const given = GIVEN_PROFILE.exec(text(llm.usage_id) ?? "")?.[1];
+  const match = matching.find(({ name }) => name === given) ?? matching[0];
   return toStudioModel(match?.name ?? null, model, baseUrl);
 }

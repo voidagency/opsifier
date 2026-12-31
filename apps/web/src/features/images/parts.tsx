@@ -1,4 +1,5 @@
 import {
+  gainedBytes,
   type ImageBuild,
   type ImageBuildName,
   type ImageProblem,
@@ -154,14 +155,16 @@ export function BuildFacts({
   now: number;
   className?: string;
 }) {
-  const { i18n } = useTranslation("images");
+  const { t, i18n } = useTranslation("images");
   const waits = useWaitWords();
   const startedBy = useStartedBy();
+  const gained = gainedBytes(build);
   const facts = [
     formatRelativeTime(build.requestedAt, i18n.language, now),
     build.status === "waiting" ? waits(build) : null,
     build.startedAt === null ? null : formatDuration(build.startedAt, build.finishedAt, now),
     build.sizeBytes === null ? null : formatBytes(build.sizeBytes),
+    gained === null ? null : t("build.gained", { size: formatBytes(gained) }),
     startedBy(build),
   ].filter((fact) => fact !== null);
   return <p className={cn("text-xs text-muted wrap-anywhere", className)}>{facts.join(" · ")}</p>;

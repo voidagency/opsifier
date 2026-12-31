@@ -78,6 +78,14 @@ Leave that last one off if a replica or another tool follows this database's cha
 
 The **Resources** tab caps the memory and CPU a database may use, and sets aside what it must have. On both tabs, saving only stores the settings: redeploying applies them, and restarts the database.
 
+## Run another engine
+
+For one that isn't in the list, such as ClickHouse or Elasticsearch, add an app with the engine's image, and a volume where that image keeps its data: its documentation says in which folder.
+
+- **One at a time**: two servers on the same files damage them. For the folders that such images usually have, like `/var/lib/clickhouse`, Opsifier stops the old one before it starts the new one, at each deployment, restart or return to an earlier version. The app's **Advanced** tab, in its **Configuration**, then says so under **Zero downtime**. If it doesn't, turn **Zero downtime** off yourself.
+- **One replica**: keep it at 1, for the same reason.
+- **No backups by itself**: it has no **Backups** tab. Its volume can be [backed up like any other](BACKUPS.md#back-up-volumes-too), with the app stopped so that its files go together.
+
 ## Back it up
 
 The **Backups** tab exports Postgres, MySQL, MariaDB and MongoDB on a schedule or by hand, to a folder on the server, an S3-compatible bucket, SFTP, FTP or a cloud drive, and restores them. Redis has no backups. See [Back up databases and whole servers](BACKUPS.md).

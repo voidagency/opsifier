@@ -1,3 +1,5 @@
+import { rmdir } from "node:fs/promises";
+import { join } from "node:path";
 import type { AppDeps } from "../../core/context";
 import { DockerDriverError } from "../../core/docker";
 import { conflict, serviceUnavailable } from "../../core/errors";
@@ -11,7 +13,7 @@ import { createFromDefinition } from "../service-definition/service";
 import { qualifiedName } from "../services/compile";
 import { enqueueDeploy } from "../services/lifecycle";
 import { deleteServiceRow, type ServiceRecord } from "../services/repo";
-import { requireService } from "../services/service";
+import { requireService, serviceDir } from "../services/service";
 import {
   createOwnAgent,
   hashGitToken,
@@ -222,9 +224,12 @@ async function discardOwnProject(deps: AppDeps, project: string): Promise<void> 
     for (const name of [OWN_AGENT, OWN_PREVIEW]) {
       deleteServiceRow(deps.db, project, name);
       await deps.proxy.removeService(project, name).catch(() => undefined);
+      await rmdir(serviceDir(deps, project, name)).catch(() => undefined);
     }
     deleteProject(deps.db, project);
     await removeProjectNetwork(deps, project, () => undefined);
+    // Only an empty folder can go, as when a project is deleted.
+    await rmdir(join(deps.config.dataDir, "projects", project)).catch(() => undefined);
   } catch (error) {
     deps.logger.warn({ err: error, project }, "Could not take back a Studio project's own Opsifier project");
   }

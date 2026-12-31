@@ -1,5 +1,5 @@
 import { ClientError, type ImageRef } from "@opsifier/client";
-import type { ImageBuild, StartImageBuildRequest } from "@opsifier/contract";
+import { gainedBytes, type ImageBuild, type StartImageBuildRequest } from "@opsifier/contract";
 import { formatTime, renderFields, renderTable, sizeText } from "./format";
 import { dryRunResult, isDryRun, requestKeyOf, requestOptions } from "./requests";
 import {
@@ -29,6 +29,15 @@ const nameOf = ({ project, image }: ImageRef): string => `${project}/${image}`;
 const askedBy = ({ actorEmail, origin, originDetail }: ImageBuild): string =>
   `${actorEmail ?? "-"} (${[origin, originDetail].filter((part) => part !== null).join(", ")})`;
 
+/** What it weighs, and what it gained when that is worth a word. A panel of an earlier version doesn't say it. */
+function weightText({ t }: CommandContext, build: ImageBuild): string {
+  const gained = gainedBytes({ sizeBytes: build.sizeBytes, sizeBefore: build.sizeBefore ?? null });
+  return [
+    sizeText(build.sizeBytes ?? 0),
+    ...(gained === null ? [] : [t("builds.gained", { size: sizeText(gained) })]),
+  ].join(", ");
+}
+
 function buildText(context: CommandContext, target: ImageRef, build: ImageBuild): string {
   const { t } = context;
   const { status, wait, problem, ref, commit, names, repositories, digest, sizeBytes } = build;
@@ -45,7 +54,7 @@ function buildText(context: CommandContext, target: ImageRef, build: ImageBuild)
     [t("builds.names"), names.map(({ name }) => name).join(", ") || "-"],
     [t("builds.repositories"), repositories.join(", ") || "-"],
     ...(digest === null ? [] : [[t("builds.digest"), digest] as [string, string]]),
-    ...(sizeBytes === null ? [] : [[t("builds.size"), sizeText(sizeBytes)] as [string, string]]),
+    ...(sizeBytes === null ? [] : [[t("builds.size"), weightText(context, build)] as [string, string]]),
     [t("field.by"), askedBy(build)],
     ...(requestKey === null ? [] : [[t("builds.requestKey"), requestKey] as [string, string]]),
     [t("field.created"), formatTime(build.requestedAt)],

@@ -34,11 +34,15 @@ const EMPTY: ConversationState = {
  * often while the agent works and seldom when it rests; `refresh` asks at once, after a message.
  */
 export function useConversation(project: string, service: string, id: string | null) {
-  const [state, setState] = useState<ConversationState>(EMPTY);
+  // With the conversation it is of: the page draws another one once before anything is asked about it.
+  const [held, setHeld] = useState<{ id: string | null; state: ConversationState }>({ id, state: EMPTY });
+  const state = held.id === id ? held.state : EMPTY;
   const wake = useRef<() => void>(() => {});
 
   useEffect(() => {
-    setState(EMPTY);
+    const setState = (change: (current: ConversationState) => ConversationState) =>
+      setHeld((current) => ({ id, state: change(current.state) }));
+    setState(() => EMPTY);
     if (id === null) {
       return;
     }

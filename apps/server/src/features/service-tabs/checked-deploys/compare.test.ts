@@ -8,6 +8,7 @@ import {
   namesOf,
   notReadyIn,
   type SeenPage,
+  stillShown,
   wasThere,
   withSecondLook,
 } from "./compare";
@@ -27,6 +28,7 @@ const view = (change: Partial<CheckedPageView> = {}): CheckedPageView => ({
   url: "https://shop.example/about",
   title: "About",
   words: 200,
+  fingerprint: null,
   durationMs: 500,
   picture: null,
   problems: [],
@@ -228,6 +230,66 @@ describe("the errors behind a page that got worse", () => {
   it("are none when the page is as it was, or when nobody saw it again", () => {
     expect(errors({}, {})).toEqual([]);
     expect(comparePages([page()], [], OWN).flatMap((one) => errorsIn(one, OWN))).toEqual([]);
+  });
+});
+
+describe("what the version that left still shows", () => {
+  const PHONE = { device: "phone" } as const;
+  /** What a page said at first, with the version that left, and once the one before was back. */
+  const said = (
+    texts: readonly [first: string | null, then: string | null, now: string | null],
+    where: Partial<SeenPage> = {},
+  ) => {
+    const [first, then, now] = texts.map((fingerprint) => page({ fingerprint }, where)) as [
+      SeenPage,
+      SeenPage,
+      SeenPage,
+    ];
+    return { left: comparePages([first], [then], OWN), now: comparePages([first], [now], OWN) };
+  };
+  const both = (...looks: ReturnType<typeof said>[]) =>
+    stillShown(
+      looks.flatMap(({ left }) => left),
+      looks.flatMap(({ now }) => now),
+    );
+
+  it("is a page that says word for word what it said with it", () => {
+    expect(both(said(["old", "new", "new"]))).toEqual(["web /about"]);
+    expect(both(said(["old", "new", "new"]), said(["old", "new", "new"], PHONE))).toEqual(["web /about"]);
+  });
+
+  it("is not one that is as it was, nor one on which both versions say the same", () => {
+    expect(both(said(["old", "new", "old"]))).toEqual([]);
+    expect(both(said(["same", "same", "same"]))).toEqual([]);
+    // Nothing tells the versions apart on a phone: the computer decides.
+    expect(both(said(["old", "new", "new"]), said(["same", "same", "same"], PHONE))).toEqual(["web /about"]);
+  });
+
+  it("is not one that changes by itself from one visit to the next", () => {
+    expect(both(said(["9:01", "9:02", "9:03"]))).toEqual([]);
+    expect(both(said(["one", "two", "two"]), said(["one", "two", "one"], PHONE))).toEqual([]);
+  });
+
+  it("is not guessed when a page was not read, or by an earlier version of the panel", () => {
+    expect(both(said([null, "new", "new"]))).toEqual([]);
+    expect(both(said(["old", null, "new"]))).toEqual([]);
+    expect(both(said(["old", "new", null]))).toEqual([]);
+    const { left, now } = said(["old", "new", "new"]);
+    const earlier = left.map(({ after, ...one }) => ({
+      ...one,
+      after: after && { ...after, fingerprint: undefined },
+    }));
+    expect(stillShown(earlier as never, now)).toEqual([]);
+    expect(stillShown([], now)).toEqual([]);
+  });
+
+  it("is told page by page, and site by site", () => {
+    const front = { service: "front", path: "/" };
+    expect(both(said(["old", "new", "new"]), said(["old", "new", "old"], front))).toEqual(["web /about"]);
+    expect(both(said(["old", "new", "new"]), said(["old", "new", "new"], front))).toEqual([
+      "web /about",
+      "front /",
+    ]);
   });
 });
 

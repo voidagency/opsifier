@@ -1,7 +1,8 @@
-import type { ActionRow } from "../../core/actions";
+import { type ActionRow, interruptedByRestart } from "../../core/actions";
 import type { AppDeps } from "../../core/context";
 import { findDependencyRecords } from "../service-tabs/box-dependencies/repo";
 import { CHECK_ACTION_TYPE } from "../service-tabs/box-dependencies/service";
+import { SCRIPT_ACTION_TYPE } from "../service-tabs/scripts/run";
 import { findScan } from "../service-tabs/vulnerabilities/repo";
 import { SCAN_ACTION_TYPE } from "../service-tabs/vulnerabilities/service";
 import { announceFailure, announceRecorded } from "./events";
@@ -58,6 +59,20 @@ export function observationOf(deps: Pick<AppDeps, "db">, row: ActionRow): Observ
  * with nobody watching is announced. A failure here never touches the Action it is about.
  */
 export function watchFinishedActions(deps: AppDeps): () => void {
+  const here = watchThoseOfThisServer(deps);
+  // What a node's scans found is gathered with its watch. A script that failed there is told by nobody else.
+  const elsewhere = deps.actions.onEndedElsewhere((row) => {
+    if (row.node !== null && row.type === SCRIPT_ACTION_TYPE && !interruptedByRestart(row)) {
+      announceFailure(deps, row);
+    }
+  });
+  return () => {
+    here();
+    elsewhere();
+  };
+}
+
+function watchThoseOfThisServer(deps: AppDeps): () => void {
   return deps.actions.onFinished((row) => {
     try {
       if (row.type === SURVEY_ACTION_TYPE) {
