@@ -317,6 +317,7 @@
     "service_without_id": "Ce service n'a pas encore d'identifiant : déployez-le une fois, puis reliez-le.",
     "studio_model_unknown": "Le serveur d'agent n'a pas ce modèle.",
     "studio_model_while_working": "L'agent travaille encore : attendez sa réponse, ou arrêtez-le, avant de changer de modèle.",
+    "studio_provider_changed": "Un autre modèle que celui affiché ici lirait ce message. Rien n'a été envoyé : regardez lequel, puis renvoyez-le.",
     "studio_model_fixed": "Le serveur d'agent ne laisse pas cette conversation changer de modèle : commencez une nouvelle conversation pour travailler avec un autre.",
     "studio_off": "Activez d'abord le Studio et choisissez son serveur d'agent.",
     "studio_projects_unset": "Réglez d'abord le dossier des projets, dans les réglages du Studio.",

@@ -561,16 +561,11 @@ describe("what can't be asked for", () => {
 });
 
 describe("who answers", () => {
-  it("takes no answer from a program: neither a key nor a session of the command line", async () => {
-    const { body: asked } = await ask();
-    const read = { revision: asked.revision };
-    expect(apiErrorOf(await withKey("POST", `${APPROVALS}/${asked.id}/approve`, read)).code).toBe(
-      "session_required",
-    );
-
+  /** What a person signs in from their browser: the command line, or the phone app. */
+  const signIn = async (client: { client: string; kind?: "mobile" }) => {
     const { body: started } = await call<CliLoginStarted>(context.app, "/api/v1/auth/cli/start", {
       method: "POST",
-      body: { client: "laptop" },
+      body: client,
     });
     await send("POST", `/api/v1/auth/cli/requests/${started.userCode}/approve`, {
       currentPassword: TEST_PASSWORD,
@@ -579,8 +574,37 @@ describe("who answers", () => {
       method: "POST",
       body: { deviceCode: started.deviceCode },
     });
-    const asSession = <T>(method: string, path: string, body?: unknown) =>
+    return <T>(method: string, path: string, body?: unknown) =>
       call<T>(context.app, path, { method, body, headers: { authorization: `Session ${session.token}` } });
+  };
+
+  it("takes one from the phone app, which a person holds", async () => {
+    const { body: asked } = await ask();
+    const { body: another } = await ask([open("/pictures/*")]);
+    const onPhone = await signIn({ client: "phone", kind: "mobile" });
+
+    const list = await onPhone<ApprovalList>("GET", `${APPROVALS}?waiting=true`);
+    expect(list.body.waiting).toBe(2);
+    expect(list.body.approvals.every(({ canAnswer }) => canAnswer)).toBe(true);
+    const done = await onPhone<Approval>("POST", `${APPROVALS}/${asked.id}/approve`, {
+      revision: asked.revision,
+    });
+    expect(done.body).toMatchObject({ status: "done", answeredBy: "admin@example.com", canAnswer: false });
+    expect(await opened()).toEqual([FILES.value]);
+    const refused = await onPhone<Approval>("POST", `${APPROVALS}/${another.id}/refuse`, {
+      comment: "Not these",
+    });
+    expect(refused.body).toMatchObject({ status: "refused", comment: "Not these" });
+    expect(await opened()).toEqual([FILES.value]);
+  });
+
+  it("takes no answer from a program: neither a key nor a session of the command line", async () => {
+    const { body: asked } = await ask();
+    const read = { revision: asked.revision };
+    expect(apiErrorOf(await withKey("POST", `${APPROVALS}/${asked.id}/approve`, read)).code).toBe(
+      "session_required",
+    );
+    const asSession = await signIn({ client: "laptop" });
 
     expect((await asSession<Approval>("GET", `${APPROVALS}/${asked.id}`)).body.canAnswer).toBe(false);
     for (const [verb, body] of [["approve", read], ["refuse"]] as const) {

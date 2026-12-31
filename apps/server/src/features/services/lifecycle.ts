@@ -41,7 +41,7 @@ import {
 } from "../projects/network";
 import { prepareRegistry } from "../registry/apply";
 import { refusalOf, registryAuthFor, typedPrint } from "../registry/projects/right";
-import { recordSuccess, removeReleases } from "../releases/service";
+import { mountInReleases, recordSuccess, removeReleases } from "../releases/service";
 import { retainServiceVolumes } from "../retained-volumes/service";
 import { dropCheckedCopies } from "../service-tabs/checked-deploys/databases";
 import { awaitItsDatabases } from "../service-tabs/checked-deploys/newcomers";
@@ -50,7 +50,15 @@ import { moveCompanionsToProxyNetwork, removeAllCompanions } from "../service-ta
 import { deployDatabaseWithPort } from "../service-tabs/expose/service";
 import { buildServiceImage } from "../service-tabs/source/build/pipeline";
 import type { StoredSource } from "../service-tabs/source/stored";
+import {
+  type Carried,
+  carryIntoNewVolumes,
+  NOTHING_CARRIED,
+  withMounts,
+} from "../service-tabs/storage/carry";
+import { lookMeanwhile, tellUnkept } from "../service-tabs/storage/look";
 import { prepareMounts } from "../service-tabs/storage/service";
+import { keepsItsOwnFiles } from "../service-tabs/storage/unkept";
 import { isAlreadyHere } from "./already-here";
 import { compileDesired, effectiveOf, recordApplied } from "./applied";
 import { checkAnswering } from "./availability";
@@ -208,6 +216,8 @@ interface ReplacedRuntime extends OutgoingImage {
   stopped: boolean;
   /** What its file mounts held, since a failed update can't leave those changed either. */
   files: MountFile[];
+  /** Its spec has these volumes already: it wrote what they start with. */
+  carried: Carried;
 }
 
 const describeError = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -312,10 +322,19 @@ async function restorePrevious(
   const name = qualifiedName(target.projectName, target.serviceName);
   const current = await deps.docker.inspectService(name);
   if (current?.version === replaced.version) {
+    await replaced.carried.undo();
     return "untouched";
   }
 
   ctx.log("Putting the previous version back");
+  const { mounts, from } = replaced.carried;
+  if (mounts.length > 0) {
+    // It may still be there, when the version that failed never got to replace it.
+    await replaced.carried.letGo();
+    ctx.log(
+      `It keeps its new volume, as the failed version left it. The container ${from} has the files as they were before, until the server is next cleaned up, or some deployments from now.`,
+    );
+  }
   const imageMoved =
     replaced.heldImage !== null && (await imageIdOf(deps, replaced.spec)) !== replaced.imageId;
   // Right before the update: a restart of a failing task must not be mistaken for the restored ones.
@@ -327,8 +346,8 @@ async function restorePrevious(
   // The version that failed may still be up, and hold the same files.
   const before = neverTwoAtOnce(replaced.spec, imageNamesOf(requireService(deps, target).spec));
   const spec = imageMoved && replaced.heldImage !== null ? withImage(before, replaced.heldImage) : before;
-
   await deps.docker.updateService(name, spec, { registryAuth: identityFor(deps, target, spec) });
+  await keepCarried(deps, target, ctx, replaced.carried);
   await waitForRollout({
     docker: deps.docker,
     timing: deps.rollout,
@@ -341,6 +360,22 @@ async function restorePrevious(
     await writeProxyConfig(deps, target, setStopped(deps, target, true));
   }
   return "restored";
+}
+
+/** Docker has a version with these volumes: they stay, and the versions kept from before have them too. */
+async function keepCarried(
+  deps: AppDeps,
+  target: ServiceTarget,
+  ctx: ActionContext,
+  carried: Carried,
+): Promise<void> {
+  await carried.taken();
+  const given = mountInReleases(deps, requireService(deps, target), carried);
+  if (given > 0) {
+    ctx.log(
+      `The ${given === 1 ? "version" : `${given} versions`} kept from before ${given === 1 ? "has" : "have"} this volume too, to go back to without losing them`,
+    );
+  }
 }
 
 /** Leaves a failed deployment in a state that can be stated, and returns the error to report. */
@@ -376,6 +411,8 @@ async function settleFailedDeployment(
     ctx.log("The previous version is running again");
     return withOutcome(error, "The previous version is running again.");
   } catch (restoreError) {
+    // Docker may not have said a word about the update. A version that still runs is not left held still for that.
+    await replaced.carried.letGo();
     saveRuntimeUncertain(deps.db, projectName, serviceName, { reason: "restore_failed", actionId: ctx.id });
     ctx.log(`Could not put the previous version back: ${describeError(restoreError)}`);
     return withOutcome(
@@ -432,29 +469,35 @@ export async function replaceRunningTasks(
   const replacedFiles = await readMountFiles(compiled.files);
   await prepareRegistry(deps, target);
   await prepareMounts(deps, target, { ...compiled, swarmSpec }, ctx.log);
-  if (beforeReplacing !== undefined) {
-    try {
-      await beforeReplacing();
-    } catch (error) {
-      // What runs reads these files again each time it starts, and it is staying.
-      await writeMountFiles(replacedFiles);
-      throw error;
-    }
+  let carried = NOTHING_CARRIED;
+  let previous: Set<string>;
+  try {
+    await beforeReplacing?.();
     ctx.phase("rollout");
+    if (existing !== null) {
+      const { volumes = [] } = compiled;
+      carried = await carryIntoNewVolumes(deps, target, ctx, { existing, swarmSpec, volumes });
+      ctx.signal.throwIfAborted();
+    }
+    previous = await currentTaskIds(deps, name, existing !== null);
+  } catch (error) {
+    await carried.undo();
+    // What runs reads these files again each time it starts, and it is staying.
+    await writeMountFiles(replacedFiles);
+    throw error;
   }
-
-  const previous = await currentTaskIds(deps, name, existing !== null);
   const replaced: ReplacedRuntime | null =
     existing === null
       ? null
       : {
           version: existing.version,
-          spec: existing.spec,
+          spec: withMounts(existing.spec, carried.mounts),
           heldImage: outgoing?.heldImage ?? null,
           imageId: outgoing?.imageId ?? null,
           taskIds: previous,
           stopped: requireService(deps, target).spec.stopped,
           files: replacedFiles,
+          carried,
         };
 
   // Written first: should the panel die from here on, the flag outlives it and says so.
@@ -464,6 +507,11 @@ export async function replaceRunningTasks(
     actionId: ctx.id,
   });
 
+  // One that is still there while the next one starts would go on writing where nobody looks any more.
+  const switched =
+    carried.mounts.length === 0 || swarmSpec.UpdateConfig?.Order === "stop-first"
+      ? swarmSpec
+      : stoppingFirst(swarmSpec);
   try {
     const registryAuth = identityFor(deps, target, swarmSpec);
     if (existing === null) {
@@ -471,7 +519,8 @@ export async function replaceRunningTasks(
       await deps.docker.createService(swarmSpec, { registryAuth });
     } else {
       ctx.log(`Updating the Swarm service ${name}`);
-      await deps.docker.updateService(name, swarmSpec, { registryAuth });
+      await deps.docker.updateService(name, switched, { registryAuth });
+      await keepCarried(deps, target, ctx, carried);
     }
 
     await writeProxyConfig(deps, target, setStopped(deps, target, false));
@@ -488,6 +537,10 @@ export async function replaceRunningTasks(
       signal: ctx.signal,
       log: ctx.log,
     });
+    if (switched !== swarmSpec) {
+      // It was only for this switch. Docker replaces nothing for it.
+      await deps.docker.updateService(name, swarmSpec, { registryAuth }).catch(() => undefined);
+    }
     return await checkAnswering(deps, target, ctx, { emulated: madeFor !== null });
   } catch (error) {
     throw await settleFailedDeployment(deps, target, ctx, { error, replaced, uncertainBefore });
@@ -628,6 +681,10 @@ export async function runDeploy(
   await prepareNetwork(deps, target, ctx);
 
   const outgoing = existing === null ? null : await setOutgoingImageAside(deps, target, existing.spec, ctx);
+  const unkept =
+    existing !== null && keepsItsOwnFiles(record)
+      ? lookMeanwhile(deps, target, { signal: ctx.signal, next: plan.swarmSpec })
+      : null;
 
   let builtCommit: string | null = null;
   let acceptedAs: string | null = null;
@@ -665,6 +722,10 @@ export async function runDeploy(
     builtCommit,
     ociRevision: identity.revision,
   });
+
+  if (keepsItsOwnFiles(record)) {
+    await tellUnkept(deps, ctx, (await unkept?.()) ?? null, swarmSpec);
+  }
 
   const replaced = existing;
   const copyDatabase =

@@ -28,6 +28,8 @@ import {
 } from "../../../testing/harness";
 import type { PanelEvent } from "../../notifications/service";
 import { seedProtection } from "../../server-purpose/repo";
+import { RELAY_SETTING } from "../../site-relay/node-routes";
+import { putSetting } from "../../system/repo";
 import { withTestFolder } from "./container";
 import { testImageName } from "./image";
 
@@ -231,6 +233,39 @@ describe("checking the pages of a site", () => {
     // Choosing what the server is for gives it its first user.
     expect((await api("/server-purpose", "PUT", { purpose: "staging" })).status).toBe(200);
     expect(await state()).toMatchObject({ pagesUnavailable: null });
+  });
+
+  it.each([
+    ["is held by the panel's server, which passes on every visitor", { direct: false }, true],
+    ["is held here, since its name leads here as well", { direct: true }, false],
+    [
+      "is held here, whatever is passed on of other sites",
+      { direct: false, host: "other.example.com" },
+      false,
+    ],
+  ])("knows whether the certificate %s", async (_what, passedOn, isElsewhere) => {
+    await deployWeb();
+    await save({ paths: ["/"] });
+    putSetting(
+      context.deps.db,
+      RELAY_SETTING,
+      {
+        certificate: "",
+        gated: false,
+        hosts: [{ host: new URL(ORIGIN).hostname, wildcard: false, ...passedOn }],
+      },
+      new Date(),
+    );
+    let input: Record<string, unknown> = {};
+    answerTests((output, given) => {
+      input = given;
+      write(output, "results.json", { version: 1, notes: [], links: [], pages: [page()] });
+      return undefined;
+    });
+
+    await test({ kind: "pages" });
+
+    expect(input.certificateElsewhere).toBe(isElsewhere);
   });
 
   it("opens the pages in a container that can do nothing else", async () => {

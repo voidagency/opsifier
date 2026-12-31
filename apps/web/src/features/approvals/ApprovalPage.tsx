@@ -74,7 +74,7 @@ function Changes({ approval: { calls, status } }: { approval: Approval }) {
       {groupsOf(t, calls).map(({ key, effect, warnings, places }) => (
         <div key={key} className="rounded-sm border">
           <ul className="divide-y">
-            {places.map(({ key: place, addresses, changes }) => (
+            {places.map(({ key: place, where, addresses, changes }) => (
               <li key={place} className="grid grid-cols-[minmax(0,1fr)] gap-2 p-4">
                 {changes.map(({ key: change, title, call }) => (
                   <div key={change} className="grid gap-1.5">
@@ -82,6 +82,7 @@ function Changes({ approval: { calls, status } }: { approval: Approval }) {
                     {status === "failed" && <HowFar call={call} />}
                   </div>
                 ))}
+                {where !== null && <p className="text-sm text-muted">{t("onServer", { server: where })}</p>}
                 <Addresses addresses={addresses} />
               </li>
             ))}
@@ -185,13 +186,18 @@ function Answer({ approval, onAnswered }: { approval: Approval; onAnswered: () =
   const [comment, setComment] = useState("");
   const [pending, setPending] = useState<"approve" | "refuse" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  // Only what was read can be approved. One that changes under the eyes of who reads it is read again first.
+  const [read, setRead] = useState(approval.revision);
+  const isChanged = read !== approval.revision;
 
   const answer = async (verb: "approve" | "refuse") => {
     setPending(verb);
     setProblem(null);
     try {
       const { approve, refuse } = approvalsApi;
-      const answered = await (verb === "approve" ? approve(approval) : refuse(approval.id, comment.trim()));
+      const answered = await (verb === "approve"
+        ? approve(approval.id, read)
+        : refuse(approval.id, comment.trim()));
       onAnswered();
       await keepAnswer(queryClient, answered);
     } catch (error) {
@@ -206,7 +212,9 @@ function Answer({ approval, onAnswered }: { approval: Approval; onAnswered: () =
 
   return (
     <div className="grid gap-3">
-      {problem !== null && <FormBanner>{problem}</FormBanner>}
+      {isChanged && <FormBanner tone="warning">{t("common:apiErrors.approval_changed")}</FormBanner>}
+      {/* Once it changed, why it could not be approved no longer matters. Why it could not be refused does. */}
+      {problem !== null && (isRefusing || !isChanged) && <FormBanner>{problem}</FormBanner>}
       {isRefusing ? (
         <form
           className="grid gap-3"
@@ -234,15 +242,34 @@ function Answer({ approval, onAnswered }: { approval: Approval; onAnswered: () =
         </form>
       ) : (
         <div className="grid gap-2 sm:flex">
+          {isChanged ? (
+            <Button
+              size="lg"
+              onClick={() => {
+                setRead(approval.revision);
+                setProblem(null);
+              }}
+            >
+              {t("approvals:readAgain")}
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              size="lg"
+              pending={pending === "approve"}
+              onClick={() => void answer("approve")}
+            >
+              {t("approvals:approve")}
+            </Button>
+          )}
           <Button
-            variant="primary"
             size="lg"
-            pending={pending === "approve"}
-            onClick={() => void answer("approve")}
+            disabled={pending !== null}
+            onClick={() => {
+              setRefusing(true);
+              setProblem(null);
+            }}
           >
-            {t("approvals:approve")}
-          </Button>
-          <Button size="lg" disabled={pending !== null} onClick={() => setRefusing(true)}>
             {t("approvals:refuse")}
           </Button>
         </div>

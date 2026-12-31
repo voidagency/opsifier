@@ -23,7 +23,9 @@ import { VolumeBackupsSection } from "../../../backups/VolumeBackupsSection";
 import { FileSourcesSection } from "../../../file-sources/FileSourcesSection";
 import { useServiceParams } from "../../api";
 import { storageApi, storageQuery } from "./api";
-import { MountDialog, type MountKind } from "./MountDialog";
+import { MountDialog, type MountDialogProps, type MountKind } from "./MountDialog";
+import { UnkeptSection } from "./UnkeptSection";
+import { volumeNameFor } from "./volume-name";
 
 const mountPictograms: Record<MountEntry["type"], PictogramName> = {
   bind: "disk",
@@ -32,7 +34,7 @@ const mountPictograms: Record<MountEntry["type"], PictogramName> = {
 };
 
 type Pending =
-  | { kind: "create"; mountKind: MountKind }
+  | { kind: "create"; mountKind: MountKind; volume?: MountDialogProps["volume"] }
   | { kind: "edit"; index: number; mount: MountEntry }
   | { kind: "delete"; index: number; mount: MountEntry };
 
@@ -164,6 +166,7 @@ export function StorageTab() {
             project={project}
             service={service}
             kind={pending.mountKind}
+            volume={pending.volume}
             onClose={close}
             onSaved={refresh}
           />
@@ -198,6 +201,15 @@ export function StorageTab() {
           }}
         />
       </section>
+      <UnkeptSection
+        onAdd={({ path, inImage }) => {
+          const volumes = (data?.mounts ?? []).flatMap((mount) =>
+            mount.type === "volume" ? [mount.name] : [],
+          );
+          const name = volumeNameFor(path, volumes);
+          setPending({ kind: "create", mountKind: "volume", volume: { name, mountPath: path, inImage } });
+        }}
+      />
       <VolumeBackupsSection />
       <FileSourcesSection />
     </>

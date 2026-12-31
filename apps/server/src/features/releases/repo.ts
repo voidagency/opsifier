@@ -35,6 +35,17 @@ export function insertReleaseRow(db: DbHandle, row: ReleaseRow): void {
   db.insert(serviceReleases).values(row).run();
 }
 
+export function saveReleaseSnapshot(
+  db: DbHandle,
+  { serviceId, number }: Pick<ReleaseRow, "serviceId" | "number">,
+  snapshot: string,
+): void {
+  db.update(serviceReleases)
+    .set({ snapshot })
+    .where(and(eq(serviceReleases.serviceId, serviceId), eq(serviceReleases.number, number)))
+    .run();
+}
+
 export function deleteReleaseRows(db: DbHandle, serviceId: string, numbers: readonly number[]): void {
   db.delete(serviceReleases)
     .where(and(eq(serviceReleases.serviceId, serviceId), inArray(serviceReleases.number, [...numbers])))

@@ -480,8 +480,8 @@ async function main() {
   const browser = await chromium.launch({ args: ["--disable-dev-shm-usage"] });
   await waitForSite(browser);
 
-  // The check itself goes on either way.
-  const certificate = await certificateProblem(site, input.address);
+  // The check itself goes on either way. What visitors are shown may come from another server than this one.
+  const certificate = input.certificateElsewhere ? null : await certificateProblem(site, input.address);
   if (certificate !== null) {
     results.notes.push({ code: "certificate", detail: cut(certificate) });
     console.log(`The certificate of ${site.hostname} is not one a browser trusts: ${certificate}.`);

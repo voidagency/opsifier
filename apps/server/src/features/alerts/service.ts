@@ -10,6 +10,7 @@ import { listNodeRows, type NodeRow } from "../nodes/repo";
 import { emitEvent, type PanelEvent } from "../notifications/service";
 import { readPanelDomain } from "../server/panel-host";
 import { listServiceIdentities } from "../services/repo";
+import { watchModels } from "../studio/model-watch";
 import { AlertBook } from "./book";
 import { reportDisks, type ServerDisk, type Tell, watchDisks } from "./disks";
 import { busyProjects, readHealth } from "./health";
@@ -407,6 +408,7 @@ export async function watch(deps: AppDeps, book: AlertBook, tell: Tell): Promise
   );
   reportDisks(deps, disks, tell);
   watchImages(deps, book, tell, ownName(deps));
+  watchModels(deps, book, tell);
   book.close();
 }
 

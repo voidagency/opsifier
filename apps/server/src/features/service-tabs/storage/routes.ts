@@ -1,10 +1,12 @@
 import { createRoute } from "@hono/zod-openapi";
-import { mountItemPath, mountSpec, servicePath, storageDocument } from "@opsifier/contract";
+import { mountItemPath, mountSpec, servicePath, storageDocument, unkeptFiles } from "@opsifier/contract";
 import { requirePrincipal } from "../../../core/auth";
 import type { AppDeps, Feature } from "../../../core/context";
 import { errorResponse, jsonBody, jsonResponse } from "../../../core/openapi";
 import { requestAccess } from "../../access/guard";
 import type { ServiceTarget } from "../../services/service";
+import { endAbandonedCopies } from "./carry";
+import { getUnkept } from "./look";
 import { addMount, getStorage, removeMount, updateMount } from "./service";
 
 const PATH = "/api/v1/projects/{project}/services/{service}/storage";
@@ -24,6 +26,19 @@ const getRoute = createRoute({
   tags,
   request: { params: servicePath },
   responses: { 200: document, 400: invalid, 401: denied, 404: missing },
+});
+
+const unkeptRoute = createRoute({
+  method: "get",
+  path: `${PATH}/unkept`,
+  tags,
+  request: { params: servicePath },
+  responses: {
+    200: jsonResponse(unkeptFiles, "What the service wrote where nothing is mounted."),
+    400: invalid,
+    401: denied,
+    404: missing,
+  },
 });
 
 const addRoute = createRoute({
@@ -68,8 +83,12 @@ const actorEmailOf = (principal: ReturnType<typeof requirePrincipal>) =>
   principal.kind === "session" ? principal.user.email : undefined;
 
 export const feature: Feature = {
+  boot: endAbandonedCopies,
+
   register(app, deps) {
     app.openapi(getRoute, (c) => c.json(getStorage(deps, target(c.req.valid("param"))), 200));
+
+    app.openapi(unkeptRoute, async (c) => c.json(await getUnkept(deps, target(c.req.valid("param"))), 200));
 
     app.openapi(addRoute, (c) => {
       const serviceTarget = target(c.req.valid("param"));

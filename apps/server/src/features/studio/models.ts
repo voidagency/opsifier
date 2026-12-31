@@ -93,9 +93,14 @@ const GIVEN_PROFILE = /^profile:(.+)$/s;
 
 /**
  * The model of a conversation, named after the profile it matches when one does. Two can match, such as one model
- * with two keys: the agent server then says which it is for a model given on the way, and never for the first one.
+ * with two keys: the agent server then says which it is for a model given on the way, and never for the first one,
+ * which is `known` to the panel since it asked for it. Without a word of either, it is not named after one by chance.
  */
-export function conversationModel(llm: unknown, profilesAnswer: unknown): StudioModel | null {
+export function conversationModel(
+  llm: unknown,
+  profilesAnswer: unknown,
+  known: Pick<StudioModel, "profile"> | null = null,
+): StudioModel | null {
   if (!isRecord(llm)) {
     return null;
   }
@@ -107,7 +112,7 @@ export function conversationModel(llm: unknown, profilesAnswer: unknown): Studio
   const matching = readProfiles(profilesAnswer).profiles.filter(
     (profile) => profile.model === model && (profile.baseUrl ?? null) === baseUrl,
   );
-  const given = GIVEN_PROFILE.exec(text(llm.usage_id) ?? "")?.[1];
-  const match = matching.find(({ name }) => name === given) ?? matching[0];
+  const given = GIVEN_PROFILE.exec(text(llm.usage_id) ?? "")?.[1] ?? known?.profile;
+  const match = matching.length === 1 ? matching[0] : matching.find(({ name }) => name === given);
   return toStudioModel(match?.name ?? null, model, baseUrl);
 }

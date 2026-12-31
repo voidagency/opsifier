@@ -2,6 +2,7 @@ import type { SystemMetrics } from "@opsifier/contract";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { Fragment } from "react";
+import { ApprovalNotice } from "../../../src/features/approvals/ApprovalRow";
 import { PageRows } from "../../../src/features/server/PageRows";
 import { ServersGlance } from "../../../src/features/server/ServersGlance";
 import { actionLabel } from "../../../src/i18n/action-labels";
@@ -11,7 +12,7 @@ import { formatBytes, formatPercent, formatRelative } from "../../../src/lib/for
 import { canCall } from "../../../src/lib/permissions";
 import { useServer, useThrottledInvalidate, useTopic } from "../../../src/state/ServerContext";
 import { useSystemInfo } from "../../../src/state/system-info";
-import { useServerQuery } from "../../../src/state/use-server-query";
+import { useRefresh, useServerQuery } from "../../../src/state/use-server-query";
 import {
   Banner,
   EmptyRow,
@@ -51,6 +52,7 @@ export default function Overview() {
     queryFn: () => api.actions({ status: "failed", limit: 5 }),
   });
 
+  const readAgain = useRefresh();
   const refresh = useThrottledInvalidate([
     [server.id, "projects"],
     [server.id, "actions"],
@@ -62,6 +64,7 @@ export default function Overview() {
       info.refetch(),
       projects.refetch(),
       failures.refetch(),
+      readAgain(["approvals"]),
       ...(mayMonitor ? [metrics.refetch()] : []),
     ]),
   );
@@ -80,6 +83,7 @@ export default function Overview() {
   return (
     <Screen refreshing={pull.refreshing} onRefresh={pull.onRefresh}>
       {info.data?.simulated === true ? <Banner tone="busy" text={t("overview.simulated")} /> : null}
+      <ApprovalNotice />
 
       {projects.isError ? (
         <ErrorView error={projects.error} onRetry={() => projects.refetch()} />

@@ -26,6 +26,8 @@ export interface MountDialogProps {
   kind: MountKind;
   /** The mount being edited with its position, or undefined to create one. */
   editing?: { index: number; mount: MountEntry };
+  /** What a new volume is filled in with, for a folder the service writes in. */
+  volume?: { name: string; mountPath: string; inImage: boolean };
   onClose: () => void;
   onSaved: () => Promise<unknown>;
 }
@@ -54,7 +56,7 @@ function buildMount(kind: MountKind, values: Values, acknowledgeRisk: boolean): 
 
 const schemas = { bind: bindMountSpec, volume: volumeMountSpec, file: fileMountSpec } as const;
 
-export function MountDialog({ project, service, kind, editing, onClose, onSaved }: MountDialogProps) {
+export function MountDialog({ project, service, kind, editing, volume, onClose, onSaved }: MountDialogProps) {
   const { t } = useTranslation(["service-storage", "common"]);
   const [riskCode, setRiskCode] = useState<RiskCode | null>(null);
   const isAdmin = useCurrentUser()?.role === "admin";
@@ -75,7 +77,7 @@ export function MountDialog({ project, service, kind, editing, onClose, onSaved 
 
   const form = useForm<Values>({
     t,
-    initialValues: initialValues(editing?.mount),
+    initialValues: { ...initialValues(editing?.mount), ...volume },
     validate: (values) =>
       schemaErrors<keyof Values & string>(
         schemas[kind],
@@ -121,6 +123,7 @@ export function MountDialog({ project, service, kind, editing, onClose, onSaved 
       >
         <div className="grid gap-4">
           {form.banner && <FormBanner>{form.banner}</FormBanner>}
+          {volume?.inImage && <FormBanner tone="warning">{t("dialog.inImage")}</FormBanner>}
           {kind === "bind" && (
             <Field
               label={t("dialog.hostPath")}
@@ -142,7 +145,15 @@ export function MountDialog({ project, service, kind, editing, onClose, onSaved 
               <Input {...form.field("name")} mono autoComplete="off" spellCheck={false} placeholder="data" />
             </Field>
           )}
-          <Field label={t("dialog.mountPath")} error={form.errors.mountPath} hint={t("dialog.mountPathHint")}>
+          <Field
+            label={t("dialog.mountPath")}
+            error={form.errors.mountPath}
+            hint={
+              kind === "volume" && editing === undefined
+                ? t("dialog.newVolumePathHint")
+                : t("dialog.mountPathHint")
+            }
+          >
             <Input
               {...form.field("mountPath")}
               mono

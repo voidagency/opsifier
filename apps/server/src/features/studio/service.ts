@@ -1,6 +1,8 @@
+import { isDeepStrictEqual } from "node:util";
 import {
   isStudioConversationId,
   type LinkStudioAppRequest,
+  outsideProvider,
   type StudioAgent,
   type StudioAgentMode,
   type StudioApp,
@@ -8,12 +10,15 @@ import {
   type StudioAttachment,
   type StudioCheck,
   type StudioConversation,
+  type StudioEvent,
   type StudioEventPage,
   type StudioMembers,
+  type StudioModel,
   type StudioModels,
   type StudioOverview,
   type StudioSettings,
 } from "@opsifier/contract";
+import { eventTime } from "@opsifier/contract/studio-conversation";
 import type { AppDeps } from "../../core/context";
 import { AppError, badRequest, conflict, notFound, serviceUnavailable } from "../../core/errors";
 import { findUserById } from "../access/repo";
@@ -22,7 +27,14 @@ import { listDomainRows, primaryUrl } from "../service-tabs/domains/service";
 import { findService, findServiceById, type ServiceRecord } from "../services/repo";
 import { requireService, type ServiceTarget, writeProxyConfig } from "../services/service";
 import { indexActiveActions, type LiveState, readLiveState, summarize } from "../services/status";
-import { AGENT_KEY_PLACEHOLDER, type AgentReply, callAgent, expectJson } from "./agent";
+import {
+  AGENT_KEY_PLACEHOLDER,
+  type AgentAnswers,
+  type AgentCall,
+  type AgentReply,
+  callAgent,
+  expectJson,
+} from "./agent";
 import {
   agentModeOf,
   awakeOwnAgent,
@@ -43,6 +55,7 @@ import {
 } from "./attachments";
 import { keepCopy, readCopy } from "./conversation-copy";
 import { toStudioEvents, toStudioStatus } from "./events";
+import { noteTurn } from "./model-watch";
 import { conversationModel, toStudioModels } from "./models";
 import { PREVIEW_PORT } from "./preview";
 import * as repo from "./repo";
@@ -165,6 +178,8 @@ export interface StudioMessage {
   images: string[];
   /** The agent server's model profile the conversation works with, from this message on. */
   model?: string;
+  /** The outside provider its sender was told reads it, null for a private model. Left out, they were not told. */
+  expectedProvider?: string | null;
 }
 
 export function requireAgent(deps: Pick<AppDeps, "db">): StudioAgent {
@@ -228,11 +243,13 @@ export function requireLinked(
   return { record, app };
 }
 
+type LinkedConversation = repo.StudioConversationRow & { workspaceDir: string; app: repo.StudioAppRow };
+
 function requireConversation(
   deps: Pick<AppDeps, "db">,
   target: ServiceTarget,
   id: string,
-): repo.StudioConversationRow & { workspaceDir: string; app: repo.StudioAppRow } {
+): LinkedConversation {
   const { app } = requireLinked(deps, target);
   const row = repo.findConversation(deps.db, app.serviceId, id);
   if (row === undefined) {
@@ -586,9 +603,15 @@ async function startConversationOn(
     throw serviceUnavailable("studio_agent_error", "The agent server has no active agent profile.");
   }
   if (message.model !== undefined) {
-    assertModelKnown(message.model, setup.replies[2], setup.keyFound);
+    savedModel(message.model, setup.replies[2], setup.keyFound);
   }
-  const llmProfile = message.model ?? defaultModelFor(profiles, profileId, setup.replies[2]);
+  const saved = setup.replies[2]?.status === 200 ? toStudioModels(safeJson(setup.replies[2].text)) : null;
+  const llmProfile = message.model ?? (takesModel(profiles) ? defaultModelOf(saved) : null);
+  // An agent that has a model of its own may read it with that one, whichever is asked for.
+  const model = takesModel(profiles)
+    ? (saved?.models.find(({ profile }) => profile === llmProfile) ?? null)
+    : null;
+  assertProviderExpected(message.expectedProvider, model);
   const names = (isRecord(secrets) && Array.isArray(secrets.secrets) ? secrets.secrets : [])
     .map((secret) => (isRecord(secret) ? stringOrNull(secret.name) : null))
     .filter((name): name is string => name !== null);
@@ -639,6 +662,8 @@ async function startConversationOn(
     title: isRecord(conversation) ? stringOrNull(conversation.title) : null,
     createdBy: actorEmail ?? null,
     sharedAgent: mode === "shared",
+    model,
+    modelSince: null,
     createdAt: now,
     updatedAt: now,
   };
@@ -653,13 +678,35 @@ async function startConversationOn(
   return toConversation(row, mode);
 }
 
-/** Refuses a model the agent server does not have, from what it says of its own. */
-function assertModelKnown(profile: string, reply: AgentReply | undefined, keyFound: boolean): void {
+/** The model saved under a name, from what the agent server says of its own. Refuses one it does not have. */
+function savedModel(profile: string, reply: AgentReply | undefined, keyFound: boolean): StudioModel {
   const { models } = toStudioModels(expectJson(reply, keyFound));
-  if (!models.some((model) => model.profile === profile)) {
+  const model = models.find((one) => one.profile === profile);
+  if (model === undefined) {
     throw badRequest("studio_model_unknown", "The agent server has no such model profile.", {
       model: "No such model profile",
     });
+  }
+  return model;
+}
+
+/**
+ * Refuses a message that an outside provider would read whom its sender was not told of. A model can be saved anew
+ * under its name, or another person give the conversation another one, after they were told.
+ */
+function assertProviderExpected(
+  expectedProvider: StudioMessage["expectedProvider"],
+  model: StudioModel | null,
+): void {
+  if (expectedProvider === undefined) {
+    return;
+  }
+  const provider = model === null ? undefined : outsideProvider(model);
+  if (provider !== null && provider !== expectedProvider) {
+    throw conflict(
+      "studio_provider_changed",
+      "Another model would read this message than the one its sender was told of. Nothing was sent.",
+    );
   }
 }
 
@@ -677,32 +724,53 @@ const stillAtWork = () =>
     "The agent is still at work: wait for its answer, or stop it, before it goes on with another model.",
   );
 
+/** The calls that say which model a conversation works with, answered to `modelIn`. */
+const askForModel = (path: string): AgentCall[] => [
+  { method: "GET", path, shape: "conversation" },
+  { method: "GET", path: "/api/profiles" },
+];
+
+/** Null when nothing says which. Knowing it by its profile's name is a nicety: it is told by its address without. */
+function modelIn(
+  { replies, keyFound }: AgentAnswers,
+  known: Pick<StudioModel, "profile"> | null,
+): StudioModel | null {
+  const conversation = expectJson(replies[0], keyFound);
+  const profiles = replies[1]?.status === 200 ? safeJson(replies[1].text) : null;
+  return isRecord(conversation) ? conversationModel(conversation.llm, profiles, known) : null;
+}
+
 /**
- * Has a conversation go on with another model, which reads all that was said in it, or take its own again as it is
- * set today. Never while the agent is at work. `bringModels` brings the saved models to an agent server that only
- * holds a copy of them.
+ * Has a conversation go on with the model a message names, which reads all that was said in it, or take its own again
+ * as it is set today. Never while the agent is at work, nor when another provider would read it than the sender was
+ * told of. `bringModels` brings the saved models to an agent server that only holds a copy of them.
  */
 async function changeModel(
   deps: AppDeps,
   agent: StudioAgent,
-  id: string,
-  profile: string,
+  target: ServiceTarget,
+  row: LinkedConversation,
+  { model: profile, expectedProvider }: StudioMessage & { model: string },
   bringModels: () => Promise<unknown>,
 ): Promise<void> {
-  const path = `/api/conversations/${id}`;
-  const { keyFound, replies } = await callAgent(deps, agent, [
-    { method: "GET", path, shape: "conversation" },
-    { method: "GET", path: "/api/profiles" },
-  ]);
-  const conversation = expectJson(replies[0], keyFound);
-  if (isRecord(conversation) && toStudioStatus(conversation.execution_status) === "running") {
-    const current = conversationModel(conversation.llm, safeJson(replies[1]?.text ?? ""));
-    if (current?.profile === profile) {
-      return;
+  const path = `/api/conversations/${row.id}`;
+  const turn = await askForTurn(deps, agent, target, row);
+  // Nothing says later which model it ended with.
+  noteTurn(deps, turn);
+  if (turn.working) {
+    if (turn.model?.profile !== profile) {
+      throw stillAtWork();
     }
-    throw stillAtWork();
+    assertProviderExpected(expectedProvider, turn.model);
+    return;
   }
   await bringModels();
+  if (expectedProvider !== undefined) {
+    // Before the conversation takes it: a message that is refused leaves it with the model it had.
+    const { replies, keyFound } = await callAgent(deps, agent, [{ method: "GET", path: "/api/profiles" }]);
+    assertProviderExpected(expectedProvider, savedModel(profile, replies[0], keyFound));
+  }
+  const modelSince = new Date(deps.now());
   const switched = await callAgent(deps, agent, [
     { method: "POST", path: `${path}/switch_llm`, profile, whenIdle: path },
   ]);
@@ -713,13 +781,24 @@ async function changeModel(
   if (KEEPS_ITS_MODEL.has(status)) {
     // One it does not have is another matter than one it does not let a conversation take.
     const listed = await callAgent(deps, agent, [{ method: "GET", path: "/api/profiles" }]);
-    assertModelKnown(profile, listed.replies[0], listed.keyFound);
+    savedModel(profile, listed.replies[0], listed.keyFound);
     throw conflict(
       "studio_model_fixed",
       "The agent server does not let this conversation change its model: start a new conversation to work with another.",
     );
   }
   expectJson(switched.replies[0], switched.keyFound);
+  // At once, whatever comes next: what the model before it said last is not this one's doing.
+  keepModel(deps, row, { model: null, modelSince });
+  const told = await callAgent(deps, agent, askForModel(path));
+  // A message is not lost for want of knowing how to name what reads it: the next look at the conversation tells.
+  if (told.replies[0]?.status === 200) {
+    keepModel(deps, row, { model: modelIn(told, { profile }) });
+  }
+  if (expectedProvider !== undefined) {
+    // It takes a model as it is saved at that moment, which can have changed since it was looked at.
+    assertProviderExpected(expectedProvider, savedModel(profile, told.replies[1], told.keyFound));
+  }
 }
 
 /** By database, the last message on its way to each conversation. */
@@ -777,13 +856,17 @@ async function deliverMessage(
   if (asksForRestore(message)) {
     await refuseRestoreWhileBusy(deps, row.app, agent, !row.sharedAgent);
   }
-  if (message.model !== undefined) {
-    await changeModel(deps, agent, id, message.model, async () => {
+  const { model, expectedProvider } = message;
+  if (model !== undefined) {
+    await changeModel(deps, agent, target, row, { ...message, model }, async () => {
       // As for a new conversation: a project's own agent server only holds a copy of them.
       if (!row.sharedAgent) {
         await ensureOwnAgent(deps, requireModel(deps, settings), row.app, actorEmail);
       }
     });
+  } else if (expectedProvider !== undefined) {
+    const told = await callAgent(deps, agent, askForModel(`/api/conversations/${id}`));
+    assertProviderExpected(expectedProvider, modelIn(told, row.model));
   }
   const { keyFound, replies } = await callAgent(deps, agent, [
     {
@@ -849,7 +932,7 @@ export async function getStudioEvents(
   } catch (error) {
     // A sleeping agent server is not woken for a read: the conversation shows from the panel's copy.
     if (error instanceof AppError && error.code === "studio_agent_asleep") {
-      return readCopy(deps.db, id, after, row.title, row.workspaceDir);
+      return readCopy(deps.db, row, after);
     }
     throw error;
   }
@@ -884,15 +967,103 @@ export async function getStudioEvents(
       deps.logger.warn({ err: error, conversation: id }, "Could not keep the copy of a Studio conversation");
     }
   }
+  const items = toStudioEvents(fresh, row.workspaceDir);
+  const model = isRecord(conversation) ? conversationModel(conversation.llm, profiles, row.model) : null;
+  if (profiles !== null) {
+    noteModel(deps, row, model);
+  }
   return {
-    items: toStudioEvents(fresh, row.workspaceDir),
+    items,
     cursor: lastId,
     status: toStudioStatus(isRecord(conversation) ? conversation.execution_status : null),
     title,
-    model: isRecord(conversation) ? conversationModel(conversation.llm, profiles) : null,
+    model,
     more: isRecord(page) && typeof page.next_page_id === "string" && page.next_page_id !== "",
     asleep: false,
   };
+}
+
+/** Enough for a turn's last word: the agent server also keeps notes of its own among the events. */
+const LAST_EVENTS = 30;
+
+export interface StudioTurn {
+  conversation: string;
+  projectName: string;
+  /** The agent is still at it. */
+  working: boolean;
+  /**
+   * What it said and did since the last message it was sent, oldest first: the end of it when that is long. Nothing
+   * from before the panel gave it the model it works with, which is not that model's doing.
+   */
+  events: StudioEvent[];
+  model: StudioModel | null;
+}
+
+/**
+ * How the agent's last turn in a conversation goes, for the panel itself: nobody has to be reading, and an agent
+ * server that sleeps is left asleep, which it says as for a read.
+ */
+export function readLastTurn(deps: AppDeps, target: ServiceTarget, id: string): Promise<StudioTurn> {
+  // Not between a model and the message sent for it: the model would be blamed for what came before it.
+  return inTurn(deps.db, id, async () => {
+    const row = requireConversation(deps, target, id);
+    return askForTurn(deps, await conversationAgent(deps, row, undefined, false), target, row);
+  });
+}
+
+async function askForTurn(
+  deps: AppDeps,
+  agent: StudioAgent,
+  { projectName }: ServiceTarget,
+  row: LinkedConversation,
+): Promise<StudioTurn> {
+  const path = `/api/conversations/${row.id}`;
+  const query = new URLSearchParams({ limit: String(LAST_EVENTS), sort_order: "TIMESTAMP_DESC" });
+  const { keyFound, replies } = await callAgent(deps, agent, [
+    { method: "GET", path, shape: "conversation" },
+    { method: "GET", path: `${path}/events/search?${query}`, shape: "events" },
+    { method: "GET", path: "/api/profiles" },
+  ]);
+  const conversation = expectJson(replies[0], keyFound);
+  const page = expectJson(replies[1], keyFound);
+  const profiles = expectJson(replies[2], keyFound);
+  const newestFirst = isRecord(page) && Array.isArray(page.items) ? page.items : [];
+  const events = toStudioEvents(newestFirst.toReversed(), row.workspaceDir);
+  const asked = events.findLastIndex((event) => event.kind === "message" && event.role === "user");
+  const since = row.modelSince?.getTime() ?? 0;
+  const model = isRecord(conversation) ? conversationModel(conversation.llm, profiles, row.model) : null;
+  noteModel(deps, row, model);
+  return {
+    conversation: row.id,
+    projectName,
+    working: isRecord(conversation) && toStudioStatus(conversation.execution_status) === "running",
+    events: events.slice(asked + 1).filter(({ timestamp }) => eventTime(timestamp) > since),
+    model,
+  };
+}
+
+/** Keeps the model a conversation is seen to work with, when it is not the one known already. */
+function noteModel(
+  deps: Pick<AppDeps, "db" | "logger">,
+  row: repo.StudioConversationRow,
+  model: StudioModel | null,
+): void {
+  if (model !== null && !isDeepStrictEqual(model, row.model)) {
+    keepModel(deps, row, { model });
+  }
+}
+
+/** Keeps the model a conversation works with, which its agent server says nothing of while it sleeps. */
+function keepModel(
+  deps: Pick<AppDeps, "db" | "logger">,
+  { id }: repo.StudioConversationRow,
+  known: Parameters<typeof repo.updateConversation>[2],
+): void {
+  try {
+    repo.updateConversation(deps.db, id, known);
+  } catch (error) {
+    deps.logger.warn({ err: error, conversation: id }, "Could not keep the model of a Studio conversation");
+  }
 }
 
 function safeJson(text: string): unknown {
@@ -903,32 +1074,42 @@ function safeJson(text: string): unknown {
   }
 }
 
+/** Whether the active agent profile takes a model from the Studio: another agent than OpenHands' has its own. */
+function takesModel(agentProfiles: unknown): boolean {
+  const { profiles, active_agent_profile_id: active } = isRecord(agentProfiles) ? agentProfiles : {};
+  const profile = Array.isArray(profiles) ? profiles.filter(isRecord).find((one) => one.id === active) : null;
+  return (stringOrNull(profile?.agent_kind) ?? "openhands") === "openhands";
+}
+
 /**
  * The model a conversation starts with when nobody chose one: the agent server's active model, which
  * Settings, Studio sets. The active agent profile may name another of its own, so the Studio names this
- * one itself, unless that profile runs an agent other than OpenHands', which takes no model from it.
- * Null leaves it to the agent server, as when it has no active model or its models cannot be read.
+ * one itself. Null leaves it to the agent server, as when it has no active model or its models cannot be read.
  */
-function defaultModelFor(
-  agentProfiles: unknown,
-  profileId: string,
-  reply: AgentReply | undefined,
-): string | null {
-  const profile =
-    isRecord(agentProfiles) && Array.isArray(agentProfiles.profiles)
-      ? agentProfiles.profiles.filter(isRecord).find((one) => one.id === profileId)
-      : undefined;
-  if (profile !== undefined && (stringOrNull(profile.agent_kind) ?? "openhands") !== "openhands") {
-    return null;
-  }
-  const models = reply?.status === 200 ? toStudioModels(safeJson(reply.text)) : null;
-  const active = models?.active ?? null;
-  return active !== null && models?.models.some((model) => model.profile === active) === true ? active : null;
+function defaultModelOf(saved: StudioModels | null): string | null {
+  const active = saved?.active ?? null;
+  return active !== null && saved?.models.some((model) => model.profile === active) === true ? active : null;
 }
 
-/** The agent server's model profiles, and the one a conversation starts with when none is chosen. */
+/** Every model saved on the agent server, whether or not the agent it runs today takes one of them. */
+export async function getSavedModels(deps: AppDeps): Promise<StudioModel[]> {
+  const { keyFound, replies } = await callAgent(deps, requireAgent(deps), [
+    { method: "GET", path: "/api/profiles" },
+  ]);
+  return toStudioModels(expectJson(replies[0], keyFound)).models;
+}
+
+/**
+ * The agent server's model profiles, and the one a conversation starts with when none is chosen. None at all with
+ * an agent that has its own: which model reads what it is sent is not for the Studio to say.
+ */
 export async function getStudioModels(deps: AppDeps): Promise<StudioModels> {
   const agent = requireAgent(deps);
-  const { keyFound, replies } = await callAgent(deps, agent, [{ method: "GET", path: "/api/profiles" }]);
-  return toStudioModels(expectJson(replies[0], keyFound));
+  const { keyFound, replies } = await callAgent(deps, agent, [
+    { method: "GET", path: "/api/profiles" },
+    { method: "GET", path: "/api/agent-profiles" },
+  ]);
+  const saved = toStudioModels(expectJson(replies[0], keyFound));
+  const chosen = replies[1]?.status === 200 ? safeJson(replies[1].text) : null;
+  return takesModel(chosen) ? saved : { active: null, models: [] };
 }

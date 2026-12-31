@@ -574,10 +574,11 @@ function ConversationPane({
   // The agent finishes what it is at with the model it started it with, whatever is sent to it meanwhile.
   const chosen = busy ? undefined : picked;
   const chosenModel = chosen?.profile ?? null;
-  const currentModel =
-    conversationId === null
-      ? (offered.find((model) => model.profile === models.data?.active) ?? models.data?.models[0] ?? null)
-      : conversation.model;
+  const startingModel =
+    models.data?.models.find((model) => model.profile === models.data?.active) ??
+    models.data?.models[0] ??
+    null;
+  const currentModel = conversationId === null ? startingModel : conversation.model;
   const nextModel = chosen ?? currentModel;
   // Once the conversation works with it, there is nothing more to ask for. Not as soon as the message is sent: the
   // menu would name the one before for a moment.
@@ -633,6 +634,9 @@ function ConversationPane({
     }
     // A conversation kept for reading takes no message: one of its own starts a new conversation.
     const into = alone && readOnly ? null : conversationId;
+    // A new conversation is asked for with the model the page shows: what the panel starts one with by itself can
+    // have changed since, and be somewhere else.
+    const asked = model ?? (into === null ? startingModel?.profile : null) ?? null;
     const remark = handed;
     // The remark's screenshot, when it is still among the images, is named in its block: it is the client's.
     const screenshot = handedShot.data === undefined ? -1 : images.indexOf(handedShot.data);
@@ -679,7 +683,7 @@ function ConversationPane({
             studioApi.start(app.project, app.service, {
               text: full,
               images,
-              ...(model === null ? {} : { model }),
+              ...(asked === null ? {} : { model: asked }),
             }),
           setAgentStarting,
           () => alive.current,
@@ -700,7 +704,7 @@ function ConversationPane({
             studioApi.send(app.project, app.service, into, {
               text: full,
               images,
-              ...(model === null ? {} : { model }),
+              ...(asked === null ? {} : { model: asked }),
             }),
           setAgentStarting,
           () => alive.current,
@@ -942,7 +946,7 @@ function ConversationPane({
           onViewVersion={onViewVersion}
           onRestoreVersion={(version) => void restore(version)}
           models={
-            // While its agent sleeps nothing says which one it worked with, so which ones are the others.
+            // Where nothing says which one it worked with, nothing says which ones are the others.
             readOnly || conversation.model === null || app.viewing !== null || app.paused !== null
               ? []
               : offered

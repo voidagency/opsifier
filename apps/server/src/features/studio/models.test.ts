@@ -83,15 +83,25 @@ describe("the Studio's models", () => {
       active_profile: "team",
       profiles: ["team", "mine"].map((name) => ({ name, model: "openai/gpt-5", base_url: null })),
     };
-    const on = (usage_id?: string) =>
-      conversationModel({ model: "openai/gpt-5", base_url: null, usage_id }, twins)?.profile;
+    const on = (usage_id?: string, known?: string) =>
+      conversationModel(
+        { model: "openai/gpt-5", base_url: null, usage_id },
+        twins,
+        known === undefined ? null : { profile: known },
+      )?.profile;
 
     expect(on("profile:mine")).toBe("mine");
     expect(on("profile:team")).toBe("team");
-    // The agent server does not say which for the first model of a conversation, nor for one renamed since.
-    expect(on("default")).toBe("team");
-    expect(on()).toBe("team");
-    expect(on("profile:gone")).toBe("team");
+    // What it was given on the way counts more than the one it started with.
+    expect(on("profile:mine", "team")).toBe("mine");
+    // The agent server does not say which for the first model of a conversation: the panel asked for it.
+    expect(on("default", "mine")).toBe("mine");
+    expect(on(undefined, "mine")).toBe("mine");
+    // Nobody can say: it is not named after one of them by chance.
+    expect(on("default")).toBeNull();
+    expect(on()).toBeNull();
+    expect(on("profile:gone")).toBeNull();
+    expect(on("profile:gone", "team")).toBeNull();
     // One whose address changed since is not the one the conversation works with.
     expect(
       conversationModel(

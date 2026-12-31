@@ -14,8 +14,11 @@ Router, and shares the API client and contract with the rest of the repository (
 - **A service**: deploy, restart, stop, live and searched logs, figures over time, and a page for each
   of its deployments and versions, backups, scripts, vulnerabilities, checks of its pages, source,
   variables, domains, access, redirects, maintenance page, resources and storage.
-- **Studio**: conversations with the agent, with pictures and files; the live preview, where an element
-  is pointed at or a text changed; the clients' remarks and links; versions.
+- **Studio**: conversations with the agent, with pictures and files, and another model for one under way;
+  the live preview, where an element is pointed at or a text changed; the clients' remarks and links;
+  versions.
+- **Requests for approval**: what a program with an API key asked a person for, read and answered in the
+  same words as on the web. The home tab lists those that wait, and its badge counts them.
 - **Settings**: the panel's domains, certificates, notifications, accounts, version and update, and the
   devices signed in.
 
@@ -72,7 +75,8 @@ requires. The privacy page of the site says all this: change both together.
   repository: reading an address, the sign-in, the WebSocket client, permissions, formatting.
 - `src/state/`: storage, the query client and each server's shared state.
 - `src/i18n/`: the English and French texts. A test checks that both have every key and the same
-  placeholders. What the panel refuses is told in the web app's words, read from its own dictionary.
+  placeholders. What the panel refuses, and what a program asks a person to approve, are told in the web
+  app's words, read from its own dictionary.
 - `src/ui/`: the panel's colours and the components the screens are made of.
 - `modules/`: the little native code the app has of its own, which Expo links by itself.
 

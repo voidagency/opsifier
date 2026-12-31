@@ -37,6 +37,7 @@ import type {
   ScenarioRun,
   ServiceSummary,
   SiteTestSettings,
+  StudioModel,
   StudioRemarkElement,
   StudioRemarkPoint,
   StudioRemarkViewport,
@@ -338,7 +339,7 @@ export const services = sqliteTable(
     spec: text("spec", { mode: "json" }).$type<unknown>().notNull(),
     /** Sealed: what the last successful deployment put in place. Null until there has been one. */
     applied: text("applied"),
-    /** Whether the last deployment found the service answering. Null when it could not tell. */
+    /** Whether the last deployment found the service answering, or somebody who looked since. Null when it could not tell. */
     answering: integer("answering", { mode: "boolean" }),
     /** Set while nobody can say for certain what is running. Only a successful deployment clears it. */
     runtimeUncertain: text("runtime_uncertain", { mode: "json" }).$type<RuntimeUncertainty | null>(),
@@ -1223,6 +1224,10 @@ export const studioConversations = sqliteTable(
     createdBy: text("created_by"),
     /** It lives with the agent server shared by every project, not with the project's own. */
     sharedAgent: integer("shared_agent", { mode: "boolean" }).notNull().default(true),
+    /** The model it works with, as last known: its agent server says nothing of it while it sleeps. */
+    model: text("model", { mode: "json" }).$type<StudioModel>(),
+    /** When the panel gave it that model, in place of another. Null for the one it started with. */
+    modelSince: millis("model_since"),
     createdAt: millis("created_at").notNull(),
     updatedAt: millis("updated_at").notNull(),
   },

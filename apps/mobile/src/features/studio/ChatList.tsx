@@ -1,4 +1,4 @@
-import type { StudioAppDetail, StudioEvent, StudioVersion } from "@opsifier/contract";
+import type { StudioAppDetail, StudioEvent, StudioModel, StudioVersion } from "@opsifier/contract";
 import {
   agentStopOf,
   type ChatItem,
@@ -30,6 +30,7 @@ import { MarkdownView } from "../../ui/kit/MarkdownView";
 import { Pictures } from "../../ui/kit/Pictures";
 import { monoFont, radius, space, usePalette } from "../../ui/theme";
 import { ElementTag, FileTag, RemarkQuote, RestoreTag, TextEditTag } from "./chips";
+import { adviceOf, type OfferedModel, waysOn } from "./models";
 import type { PendingMessage } from "./use-workspace";
 
 /** Further up than this, the person is reading: what comes doesn't move them. */
@@ -56,6 +57,11 @@ export function ChatList({
   onViewVersion,
   onRestoreVersion,
   onNewConversation,
+  locked,
+  models,
+  ownModel,
+  sending,
+  onGoOnWith,
 }: {
   app: StudioAppDetail;
   name: string;
@@ -72,6 +78,13 @@ export function ChatList({
   onViewVersion: (version: StudioVersion) => void;
   onRestoreVersion: (version: StudioVersion) => void;
   onNewConversation: () => void;
+  /** Nothing can be sent now: the composer says why and what to do, so a stop offers nothing of its own. */
+  locked: boolean;
+  /** The models this conversation can go on with. None when it can't change its own. */
+  models: readonly OfferedModel[];
+  ownModel: StudioModel | null;
+  sending: boolean;
+  onGoOnWith: (model: OfferedModel) => void;
 }) {
   const t = useT();
   const palette = usePalette();
@@ -166,7 +179,15 @@ export function ChatList({
               const { item } = line;
               if (item.kind === "error") {
                 return (
-                  <Stopped text={item.event.text} last={line.last} onNewConversation={onNewConversation} />
+                  <Stopped
+                    text={item.event.text}
+                    last={line.last && !locked}
+                    models={models}
+                    ownModel={ownModel}
+                    sending={sending}
+                    onGoOnWith={onGoOnWith}
+                    onNewConversation={onNewConversation}
+                  />
                 );
               }
               if (item.event.role === "user") {
@@ -258,14 +279,23 @@ function OwnMessage({
   );
 }
 
-/** An error the agent stopped on. When a new conversation is the cure, or lets another model be chosen, it says so. */
+/** An error the agent stopped on. When another model is the cure, or a new conversation, it offers it. */
 function Stopped({
   text,
   last,
+  models,
+  ownModel,
+  sending,
+  onGoOnWith,
   onNewConversation,
 }: {
   text: string;
+  /** The conversation's last word, and it takes messages: a stop it ends on offers a way to go on. */
   last: boolean;
+  models: readonly OfferedModel[];
+  ownModel: StudioModel | null;
+  sending: boolean;
+  onGoOnWith: (model: OfferedModel) => void;
   onNewConversation: () => void;
 }) {
   const t = useT();
@@ -278,13 +308,30 @@ function Stopped({
       </Text>
     );
   }
+  // A conversation too long for its model is too long for the next one.
+  const ways = last && stop !== "context" ? waysOn(models, ownModel) : [];
   return (
     <View style={[styles.stopped, { borderColor: palette.bad }]}>
       <Text style={[styles.strong, { color: palette.bad }]}>
         {t(`studio.conversation.stopped.${stop}.title`)}
       </Text>
       <Muted>{t(`studio.conversation.stopped.${stop}.text`)}</Muted>
-      {last ? (
+      {last && stop === "model" ? (
+        <Muted>{t(`studio.conversation.stopped.model.${adviceOf(ways)}`)}</Muted>
+      ) : null}
+      {ways.map(({ model, again }) => (
+        <Button
+          key={model.profile}
+          label={t(
+            again ? "studio.conversation.stopped.tryAgainWith" : "studio.conversation.stopped.goOnWith",
+            { model: model.label },
+          )}
+          variant="secondary"
+          disabled={sending}
+          onPress={() => onGoOnWith(model)}
+        />
+      ))}
+      {last && (stop !== "model" || ways.length === 0) ? (
         <Button label={t("studio.conversation.new")} variant="secondary" onPress={onNewConversation} />
       ) : null}
       <Folded title={t("studio.conversation.stopped.detail")}>

@@ -15,6 +15,7 @@ import type { Feature } from "../../core/context";
 import { errorResponse, jsonBody, jsonResponse, optionalJsonBody } from "../../core/openapi";
 import { requestAccess, requireHostAccessFor, requireProjectLevel } from "../access/guard";
 import { redactForViewer } from "../access/rules";
+import { askAgain } from "./answers-now";
 import {
   enqueueDeploy,
   enqueueDestroy,
@@ -136,6 +137,7 @@ export const feature: Feature = {
     app.openapi(getRoute, async (c) => {
       const params = c.req.valid("param");
       const detail = await getServiceDetail(deps, target(params));
+      void askAgain(deps, target(params), detail).catch(() => undefined);
       return c.json(redactForViewer(requestAccess(deps, c), params.project, detail), 200);
     });
 

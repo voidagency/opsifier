@@ -106,10 +106,13 @@ export function keepCopy(
  */
 export function readCopy(
   db: DbHandle,
-  conversationId: string,
+  {
+    id: conversationId,
+    title,
+    model,
+    workspaceDir,
+  }: Pick<repo.StudioConversationRow, "id" | "title" | "model"> & { workspaceDir: string | undefined },
   after: string | undefined,
-  title: string | null,
-  workspaceDir: string | undefined,
   pageSize = COPY_PAGE_SIZE,
 ): StudioEventPage {
   let from = 0;
@@ -125,7 +128,7 @@ export function readCopy(
       )
       .get();
     if (known === undefined) {
-      return { items: [], cursor: after, status: "idle", title, model: null, more: false, asleep: true };
+      return { items: [], cursor: after, status: "idle", title, model, more: false, asleep: true };
     }
     from = known.position;
   }
@@ -150,7 +153,7 @@ export function readCopy(
     cursor: page.at(-1)?.eventId ?? after ?? null,
     status: "idle",
     title,
-    model: null,
+    model,
     more: rows.length > pageSize,
     asleep: true,
   };

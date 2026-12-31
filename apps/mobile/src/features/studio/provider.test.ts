@@ -1,3 +1,4 @@
+import type { StudioModel } from "@opsifier/contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createServerStore } from "../../lib/servers";
 
@@ -24,7 +25,10 @@ const { agreesToProvider } = await import("./provider");
 
 const t = ((key: string, values?: Record<string, unknown>) =>
   values === undefined ? key : `${key} ${JSON.stringify(values)}`) as never;
-const outside = { name: "Large", host: "api.example.com", private: false };
+const outside: StudioModel = { profile: "large", name: "Large", host: "api.example.com", private: false };
+const inside: StudioModel = { profile: "own", name: "Small", host: "10.0.0.5", private: true };
+const asks = (model: StudioModel | null) => agreesToProvider(t, "one", model);
+const bodies = () => phone.confirm.mock.calls.map(([, question]) => (question as { body: string }).body);
 
 const signIn = () =>
   serverStore.save(
@@ -46,16 +50,25 @@ describe("a message for a model at an outside provider", () => {
     await signIn();
   });
 
-  it("asks nothing when the model runs on one's own machines, or is not known", async () => {
-    expect(await agreesToProvider(t, "one", { ...outside, private: true })).toBe(true);
-    expect(await agreesToProvider(t, "one", null)).toBe(true);
+  it("asks nothing when the model runs on one's own machines", async () => {
+    expect(await asks(inside)).toBe(true);
     expect(phone.confirm).not.toHaveBeenCalled();
+  });
+
+  it("asks each time while nothing says which model reads it, whatever was agreed to before", async () => {
+    phone.confirm.mockResolvedValue(true);
+    await asks(outside);
+    phone.confirm.mockClear();
+    expect(await asks(null)).toBe(true);
+    phone.confirm.mockResolvedValue(false);
+    expect(await asks(null)).toBe(false);
+    expect(bodies()).toEqual(["studio.model.outsideUnknown", "studio.model.outsideUnknown"]);
   });
 
   it("names the provider and asks once", async () => {
     phone.confirm.mockResolvedValue(true);
-    expect(await agreesToProvider(t, "one", outside)).toBe(true);
-    expect(await agreesToProvider(t, "one", outside)).toBe(true);
+    expect(await asks(outside)).toBe(true);
+    expect(await asks(outside)).toBe(true);
     expect(phone.confirm).toHaveBeenCalledTimes(1);
     expect(phone.confirm.mock.calls[0]?.[1]).toMatchObject({
       body: 'studio.model.outsideBody {"provider":"api.example.com"}',
@@ -64,15 +77,15 @@ describe("a message for a model at an outside provider", () => {
 
   it("sends nothing without a yes, and asks again", async () => {
     phone.confirm.mockResolvedValue(false);
-    expect(await agreesToProvider(t, "one", outside)).toBe(false);
-    expect(await agreesToProvider(t, "one", outside)).toBe(false);
+    expect(await asks(outside)).toBe(false);
+    expect(await asks(outside)).toBe(false);
     expect(phone.confirm).toHaveBeenCalledTimes(2);
   });
 
   it("asks for each provider, by the model's name when its address is not known", async () => {
     phone.confirm.mockResolvedValue(true);
-    await agreesToProvider(t, "one", outside);
-    await agreesToProvider(t, "one", { ...outside, host: null });
+    await asks(outside);
+    await asks({ ...outside, host: null });
     expect(phone.confirm).toHaveBeenCalledTimes(2);
     expect(phone.confirm.mock.calls[1]?.[1]).toMatchObject({
       body: 'studio.model.outsideBody {"provider":"Large"}',
@@ -81,12 +94,12 @@ describe("a message for a model at an outside provider", () => {
 
   it("asks again once the server was signed out of, or signed in to again", async () => {
     phone.confirm.mockResolvedValue(true);
-    await agreesToProvider(t, "one", outside);
+    await asks(outside);
     await serverStore.touch("one");
     expect(await serverStore.agreedTo("one", "api.example.com")).toBe(true);
     await signIn();
     expect(await serverStore.agreedTo("one", "api.example.com")).toBe(false);
-    await agreesToProvider(t, "one", outside);
+    await asks(outside);
     await serverStore.remove("one");
     expect(await serverStore.agreedTo("one", "api.example.com")).toBe(false);
     expect([...phone.kept.values()].join()).not.toContain("api.example.com");

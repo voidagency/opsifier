@@ -205,6 +205,12 @@ const CHANGES_SOMETHING: Readonly<Record<Exclude<keyof DockerDriver, "kind">, bo
   listBuildCache: false,
   listImages: false,
   listContainers: false,
+  containerWrites: false,
+  statInContainer: false,
+  pauseContainer: true,
+  // Whatever the engine, nothing stays held because of the panel.
+  resumeContainer: false,
+  copyIntoVolume: true,
   removeImage: true,
   removeContainer: true,
   createPlainContainer: true,

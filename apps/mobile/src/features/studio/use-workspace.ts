@@ -1,11 +1,5 @@
 import type { ServiceRef } from "@opsifier/client";
-import type {
-  StudioAppDetail,
-  StudioAttachment,
-  StudioModel,
-  StudioRemark,
-  StudioVersion,
-} from "@opsifier/contract";
+import type { StudioAppDetail, StudioAttachment, StudioRemark, StudioVersion } from "@opsifier/contract";
 import {
   composeMessage,
   restoreBlock,
@@ -23,6 +17,13 @@ import { showToast } from "../../ui/kit/toast";
 import { useScreenFocused } from "../../ui/navigation";
 import { LeftScreen, whenAgentReady } from "./agent-ready";
 import { type PhoneFile, readBytes } from "./attachments";
+import {
+  assertStillAgreed,
+  type Destination,
+  findReader,
+  type OfferedModel,
+  PROVIDER_CHANGED,
+} from "./models";
 import { agreesToProvider } from "./provider";
 import { studioKeys } from "./queries";
 import type { useConversation } from "./use-conversation";
@@ -200,8 +201,10 @@ export function useSend({
   conversationId,
   readOnly,
   conversation,
-  model,
-  provider,
+  chosen,
+  onChoice,
+  isChecked,
+  readModels,
   onStarted,
 }: {
   target: ServiceRef;
@@ -210,10 +213,13 @@ export function useSend({
   /** The conversation shown takes no message: one of its own starts another. */
   readOnly: boolean;
   conversation: ReturnType<typeof useConversation>;
-  /** The model a new conversation asks for, when the person chose one. */
-  model: string | null;
-  /** The model that will read the message, and where it runs. */
-  provider: Pick<StudioModel, "name" | "host" | "private"> | null;
+  /** The model the person chose, for a conversation that would not work with it by itself. */
+  chosen: OfferedModel | null;
+  /** Their choice, once they agreed to who reads the conversation with it. Null when they did not. */
+  onChoice: (model: OfferedModel | null) => void;
+  /** Whether the panel holds back a message that another provider would read than the person was told of. */
+  isChecked: () => Promise<boolean>;
+  readModels: Destination["readModels"];
   onStarted: (id: string) => void;
 }) {
   const { api, server } = useServer();
@@ -252,13 +258,31 @@ export function useSend({
   };
 
   /** Resolves true once the message is sent, when what was typed can go. */
-  const send = async (draft: MessageDraft): Promise<boolean> => {
-    if (sending || !(await agreesToProvider(t, server.id, provider))) {
+  const send = async (draft: MessageDraft, model = chosen): Promise<boolean> => {
+    if (sending) {
       return false;
     }
     const into = readOnly ? null : conversationId;
     setSending(true);
     try {
+      const destination: Destination = {
+        chosen: model,
+        conversation: into === null ? null : conversation,
+        checked: await isChecked(),
+        readModels,
+        readModel: conversation.readModel,
+      };
+      const { reader, asked } = await findReader(destination);
+      if (!(await agreesToProvider(t, server.id, reader))) {
+        // The one they had chosen is let go of: it would only be asked again with every message.
+        if (model !== null && model.profile === chosen?.profile) {
+          onChoice(null);
+        }
+        return false;
+      }
+      if (model !== null) {
+        onChoice(model);
+      }
       // The files go first, into the project's folder: the message then says where they are.
       const attached: StudioAttachment[] = [];
       for (const file of draft.files) {
@@ -292,6 +316,12 @@ export function useSend({
         edits: draft.edits,
         files: attached,
       });
+      // The agent server may take minutes to start, and the phone be put away meanwhile: looked at before each try.
+      const deliver = <Answer>(call: () => Promise<Answer>): Promise<Answer> =>
+        whenAgentReady(async () => {
+          await assertStillAgreed(reader, destination);
+          return call();
+        }, waiting);
       setPending({
         conversationId: into,
         text,
@@ -300,10 +330,7 @@ export function useSend({
       });
       let id = into;
       if (into === null) {
-        const started = await whenAgentReady(
-          () => api.studio.start(target, { text, images, ...(model === null ? {} : { model }) }),
-          waiting,
-        );
+        const started = await deliver(() => api.studio.start(target, { text, images, ...asked }));
         id = started.id;
         await refresh(studioKeys.app(target));
         // The message follows into the conversation it started, unless the screen was left meanwhile.
@@ -313,7 +340,7 @@ export function useSend({
         setPending((current) => (current === null ? null : { ...current, conversationId: started.id }));
         onStarted(started.id);
       } else {
-        await whenAgentReady(() => api.studio.send(target, into, { text, images }), waiting);
+        await deliver(() => api.studio.send(target, into, { text, images, ...asked }));
         conversation.refresh();
       }
       if (draft.remark !== null && id !== null) {
@@ -326,9 +353,15 @@ export function useSend({
       }
       setPending(null);
       showToast(describeError(error, t), "bad");
+      const code = (error as { code?: unknown } | null)?.code;
       // Someone showed an earlier version meanwhile: the screen says so, and how to go back.
-      if ((error as { code?: unknown } | null)?.code === "studio_viewing_version") {
+      if (code === "studio_viewing_version") {
         refresh(studioKeys.app(target)).catch(() => undefined);
+      }
+      // The model was taken away meanwhile, or is another one: the screen shows what there is now.
+      if (code === "studio_model_unknown" || code === PROVIDER_CHANGED) {
+        conversation.refresh();
+        refresh(studioKeys.models).catch(() => undefined);
       }
       return false;
     } finally {

@@ -18,6 +18,8 @@ export interface ExecOutcome {
   /** True when the process exited cleanly and printed the expected marker. */
   ok: boolean;
   output: string;
+  /** True when some of what it printed is missing here: it was stopped, or printed more than is kept. */
+  cut: boolean;
 }
 
 /** Printed by every script's final statement. A script that stops early never reaches it. */
@@ -52,15 +54,25 @@ export async function runInDatabase(
     ...(plan.user === undefined ? {} : { user: plan.user }),
   });
 
+  const limit = options.maxOutputChars ?? MAX_OUTPUT_CHARS;
   const parser = new DockerLogParser();
   const lines: string[] = [];
+  let length = 0;
+  let cut = false;
   const collect = (chunk: Buffer) => {
+    // Whatever comes past the limit is left out in the end. A command that never stops printing would fill the memory.
+    if (length > limit) {
+      return;
+    }
     for (const { line } of parser.push(Buffer.from(chunk))) {
+      length += line.length + (lines.length === 0 ? 0 : 1);
       lines.push(line);
     }
   };
   session.stream.on("data", collect);
-  session.stream.on("error", () => {});
+  session.stream.on("error", () => {
+    cut = true;
+  });
 
   // Closes the write side only: the process sees end of input and keeps writing its output.
   session.stream.end(plan.stdin ?? "");
@@ -79,14 +91,18 @@ export async function runInDatabase(
   for (const { line } of parser.flush()) {
     lines.push(line);
   }
-  const limit = options.maxOutputChars ?? MAX_OUTPUT_CHARS;
+  const text = lines.join("\n");
   if (typeof exitCode === "string") {
     session.stream.destroy();
-    return { ok: false, output: truncate(lines.join("\n") || "The command did not finish in time.", limit) };
+    return { ok: false, output: truncate(text || "The command did not finish in time.", limit), cut: true };
   }
 
-  const output = truncate(lines.join("\n"), limit);
-  return { ok: exitCode === 0 && output.includes(SUCCESS_MARKER), output };
+  const output = truncate(text, limit);
+  return {
+    ok: exitCode === 0 && output.includes(SUCCESS_MARKER),
+    output,
+    cut: cut || text.length > limit,
+  };
 }
 
 function truncate(text: string, limit: number): string {

@@ -36,6 +36,7 @@ export default function ServerLayout() {
         <Stack.Screen name="panel/[page]" options={{ title: "" }} />
         <Stack.Screen name="studio/[project]/[service]" options={{ title: "" }} />
         <Stack.Screen name="action/[id]" options={{ title: t("action.title") }} />
+        <Stack.Screen name="approval/[id]" options={{ title: t("approvals.oneTitle") }} />
       </Stack>
     </ServerProvider>
   );

@@ -149,6 +149,25 @@ export function saveApplied(
     .run();
 }
 
+/** What was found out since the deployment that put this in place. One that ended meanwhile knows better. */
+export function saveAnswering(
+  db: DbHandle,
+  project: string,
+  name: string,
+  { applied, answering }: { applied: string | null; answering: boolean | null },
+): void {
+  db.update(services)
+    .set({ answering })
+    .where(
+      and(
+        eq(services.projectName, project),
+        eq(services.name, name),
+        applied === null ? isNull(services.applied) : eq(services.applied, applied),
+      ),
+    )
+    .run();
+}
+
 /** What a successful deployment really ran. Never touches the saved settings. */
 export function saveDeployed(db: DbHandle, project: string, name: string, deployed: DeployedImage): void {
   db.update(services)

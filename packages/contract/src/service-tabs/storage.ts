@@ -87,3 +87,32 @@ export type MountEntry = z.infer<typeof mountEntry>;
 /** GET /api/v1/projects/{project}/services/{service}/storage, and the answer to every change. */
 export const storageDocument = z.object({ mounts: z.array(mountEntry) });
 export type StorageDocument = z.infer<typeof storageDocument>;
+
+/** A folder no mount holds, where a service wrote something since it started. */
+export const unkeptFolder = z.object({
+  path: z.string(),
+  files: z.number().int().positive(),
+  bytes: z.number().int().nonnegative(),
+  lastWrittenAt: z.string(),
+  /** The image has this folder too. On a volume, what a later version changes there no longer shows. */
+  inImage: z.boolean(),
+});
+export type UnkeptFolder = z.infer<typeof unkeptFolder>;
+
+/**
+ * GET /api/v1/projects/{project}/services/{service}/storage/unkept: what goes with the container that runs, at the
+ * next deployment, restart or stop. Temporary files, caches and logs are left out, and so is what it wrote while it
+ * started.
+ */
+export const unkeptFiles = z.object({
+  /** Null when there was nothing to look at: a service that isn't running, or one that is not an app. */
+  lookedAt: z.string().nullable(),
+  folders: z.array(unkeptFolder),
+  /** How many more folders there are. */
+  others: z.number().int().nonnegative(),
+  /** It wrote too many files for all of them to be looked at: there can be more of them than this says. */
+  partial: z.boolean(),
+  /** Folders the image keeps apart for its data, with nothing mounted there: they start empty each time. */
+  dataFolders: z.array(z.string()),
+});
+export type UnkeptFiles = z.infer<typeof unkeptFiles>;

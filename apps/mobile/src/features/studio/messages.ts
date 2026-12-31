@@ -56,8 +56,16 @@ export const en = {
       },
       model: {
         title: "The model did not answer",
-        text: "It can't be reached, is gone from its address, or turned the agent down. The work already done stays in the project: open a new conversation, with another model if there is one, and say what is left to do.",
+        text: "It can't be reached, is gone from its address, or turned the agent down. The work already done stays in the project.",
+        goOnHere: "Go on here with another model, or try this one again.",
+        tryAgainHere:
+          "Try again: it may answer by now. If this happens again, an administrator checks the model in the web app, under Settings, Studio.",
+        startAgain:
+          "Open a new conversation, with another model if there is one, and say what is left to do.",
       },
+      goOnWith: "Continue with {{model}}",
+      tryAgainWith: "Try again with {{model}}",
+      goOn: "Continue where you stopped: the model had not answered.",
       detail: "Details of the error",
     },
     copied: "Message copied",
@@ -98,10 +106,14 @@ export const en = {
     is: "Model: ",
     private: "private network",
     external: "outside provider: {{host}}",
+    externalShort: "outside provider",
+    fromNext: "From your next message on. It will read the whole conversation.",
     unknownHost: "its provider's address",
     outsideTitle: "Send to an outside provider?",
     outsideBody:
-      "This project's model runs at an outside provider: {{provider}}. Your panel sends it your messages, and the pictures and files you join to them. The app asks this once for each provider.",
+      "This model runs at an outside provider: {{provider}}. Your panel sends it the whole conversation, with what was said before, and the pictures and files you join to it. The app asks this once for each provider.",
+    outsideUnknown:
+      "The app could not find out which model reads this conversation. If it is at an outside provider, your panel sends it the whole conversation, with what was said before, and the pictures and files you join to it.",
     outsideAgree: "Send",
   },
   suggestions: {
@@ -349,8 +361,16 @@ export const fr: Shape<typeof en> = {
       },
       model: {
         title: "Le modèle n'a pas répondu",
-        text: "Il est injoignable, n'est plus à son adresse, ou a refusé de répondre. Le travail déjà fait reste dans le projet : ouvrez une nouvelle conversation, avec un autre modèle s'il y en a un, et reprenez-y ce qui reste à faire.",
+        text: "Il est injoignable, n'est plus à son adresse, ou a refusé de répondre. Le travail déjà fait reste dans le projet.",
+        goOnHere: "Continuez ici avec un autre modèle, ou réessayez avec celui-ci.",
+        tryAgainHere:
+          "Réessayez : il répond peut-être de nouveau. Si cela se reproduit, un administrateur vérifie le modèle sur le web, dans Réglages, Studio.",
+        startAgain:
+          "Ouvrez une nouvelle conversation, avec un autre modèle s'il y en a un, et reprenez-y ce qui reste à faire.",
       },
+      goOnWith: "Continuer avec {{model}}",
+      tryAgainWith: "Réessayer avec {{model}}",
+      goOn: "Continue là où tu t'es arrêté : le modèle n'avait pas répondu.",
       detail: "Détail de l'erreur",
     },
     copied: "Message copié",
@@ -391,10 +411,14 @@ export const fr: Shape<typeof en> = {
     is: "Modèle : ",
     private: "réseau privé",
     external: "fournisseur externe : {{host}}",
+    externalShort: "fournisseur externe",
+    fromNext: "À partir de votre prochain message. Il lira toute la conversation.",
     unknownHost: "l'adresse de son fournisseur",
     outsideTitle: "Envoyer à un fournisseur externe ?",
     outsideBody:
-      "Le modèle de ce projet tourne chez un fournisseur externe : {{provider}}. Votre panneau lui envoie vos messages, et les images et fichiers que vous y joignez. L'app ne le demande qu'une fois par fournisseur.",
+      "Ce modèle tourne chez un fournisseur externe : {{provider}}. Votre panneau lui envoie toute la conversation, avec ce qui y a déjà été dit, et les images et fichiers que vous y joignez. L'app ne le demande qu'une fois par fournisseur.",
+    outsideUnknown:
+      "L'app n'a pas pu savoir quel modèle lit cette conversation. S'il est chez un fournisseur externe, votre panneau lui envoie toute la conversation, avec ce qui y a déjà été dit, et les images et fichiers que vous y joignez.",
     outsideAgree: "Envoyer",
   },
   suggestions: {

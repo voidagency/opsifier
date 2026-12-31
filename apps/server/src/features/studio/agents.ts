@@ -8,6 +8,7 @@ import { findProject } from "../projects/repo";
 import { getPanelDomainSettings } from "../server/settings";
 import { deleteDomain } from "../service-tabs/domains/changes";
 import { listDomainRows } from "../service-tabs/domains/service";
+import { SCAN_ACTION_TYPE } from "../service-tabs/vulnerabilities/service";
 import { qualifiedName } from "../services/compile";
 import { sealEnv } from "../services/env-store";
 import { enqueueDeploy, enqueueRestart, enqueueStart, enqueueStop } from "../services/lifecycle";
@@ -529,6 +530,13 @@ const targetOf = (record: ServiceRecord): ServiceTarget => ({
   serviceName: record.name,
 });
 
+/**
+ * Whether something that can stop a service for a while is at work on it, or waits to be. A scan only reads its
+ * image, but a start or a stop can wait behind one.
+ */
+const isChanging = (deps: AppDeps, record: ServiceRecord): boolean =>
+  indexActiveActions(deps, null, [SCAN_ACTION_TYPE]).has(`${record.projectName}/${record.name}`);
+
 const deployFailed = (record: ServiceRecord) =>
   conflict(
     "studio_deploy_failed",
@@ -546,7 +554,7 @@ export async function wakeService(
   record: ServiceRecord,
   actorEmail: string | undefined,
 ): Promise<boolean> {
-  if (indexActiveActions(deps).has(`${record.projectName}/${record.name}`)) {
+  if (isChanging(deps, record)) {
     return true;
   }
   if (record.deployed === null) {
@@ -644,11 +652,7 @@ export async function probeOwnAgent(deps: AppDeps, agent: StudioAgent): Promise<
  * up or down, is not started for a read. Someone reading a conversation keeps no agent server up.
  */
 export function awakeOwnAgent(deps: AppDeps, model: StudioAgent, record: ServiceRecord): StudioAgent {
-  if (
-    record.deployed === null ||
-    record.spec.stopped ||
-    indexActiveActions(deps).has(`${record.projectName}/${record.name}`)
-  ) {
+  if (record.deployed === null || record.spec.stopped || isChanging(deps, record)) {
     throw conflict(
       "studio_agent_asleep",
       "The project's agent server is not running: send a message, or open the project again, to start it.",

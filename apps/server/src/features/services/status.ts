@@ -119,15 +119,23 @@ const OUTCOMES: Record<string, DeployOutcome> = {
 
 export type ActionIndex = ReadonlyMap<string, ActiveActionRow>;
 
-/** The first queued or running action of each service here, or on this node, keyed `project/service`. */
+/**
+ * The first queued or running action of each service here, or on this node, keyed `project/service`. Those of the
+ * types `besides` names are passed over, for what waits behind them.
+ */
 export function indexActiveActions(
   deps: Pick<AppDeps, "db" | "actions">,
   node: string | null = null,
+  besides: readonly string[] = [],
 ): ActionIndex {
   const index = new Map<string, ActiveActionRow>();
   for (const action of listActiveServiceActions(deps.db, node)) {
     const key = `${action.projectName}/${action.serviceName}`;
-    if (!index.has(key) && deps.actions.current(action).status !== "uncertain") {
+    if (
+      !index.has(key) &&
+      !besides.includes(action.type) &&
+      deps.actions.current(action).status !== "uncertain"
+    ) {
       index.set(key, action);
     }
   }

@@ -54,6 +54,15 @@ Until the server is in production, every site on it asks for the server's passwo
 
 Point a DNS `A` record for your domain at the server's IP address. Then, on the app's **Domains** tab, under **Access**, choose **Add domain** and enter the hostname, such as `shop.example.com`, and the port the app listens on inside its container. Keep **HTTPS** on to redirect HTTP and get a certificate for it.
 
+### When nothing answers
+
+A deployment ends by asking the app for an answer on the port of its primary domain, from where the proxy is. When there is none, the app is marked **Not answering**, until it does: one that is only slow to start loses the mark by itself, and so does one whose domain gets the right port. The log of the deployment says where it listens instead, with what to change, when the image has the `cat` command to read it with:
+
+- **On another port.** Give that one to the domain. An app that comes with a domain of its own starts with port 80.
+- **On `127.0.0.1` only**, which reaches nothing but its own container. Have it listen on `0.0.0.0`: most servers have a setting for it, often a `HOST` variable or a `--host` option.
+- **On one address of its container only.** A container is on two networks, its project's and the proxy's, with an address on each. The standalone server of Next.js takes the first one it finds, from the variable `HOSTNAME` that Docker fills in: set `HOSTNAME` to `0.0.0.0` on the **Environment** tab, under **Configuration**. The log warns about this one even when the app does answer, since the next start may pick the other address.
+- **On no port yet.** Its own logs say what it is doing. A background worker has nothing to answer with, and can do without a domain.
+
 A domain can also route a path only, such as `/api`. Redirects, basic authentication and maintenance mode have tabs of their own: **Redirects**, **Security** and **Maintenance**. A password under **Security** can spare some requests, such as the forms a front end sends: see [Let some requests skip a service's password](DOMAINS.md#let-some-requests-skip-a-services-password).
 
 Each domain also shows, after →, the address the project's other apps reach this one at, such as `http://demo_web:80/`. It goes straight over the project's own network, without the proxy, so no basic authentication or redirect applies there: see [Reach a service from another one](DOMAINS.md#reach-a-service-from-another-one).
@@ -63,6 +72,21 @@ Each domain also shows, after →, the address the project's other apps reach th
 Change a setting, such as the image tag or a variable on the **Environment** tab, under **Configuration**, then deploy again. The **Deployments** tab lists what is waiting for the next deployment before you press the button.
 
 Each successful deployment is kept as a version, with its exact image and settings: five per service by default. On the **Deployments** tab, **Versions** lists them, and **Go back** puts one back in service. Going back never pulls, builds or fetches anything, and volumes stay as they are: data written since is kept, and database migrations are not undone. To have the panel open the site's pages before and after, and take everything back by itself when one got worse, databases included, use [**Deploy and check**](PRODUCTION.md#deploy-and-go-back-if-the-site-got-worse).
+
+## Keep the files it writes
+
+What an app writes in its own container goes with it, at the next deployment, restart or stop. Files that people send, an SQLite database and anything else that has to stay belong on a volume: on the **Storage** tab, under **Configuration**, choose **Add a volume** and give the folder the app writes in.
+
+The same tab shows, under **Outside the mounts**, where the app has written since it started. Temporary files, caches and logs are left out, and so is what it writes again each time it starts. **Put on a volume** fills in the form for a folder. The log of a deployment names those folders too, before it replaces anything.
+
+A new volume starts with what is in that folder: the image's files, and those the app wrote. The deployment that adds it copies them while the app goes on, then holds it still to copy them again, until it is stopped for the next version. The versions kept from before get the volume as well, so going back keeps the files.
+
+- **Add it while the app runs, and pick a quiet moment.** What a restart or a stop took away can't be copied any more. What the app writes as it ends isn't on the volume either: the last requests it answers, or what it only keeps in memory until then. That stays in its container, which the log names.
+- **With several replicas, only one container's files are copied.** Each has its own, and the log says which one was taken.
+- **A copy that takes more than twenty seconds is made while the app goes on**, and the log says that something may be missing. When there is a database among the files, such as SQLite, it is held still for as long as it takes.
+- **A volume that holds files already is left as it is.** So is the new one when the next version fails: the version put back has it, with what the failed one may have changed there. The log names the container that still has the files as they were.
+- **Give it the folder the image keeps for its data, when it has one**, and not a folder above. The tab names it, and Docker would put an empty one over yours.
+- **What the image has there is copied once.** A later version that changes those files won't show them, so mount the folder the app writes in, not the one its code is in.
 
 ## Deploy from a repository
 

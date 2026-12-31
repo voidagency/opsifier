@@ -205,7 +205,7 @@ const en = {
         body: [
           "The app talks only to the panels you add, and to your own projects' addresses when you open one in the Studio's preview. It sends a panel what you ask for, such as a list of services, logs, a deployment or a message to the Studio's agent, over HTTPS and with the session that panel gave it. The preview never gets that session.",
           "Nothing goes to VOID, who publishes the app, or to anyone else: no analytics, no advertising, no crash reporting service.",
-          "The Studio's agent runs on your server, with the model your panel's administrator chose. When an outside provider runs that model, your panel sends it the conversation and what you join to it: the app shows the model and the provider's address above each conversation, and asks you before your first message to that provider.",
+          "The Studio's agent runs on your server, with the models your panel's administrator added. When an outside provider runs the one you use, your panel sends it the conversation and what you join to it: the app shows the model and the provider's address above each conversation, and asks you before your first message to that provider.",
         ],
       },
       {
@@ -255,7 +255,7 @@ const en = {
       },
     ],
     contact: "Ask a question",
-    updated: "Last updated on 29 December 2026.",
+    updated: "Last updated on 31 December 2026.",
     back: "Back to the home page",
   },
   support: {
@@ -589,7 +589,7 @@ const fr: Content = {
         body: [
           "L'app ne parle qu'aux panneaux que vous ajoutez, et aux adresses de vos propres projets quand vous en ouvrez un dans l'aperçu du Studio. Elle envoie à un panneau ce que vous demandez, par exemple une liste de services, des logs, un déploiement ou un message à l'agent du Studio, en HTTPS et avec la session que ce panneau lui a donnée. L'aperçu ne reçoit jamais cette session.",
           "Rien ne part chez VOID, qui publie l'app, ni chez personne d'autre : ni mesure d'audience, ni publicité, ni service de rapports de plantage.",
-          "L'agent du Studio tourne sur votre serveur, avec le modèle choisi par l'administrateur de votre panneau. Quand un fournisseur extérieur fait tourner ce modèle, votre panneau lui envoie la conversation et ce que vous y joignez : l'app affiche le modèle et l'adresse du fournisseur au-dessus de chaque conversation, et vous demande votre accord avant votre premier message à ce fournisseur.",
+          "L'agent du Studio tourne sur votre serveur, avec les modèles ajoutés par l'administrateur de votre panneau. Quand un fournisseur extérieur fait tourner celui que vous utilisez, votre panneau lui envoie la conversation et ce que vous y joignez : l'app affiche le modèle et l'adresse du fournisseur au-dessus de chaque conversation, et vous demande votre accord avant votre premier message à ce fournisseur.",
         ],
       },
       {
@@ -639,7 +639,7 @@ const fr: Content = {
       },
     ],
     contact: "Poser une question",
-    updated: "Dernière mise à jour le 29 décembre 2026.",
+    updated: "Dernière mise à jour le 31 décembre 2026.",
     back: "Retour à l'accueil",
   },
   support: {

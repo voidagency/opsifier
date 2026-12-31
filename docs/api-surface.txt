@@ -1,6 +1,6 @@
 # The public API, one fact per line. Generated: see apps/server/src/api-surface.test.ts.
 # Operation, then its inputs and each field of its answers (`!` means required).
-# documented-changes: 165
+# documented-changes: 168
 GET /api/v1/actions
   200 items![].actorEmail!: null|string
   200 items![].createdAt!: string
@@ -9835,6 +9835,21 @@ PUT /api/v1/projects/{project}/services/{service}/storage/mounts/{index}
   path index!: integer
   path project!: string
   path service!: string
+GET /api/v1/projects/{project}/services/{service}/storage/unkept
+  200 dataFolders![]: string
+  200 folders![].bytes!: integer
+  200 folders![].files!: integer
+  200 folders![].inImage!: boolean
+  200 folders![].lastWrittenAt!: string
+  200 folders![].path!: string
+  200 lookedAt!: null|string
+  200 others!: integer
+  200 partial!: boolean
+  400
+  401
+  404
+  path project!: string
+  path service!: string
 DELETE /api/v1/projects/{project}/services/{service}/studio
   200 project!: string
   200 service!: string
@@ -9943,6 +9958,7 @@ POST /api/v1/projects/{project}/services/{service}/studio/conversations
   404
   409
   503
+  body expectedProvider: null|string
   body images[]: string
   body model: string
   body text: string
@@ -9997,6 +10013,7 @@ POST /api/v1/projects/{project}/services/{service}/studio/conversations/{convers
   404
   409
   503
+  body expectedProvider: null|string
   body images[]: string
   body model: string
   body text: string

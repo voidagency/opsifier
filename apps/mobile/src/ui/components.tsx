@@ -345,9 +345,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: space.lg,
+    // For a label that takes two lines: one that takes a single line has more room than this already.
+    paddingVertical: space.sm,
   },
-  buttonText: { fontSize: 16, fontWeight: "600" },
-  compact: { minHeight: 36, paddingHorizontal: space.md },
+  buttonText: { fontSize: 16, fontWeight: "600", textAlign: "center" },
+  compact: { minHeight: 36, paddingHorizontal: space.md, paddingVertical: space.xs },
   compactText: { fontSize: 14 },
   banner: {
     borderLeftWidth: 4,

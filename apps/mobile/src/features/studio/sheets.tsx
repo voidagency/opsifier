@@ -437,23 +437,26 @@ export function RemoveProjectSheet({
   );
 }
 
-/** Which model a new conversation asks, and whether what is sent leaves the private network. */
+/** Which model reads the next message, and whether what is sent leaves the private network. */
 export function ModelLine({
   name,
   isPrivate,
   host,
+  fromNext,
   onPress,
 }: {
   name: string;
   isPrivate: boolean;
   host: string | null;
+  /** It was chosen for a conversation that still works with another one. */
+  fromNext: boolean;
   onPress?: () => void;
 }) {
   const { t } = useI18n();
   const palette = usePalette();
   return (
     <View style={[styles.model, { borderBottomColor: palette.rule }]}>
-      <Text style={[styles.modelText, { color: palette.muted }]} numberOfLines={3}>
+      <Text style={[styles.modelText, { color: palette.muted }]} numberOfLines={5}>
         {t("studio.model.is")}
         <Text style={{ color: palette.ink, fontWeight: "600" }}>{name}</Text>
         {` · ${
@@ -461,6 +464,7 @@ export function ModelLine({
             ? t("studio.model.private")
             : t("studio.model.external", { host: host ?? t("studio.model.unknownHost") })
         }`}
+        {fromNext ? `\n${t("studio.model.fromNext")}` : null}
       </Text>
       {onPress === undefined ? null : (
         <Button label={t("common.edit")} variant="secondary" compact onPress={onPress} />

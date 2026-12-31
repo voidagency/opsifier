@@ -26,6 +26,21 @@
     "title": "Nothing is mounted",
     "description": "Everything the container writes disappears with its task. Add a mount to keep it."
   },
+  "unkept": {
+    "title": "Outside the mounts",
+    "description": "What the service wrote in its own container after it started. Temporary files, caches and logs are left out, and so is what it writes again each time it starts.",
+    "none": "Nothing worth keeping is written outside the mounts.",
+    "noneFound": "Nothing worth keeping was found outside the mounts, but there are too many files to look at them all.",
+    "goes": "This goes with the container: at the next deployment, restart or stop.",
+    "keep": "Put on a volume",
+    "files_one": "{{count}} file",
+    "files_other": "{{count}} files",
+    "last": "last written {{when}}",
+    "data": "The image keeps its data here: it starts empty each time",
+    "others_one": "{{count}} more folder.",
+    "others_other": "{{count}} more folders.",
+    "partial": "There are too many files to look at them all, so these are not all of them."
+  },
   "dialog": {
     "bind": {
       "createTitle": "Add a bind mount",
@@ -49,7 +64,9 @@
     "content": "Content",
     "hostPathAdminOnly": "Only an administrator can mount a path on the server.",
     "contentHint": "The text of the file.",
-    "mountPathHint": "Where it appears inside the container."
+    "mountPathHint": "Where it appears inside the container.",
+    "newVolumePathHint": "Where it appears inside the container. A new volume starts with what is there: the image's files, and what the service wrote.",
+    "inImage": "The image has files in this folder too. On a volume they stay as they are when it is made: what another version changes there no longer shows."
   },
   "deleteDialog": {
     "title": "Remove this mount?",

@@ -1,5 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
+import { mkdir, readdir, writeFile } from "node:fs/promises";
+import { basename, dirname, join, relative } from "node:path";
 import { Duplex, PassThrough } from "node:stream";
+import { isDeepStrictEqual } from "node:util";
+import { ArchiveTooLargeError } from "./archive-filter";
 import {
   assertContainerRef,
   assertImageReference,
@@ -10,6 +14,9 @@ import {
   type BuildCacheRecord,
   type ComposeContainerInfo,
   type ContainerInfo,
+  type ContainerWrites,
+  type ContainerWritesOptions,
+  type CopyIntoVolumeOptions,
   type CreateNetworkOptions,
   type CreateVolumeOptions,
   type DockerDriver,
@@ -33,6 +40,7 @@ import {
   type NetworkInfo,
   type NodeInfo,
   OtherProcessorError,
+  type PathInfo,
   type PipedHelperOptions,
   type PlainContainerInfo,
   type PlainContainerSpec,
@@ -120,7 +128,15 @@ function imageRepository(ref: string): string {
 /** What a simulated registry answers when it is asked for an image. */
 export type RegistryReply = { digest: string } | { refusal: string };
 
+/** What a container wrote at a path. A folder has no content. */
+interface FakeWrite {
+  content?: string;
+  at: Date;
+  inImage: boolean;
+}
+
 interface FakeTask extends TaskInfo {
+  mounts: NonNullable<SwarmServiceSpec["TaskTemplate"]["ContainerSpec"]["Mounts"]>;
   /** Set while the task is being replaced or removed. */
   stopping: boolean;
   /** What its container was given, from the service's spec when the task was made. */
@@ -597,9 +613,18 @@ export class FakeDriver implements DockerDriver {
     if (spec.Name !== name) {
       throw new DockerDriverError("A service cannot be renamed.", 400);
     }
+    const { TaskTemplate, Mode, EndpointSpec } = service.spec;
+    const isSame = isDeepStrictEqual(
+      [TaskTemplate, Mode, EndpointSpec],
+      [spec.TaskTemplate, spec.Mode, spec.EndpointSpec],
+    );
     service.spec = spec;
     service.version += 1;
     service.updatedAt = new Date().toISOString();
+    if (isSame) {
+      // How tasks are to be replaced is no reason to replace them.
+      return toServiceInfo(service);
+    }
     for (const task of service.tasks) {
       if (!task.stopping) {
         task.stopping = true;
@@ -730,6 +755,9 @@ export class FakeDriver implements DockerDriver {
       }
     } else if (
       !this.composeContainers.some((container) => container.id === options.containerId) &&
+      !this.services
+        .get(options.service)
+        ?.tasks.some((task) => task.state === "running" && task.containerId === options.containerId) &&
       this.findPlainContainer(options.containerId)?.state !== "running"
     ) {
       throw new DockerDriverError(`No such container: ${options.containerId}.`, 404);
@@ -1096,6 +1124,7 @@ export class FakeDriver implements DockerDriver {
         labels: listed.labels,
         user: this.imageUsers.get(ref) ?? "",
         architecture: this.processor,
+        dataFolders: this.told(this.imageDataFolders, ref) ?? [],
       };
     }
     const id = this.imageIdOf(ref);
@@ -1109,6 +1138,7 @@ export class FakeDriver implements DockerDriver {
       labels: this.imageLabels.get(id) ?? {},
       user: this.imageUser(ref, id),
       architecture: this.fetchedFor.get(id) ?? this.processor,
+      dataFolders: this.told(this.imageDataFolders, ref) ?? [],
     };
   }
 
@@ -1362,6 +1392,161 @@ export class FakeDriver implements DockerDriver {
       }),
     );
     return [...this.containers, ...plain];
+  }
+
+  /** What a container wrote beside its image and its mounts, by its id then by path. */
+  private readonly written = new Map<string, Map<string, FakeWrite>>();
+  /** The folders every image here has. What a container writes in another one makes it. */
+  readonly imageFolders = new Set(["/", "/app", "/data", "/var"]);
+  /** The files an image has, by path: what an empty volume starts with. */
+  readonly imageFiles = new Map<string, Record<string, string>>();
+  /** The folders an image keeps apart, by the image's name. */
+  readonly imageDataFolders = new Map<string, string[]>();
+  /** The containers held still now, and all those that ever were. */
+  readonly held = new Set<string>();
+  readonly everHeld: string[] = [];
+  /** Runs while a volume is being filled. */
+  whileFilling: (() => void | Promise<void>) | undefined;
+
+  /** What a test said of an image, whichever of its names it used. */
+  private told<T>(facts: ReadonlyMap<string, T>, ref: string): T | undefined {
+    return facts.get(this.namesOf(ref).find((name) => facts.has(name)) ?? "");
+  }
+
+  /** The container of each task of a service that runs, the first one first. */
+  containersOf(name: string): string[] {
+    return this.requireService(name).tasks.flatMap(({ state, stopping, containerId }) =>
+      state === "running" && !stopping && containerId !== null ? [containerId] : [],
+    );
+  }
+
+  /** Has the container write a file of its own, now unless told when. */
+  writeInContainer(
+    container: string,
+    path: string,
+    content: string,
+    { at = new Date(), inImage = false }: { at?: Date; inImage?: boolean } = {},
+  ): void {
+    const files = this.written.get(container) ?? new Map<string, FakeWrite>();
+    for (let folder = dirname(path); folder !== "/"; folder = dirname(folder)) {
+      files.set(folder, files.get(folder) ?? { at, inImage: this.imageFolders.has(folder) });
+    }
+    this.written.set(container, files.set(path, { content, at, inImage }));
+  }
+
+  private taskOf(container: string): FakeTask | undefined {
+    return [...this.services.values()]
+      .flatMap(({ tasks }) => tasks)
+      .find(({ containerId }) => containerId === container);
+  }
+
+  async containerWrites(
+    id: string,
+    { signal, wants = () => true }: ContainerWritesOptions = {},
+  ): Promise<ContainerWrites | null> {
+    this.check("containerWrites");
+    signal?.throwIfAborted();
+    const task = this.taskOf(id);
+    if (task === undefined) {
+      return null;
+    }
+    const mounted = task.mounts.map(({ Target }) => Target);
+    const dataFolders = this.told(this.imageDataFolders, task.image) ?? [];
+    const nameless = dataFolders.filter((folder) => !mounted.includes(folder));
+    // What a volume holds is not in the container's own files.
+    const held = [...mounted, ...nameless].map((folder) => `${this.followed(folder)}/`);
+    return {
+      startedAt: task.createdAt,
+      paths: [...(this.written.get(id) ?? [])]
+        .filter(([path]) => !held.some((folder) => path.startsWith(folder)) && wants(path))
+        .map(([path, { inImage }]) => ({ path, inImage })),
+      mounted,
+      nameless,
+    };
+  }
+
+  /** Links the images have, and where each leads. What is written through one has to be given the path it leads to. */
+  readonly imageLinks = new Map<string, string>();
+
+  private followed(path: string): string {
+    const folder = dirname(path);
+    const place = folder === path ? path : join(this.followed(folder), basename(path));
+    return this.imageLinks.get(place) ?? place;
+  }
+
+  async statInContainer(id: string, path: string): Promise<PathInfo | null> {
+    this.check("statInContainer");
+    const { content, at } = this.written.get(id)?.get(path) ?? {};
+    const leadsTo = this.imageLinks.get(path) ?? null;
+    return at === undefined && leadsTo === null
+      ? null
+      : {
+          isFolder: leadsTo === null && content === undefined,
+          bytes: Buffer.byteLength(content ?? ""),
+          modifiedAt: (at ?? new Date(0)).toISOString(),
+          leadsTo,
+        };
+  }
+
+  async pauseContainer(id: string): Promise<void> {
+    this.check("pauseContainer");
+    if (this.taskOf(id)?.state !== "running") {
+      throw new DockerDriverError(`Container ${id} is not running`, 409);
+    }
+    this.held.add(id);
+    this.everHeld.push(id);
+  }
+
+  async resumeContainer(id: string): Promise<boolean> {
+    this.check("resumeContainer");
+    this.held.delete(id);
+    return this.taskOf(id)?.state === "running";
+  }
+
+  async copyIntoVolume({
+    container,
+    from,
+    path,
+    volume,
+    image,
+    wants,
+    maxBytes,
+    signal,
+  }: CopyIntoVolumeOptions): Promise<{ files: number; bytes: number }> {
+    const folder = this.volumes.get(volume)?.options?.device;
+    if (folder === undefined) {
+      throw new DockerDriverError(`no such volume: ${volume}`, 404);
+    }
+    const write = async (name: string, content: string) => {
+      const place = join(folder, name);
+      await mkdir(dirname(place), { recursive: true });
+      await writeFile(place, content);
+    };
+    if ((await readdir(folder)).length === 0) {
+      for (const [file, content] of Object.entries(this.told(this.imageFiles, image) ?? {})) {
+        if (file.startsWith(`${path}/`)) {
+          await write(relative(path, file), content);
+        }
+      }
+    }
+    await this.whileFilling?.();
+    this.check("copyIntoVolume");
+    const copied = { files: 0, bytes: 0 };
+    for (const [file, { content, at }] of this.written.get(container) ?? []) {
+      signal?.throwIfAborted();
+      const isFolder = content === undefined;
+      const isUnder = file.startsWith(`${from}/`);
+      if (!isUnder || !wants({ path: file, isFolder, modifiedAt: at.getTime() }) || isFolder) {
+        continue;
+      }
+      copied.files += 1;
+      copied.bytes += Buffer.byteLength(content);
+      if (copied.bytes > maxBytes) {
+        throw new ArchiveTooLargeError("There is not enough room for it.");
+      }
+      await write(relative(from, file), content);
+    }
+    return copied;
   }
 
   /** What `removeImage` was asked to remove, in order, for tests. */
@@ -1741,6 +1926,7 @@ export class FakeDriver implements DockerDriver {
         createdAt: now,
         updatedAt: now,
         stopping: false,
+        mounts: service.spec.TaskTemplate.ContainerSpec.Mounts ?? [],
         access: taskAccessOf(service.spec),
         ...(nanoCpus > 0 ? { cpuLimitCores: nanoCpus / 1e9 } : {}),
       });
@@ -1783,6 +1969,8 @@ export class FakeDriver implements DockerDriver {
     if (task.stopping) {
       if (task.state !== "shutdown") {
         this.setState(task, "shutdown", "shutdown");
+        // Docker lets one that is held still go on, to end.
+        this.held.delete(task.containerId ?? "");
         this.appendLog(service, "stdout", `[fake] task ${task.slot} stopped`);
       } else {
         task.state = "remove";

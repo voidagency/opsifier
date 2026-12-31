@@ -14,6 +14,7 @@ import type { ServiceInfo, SwarmServiceSpec } from "../../core/docker";
 import { conflict, notFound } from "../../core/errors";
 import { findAction, noteDeployment } from "../actions/repo";
 import { isDatabaseRecord } from "../databases/service";
+import { type Carried, withMounts } from "../service-tabs/storage/carry";
 import { readApplied, recordApplied } from "../services/applied";
 import { qualifiedName } from "../services/compile";
 import type { MountFile, MountVolume } from "../services/compile/mounts";
@@ -38,6 +39,7 @@ import {
   listReleaseRows,
   nextReleaseNumber,
   type ReleaseRow,
+  saveReleaseSnapshot,
 } from "./repo";
 
 /** Sealed, because a snapshot holds what a container really got: its secrets filled in. */
@@ -184,6 +186,45 @@ const sealSnapshot = (deps: Pick<AppDeps, "secrets">, snapshot: ReleaseSnapshot)
 
 export const openSnapshot = (deps: Pick<AppDeps, "secrets">, row: ReleaseRow): ReleaseSnapshot =>
   JSON.parse(deps.secrets.unseal(row.snapshot, SNAPSHOT_CONTEXT)) as ReleaseSnapshot;
+
+/**
+ * Gives the kept versions of a service the volumes its files are on from now on, wherever they have nothing mounted:
+ * they wrote them in their containers, and would come back without them. Answers with how many it gave them to.
+ */
+export function mountInReleases(
+  deps: Pick<AppDeps, "db" | "secrets">,
+  record: ServiceRecord,
+  { mounts, volumes }: Pick<Carried, "mounts" | "volumes">,
+): number {
+  if (record.id === null || mounts.length === 0) {
+    return 0;
+  }
+  let given = 0;
+  for (const row of listReleaseRows(deps.db, record.id)) {
+    const snapshot = openSnapshot(deps, row);
+    const swarm = withMounts(snapshot.swarm, mounts);
+    if (swarm === snapshot.swarm) {
+      continue;
+    }
+    const effective = snapshot.effective as { swarm?: SwarmServiceSpec } | null;
+    const known = new Set(snapshot.volumes.map(({ name }) => name));
+    saveReleaseSnapshot(
+      deps.db,
+      row,
+      sealSnapshot(deps, {
+        ...snapshot,
+        swarm,
+        volumes: [...snapshot.volumes, ...volumes.filter(({ name }) => !known.has(name))],
+        effective:
+          effective?.swarm === undefined
+            ? snapshot.effective
+            : { ...effective, swarm: withMounts(effective.swarm, mounts) },
+      }),
+    );
+    given += 1;
+  }
+  return given;
+}
 
 /**
  * Keeps the newest versions and lets go of the rest. The tag goes first, and a row only with its

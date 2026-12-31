@@ -1,4 +1,4 @@
-import { type MountSpec, storageDocument } from "@opsifier/contract";
+import { type MountSpec, storageDocument, unkeptFiles } from "@opsifier/contract";
 import { queryOptions } from "@tanstack/react-query";
 import { api } from "../../../../lib/api";
 import { serviceKey } from "../../api";
@@ -10,6 +10,14 @@ export const storageQuery = (project: string, service: string) =>
     queryKey: [...serviceKey(project, service), "storage"] as const,
     queryFn: ({ signal }) => api.get(path(project, service), { schema: storageDocument, signal }),
     staleTime: 0,
+  });
+
+/** Slow: Docker goes through every file of the container for it. */
+export const unkeptQuery = (project: string, service: string) =>
+  queryOptions({
+    queryKey: [...storageQuery(project, service).queryKey, "unkept"] as const,
+    queryFn: ({ signal }) => api.get(`${path(project, service)}/unkept`, { schema: unkeptFiles, signal }),
+    staleTime: 60_000,
   });
 
 export const storageApi = {

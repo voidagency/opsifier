@@ -128,7 +128,11 @@ describe("FakeDriver", () => {
       }
     })();
     await new Promise((resolve) => setTimeout(resolve, 5));
-    await driver.updateService("shop_web", spec("shop_web"));
+    const next = spec("shop_web");
+    await driver.updateService("shop_web", {
+      ...next,
+      TaskTemplate: { ...next.TaskTemplate, ForceUpdate: 1 },
+    });
     driver.advance(1);
     await new Promise((resolve) => setTimeout(resolve, 5));
     controller.abort();

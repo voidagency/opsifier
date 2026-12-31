@@ -89,6 +89,7 @@ describe("the page of a request", () => {
     expect(
       screen.getByRole("heading", { name: "Open /files/* without a password on shop/web" }),
     ).toBeTruthy();
+    expect(screen.getByText("On the server edge")).toBeTruthy();
     expect(screen.getByText("shop.example.com")).toBeTruthy();
     expect(screen.getByText(/2 minutes ago, from 203\.0\.113\.50\. It ends in 23 hours/)).toBeTruthy();
     expect(screen.getByText(/POST \/api\/v1\/nodes\/edge/)).toBeTruthy();
@@ -128,10 +129,64 @@ describe("the page of a request", () => {
     expect(await screen.findByText(/^What this request would change is no longer the same/)).toBeTruthy();
     expect(await screen.findByText("back.example.com")).toBeTruthy();
     expect(screen.queryByText("shop.example.com")).toBeNull();
+    expect(screen.getAllByText(/^What this request would change is no longer the same/)).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
 
+    click("I have read it again");
     click("Approve");
 
     expect(await screen.findByText(/^You approved it/)).toBeTruthy();
+  });
+
+  it("can't be approved either once it changed by itself under the eyes of who reads it", async () => {
+    const { app, server } = open(request(), {
+      "POST /approvals/abc/approve": () => answered("done"),
+    });
+    await screen.findByText("shop.example.com");
+    const calls = [callOf({ ...FILES, addresses: ["back.example.com"] })];
+    server.set({ "GET /approvals/abc": request({ calls, revision: "as-it-is-now" }) });
+
+    await app.queryClient.invalidateQueries();
+
+    expect(await screen.findByText("back.example.com")).toBeTruthy();
+    expect(screen.getByText(/^What this request would change is no longer the same/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    // It can still be refused, which changes nothing.
+    expect(screen.getByRole("button", { name: "Refuse" })).toBeTruthy();
+
+    click("I have read it again");
+    expect(screen.queryByText(/^What this request would change is no longer the same/)).toBeNull();
+    click("Approve");
+
+    await waitFor(() =>
+      expect(server.calls.filter(({ method }) => method === "POST").map(({ body }) => body)).toEqual([
+        { revision: "as-it-is-now" },
+      ]),
+    );
+  });
+
+  it("says why it could not be refused, and that it changed as well when it did", async () => {
+    const { app, server } = open(request(), {
+      "POST /approvals/abc/approve": () =>
+        withStatus(502, { error: { code: "odd", message: "Not approved." } }),
+      "POST /approvals/abc/refuse": () =>
+        withStatus(502, { error: { code: "odd", message: "Not refused." } }),
+    });
+    await screen.findByText("shop.example.com");
+
+    click("Approve");
+    expect(await screen.findByText("Not approved.")).toBeTruthy();
+
+    // Refusing is another matter, and starts without that.
+    click("Refuse");
+    expect(screen.queryByText("Not approved.")).toBeNull();
+    server.set({ "GET /approvals/abc": request({ revision: "as-it-is-now" }) });
+    await app.queryClient.invalidateQueries();
+    expect(await screen.findByText(/^What this request would change is no longer the same/)).toBeTruthy();
+    click("Refuse this request");
+
+    expect(await screen.findByText("Not refused.")).toBeTruthy();
+    expect(screen.getByText(/^What this request would change is no longer the same/)).toBeTruthy();
   });
 
   it("says that somebody refused the same before", async () => {

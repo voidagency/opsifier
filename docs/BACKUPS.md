@@ -193,4 +193,6 @@ A server whose panel already has accounts is refused. With `--force`, that panel
 
 A database or volume backup holds that service and nothing else. The server backup holds the panel's own data as well, with `secret.key`: without that key, the secrets sealed in the panel's database can't be read.
 
+None of them holds what an app writes in its own container, where nothing is mounted. Its **Storage** tab says where that is, and puts it on a volume: see [Keep the files it writes](FIRST-APP.md#keep-the-files-it-writes).
+
 The server backup leaves out a database that was stopped when it ran, since its export needs it running: start it, or back it up from its **Backups** tab. It also leaves out Redis data, folders of the server that a bind mount reaches outside `/var/lib/opsifier`, and two kinds of volumes of a Compose stack: those that a driver keeps elsewhere, such as a network share, and those without a name, which nothing could put back in their place. The run says which ones. Give a volume a name in the stack's file to have it in the backup. One made outside the panel, which the file calls `external`, is in it as well.

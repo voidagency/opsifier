@@ -1,6 +1,7 @@
 import type { RouteName } from "@opsifier/client";
 import type { ComponentType } from "react";
 import type { IconName } from "../../ui/kit/menu";
+import { ApprovalsPage } from "../approvals/ApprovalsPage";
 import { AccountsPage } from "./AccountsPage";
 import { AttacksPage } from "./AttacksPage";
 import { BackupPage } from "./BackupPage";
@@ -22,6 +23,7 @@ export interface ServerPage {
     | "attacks"
     | "security"
     | "backup"
+    | "approvals"
     | "domains"
     | "certificates"
     | "notifications"
@@ -44,6 +46,7 @@ export const SERVER_PAGES: readonly ServerPage[] = [
   { key: "security", on: "home", icon: "shield-half-outline", reads: "security", Screen: WatchPage },
   { key: "attacks", on: "home", icon: "eye-outline", reads: "attackWatch", Screen: AttacksPage },
   { key: "backup", on: "home", icon: "archive-outline", reads: "serverBackup", Screen: BackupPage },
+  { key: "approvals", on: "home", icon: "checkbox-outline", reads: "approvals", Screen: ApprovalsPage },
   { key: "domains", on: "settings", icon: "globe-outline", reads: "allDomains", Screen: DomainsPage },
   {
     key: "certificates",

@@ -130,6 +130,7 @@ import {
   safeReturnPath,
 } from "./signin";
 import { syncBeforeStart, syncStudioProject } from "./sync";
+import { startFollowingTurns } from "./turns";
 import { listStudioVersions, showCurrentVersion, viewStudioVersion } from "./versions";
 
 const tags = ["Studio"];
@@ -939,7 +940,12 @@ export const feature: Feature = {
       );
     }
     sweepers.get(deps)?.();
-    sweepers.set(deps, startIdleAgentSweeper(deps));
+    const stops = [startIdleAgentSweeper(deps), startFollowingTurns(deps)];
+    sweepers.set(deps, () => {
+      for (const stop of stops) {
+        stop();
+      }
+    });
   },
   shutdown(deps) {
     sweepers.get(deps)?.();

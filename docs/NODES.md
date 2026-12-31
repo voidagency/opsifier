@@ -174,7 +174,7 @@ A service can go to another server alone, or with everything the project has on 
 1. Choose the server it goes to. The panel looks at the servers, and says what will be different and what stands in the way, if anything.
 2. Type the name it asks for and press **Move to** that server. Its log says where it is at, and closing it doesn't stop the move.
 3. The images are fetched first, while everything still runs. Then what moves stops, its files and databases are copied, and it starts on the other server.
-4. Once its sites answer there as they did before, it belongs to that server. Its volumes stay on the one it left: delete them from **Monitor** when you are sure.
+4. Once its sites answer there as they did before, it belongs to that server. A site whose main page was there, and is refused or missing after the move, isn't one that does: everything goes back. Its volumes stay on the one it left: delete them from **Monitor** when you are sure.
 
 Until that last step, anything that goes wrong puts everything back as it was, whether an image that won't start there, a cut link or a restart of the panel. The sites are then checked again, and one that doesn't answer as before is named. You can also cancel. If a server is away at that moment, the panel finishes when it is back. Nothing can be changed in the project meanwhile, and its schedules wait.
 

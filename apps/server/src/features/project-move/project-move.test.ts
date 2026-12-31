@@ -338,6 +338,29 @@ describe("moving a project to another server", () => {
     expect((await summary()).web).toMatchObject({ node: "south", status: "running" });
   });
 
+  it.each([400, 404])("comes back from a page that answers %i there and was there before", async (status) => {
+    await makeShop();
+    Object.assign(sites.south ?? {}, { shop_web: status });
+    Object.assign(moveTiming, { answerLimitMs: 30, askEveryMs: 5 });
+
+    const action = await servers.move("south");
+
+    expect(action.status).toBe("failed");
+    expect(action.error).toContain(`answered 200 before, and ${status} on south`);
+    await expectAllAt("main", "south");
+  });
+
+  it("goes with a site that refused its page already", async () => {
+    await makeShop();
+    Object.assign(sites.main ?? {}, { shop_web: 401 });
+    Object.assign(sites.south ?? {}, { shop_web: 403 });
+
+    const action = await servers.move("south");
+
+    expect(action).toMatchObject({ status: "succeeded", error: null });
+    expect(action.log).toContain("answers 403 on south");
+  });
+
   it("can be cancelled until the project has changed servers", async () => {
     await makeShop();
     const engine = databases.main;

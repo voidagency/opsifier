@@ -1,3 +1,4 @@
+import * as approvals from "../features/approvals/messages";
 import * as create from "../features/create/messages";
 import * as metrics from "../features/metrics/messages";
 import * as move from "../features/move/messages";
@@ -11,6 +12,7 @@ import * as refusals from "./refusals";
 import type { Shape } from "./translate";
 
 export const en = {
+  approvals: approvals.en,
   create: create.en,
   metrics: metrics.en,
   move: move.en,
@@ -153,8 +155,8 @@ export const en = {
   },
   service: {
     replicas: "{{running}} of {{desired}} running",
-    answering: "Answered on its port at the last deployment.",
-    notAnswering: "Did not answer on its port at the last deployment.",
+    answering: "Answers on its port.",
+    notAnswering: "Nothing answers on its port.",
     pendingChanges: "Saved settings arrive with the next deployment.",
     uncertain: {
       interrupted:
@@ -286,6 +288,8 @@ export const en = {
     minutes: "{{count}} min ago",
     hours: "{{count}} h ago",
     days: "{{count}} d ago",
+    inMinutes: "in {{count}} min",
+    inHours: "in {{count}} h",
     seconds: "{{seconds}} s",
     minutesSeconds: "{{minutes}} min {{seconds}} s",
     hoursMinutes: "{{hours}} h {{minutes}} min",
@@ -293,6 +297,7 @@ export const en = {
 };
 
 export const fr: Shape<typeof en> = {
+  approvals: approvals.fr,
   create: create.fr,
   metrics: metrics.fr,
   move: move.fr,
@@ -436,8 +441,8 @@ export const fr: Shape<typeof en> = {
   },
   service: {
     replicas: "{{running}} sur {{desired}} en marche",
-    answering: "A répondu sur son port au dernier déploiement.",
-    notAnswering: "N'a pas répondu sur son port au dernier déploiement.",
+    answering: "Répond sur son port.",
+    notAnswering: "Rien ne répond sur son port.",
     pendingChanges: "Des réglages enregistrés arriveront au prochain déploiement.",
     uncertain: {
       interrupted:
@@ -569,6 +574,8 @@ export const fr: Shape<typeof en> = {
     minutes: "il y a {{count}} min",
     hours: "il y a {{count}} h",
     days: "il y a {{count}} j",
+    inMinutes: "dans {{count}} min",
+    inHours: "dans {{count}} h",
     seconds: "{{seconds}} s",
     minutesSeconds: "{{minutes}} min {{seconds}} s",
     hoursMinutes: "{{hours}} h {{minutes}} min",

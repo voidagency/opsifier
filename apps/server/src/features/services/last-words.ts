@@ -21,6 +21,12 @@ const TIMEOUT_MS = 3_000;
 /** A request, as web servers write one down. It says who came, and enough of them would hide the rest. */
 const REQUEST = /"(?:GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS) [^"]*" \d{3}\b/;
 
+/** The containers of these tasks, the newest first. */
+export const containersAmong = (tasks: readonly TaskInfo[]): string[] =>
+  tasks
+    .toSorted((one, other) => other.createdAt.localeCompare(one.createdAt))
+    .flatMap(({ containerId }) => containerId ?? []);
+
 /** The containers of a service's tasks that are meant, the newest first. None when Docker doesn't say. */
 export async function containersOf(
   { docker }: Pick<AppDeps, "docker">,
@@ -28,10 +34,7 @@ export async function containersOf(
   isMeant: (task: TaskInfo) => boolean,
 ): Promise<string[]> {
   const tasks = await docker.listTasks({ service: qualifiedName(projectName, serviceName) }).catch(() => []);
-  return tasks
-    .filter(isMeant)
-    .toSorted((one, other) => other.createdAt.localeCompare(one.createdAt))
-    .flatMap(({ containerId }) => containerId ?? []);
+  return containersAmong(tasks.filter(isMeant));
 }
 
 /** The last lines, whole ones, that hold in what is masked in one go. */

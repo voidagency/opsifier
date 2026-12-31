@@ -4,8 +4,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { END, entry } from "./archive-testing";
 import { DockerodeDriver } from "./dockerode";
-import { DockerDriverError, type ImageContents, type LogOptions, OtherProcessorError } from "./driver";
+import {
+  type CopyIntoVolumeOptions,
+  DockerDriverError,
+  HELPER_LABEL,
+  type ImageContents,
+  type LogOptions,
+  OtherProcessorError,
+} from "./driver";
 
 /** Answers the Docker API's HTTP over a throwaway socket. No daemon is involved. */
 type Responder = (request: IncomingMessage, response: ServerResponse) => void;
@@ -1154,5 +1162,216 @@ describe("updateService", () => {
     expect(await toldFor({ registryAuth: null })).toEqual({});
     const somebody = { username: "ci", password: "a", serveraddress: "registry.example.com" };
     expect(await toldFor({ registryAuth: somebody })).toEqual(somebody);
+  });
+});
+
+describe("what a container wrote", () => {
+  const NAMELESS = "f".repeat(64);
+
+  it("is told apart from its image, its mounts, and the volumes Docker made for it", async () => {
+    respond = (request, response) => {
+      if (request.url === "/containers/c1/changes") {
+        json(response, 200, [
+          { Path: "/var", Kind: 0 },
+          { Path: "/var/www/files", Kind: 1 },
+          { Path: "/var/www/gone.txt", Kind: 2 },
+        ]);
+        return;
+      }
+      json(response, 200, {
+        State: { StartedAt: "2026-12-31T10:00:00Z" },
+        Mounts: [
+          { Type: "bind", Name: "", Destination: "/etc/app.conf" },
+          { Type: "volume", Name: "shop_web_data", Destination: "/data" },
+          { Type: "volume", Name: NAMELESS, Destination: "/cache" },
+        ],
+      });
+    };
+    await expect(driver.containerWrites("c1")).resolves.toEqual({
+      startedAt: "2026-12-31T10:00:00Z",
+      paths: [
+        { path: "/var", inImage: true },
+        { path: "/var/www/files", inImage: false },
+      ],
+      mounted: ["/etc/app.conf", "/data"],
+      nameless: ["/cache"],
+    });
+  });
+
+  it("is nothing for one that wrote nothing, and for one that is gone", async () => {
+    respond = (request, response) =>
+      json(response, 200, request.url === "/containers/c1/changes" ? null : { State: {} });
+    await expect(driver.containerWrites("c1")).resolves.toEqual({
+      startedAt: null,
+      paths: [],
+      mounted: [],
+      nameless: [],
+    });
+    respond = (_request, response) => json(response, 404, { message: "No such container: c1" });
+    await expect(driver.containerWrites("c1")).resolves.toBeNull();
+  });
+
+  it("can be asked about one path at a time", async () => {
+    const said: Record<string, object> = {
+      "/data/a b&c.txt": { size: 7, mode: 420, mtime: "2026-12-31T10:00:00Z", linkTarget: "" },
+      "/data": { size: 40, mode: 2147484141, mtime: "2026-12-30T10:00:00Z", linkTarget: "" },
+      "/web": { size: 12, mode: 134218239, mtime: "2026-12-30T10:00:00Z", linkTarget: "/srv/web" },
+    };
+    respond = (request, response) => {
+      const stat = said[new URL(request.url ?? "", "http://docker").searchParams.get("path") ?? ""];
+      if (stat === undefined) {
+        response.writeHead(404).end();
+        return;
+      }
+      response.setHeader(
+        "x-docker-container-path-stat",
+        Buffer.from(JSON.stringify(stat)).toString("base64"),
+      );
+      response.end();
+    };
+    await expect(driver.statInContainer("c1", "/data/a b&c.txt")).resolves.toEqual({
+      isFolder: false,
+      bytes: 7,
+      modifiedAt: "2026-12-31T10:00:00Z",
+      leadsTo: null,
+    });
+    await expect(driver.statInContainer("c1", "/data")).resolves.toMatchObject({ isFolder: true });
+    await expect(driver.statInContainer("c1", "/web")).resolves.toMatchObject({
+      isFolder: false,
+      leadsTo: "/srv/web",
+    });
+    await expect(driver.statInContainer("c1", "/nowhere")).resolves.toBeNull();
+    expect(requests[0]).toBe("HEAD /containers/c1/archive?path=%2Fdata%2Fa%20b%26c.txt");
+  });
+
+  it("lets a container go on, says whether it runs, and says any other failure", async () => {
+    respond = (_request, response) => {
+      response.writeHead(204).end();
+    };
+    await expect(driver.resumeContainer("c1")).resolves.toBe(true);
+    respond = (_request, response) => json(response, 404, { message: "No such container" });
+    await expect(driver.resumeContainer("c1")).resolves.toBe(false);
+    for (const [code, message] of [
+      [409, "Container c1 is not running"],
+      [500, "Container c1 is not paused"],
+    ] as const) {
+      for (const Running of [true, false]) {
+        respond = (request, response) =>
+          request.method === "GET"
+            ? json(response, 200, { State: { Running } })
+            : json(response, code, { message });
+        await expect(driver.resumeContainer("c1")).resolves.toBe(Running);
+      }
+    }
+    respond = (_request, response) => json(response, 500, { message: "the engine is out of order" });
+    await expect(driver.resumeContainer("c1")).rejects.toThrow("out of order");
+    await expect(driver.pauseContainer("c1")).rejects.toThrow("out of order");
+  });
+});
+
+describe("copyIntoVolume", () => {
+  let archive: Buffer;
+  let received: Buffer;
+  let made: { Image?: string; HostConfig?: { NetworkMode?: string; Mounts?: unknown[] } };
+  /** What Docker does with what it is given, once the container that holds the volume is made. */
+  let put: (request: IncomingMessage, response: ServerResponse) => void;
+
+  beforeEach(() => {
+    archive = Buffer.concat([
+      entry("5", "files/"),
+      entry("0", "files/a.txt", "a"),
+      entry("0", "files/image.css", "b".repeat(600)),
+      END,
+    ]);
+    received = Buffer.alloc(0);
+    put = (request, response) => {
+      const chunks: Buffer[] = [];
+      request.on("data", (chunk: Buffer) => chunks.push(chunk));
+      request.on("end", () => {
+        received = Buffer.concat(chunks);
+        response.writeHead(200).end();
+      });
+    };
+    respond = (request, response) => {
+      const url = new URL(request.url ?? "", "http://docker");
+      if (url.pathname === "/images/shop/web:1/json") {
+        // One with a slash at its end is the same folder.
+        json(response, 200, { Id: "sha256:1", Config: { Volumes: { "/var/files/": {}, "/cache": {} } } });
+      } else if (url.pathname === "/containers/create") {
+        let body = "";
+        request.on("data", (chunk) => {
+          body += chunk;
+        });
+        request.on("end", () => {
+          made = JSON.parse(body);
+          json(response, 201, { Id: "holder" });
+        });
+      } else if (request.method === "GET") {
+        response.end(archive);
+      } else if (request.method === "PUT") {
+        put(request, response);
+      } else {
+        response.writeHead(204).end();
+      }
+    };
+  });
+
+  const copy = (options: Partial<CopyIntoVolumeOptions> = {}) =>
+    driver.copyIntoVolume({
+      container: "c1",
+      from: "/srv/files",
+      path: "/var/files",
+      volume: "shop_web_files",
+      image: "shop/web:1",
+      wants: ({ path }) => path !== "/srv/files/image.css",
+      maxBytes: 1000,
+      ...options,
+    });
+
+  it("gives the volume what is wanted, through a container that never starts and goes away", async () => {
+    await expect(copy()).resolves.toEqual({ files: 1, bytes: 1 });
+    expect(made).toMatchObject({
+      Image: "shop/web:1",
+      Labels: { [HELPER_LABEL]: "true" },
+      HostConfig: {
+        NetworkMode: "none",
+        Mounts: [
+          { Type: "volume", Source: "shop_web_files", Target: "/var/files" },
+          { Type: "volume", Source: "shop_web_files", Target: "/.opsifier-volume/files" },
+          // Docker would otherwise make a volume for it, and fill it.
+          { Type: "tmpfs", Target: "/cache" },
+        ],
+      },
+    });
+    expect(received.equals(Buffer.concat([entry("5", "files/"), entry("0", "files/a.txt", "a"), END]))).toBe(
+      true,
+    );
+    expect(requests.map((request) => request.replace(/(create)\?.*/, "$1"))).toEqual([
+      "GET /images/shop/web:1/json",
+      "POST /containers/create",
+      "GET /containers/c1/archive?path=%2Fsrv%2Ffiles",
+      "PUT /containers/holder/archive?path=%2F.opsifier-volume",
+      "DELETE /containers/holder?force=true&v=true",
+    ]);
+  });
+
+  it("says why Docker wouldn't have it, without waiting for the rest", async () => {
+    // More than a connection takes on its own, so that nobody reads the end of it.
+    archive = Buffer.concat([entry("0", "files/big", "x".repeat(20_000_000)), END]);
+    put = (_request, response) => json(response, 500, { message: "no space left on device" });
+    await expect(copy({ maxBytes: 1e9 })).rejects.toThrow("no space left on device");
+    expect(requests.at(-1)).toBe("DELETE /containers/holder?force=true&v=true");
+  });
+
+  it("stops when it is too much, when it is cut short, and when it is asked to", async () => {
+    await expect(copy({ wants: () => true, maxBytes: 600 })).rejects.toThrow("not enough room");
+    const whole = archive;
+    archive = whole.subarray(0, 1024);
+    await expect(copy()).rejects.toThrow("before the end");
+    archive = whole;
+    const asked = new AbortController();
+    put = () => asked.abort(new Error("cancelled"));
+    await expect(copy({ signal: asked.signal })).rejects.toThrow("cancelled");
+    expect(requests.filter((request) => request.startsWith("DELETE"))).toHaveLength(3);
   });
 });

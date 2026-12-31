@@ -15,8 +15,9 @@ import type {
   StudioVersions,
   StudioViewingState,
 } from "@opsifier/contract";
+import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { studioConversationEvents } from "../../core/db/schema";
+import { studioConversationEvents, studioConversations } from "../../core/db/schema";
 import {
   apiErrorOf,
   call,
@@ -213,7 +214,10 @@ function installFakeAgents() {
       return ok({ detail: "Not Found" }, 404);
     }
     if (request.method === "GET" && parts.length === 3) {
-      return ok({ id: parts[2], title: null, execution_status: conversation.status, llm: {} });
+      const wanted = (conversation.started.agent_launch_additions as Raw).llm_profile_ref;
+      const model = conversation.switchedTo ?? modelsOf(service).find(({ name }) => name === wanted);
+      const llm = { model: model?.model, base_url: model?.base_url, usage_id: "default" };
+      return ok({ id: parts[2], title: null, execution_status: conversation.status, llm });
     }
     if (request.method === "GET" && parts[3] === "events") {
       // A page starts with the event it is given, as the agent server's does.
@@ -566,7 +570,8 @@ describe("an agent server for each project", () => {
     const events = `${ADDED}/preview/studio/conversations/${id}/events`;
     const live = await api<StudioEventPage>(events);
     expect(live.status).toBe(200);
-    expect(live.body).toMatchObject({ asleep: false, cursor: "ev-0002" });
+    const model = { profile: "qwen-rtx", name: "Qwen", host: "100.89.0.1", private: true };
+    expect(live.body).toMatchObject({ asleep: false, cursor: "ev-0002", model });
     expect(live.body.items.map((event) => event.id)).toEqual(["ev-0001", "ev-0002"]);
 
     expect((await api(`${ADDED}/agent/stop`, "POST")).status).toBe(202);
@@ -576,7 +581,8 @@ describe("an agent server for each project", () => {
     // From the start, as a page opened while it sleeps: the same events, from the copy.
     const copy = await api<StudioEventPage>(events);
     expect(copy.status).toBe(200);
-    expect(copy.body).toMatchObject({ asleep: true, status: "idle", model: null, cursor: "ev-0002" });
+    // What reads the next message is no secret either.
+    expect(copy.body).toMatchObject({ asleep: true, status: "idle", model, cursor: "ev-0002" });
     expect(copy.body.items).toEqual(live.body.items);
     // From where a page already is: nothing new, and it stays there.
     expect((await api<StudioEventPage>(`${events}?after=ev-0002`)).body).toMatchObject({
@@ -612,6 +618,105 @@ describe("an agent server for each project", () => {
     const later = await api<StudioEventPage>(events);
     expect(later.body.asleep).toBe(true);
     expect(later.body.items.map((event) => event.id)).toEqual(["ev-0001", "ev-0002", "ev-0003", "ev-0004"]);
+  });
+
+  it("still says which model a conversation has while its agent server sleeps, whoever was reading", async () => {
+    const cloud = { name: "cloud", model: "anthropic/claude-sonnet-4-5", base_url: null, api_key: "third" };
+    agents.models = [...agents.models, cloud];
+    await addOwnProject();
+    const { id } = await startConversation(`${ADDED}/preview`, "Bonjour");
+    const { id: earlier } = await startConversation(`${ADDED}/preview`, "Bonjour");
+    const page = async (one: string) =>
+      (await api<StudioEventPage>(`${ADDED}/preview/studio/conversations/${one}/events`)).body;
+    for (const conversation of agents.conversations.values()) {
+      conversation.status = "finished";
+    }
+
+    // Given another one, which nobody stays to see: its agent server is stopped right after.
+    expect(
+      (
+        await api(`${ADDED}/preview/studio/conversations/${id}/messages`, "POST", {
+          text: "Encore",
+          model: "cloud",
+        })
+      ).status,
+    ).toBe(200);
+    // One from before the panel kept it: whoever opens it tells the panel.
+    context.deps.db
+      .update(studioConversations)
+      .set({ model: null })
+      .where(eq(studioConversations.id, earlier))
+      .run();
+    await page(earlier);
+
+    expect((await api(`${ADDED}/agent/stop`, "POST")).status).toBe(202);
+    await settle();
+    expect(await page(id)).toMatchObject({
+      asleep: true,
+      model: { profile: "cloud", name: "claude-sonnet-4-5", host: null, private: false },
+    });
+    expect(await page(earlier)).toMatchObject({
+      asleep: true,
+      model: { profile: "qwen-rtx", private: true },
+    });
+  });
+
+  it("goes on while its agent server's image is scanned, which stops nothing", async () => {
+    await addOwnProject();
+    const { id } = await startConversation(`${ADDED}/preview`, "Bonjour");
+    let done = () => {};
+    context.deps.actions.enqueue({
+      type: "service.scan",
+      title: "Scan it",
+      projectName: "studio-sample-landing",
+      serviceName: "agent",
+      run: () =>
+        new Promise<void>((resolve) => {
+          done = resolve;
+        }),
+    });
+
+    const conversation = `${ADDED}/preview/studio/conversations/${id}`;
+    expect((await api<StudioEventPage>(`${conversation}/events`)).body.asleep).toBe(false);
+    expect((await api(`${conversation}/messages`, "POST", { text: "Encore" })).status).toBe(200);
+    // What waits behind the scan does stop it.
+    expect((await api(`${ADDED}/agent/stop`, "POST")).status).toBe(202);
+    expect((await api<StudioEventPage>(`${conversation}/events`)).body.asleep).toBe(true);
+    const late = await api(`${conversation}/messages`, "POST", { text: "Encore" });
+    expect(apiErrorOf(late).code).toBe("studio_agent_starting");
+    done();
+    await settle();
+  });
+
+  it("starts its agent server once, however often it is asked behind a scan", async () => {
+    await addOwnProject();
+    const { id } = await startConversation(`${ADDED}/preview`, "Bonjour");
+    expect((await api(`${ADDED}/agent/stop`, "POST")).status).toBe(202);
+    await settle();
+    let done = () => {};
+    context.deps.actions.enqueue({
+      type: "service.scan",
+      title: "Scan it",
+      projectName: "studio-sample-landing",
+      serviceName: "agent",
+      run: () =>
+        new Promise<void>((resolve) => {
+          done = resolve;
+        }),
+    });
+
+    const send = () =>
+      api(`${ADDED}/preview/studio/conversations/${id}/messages`, "POST", { text: "Encore" });
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      expect(apiErrorOf(await send()).code).toBe("studio_agent_starting");
+    }
+    const { items } = (await api<ActionPage>("/actions?limit=100")).body;
+    expect(items.filter(({ type, status }) => type === "service.start" && status === "queued")).toHaveLength(
+      1,
+    );
+    done();
+    await settle();
+    expect((await send()).status).toBe(200);
   });
 
   it("keeps a copy without gaps, and only from a conversation's start or the copy's end", async () => {
@@ -1030,7 +1135,8 @@ describe("an agent server for each project", () => {
     });
     keepCopy(context.deps.db, id, undefined, [1, 2, 3, 4].map(said), 5);
     keepCopy(context.deps.db, id, "r4", [4, 5, 6, 7].map(said), 5);
-    const read = (after: string | undefined) => readCopy(context.deps.db, id, after, null, undefined, 2);
+    const copied = { id, title: null, model: null, workspaceDir: undefined };
+    const read = (after: string | undefined) => readCopy(context.deps.db, copied, after, 2);
 
     // The oldest two went past five; what is left comes two by two, as the agent server's pages do.
     expect(read(undefined)).toMatchObject({ cursor: "r4", more: true, asleep: true });

@@ -22,7 +22,10 @@ import {
   TEST_ORIGIN,
   type TestContext,
 } from "../../testing/harness";
+import { AlertBook } from "../alerts/book";
+import { watch } from "../alerts/service";
 import { previewDockerfile } from "./preview";
+import { lookAtTurns } from "./turns";
 
 let context: TestContext;
 let cookie: string;
@@ -58,11 +61,20 @@ interface FakeConversation {
   sent: unknown[];
   /** How the Studio stopped it, if it did. */
   stoppedBy?: "interrupt" | "pause";
+  /** The model it works with, a copy of its own. */
+  llm: Profile | undefined;
   /** The model profile it was given on the way, if it was. */
   switchedTo?: string;
 }
 
-const PROFILES = [
+interface Profile {
+  name: string;
+  model: string;
+  base_url: string | null;
+  /** Where a conversation says it reaches it, when the saved model names a connection and no address. */
+  reached_at?: string;
+}
+const PROFILES: Profile[] = [
   { name: "qwen-rtx", model: "openai/Qwen/Qwen3.6-27B", base_url: "http://100.89.0.1:8000/v1" },
   { name: "cloud", model: "anthropic/claude-sonnet-4-5", base_url: null },
 ];
@@ -103,8 +115,16 @@ function installFakeAgent() {
     knowsNoSwitch: false,
     /** What happens to the conversation just before it takes another model. */
     beforeSwitch: () => {},
+    /** Whether a message sent to a conversation gets there. */
+    takesMessages: true,
     /** The kind of agent its active agent profile runs, when it says. */
     agentKind: undefined as string | undefined,
+    /** Its saved models. */
+    profiles: PROFILES,
+    /** Whether it says which those are. */
+    listsModels: true,
+    /** Whether it says how its conversations are. */
+    tellsOfThem: true,
   };
   const ok = (body: unknown, status = 200) => ({ status, text: JSON.stringify(body) });
 
@@ -122,7 +142,9 @@ function installFakeAgent() {
       });
     }
     if (url.pathname === "/api/profiles") {
-      return ok({ active_profile: "qwen-rtx", profiles: PROFILES });
+      return agent.listsModels
+        ? ok({ active_profile: "qwen-rtx", profiles: agent.profiles })
+        : ok({ detail: "Internal Server Error" }, 500);
     }
     if (url.pathname === "/api/settings/secrets") {
       return ok({ secrets: [{ name: "GITHUB_TOKEN", description: null }] });
@@ -131,6 +153,7 @@ function installFakeAgent() {
       const id = nextId("c0ffee00");
       const started = call.body as Raw;
       const initial = started.initial_message as { content: unknown[] };
+      const wanted = (started.agent_launch_additions as Raw).llm_profile_ref;
       agent.conversations.set(id, {
         id,
         title: null,
@@ -141,6 +164,7 @@ function installFakeAgent() {
         ],
         started,
         sent: [],
+        llm: agent.profiles.find(({ name }) => name === wanted) ?? agent.profiles[0],
       });
       return ok({ id, title: null, execution_status: "running" }, 201);
     }
@@ -148,18 +172,18 @@ function installFakeAgent() {
     if (conversation === undefined) {
       return ok({ detail: "Not Found" }, 404);
     }
+    if (call.method === "GET" && parts.length === 3 && !agent.tellsOfThem) {
+      return ok({ detail: "Internal Server Error" }, 500);
+    }
     if (call.method === "GET" && parts.length === 3) {
       // The script keeps these fields of a conversation, the shape the panel asks for.
-      const wanted =
-        conversation.switchedTo ?? (conversation.started.agent_launch_additions as Raw).llm_profile_ref;
-      const profile = PROFILES.find((one) => one.name === wanted) ?? PROFILES[0];
       return ok({
         id: conversation.id,
         title: conversation.title,
         execution_status: conversation.status,
         llm: {
-          model: profile?.model,
-          base_url: profile?.base_url,
+          model: conversation.llm?.model,
+          base_url: conversation.llm?.reached_at ?? conversation.llm?.base_url,
           usage_id: conversation.switchedTo === undefined ? "default" : `profile:${conversation.switchedTo}`,
         },
       });
@@ -167,13 +191,20 @@ function installFakeAgent() {
     if (call.method === "GET" && parts[3] === "events" && parts[4] === "search") {
       const limit = Number(url.searchParams.get("limit") ?? "100");
       const pageId = url.searchParams.get("page_id");
-      const start = pageId === null ? 0 : conversation.events.findIndex((event) => event.id === pageId);
+      const events =
+        url.searchParams.get("sort_order") === "TIMESTAMP_DESC"
+          ? conversation.events.toReversed()
+          : conversation.events;
+      const start = pageId === null ? 0 : events.findIndex((event) => event.id === pageId);
       return ok({
-        items: conversation.events.slice(start, start + limit),
-        next_page_id: conversation.events[start + limit]?.id ?? null,
+        items: events.slice(start, start + limit),
+        next_page_id: events[start + limit]?.id ?? null,
       });
     }
     if (call.method === "POST" && parts[3] === "events") {
+      if (!agent.takesMessages) {
+        return { status: 0, text: "timed out" };
+      }
       const body = call.body as { content: unknown[] };
       conversation.sent.push(call.body);
       conversation.events.push(messageEvent("user", body.content));
@@ -182,7 +213,8 @@ function installFakeAgent() {
     }
     if (call.method === "POST" && parts[3] === "switch_llm" && !agent.knowsNoSwitch) {
       // What the script says by itself, before it asks the agent server for anything.
-      if (!PROFILES.some(({ name }) => name === call.profile)) {
+      const profile = agent.profiles.find(({ name }) => name === call.profile);
+      if (profile === undefined) {
         return { status: 404, text: "{}" };
       }
       agent.beforeSwitch();
@@ -190,6 +222,7 @@ function installFakeAgent() {
         return { status: 423, text: "{}" };
       }
       conversation.switchedTo = call.profile;
+      conversation.llm = profile;
       return { status: 200, text: "{}" };
     }
     if (call.method === "POST" && parts[3] === "interrupt" && !agent.knowsNoInterrupt) {
@@ -973,6 +1006,29 @@ describe("a Studio conversation", () => {
     });
   });
 
+  it("lists none for an agent that has a model of its own", async () => {
+    installFakeAgent().agentKind = "acp";
+
+    expect((await api<StudioModels>("/studio/models")).body).toEqual({ active: null, models: [] });
+  });
+
+  it("knows which of two keys to one model a conversation started with, though its agent server does not", async () => {
+    const agent = installFakeAgent();
+    agent.profiles = [
+      ...PROFILES,
+      { name: "spare", model: "openai/Qwen/Qwen3.6-27B", base_url: PROFILES[0]?.base_url ?? null },
+    ];
+
+    const chosen = await api<StudioConversation>(`${PREVIEW}/studio/conversations`, "POST", {
+      text: "Bonjour",
+      model: "spare",
+    });
+    const { body: usual } = await start("Bonjour");
+
+    expect((await events(chosen.body.id)).body.model?.profile).toBe("spare");
+    expect((await events(usual.id)).body.model?.profile).toBe("qwen-rtx");
+  });
+
   it("starts a conversation with the model chosen, and says which one it works with", async () => {
     const agent = installFakeAgent();
 
@@ -1011,6 +1067,36 @@ describe("a Studio conversation", () => {
     expect(additions.llm_profile_ref).toBeUndefined();
   });
 
+  it("starts only with a model whose provider its sender was told of", async () => {
+    const agent = installFakeAgent();
+    const starting = async (body: object) => {
+      const answer = await api(`${PREVIEW}/studio/conversations`, "POST", { text: "Bonjour", ...body });
+      return answer.status === 201 ? "started" : apiErrorOf(answer).code;
+    };
+
+    // Told that it is private, or of the provider that reads it.
+    expect(await starting({ expectedProvider: null })).toBe("started");
+    expect(await starting({ model: "cloud", expectedProvider: "claude-sonnet-4-5" })).toBe("started");
+    // Told of a provider, and a private one reads it: nobody has anything to say against that.
+    expect(await starting({ expectedProvider: "claude-sonnet-4-5" })).toBe("started");
+    expect(await starting({ model: "cloud", expectedProvider: null })).toBe("studio_provider_changed");
+
+    // Saved elsewhere since, under the name it had.
+    agent.profiles = PROFILES.map((one) => ({ ...one, base_url: "https://models.example.com/v1" }));
+    expect(await starting({ expectedProvider: null })).toBe("studio_provider_changed");
+    expect(await starting({ model: "qwen-rtx", expectedProvider: "other.example.com" })).toBe(
+      "studio_provider_changed",
+    );
+    expect(await starting({ expectedProvider: "models.example.com" })).toBe("started");
+    // Nothing says what the agent works with, whichever model is asked for.
+    agent.profiles = PROFILES;
+    agent.agentKind = "acp";
+    expect(await starting({ expectedProvider: "claude-sonnet-4-5" })).toBe("studio_provider_changed");
+    expect(await starting({ model: "qwen-rtx", expectedProvider: null })).toBe("studio_provider_changed");
+    expect(await starting({})).toBe("started");
+    expect(agent.conversations.size).toBe(5);
+  });
+
   it("refuses a model the agent server does not have", async () => {
     installFakeAgent();
 
@@ -1018,6 +1104,194 @@ describe("a Studio conversation", () => {
 
     expect(refused.status).toBe(400);
     expect(apiErrorOf(refused).code).toBe("studio_model_unknown");
+  });
+
+  describe("a message nobody stays for", () => {
+    const again = (id: string, model?: string) =>
+      api(`${PREVIEW}/studio/conversations/${id}/messages`, "POST", {
+        text: "Encore",
+        ...(model === undefined ? {} : { model }),
+      });
+    /** Both of what the panel does once a minute, and what it says of the Studio's models. */
+    const book = () => new AlertBook(context.deps);
+    async function minutes(count: number, kept: AlertBook): Promise<string[]> {
+      const told: string[] = [];
+      for (let minute = 0; minute < count; minute += 1) {
+        context.advance(60_000);
+        await lookAtTurns(context.deps);
+        await watch(context.deps, kept, ({ title }) => told.push(title));
+      }
+      return told.filter((title) => title.includes("Studio's model"));
+    }
+    const stamped = (event: Raw): Raw => ({
+      ...event,
+      timestamp: new Date(context.deps.now()).toISOString(),
+    });
+    const ends = (conversation: FakeConversation, status: string, event: Raw) => {
+      conversation.status = status;
+      conversation.events.push(stamped(event));
+    };
+    const GONE = {
+      id: "gone",
+      kind: "ConversationErrorEvent",
+      detail: "litellm.ServiceUnavailableError: OpenAIException - no available server",
+    };
+    const looksAt = (agent: ReturnType<typeof installFakeAgent>, id: string) =>
+      agent.calls.filter(({ path }) => path.startsWith(`/api/conversations/${id}/events/search`)).length;
+    async function begin(agent: ReturnType<typeof installFakeAgent>): Promise<FakeConversation> {
+      const { body: started } = await start("Bonjour");
+      return agent.conversations.get(started.id) as FakeConversation;
+    }
+
+    it("still tells of a model that stopped there, however long the agent had worked", async () => {
+      const agent = installFakeAgent();
+      const conversation = await begin(agent);
+      const kept = book();
+      expect(await minutes(1, kept)).toEqual([]);
+      for (let step = 0; step < 40; step += 1) {
+        conversation.events.push(stamped(actionEvent("terminal", { command: "bun test" })));
+        await minutes(1, kept);
+      }
+      ends(conversation, "error", GONE);
+      expect(await minutes(9, kept)).toEqual([]);
+      expect(await minutes(5, kept)).toEqual(["The Studio's model Qwen3.6-27B does not answer"]);
+    });
+
+    it("clears a model that answered it", async () => {
+      const agent = installFakeAgent();
+      const conversation = await begin(agent);
+      ends(conversation, "error", GONE);
+      const kept = book();
+      expect(await minutes(3, kept)).toEqual([]);
+      expect((await again(conversation.id)).status).toBe(200);
+      ends(conversation, "finished", messageEvent("agent", [{ type: "text", text: "Voilà." }]));
+      expect(await minutes(60, kept)).toEqual([]);
+    });
+
+    it("still tells of the model it stopped with when it goes on with another at once, and only of that one", async () => {
+      const agent = installFakeAgent();
+      const conversation = await begin(agent);
+      const kept = book();
+      ends(conversation, "error", GONE);
+      // Before the panel's next look: the conversation then says nothing of the model it had.
+      expect((await again(conversation.id, "cloud")).status).toBe(200);
+      expect(await minutes(3, kept)).toEqual([]);
+      ends(conversation, "finished", messageEvent("agent", [{ type: "text", text: "Voilà." }]));
+      expect(await minutes(60, kept)).toEqual(["The Studio's model Qwen3.6-27B does not answer"]);
+    });
+
+    it("doesn't blame the model it goes on with for what stopped the one before", async () => {
+      const agent = installFakeAgent();
+      const conversation = await begin(agent);
+      const kept = book();
+      ends(conversation, "error", GONE);
+      expect(await minutes(1, kept)).toEqual([]);
+      // It takes the other model, and the message sent for it gets lost: the last word is still that error.
+      agent.takesMessages = false;
+      expect((await again(conversation.id, "cloud")).status).not.toBe(200);
+      expect(conversation.switchedTo).toBe("cloud");
+      expect(await minutes(1, kept)).toEqual([]);
+      expect((await again(conversation.id, "cloud")).status).not.toBe(200);
+      expect(await minutes(60, kept)).toEqual(["The Studio's model Qwen3.6-27B does not answer"]);
+    });
+
+    it("doesn't blame it either when the agent server says nothing more once the conversation took it", async () => {
+      const agent = installFakeAgent();
+      const conversation = await begin(agent);
+      const kept = book();
+      ends(conversation, "error", GONE);
+      agent.beforeSwitch = () => {
+        agent.conversations.delete(conversation.id);
+      };
+      expect((await again(conversation.id, "cloud")).status).not.toBe(200);
+      expect(conversation.switchedTo).toBe("cloud");
+      agent.conversations.set(conversation.id, conversation);
+      expect(await minutes(60, kept)).toEqual(["The Studio's model Qwen3.6-27B does not answer"]);
+    });
+
+    it("tells of a model that earlier conversations work with, though new ones take another agent's", async () => {
+      const agent = installFakeAgent();
+      const conversation = await begin(agent);
+      agent.agentKind = "acp";
+      ends(conversation, "error", GONE);
+      expect(await minutes(15, book())).toEqual(["The Studio's model Qwen3.6-27B does not answer"]);
+    });
+
+    it("says nothing of a model saved at another address since, nor of one that is gone", async () => {
+      const agent = installFakeAgent();
+      const conversation = await begin(agent);
+      const kept = book();
+      ends(conversation, "error", GONE);
+      expect(await minutes(5, kept)).toEqual([]);
+      agent.profiles = PROFILES.map((one) => ({ ...one, base_url: "https://models.example.com/v1" }));
+      expect(await minutes(60, kept)).toEqual([]);
+    });
+
+    it("tells of it all the same while the agent server cannot say which models it has", async () => {
+      const agent = installFakeAgent();
+      const conversation = await begin(agent);
+      const kept = book();
+      ends(conversation, "error", GONE);
+      expect(await minutes(1, kept)).toEqual([]);
+      context.docker.execHandler = () => () => ({ output: "", exitCode: 1 });
+      expect(await minutes(60, kept)).toEqual(["The Studio's model Qwen3.6-27B does not answer"]);
+    });
+
+    it("is looked at until the agent is done, then no more until the next one", async () => {
+      const agent = installFakeAgent();
+      const conversation = await begin(agent);
+      const kept = book();
+      await minutes(5, kept);
+      expect(looksAt(agent, conversation.id)).toBe(5);
+      ends(conversation, "finished", messageEvent("agent", [{ type: "text", text: "Voilà." }]));
+      await minutes(5, kept);
+      expect(looksAt(agent, conversation.id)).toBe(6);
+      await again(conversation.id);
+      await minutes(2, kept);
+      expect(looksAt(agent, conversation.id)).toBe(8);
+      // For a day at most.
+      context.advance(24 * 60 * 60_000);
+      await minutes(5, kept);
+      expect(looksAt(agent, conversation.id)).toBe(8);
+    });
+
+    it("is not looked at before the agent had time to start, nor with the Studio off", async () => {
+      const agent = installFakeAgent();
+      const conversation = await begin(agent);
+      context.advance(5_000);
+      await lookAtTurns(context.deps);
+      await enable(AGENT, false);
+      await minutes(20, book());
+      expect(looksAt(agent, conversation.id)).toBe(0);
+      // Still at work once it is on again.
+      await enable();
+      await minutes(1, book());
+      expect(looksAt(agent, conversation.id)).toBe(1);
+    });
+
+    it("is given up when its agent server cannot be read for a quarter of an hour", async () => {
+      const agent = installFakeAgent();
+      const conversation = await begin(agent);
+      const kept = book();
+      await minutes(60, kept);
+      agent.conversations.delete(conversation.id);
+      await minutes(60, kept);
+      expect(looksAt(agent, conversation.id)).toBe(60 + 16);
+    });
+
+    it("is followed on after a look that failed, however long the agent has been at it", async () => {
+      const agent = installFakeAgent();
+      const conversation = await begin(agent);
+      const kept = book();
+      for (let quarter = 0; quarter < 4; quarter += 1) {
+        await minutes(14, kept);
+        agent.conversations.delete(conversation.id);
+        await minutes(2, kept);
+        agent.conversations.set(conversation.id, conversation);
+      }
+      ends(conversation, "error", GONE);
+      expect(await minutes(15, kept)).toEqual(["The Studio's model Qwen3.6-27B does not answer"]);
+    });
   });
 
   describe("another model in a conversation under way", () => {
@@ -1119,6 +1393,124 @@ describe("a Studio conversation", () => {
 
       expect(refused.status).toBe(400);
       expect(sent.status).toBe(200);
+      expect(conversation.sent).toHaveLength(1);
+    });
+
+    it("reads no message whose sender was told of another provider", async () => {
+      const agent = installFakeAgent();
+      const { body: started } = await start("Bonjour");
+      const conversation = conversationOf(agent, started.id);
+      conversation.status = "finished";
+      expect((await send(started.id, { expectedProvider: null })).status).toBe(200);
+      conversation.status = "finished";
+      // Somebody else gives it a model at a provider, after this person read which one it had.
+      expect((await send(started.id, { model: "cloud" })).status).toBe(200);
+      conversation.status = "finished";
+      expect(conversation.sent).toHaveLength(2);
+
+      const refused = await send(started.id, { expectedProvider: null });
+
+      expect(refused.status).toBe(409);
+      expect(apiErrorOf(refused).code).toBe("studio_provider_changed");
+      expect(conversation.sent).toHaveLength(2);
+      expect((await send(started.id, { expectedProvider: "claude-sonnet-4-5" })).status).toBe(200);
+      // Nor does it while the agent is at work, when the message waits for it.
+      expect(apiErrorOf(await send(started.id, { expectedProvider: null })).code).toBe(
+        "studio_provider_changed",
+      );
+      expect(conversation.sent).toHaveLength(3);
+    });
+
+    it("reads nothing either when it was saved elsewhere since its name was chosen", async () => {
+      const agent = installFakeAgent();
+      const { body: started } = await start("Bonjour");
+      const conversation = conversationOf(agent, started.id);
+      conversation.status = "finished";
+      agent.profiles = PROFILES.map((one) => ({ ...one, base_url: "https://models.example.com/v1" }));
+      // Without being named, the conversation goes on with its own copy.
+      expect((await send(started.id, { expectedProvider: null })).status).toBe(200);
+      conversation.status = "finished";
+
+      const refused = await send(started.id, { model: "qwen-rtx", expectedProvider: null });
+
+      expect(apiErrorOf(refused).code).toBe("studio_provider_changed");
+      expect(conversation.sent).toHaveLength(1);
+      // Refused, the conversation still works with the copy it had.
+      expect(conversation.switchedTo).toBeUndefined();
+      expect((await send(started.id, { expectedProvider: null })).status).toBe(200);
+      conversation.status = "finished";
+      expect(
+        (await send(started.id, { model: "qwen-rtx", expectedProvider: "models.example.com" })).status,
+      ).toBe(200);
+      expect(conversation.sent).toHaveLength(3);
+    });
+
+    it("reads nothing when it is saved elsewhere right before the conversation takes it", async () => {
+      const agent = installFakeAgent();
+      const { body: started } = await start("Bonjour");
+      const conversation = conversationOf(agent, started.id);
+      conversation.status = "finished";
+      agent.beforeSwitch = () => {
+        agent.profiles = PROFILES.map((one) => ({ ...one, base_url: "https://models.example.com/v1" }));
+      };
+
+      const refused = await send(started.id, { model: "qwen-rtx", expectedProvider: null });
+
+      expect(apiErrorOf(refused).code).toBe("studio_provider_changed");
+      expect(conversation.sent).toEqual([]);
+    });
+
+    it("is the one its sender was told of, wherever the conversation says it reaches it", async () => {
+      const agent = installFakeAgent();
+      agent.profiles = PROFILES.map((one) =>
+        one.name === "cloud" ? { ...one, reached_at: "https://api.example.com/v1" } : one,
+      );
+      const { body: started } = await start("Bonjour");
+      const conversation = conversationOf(agent, started.id);
+      conversation.status = "finished";
+
+      // The list of models has no address for it, and names it instead.
+      expect((await send(started.id, { model: "cloud", expectedProvider: "claude-sonnet-4-5" })).status).toBe(
+        200,
+      );
+
+      conversation.status = "finished";
+      const { model } = (await events(started.id)).body;
+      expect(model?.host).toBe("api.example.com");
+      expect((await send(started.id, { expectedProvider: "api.example.com" })).status).toBe(200);
+      expect(conversation.sent).toHaveLength(2);
+    });
+
+    it("answers the message all the same when the conversation can't say it took it", async () => {
+      const agent = installFakeAgent();
+      const { body: started } = await start("Bonjour");
+      const conversation = conversationOf(agent, started.id);
+      conversation.status = "finished";
+      agent.beforeSwitch = () => {
+        agent.tellsOfThem = false;
+      };
+
+      const sent = await send(started.id, { model: "cloud", expectedProvider: "claude-sonnet-4-5" });
+
+      expect(sent.status).toBe(200);
+      expect(conversation.sent).toHaveLength(1);
+      agent.tellsOfThem = true;
+      expect((await events(started.id)).body.model?.profile).toBe("cloud");
+    });
+
+    it("holds nothing back as long as the conversation says which it is, without the list of models", async () => {
+      const agent = installFakeAgent();
+      const { body: started } = await start("Bonjour");
+      const conversation = conversationOf(agent, started.id);
+      conversation.status = "finished";
+      agent.listsModels = false;
+
+      expect((await send(started.id, { expectedProvider: null })).status).toBe(200);
+      expect(conversation.sent).toHaveLength(1);
+      // Named, nothing says any more what that name stands for.
+      conversation.status = "finished";
+      expect((await send(started.id, { model: "cloud", expectedProvider: null })).status).toBe(503);
+      expect(conversation.switchedTo).toBeUndefined();
       expect(conversation.sent).toHaveLength(1);
     });
 

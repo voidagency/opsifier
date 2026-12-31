@@ -25,7 +25,7 @@ async function asAdministrator(
     qualifiedName(target.projectName, target.serviceName),
     { ...plan, env: [`MYSQL_PWD=${rootPassword ?? ""}`] },
     { timeoutMs },
-  ).catch((error: unknown) => ({ ok: false, output: (error as Error).message }));
+  ).catch((error: unknown) => ({ ok: false, output: (error as Error).message, cut: true }));
   return { ...outcome, output: redactSecrets(outcome.output, [password, rootPassword ?? ""]) };
 }
 

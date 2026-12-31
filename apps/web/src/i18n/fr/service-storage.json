@@ -26,6 +26,21 @@
     "title": "Rien n'est monté",
     "description": "Tout ce que le conteneur écrit disparaît avec sa tâche. Ajoutez un montage pour le conserver."
   },
+  "unkept": {
+    "title": "Hors des montages",
+    "description": "Ce que le service a écrit dans son propre conteneur après son démarrage. Les fichiers temporaires, les caches et les journaux n'y sont pas, ni ce qu'il réécrit à chaque démarrage.",
+    "none": "Rien à conserver n'est écrit hors des montages.",
+    "noneFound": "Rien à conserver n'a été trouvé hors des montages, mais il y a trop de fichiers pour tous les regarder.",
+    "goes": "Ceci disparaît avec le conteneur : au prochain déploiement, redémarrage ou arrêt.",
+    "keep": "Mettre sur un volume",
+    "files_one": "{{count}} fichier",
+    "files_other": "{{count}} fichiers",
+    "last": "dernière écriture {{when}}",
+    "data": "L'image garde ses données ici : elles repartent de zéro à chaque fois",
+    "others_one": "{{count}} autre dossier.",
+    "others_other": "{{count}} autres dossiers.",
+    "partial": "Il y a trop de fichiers pour tous les regarder : il en manque donc ici."
+  },
   "dialog": {
     "bind": {
       "createTitle": "Ajouter un dossier du serveur",
@@ -49,7 +64,9 @@
     "content": "Contenu",
     "hostPathAdminOnly": "Seul un administrateur peut monter un chemin du serveur.",
     "contentHint": "Le contenu du fichier.",
-    "mountPathHint": "L'endroit où il apparaît dans le conteneur."
+    "mountPathHint": "L'endroit où il apparaît dans le conteneur.",
+    "newVolumePathHint": "L'endroit où il apparaît dans le conteneur. Un nouveau volume commence avec ce qui s'y trouve : les fichiers de l'image, et ce que le service a écrit.",
+    "inImage": "L'image a aussi des fichiers dans ce dossier. Sur un volume, ils restent tels qu'ils sont à sa création : ce qu'une autre version y change ne se voit plus."
   },
   "deleteDialog": {
     "title": "Retirer ce montage ?",

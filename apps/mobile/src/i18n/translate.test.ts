@@ -32,6 +32,12 @@ describe("the app's texts", () => {
     expect(translate(en, "en", "service.deployTitle")).toBe("Deploy {{service}}?");
   });
 
+  it("writes a number the way each language does, where the text asks for one", () => {
+    const tree = { size: "{{count, number}} of {{count}}, {{other, number}}" };
+    expect(translate(tree, "en", "size", { count: 65536 })).toBe("65,536 of 65536, {{other, number}}");
+    expect(translate(tree, "fr", "size", { count: 65536 })).toMatch(/^65\s536 of 65536, /);
+  });
+
   it("picks the plural form each language uses", () => {
     expect(translate(en, "en", "projects.serviceCount", { count: 1 })).toBe("1 service");
     expect(translate(en, "en", "projects.serviceCount", { count: 0 })).toBe("0 services");

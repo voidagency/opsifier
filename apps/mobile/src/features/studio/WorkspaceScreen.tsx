@@ -16,6 +16,14 @@ import { routes, useScreenFocused } from "../../ui/navigation";
 import { space, usePalette } from "../../ui/theme";
 import { ChatList } from "./ChatList";
 import { Composer, type ComposerLock } from "./Composer";
+import {
+  changesModel,
+  checksProvider,
+  isSameModel,
+  type OfferedModel,
+  offeredModels,
+  startingModel,
+} from "./models";
 import { PreviewPane, type RemarkFocus } from "./PreviewPane";
 import { studioKeys, useIsAdmin } from "./queries";
 import { RemarksPane, useRemarkScreenshot } from "./RemarksPane";
@@ -75,7 +83,8 @@ function Workspace({
   const [sheet, setSheet] = useState<OpenSheet | null>(null);
   // The last conversation when the project opens, then the one chosen; null for one to begin.
   const [conversationId, setConversationId] = useState<string | null>(app.conversations[0]?.id ?? null);
-  const [chosenModel, setChosenModel] = useState<string | null>(null);
+  // A choice is for the conversation it was made in: another one goes on with its own model.
+  const [choice, setChoice] = useState<{ conversationId: string | null; profile: string } | null>(null);
 
   // What was chosen on the preview goes with the next message.
   const [element, setElement] = useState<SelectedElement | null>(null);
@@ -91,15 +100,27 @@ function Workspace({
   const busy = conversation.status === "running" || conversation.status === "waiting";
   const readOnly = app.conversations.find((one) => one.id === conversationId)?.readOnly === true;
   const version = useVersionShown(target);
-  // A conversation that takes no message sends it to a new one, with the model a new one has.
-  const begins = conversationId === null || readOnly;
-  const models = useServerQuery(studioKeys.models, (api) => api.studio.models(), {
-    enabled: begins || (conversation.loaded && conversation.model === null),
-  });
-  const offered = models.data?.models ?? [];
-  const nextModel =
-    offered.find((one) => one.profile === (chosenModel ?? models.data?.active ?? null)) ?? offered[0] ?? null;
-  const model = conversationId === null ? nextModel : conversation.model;
+  const models = useServerQuery(studioKeys.models, (api) => api.studio.models());
+  const panel = useServerQuery(studioKeys.panel, (api) => api.systemInfo(), { staleTime: 60_000 });
+  const offered = offeredModels(t, models.data?.models ?? []);
+  const picked =
+    choice?.conversationId === conversationId
+      ? offered.find(({ profile }) => profile === choice.profile)
+      : undefined;
+  // The agent finishes what it is at with the model it started it with, whatever is sent to it meanwhile.
+  const chosen = busy ? null : (picked ?? null);
+  const shownModel = chosen ?? (conversationId === null ? startingModel(models.data) : conversation.model);
+  const takesAnother =
+    !readOnly &&
+    (conversationId === null || (conversation.model !== null && changesModel(panel.data?.version)));
+  // Once the conversation works with it, there is nothing more to ask for. Not as soon as the message is sent: the
+  // line would name the one before for a moment.
+  const isItsOwn = picked !== undefined && isSameModel(picked, conversation.model);
+  useEffect(() => {
+    if (isItsOwn) {
+      setChoice(null);
+    }
+  }, [isItsOwn]);
 
   const sending = useSend({
     target,
@@ -107,8 +128,17 @@ function Workspace({
     conversationId,
     readOnly,
     conversation,
-    model: chosenModel,
-    provider: begins ? nextModel : (conversation.model ?? nextModel),
+    chosen,
+    onChoice: (model) => setChoice(model === null ? null : { conversationId, profile: model.profile }),
+    isChecked: async () => checksProvider((panel.data ?? (await panel.refetch()).data)?.version),
+    readModels: async (again) => {
+      if (!again && models.data !== undefined) {
+        return models.data;
+      }
+      // What it says of a read that fails is what the one before found.
+      const read = await models.refetch();
+      return read.isError ? undefined : read.data;
+    },
     onStarted: setConversationId,
   });
 
@@ -317,25 +347,20 @@ function Workspace({
               </Text>
               <Muted style={styles.small}>{t("studio.conversation.all")}</Muted>
             </Pressable>
-            {model === null ? null : (
+            {shownModel === null ? null : (
               <ModelLine
-                name={model.name}
-                isPrivate={model.private}
-                host={model.host}
+                name={shownModel.name}
+                isPrivate={shownModel.private}
+                host={shownModel.host}
+                fromNext={conversationId !== null && !isSameModel(shownModel, conversation.model)}
                 onPress={
-                  conversationId === null && offered.length > 1
+                  takesAnother && lock === null && !busy && offered.length > 1
                     ? () =>
                         showMenu(
                           t,
-                          offered.map((one) => ({
-                            label: `${one.name} · ${
-                              one.private
-                                ? t("studio.model.private")
-                                : t("studio.model.external", {
-                                    host: one.host ?? t("studio.model.unknownHost"),
-                                  })
-                            }`,
-                            onPress: () => setChosenModel(one.profile),
+                          offered.map(({ label, profile }) => ({
+                            label,
+                            onPress: () => setChoice({ conversationId, profile }),
                           })),
                           t("studio.model.label"),
                         )
@@ -365,6 +390,13 @@ function Workspace({
                 sending.restore(saved).catch(() => undefined);
               }}
               onNewConversation={() => setConversationId(null)}
+              locked={lock !== null}
+              models={takesAnother ? offered : NO_MODELS}
+              ownModel={conversation.model}
+              sending={sending.sending}
+              onGoOnWith={(model) => {
+                sending.send(wordsAlone(t("studio.conversation.stopped.goOn")), model).catch(() => undefined);
+              }}
             />
             {line === null ? null : (
               <Text
@@ -529,6 +561,7 @@ function Workspace({
 const NONE: readonly StudioRemark[] = [];
 const NO_WORDS: readonly string[] = [];
 const NO_VERSIONS: readonly never[] = [];
+const NO_MODELS: readonly OfferedModel[] = [];
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },

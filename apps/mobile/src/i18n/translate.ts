@@ -39,7 +39,10 @@ export function pluralForm(language: Language, count: number): keyof Plural {
   return count === 1 ? "one" : "other";
 }
 
-/** The text at `key`, with each `{{name}}` filled in. A missing key shows as itself, to be noticed. */
+/**
+ * The text at `key`, with each `{{name}}` filled in, and `{{name, number}}` as a number that reads well:
+ * 65,536. A missing key shows as itself, to be noticed.
+ */
 export function translate(tree: MessageTree, language: Language, key: string, vars: Vars = {}): string {
   let node: unknown = tree;
   for (const part of key.split(".")) {
@@ -54,9 +57,13 @@ export function translate(tree: MessageTree, language: Language, key: string, va
   } else {
     return key;
   }
-  return text.replace(/\{\{(\w+)\}\}/g, (placeholder, name: string) =>
-    name in vars ? String(vars[name]) : placeholder,
-  );
+  return text.replace(/\{\{(\w+)(, number)?\}\}/g, (placeholder, name: string, number?: string) => {
+    const value = vars[name];
+    if (value === undefined) {
+      return placeholder;
+    }
+    return number === undefined ? String(value) : value.toLocaleString(language);
+  });
 }
 
 /** The phone's language when the app speaks it, English otherwise. */

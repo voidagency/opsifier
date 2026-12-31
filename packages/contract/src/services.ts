@@ -70,7 +70,7 @@ export const serviceDetail = serviceSummary.extend({
   primaryUrl: z.string().nullable(),
   /** Saved settings the running version does not have yet. They arrive with the next deploy. */
   pendingChanges: z.boolean(),
-  /** Whether the service answered on its port at the last deployment. Null when that could not be told. */
+  /** Whether the service answered on its port at the last deployment, or has since. Null when that could not be told. */
   answering: z.boolean().nullable(),
   /**
    * Set when what runs is made for another processor than its server's, so that it runs through an emulator,

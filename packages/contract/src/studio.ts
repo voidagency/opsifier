@@ -353,6 +353,12 @@ export const studioMessageRequest = z
       .max(100)
       .regex(/^[A-Za-z0-9._-]+$/)
       .optional(),
+    /**
+     * Who the sender was told reads the message: the outside provider, as `outsideProvider` names it, or null for a
+     * private model. The panel sends nothing when another provider would read it. Left out, whichever model the
+     * conversation works with does.
+     */
+    expectedProvider: z.string().min(1).max(300).nullable().optional(),
   })
   .refine((message) => message.text.trim() !== "" || message.images.length > 0, {
     message: "Write a message or add an image",
@@ -411,6 +417,13 @@ export const studioModel = z.object({
   private: z.boolean(),
 });
 export type StudioModel = z.infer<typeof studioModel>;
+
+/**
+ * Who reads what a model is sent, when that leaves private addresses: the provider's host, or the model's name when
+ * no address is set for it. Null for a private model.
+ */
+export const outsideProvider = ({ name, host, private: isPrivate }: StudioModel): string | null =>
+  isPrivate ? null : (host ?? name);
 
 /** GET /api/v1/studio/models: the agent server's model profiles, and the one a conversation starts with. */
 export const studioModels = z.object({
@@ -519,14 +532,14 @@ export const studioEventPage = z.object({
   cursor: z.string().nullable(),
   status: studioConversationStatus,
   title: z.string().nullable(),
-  /** The model the conversation works with. */
+  /** The model the conversation works with. Null when nothing says which. */
   model: studioModel.nullable(),
   /** Whether more events are already waiting: ask again at once, as after reopening a long conversation. */
   more: z.boolean(),
   /**
    * The project's own agent server is not running: the events come from the copy the panel keeps of
    * what was read before, and the conversation goes on once a message wakes the agent server. The
-   * status is then `idle` and the model unknown.
+   * status is then `idle`, and the model the last one the panel knew it with.
    */
   asleep: z.boolean(),
 });

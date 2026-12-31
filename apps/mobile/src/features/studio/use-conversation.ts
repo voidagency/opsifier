@@ -1,8 +1,9 @@
 import type { ServiceRef } from "@opsifier/client";
-import type { StudioConversationStatus, StudioEvent, StudioModel } from "@opsifier/contract";
+import type { StudioConversationStatus, StudioModel } from "@opsifier/contract";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useServer } from "../../state/ServerContext";
+import { type ConversationState, NOTHING_YET, withPage } from "./conversation-state";
 
 /** While the agent works, its steps show within this. */
 const BUSY_MS = 1_500;
@@ -10,36 +11,21 @@ const BUSY_MS = 1_500;
 const QUIET_MS = 5_000;
 const BUSY: ReadonlySet<StudioConversationStatus> = new Set(["running", "waiting", "unknown"]);
 
-export interface ConversationState {
-  events: StudioEvent[];
-  status: StudioConversationStatus | null;
-  title: string | null;
-  model: StudioModel | null;
-  error: unknown;
-  loaded: boolean;
-  /** The project's agent server sleeps: what shows is the panel's copy, until a message wakes it. */
-  asleep: boolean;
-}
-
-const EMPTY: ConversationState = {
-  events: [],
-  status: null,
-  title: null,
-  model: null,
-  error: null,
-  loaded: false,
-  asleep: false,
-};
-
 /**
  * Follows one conversation: its events as they come, oldest first, and what the agent is doing. Asks
  * often while the agent works and seldom when it rests, and not at all while its screen or the app is
- * out of sight; `refresh` asks at once, after a message.
+ * out of sight; `refresh` asks at once, after a message, and `readModel` which model reads the next one now.
  */
 export function useConversation({ project, service }: ServiceRef, id: string | null, inSight = true) {
   const { api } = useServer();
-  const [state, setState] = useState<ConversationState>(EMPTY);
+  // With the conversation it is of: the screen draws another one once before anything is asked about it.
+  const [held, setHeld] = useState<{ id: string | null; state: ConversationState }>({
+    id,
+    state: NOTHING_YET,
+  });
+  const state = held.id === id ? held.state : NOTHING_YET;
   const wake = useRef<() => void>(() => undefined);
+  const lastRead = useRef<string | null>(null);
   const watched = useRef(inSight);
   useEffect(() => {
     watched.current = inSight;
@@ -49,11 +35,13 @@ export function useConversation({ project, service }: ServiceRef, id: string | n
   }, [inSight]);
 
   useEffect(() => {
-    setState(EMPTY);
+    const setState = (change: (current: ConversationState) => ConversationState) =>
+      setHeld((current) => ({ id, state: change(current.state) }));
+    setState(() => NOTHING_YET);
+    lastRead.current = null;
     if (id === null) {
       return;
     }
-    let cursor: string | null = null;
     let stopped = false;
     let inFlight = false;
     let again = false;
@@ -72,23 +60,12 @@ export function useConversation({ project, service }: ServiceRef, id: string | n
       inFlight = true;
       let delay = QUIET_MS;
       try {
-        const page = await api.studio.events({ project, service }, id, cursor, controller.signal);
+        const page = await api.studio.events({ project, service }, id, lastRead.current, controller.signal);
         if (stopped) {
           return;
         }
-        cursor = page.cursor;
-        setState((current) => {
-          const known = new Set(current.events.map((event) => event.id));
-          return {
-            events: [...current.events, ...page.items.filter((event) => !known.has(event.id))],
-            status: page.status,
-            title: page.title ?? current.title,
-            model: page.model ?? current.model,
-            error: null,
-            loaded: true,
-            asleep: page.asleep,
-          };
-        });
+        lastRead.current = page.cursor;
+        setState((current) => withPage(current, page));
         // A long conversation reopened comes in pages: the next one is asked for at once.
         delay = page.more ? 0 : BUSY.has(page.status) || page.items.length > 0 ? BUSY_MS : QUIET_MS;
       } catch (error) {
@@ -124,5 +101,10 @@ export function useConversation({ project, service }: ServiceRef, id: string | n
   }, [api, project, service, id]);
 
   const refresh = useCallback(() => wake.current(), []);
-  return { ...state, refresh };
+  const readModel = useCallback(
+    async (): Promise<StudioModel | null> =>
+      id === null ? null : (await api.studio.events({ project, service }, id, lastRead.current)).model,
+    [api, project, service, id],
+  );
+  return { ...state, refresh, readModel };
 }

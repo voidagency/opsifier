@@ -64,6 +64,17 @@ export function formatRelative(iso: string, language: Language, now: number = Da
   return formatDate(iso, language);
 }
 
+/** "in 25 min", "in 23 h": how long before something ends that lasts a day at most. */
+export function formatUntil(iso: string, language: Language, now: number = Date.now()): string {
+  const at = Date.parse(iso);
+  if (Number.isNaN(at)) {
+    return iso;
+  }
+  const minutes = Math.max(1, Math.round((at - now) / 60_000));
+  const [key, count] = minutes < 60 ? ["inMinutes", minutes] : ["inHours", Math.round(minutes / 60)];
+  return translate(trees[language], language, `time.${key}`, { count });
+}
+
 /** 12 March 2026, as the phone's language writes it. */
 export function formatDate(iso: string, language: Language): string {
   const at = new Date(iso);

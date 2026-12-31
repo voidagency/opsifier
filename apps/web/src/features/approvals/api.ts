@@ -31,8 +31,8 @@ export const waitingApprovalsQuery = queryOptions({
 });
 
 export const approvalsApi = {
-  /** What is approved is what the page shows: the panel refuses when it is something else by now. */
-  approve: ({ id, revision }: Approval) =>
+  /** What is approved is what was read, which `revision` stands for: the panel refuses anything else. */
+  approve: (id: string, revision: string) =>
     api.post(`${pathOf(id)}/approve`, { body: { revision }, schema: approval }),
   refuse: (id: string, comment: string) =>
     api.post(`${pathOf(id)}/refuse`, { body: comment === "" ? {} : { comment }, schema: approval }),

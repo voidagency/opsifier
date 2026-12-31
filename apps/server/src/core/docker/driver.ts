@@ -119,6 +119,24 @@ export interface DockerDriver {
   listImages(): Promise<ImageInfo[]>;
   /** Measuring each container's size is what makes this slow. Leave it out when nobody needs it. */
   listContainers(options?: { size?: boolean }): Promise<ContainerInfo[]>;
+  /**
+   * What a container holds beside its image and its mounts, which goes with it. Null when there is no such
+   * container. Slow: Docker compares every file with the image's. There can be a million of them, so those that
+   * `wants` has no use for are left out as they come.
+   */
+  containerWrites(id: string, options?: ContainerWritesOptions): Promise<ContainerWrites | null>;
+  /** What a container has at a path. Null when that is nothing. */
+  statInContainer(id: string, path: string, options?: { signal?: AbortSignal }): Promise<PathInfo | null>;
+  /** Holds every process of a container still, wherever it is, until `resumeContainer`. */
+  pauseContainer(id: string): Promise<void>;
+  /** Answers whether the container runs. One that is not held, or gone, is not an error. */
+  resumeContainer(id: string): Promise<boolean>;
+  /**
+   * Gives a volume what a container has in a folder, as it has it, for the entries that are wanted. An empty volume
+   * first gets what `image` has at `path`, as from the first container that would mount it there. Nothing runs for
+   * it. Rejects as soon as it adds up to more than `maxBytes`, with a volume that has part of it.
+   */
+  copyIntoVolume(options: CopyIntoVolumeOptions): Promise<{ files: number; bytes: number }>;
   /** Removing an image that does not exist is not an error. One still in use is. */
   removeImage(id: string): Promise<void>;
   /** Removing a container that does not exist is not an error. */
@@ -450,6 +468,11 @@ export interface ImageDetail {
   labels: Record<string, string>;
   /** The processor it says it is made for, by the name Docker gives it, such as `arm64`. */
   architecture: string | null;
+  /**
+   * The folders it keeps apart from the rest, for data. Without a mount there, Docker gives each container a volume
+   * of its own, which goes with it.
+   */
+  dataFolders: string[];
 }
 
 /** See {@link DockerDriver.readImage}. */
@@ -580,6 +603,47 @@ export interface ContainerInfo {
   ports?: Array<{ protocol: "tcp" | "udp"; port: number }>;
   /** The names of the networks it is on, or was on when it stopped. */
   networks?: string[];
+}
+
+/** See {@link DockerDriver.containerWrites}. */
+export interface ContainerWritesOptions {
+  signal?: AbortSignal;
+  /** Asked of every path, in no order that can be counted on. */
+  wants?: (path: string) => boolean;
+}
+
+export interface ContainerWrites {
+  /** Null for a container that never started. */
+  startedAt: string | null;
+  /** What it added to its image, or changed there: files, and the folders that hold them. */
+  paths: Array<{ path: string; inImage: boolean }>;
+  /** Where something is mounted in it. A path may be there too, as an empty file or folder that holds the place. */
+  mounted: string[];
+  /** Folders its image keeps apart with nothing mounted there. What they hold is not among the paths. */
+  nameless: string[];
+}
+
+export interface PathInfo {
+  isFolder: boolean;
+  bytes: number;
+  modifiedAt: string;
+  /** For a link, the path it leads to in the end. */
+  leadsTo: string | null;
+}
+
+/** See {@link DockerDriver.copyIntoVolume}. */
+export interface CopyIntoVolumeOptions {
+  container: string;
+  /** Where the container has it, with no link on the way. */
+  from: string;
+  /** Where the volume is to be mounted. */
+  path: string;
+  volume: string;
+  image: string;
+  /** Asked of every file and folder there, by its path in the container. */
+  wants: (entry: { path: string; isFolder: boolean; modifiedAt: number }) => boolean;
+  maxBytes: number;
+  signal?: AbortSignal;
 }
 
 /** A container the panel runs itself, outside Swarm. */

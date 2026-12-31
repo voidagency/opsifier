@@ -576,7 +576,11 @@ const sayStatus = (status: number | null): string =>
 
 const isWell = ({ status }: Probed): boolean => status !== null && status > 0 && status < 500;
 
-/** Waits until each site that answered before answers now too, and fails for one that never does. */
+/** A page that was there, and is refused or missing now, tells of something that didn't follow. */
+const isAsWell = (now: Probed, before: Probed): boolean =>
+  isWell(now) && ((now.status ?? 0) < 400 || (before.status ?? 0) >= 400);
+
+/** Waits until each site that answered before does as well now, and fails for one that never does. */
 async function awaitSites(
   before: readonly Probed[],
   side: Side,
@@ -596,13 +600,14 @@ async function awaitSites(
       ctx,
     );
     const now = new Map(sites.map((site) => [site.service, site]));
-    waiting = waiting.filter(({ service, url }) => {
+    waiting = waiting.filter((was) => {
+      const { service, url } = was;
       const site = now.get(service);
       if (site === undefined || site.status === null) {
         ctx.log(`${url}: could not check what it answers ${where}`);
         return false;
       }
-      if (isWell(site)) {
+      if (isAsWell(site, was)) {
         ctx.log(`${url} answers ${site.status} ${where}`);
         return false;
       }

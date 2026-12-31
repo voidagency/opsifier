@@ -27,7 +27,7 @@ import { type ServiceRecord, saveServiceSpec } from "../../services/repo";
 import { requireService, type ServiceTarget, serviceDir } from "../../services/service";
 
 /** The directory of a volume is reached by the container's own user, whichever that is. */
-const VOLUME_DIRECTORY_MODE = 0o777;
+export const VOLUME_DIRECTORY_MODE = 0o777;
 const DEFAULT_FILE_MODE = 0o600;
 
 function dockerSockets(deps: Pick<AppDeps, "config">): string[] {
@@ -317,7 +317,7 @@ async function unwritableEntries(
  * a task would only find out when a write fails. It may well only read those files, so this is said
  * in the deployment's log rather than made to stop it.
  */
-async function reportVolumeAccess(
+export async function reportVolumeAccess(
   deps: Pick<AppDeps, "docker">,
   image: string,
   groups: readonly number[],

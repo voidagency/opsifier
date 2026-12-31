@@ -52,6 +52,15 @@ import { answerAddressesWith, askAddress } from "./source";
 import { listSwitches } from "./switches";
 import { Switching } from "./switching";
 
+/** A disk with room for any image here, whatever this machine has left. */
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    statfs: async (path: string) => ({ ...(await actual.statfs(path)), bavail: 1e13, bsize: 1 }),
+  };
+});
+
 // Each of these goes through several servers, some of them many times.
 vi.setConfig({ testTimeout: 30_000 });
 

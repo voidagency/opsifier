@@ -317,6 +317,7 @@
     "service_without_id": "This service has no identifier yet: deploy it once, then link it.",
     "studio_model_unknown": "The agent server has no such model.",
     "studio_model_while_working": "The agent is still at work: wait for its answer, or stop it, before it goes on with another model.",
+    "studio_provider_changed": "Another model would read this message than the one shown here. Nothing was sent: see which one it is, then send it again.",
     "studio_model_fixed": "The agent server does not let this conversation change its model: start a new conversation to work with another.",
     "studio_off": "Turn the Studio on and choose its agent server first.",
     "studio_projects_unset": "Set the Studio's projects folder first, in its settings.",

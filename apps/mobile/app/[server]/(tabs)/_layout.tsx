@@ -2,10 +2,11 @@ import { Ionicons } from "@expo/vector-icons";
 import { Tabs } from "expo-router";
 import type { ComponentProps } from "react";
 import type { ColorValue } from "react-native";
+import { useWaitingApprovals } from "../../../src/features/approvals/waiting";
 import { useHasStudio } from "../../../src/features/studio/queries";
 import { useT } from "../../../src/i18n/I18nProvider";
 import { useServer } from "../../../src/state/ServerContext";
-import { usePalette } from "../../../src/ui/theme";
+import { palettes, usePalette } from "../../../src/ui/theme";
 
 type IconName = ComponentProps<typeof Ionicons>["name"];
 
@@ -21,6 +22,7 @@ export default function ServerTabs() {
   const palette = usePalette();
   const { server } = useServer();
   const hasStudio = useHasStudio();
+  const waiting = useWaitingApprovals().length;
   return (
     <Tabs
       screenOptions={{
@@ -40,6 +42,8 @@ export default function ServerTabs() {
           title: t("tabs.overview"),
           headerTitle: server.host,
           tabBarIcon: icon("speedometer-outline"),
+          tabBarBadge: waiting === 0 ? undefined : waiting,
+          tabBarBadgeStyle: { backgroundColor: palettes.light.highlight, color: palettes.light.ink },
         }}
       />
       <Tabs.Screen

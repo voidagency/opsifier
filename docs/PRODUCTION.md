@@ -25,6 +25,7 @@ Under **Settings, Notifications**, a channel sends to e-mail, Slack, Discord, Te
 | A service keeps restarting        | When it has stopped three times within fifteen minutes, and still does                                                           |
 | The proxy or Docker doesn't work  | After two and three minutes                                                                                                      |
 | A server can't be reached         | After five minutes, for [the other servers](NODES.md) of the panel, then once more when it is back                               |
+| A model of the Studio is silent   | About ten minutes after it stopped a conversation, when it has answered nobody since, then once more when it answers again       |
 | A certificate is close to its end | Two weeks before, when it should have renewed itself, then three days before. A month then a week before, for one you imported   |
 | A disk fills up                   | At 90 % and at 95 %, at once. Past 80 %, or the level you choose, at the next daily look, then for 3 points more or after a week |
 | A backup failed, or didn't run    | At once, or six hours after its time                                                                                             |

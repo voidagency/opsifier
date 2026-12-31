@@ -1,8 +1,12 @@
 import { randomBytes } from "node:crypto";
+import type { IncomingMessage } from "node:http";
 import { isIP } from "node:net";
+import { basename, dirname, join, posix } from "node:path";
 import type { Duplex, Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import Dockerode from "dockerode";
+import { ArchiveFilter } from "./archive-filter";
 import {
   assertContainerRef,
   assertImageReference,
@@ -13,6 +17,9 @@ import {
   type BuildCacheRecord,
   type ComposeContainerInfo,
   type ContainerInfo,
+  type ContainerWrites,
+  type ContainerWritesOptions,
+  type CopyIntoVolumeOptions,
   type CreateNetworkOptions,
   type CreateVolumeOptions,
   type DockerDriver,
@@ -40,6 +47,7 @@ import {
   type NodeInfo,
   type NodeState,
   OtherProcessorError,
+  type PathInfo,
   type PipedHelperOptions,
   type PlainContainerInfo,
   type PlainContainerSpec,
@@ -59,6 +67,7 @@ import {
   type VolumeInfo,
 } from "./driver";
 import { DockerLogParser } from "./log-parser";
+import { eachOf } from "./long-list";
 
 const DEFAULT_SOCKET = "/var/run/docker.sock";
 const DEFAULT_TCP_PORT = 2375;
@@ -323,9 +332,36 @@ function pullError(ref: string, error: DockerDriverError): DockerDriverError {
 
 /** What Docker says of a file it sends. */
 interface PathStat {
+  size: number;
+  /** As Go has it, where the first bit is a folder's. */
+  mode: number;
+  mtime: string;
   /** Where a link leads in the end, inside the container. Empty for what is no link. */
   linkTarget?: string;
 }
+
+const statIn = (header: string | string[] | undefined): Partial<PathStat> =>
+  typeof header === "string" ? (JSON.parse(Buffer.from(header, "base64").toString("utf8")) as PathStat) : {};
+
+const FOLDER_MODE = 2 ** 31;
+
+/** Where the container that fills a volume has it too, under a name of our choosing. */
+const HOLDER_FOLDER = "/.opsifier-volume";
+
+/** What Docker calls each way a path of a container differs from its image. */
+const ADDED = 1;
+const REMOVED = 2;
+
+/** The name Docker makes up for a volume nobody named. */
+const NAMELESS_VOLUME = /^[0-9a-f]{64}$/;
+
+/** The folders an image keeps apart, as Docker mounts them: `/data/` is `/data`. */
+const foldersApart = (volumes: object | null | undefined): string[] => [
+  ...new Set(Object.keys(volumes ?? {}).map((folder) => posix.resolve("/", folder))),
+];
+
+/** Docker writes the zero time for a container that never started. */
+const startOf = (time = ""): string | null => (time === "" || time.startsWith("0001-") ? null : time);
 
 const TAR_BLOCK = 512;
 /** Entries of a tar archive that say something of the next one, and are no file themselves. */
@@ -981,6 +1017,7 @@ export class DockerodeDriver implements DockerDriver {
         labels: image.Config?.Labels ?? {},
         user: image.Config?.User ?? "",
         architecture: image.Architecture || null,
+        dataFolders: foldersApart(image.Config?.Volumes),
       };
     });
   }
@@ -1025,8 +1062,7 @@ export class DockerodeDriver implements DockerDriver {
         }
         try {
           const stat = archive.headers?.["x-docker-container-path-stat"];
-          const { linkTarget = "" } =
-            stat === undefined ? {} : (JSON.parse(Buffer.from(stat, "base64").toString("utf8")) as PathStat);
+          const { linkTarget = "" } = statIn(stat);
           if (linkTarget === "") {
             return await firstFileOf(archive, bytes);
           }
@@ -1365,6 +1401,178 @@ export class DockerodeDriver implements DockerDriver {
     }));
   }
 
+  async containerWrites(
+    id: string,
+    { signal, wants = () => true }: ContainerWritesOptions = {},
+  ): Promise<ContainerWrites | null> {
+    assertContainerRef(id);
+    const statusCodes = { 200: true, 404: "no such container", 500: "server error" };
+    const about = { method: "GET", abortSignal: signal, statusCodes };
+    return this.orNull("read container", async () => {
+      const { State, Mounts = [] } = (await this.dial({ ...about, path: `/containers/${id}/json` })) as {
+        State?: { StartedAt?: string };
+        Mounts?: Array<{ Type: string; Name?: string; Destination: string }>;
+      };
+      const paths: ContainerWrites["paths"] = [];
+      const changes = (await this.dial({
+        ...about,
+        path: `/containers/${id}/changes`,
+        isStream: true,
+      })) as Readable;
+      await eachOf<{ Path: string; Kind: number }>(changes, ({ Path: path, Kind }) => {
+        if (Kind !== REMOVED && wants(path)) {
+          paths.push({ path, inImage: Kind !== ADDED });
+        }
+      });
+      const isNameless = ({ Type, Name = "" }: (typeof Mounts)[number]) =>
+        Type === "volume" && NAMELESS_VOLUME.test(Name);
+      return {
+        startedAt: startOf(State?.StartedAt),
+        paths,
+        mounted: Mounts.filter((mount) => !isNameless(mount)).map(({ Destination }) => Destination),
+        nameless: Mounts.filter(isNameless).map(({ Destination }) => Destination),
+      };
+    });
+  }
+
+  async statInContainer(
+    id: string,
+    path: string,
+    { signal }: { signal?: AbortSignal } = {},
+  ): Promise<PathInfo | null> {
+    assertContainerRef(id);
+    return this.orNull("read container", async () => {
+      const answer = (await this.dial({
+        path: `/containers/${id}/archive?`,
+        method: "HEAD",
+        isStream: true,
+        abortSignal: signal,
+        options: { path },
+        statusCodes: { 200: true, 404: "nothing there", 500: "server error" },
+      })) as IncomingMessage;
+      answer.resume();
+      const stat = statIn(answer.headers["x-docker-container-path-stat"]);
+      const { size = 0, mode = 0, mtime, linkTarget = "" } = stat;
+      return mtime === undefined
+        ? null
+        : {
+            isFolder: mode >= FOLDER_MODE,
+            bytes: size,
+            modifiedAt: mtime,
+            leadsTo: linkTarget === "" ? null : linkTarget,
+          };
+    });
+  }
+
+  async pauseContainer(id: string): Promise<void> {
+    assertContainerRef(id);
+    await this.call("pause container", () => this.docker.getContainer(id).pause());
+  }
+
+  async resumeContainer(id: string): Promise<boolean> {
+    assertContainerRef(id);
+    const container = this.docker.getContainer(id);
+    try {
+      await container.unpause();
+      return true;
+    } catch (error) {
+      const { statusCode } = error as { statusCode?: number };
+      if (statusCode === 404) {
+        return false;
+      }
+      // What Docker answers for one that is not paused, whether it runs or has stopped.
+      if (statusCode !== 409 && !/is not paused/.test(String(error))) {
+        throw toDriverError("resume container", error);
+      }
+      return (
+        (await this.orNull("read container", async () => (await container.inspect()).State.Running)) === true
+      );
+    }
+  }
+
+  async copyIntoVolume({
+    container,
+    from,
+    path,
+    volume,
+    image,
+    wants,
+    maxBytes,
+    signal,
+  }: CopyIntoVolumeOptions): Promise<{ files: number; bytes: number }> {
+    assertContainerRef(container);
+    assertVolumeName(volume);
+    assertImageReference(image);
+    const { Config: config } = await this.call("inspect image", () => this.docker.getImage(image).inspect());
+    const others = foldersApart(config?.Volumes).filter((folder) => folder !== path);
+    // Making it is what fills an empty volume from the image. It never starts.
+    const holder = await this.call("prepare volume", () =>
+      this.docker.createContainer({
+        Image: image,
+        Entrypoint: ["-"],
+        Cmd: [],
+        Healthcheck: { Test: ["NONE"] },
+        Labels: { [HELPER_LABEL]: "true" },
+        HostConfig: {
+          NetworkMode: "none",
+          Mounts: [
+            { Type: "volume" as const, Source: volume, Target: path },
+            // The archive of a folder starts with its name, which may not be the one it goes by here.
+            { Type: "volume" as const, Source: volume, Target: join(HOLDER_FOLDER, basename(from)) },
+            ...others.map((folder) => ({ Type: "tmpfs" as const, Source: "", Target: folder })),
+          ],
+        },
+      }),
+    );
+    const folder = dirname(from);
+    const stop = new AbortController();
+    const ended = signal === undefined ? stop.signal : AbortSignal.any([signal, stop.signal]);
+    try {
+      signal?.throwIfAborted();
+      const archive = (await this.call("read container", () =>
+        this.dial({
+          path: `/containers/${container}/archive?`,
+          method: "GET",
+          isStream: true,
+          abortSignal: ended,
+          options: { path: from },
+          statusCodes: { 200: true, 404: "nothing there", 500: "server error" },
+        }),
+      )) as Readable;
+      const filter = new ArchiveFilter(
+        ({ name, ...entry }) => wants({ path: join(folder, name), ...entry }),
+        maxBytes,
+      );
+      const failures: unknown[] = [];
+      // Either end would wait for the other one, so the first to fail stops both.
+      const stopBoth = (error: unknown): void => {
+        failures.push(error);
+        stop.abort(error);
+      };
+      await Promise.all([
+        pipeline(archive, filter, { signal: ended }).catch(stopBoth),
+        this.call("fill volume", () =>
+          this.dial({
+            path: `/containers/${holder.id}/archive?`,
+            method: "PUT",
+            file: filter as unknown as string,
+            abortSignal: ended,
+            options: { path: HOLDER_FOLDER },
+            statusCodes: { 200: true, 403: "read only", 404: "nothing there", 500: "server error" },
+          }),
+        ).catch(stopBoth),
+      ]);
+      signal?.throwIfAborted();
+      if (failures.length > 0) {
+        throw failures[0];
+      }
+      return { files: filter.files, bytes: filter.bytes };
+    } finally {
+      stop.abort();
+      await holder.remove({ force: true, v: true }).catch(() => undefined);
+    }
+  }
+
   async removeImage(id: string): Promise<void> {
     await this.ignoringNotFound("remove image", () => this.docker.getImage(id).remove({ force: false }));
   }
@@ -1449,15 +1657,13 @@ export class DockerodeDriver implements DockerDriver {
     return this.orNull("inspect container", async () => {
       const raw = (await this.docker.getContainer(nameOrId).inspect()) as unknown as RawContainerDetail;
       const status = raw.State?.Status ?? "";
-      const started = raw.State?.StartedAt ?? "";
       return {
         id: raw.Id,
         name: (raw.Name ?? "").replace(/^\//, ""),
         image: raw.Config?.Image ?? "",
         state: status,
         exitCode: status === "exited" || status === "dead" ? (raw.State?.ExitCode ?? null) : null,
-        // Docker writes the zero time for a container that never started.
-        startedAt: started === "" || started.startsWith("0001-") ? null : started,
+        startedAt: startOf(raw.State?.StartedAt),
         restartCount: raw.RestartCount ?? 0,
         logsBounded:
           !UNBOUNDED_LOG_DRIVERS.has(raw.HostConfig?.LogConfig?.Type ?? "") ||

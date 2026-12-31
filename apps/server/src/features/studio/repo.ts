@@ -1,5 +1,5 @@
 import { deployActionType } from "@opsifier/contract";
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull } from "drizzle-orm";
 import type { DbHandle } from "../../core/db";
 import {
   actions,
@@ -119,6 +119,24 @@ export function listConversations(db: DbHandle, serviceId: string): StudioConver
     .all();
 }
 
+/** Every conversation somebody sent a message in since then, with the service it is about. */
+export function conversationsSince(
+  db: DbHandle,
+  since: Date,
+): Array<{ id: string; updatedAt: Date; projectName: string; serviceName: string }> {
+  return db
+    .select({
+      id: studioConversations.id,
+      updatedAt: studioConversations.updatedAt,
+      projectName: services.projectName,
+      serviceName: services.name,
+    })
+    .from(studioConversations)
+    .innerJoin(services, eq(services.id, studioConversations.serviceId))
+    .where(gte(studioConversations.updatedAt, since))
+    .all();
+}
+
 export function findConversation(
   db: DbHandle,
   serviceId: string,
@@ -138,7 +156,7 @@ export function insertConversation(db: DbHandle, row: StudioConversationRow): vo
 export function updateConversation(
   db: DbHandle,
   id: string,
-  changes: Partial<Pick<StudioConversationRow, "title" | "updatedAt">>,
+  changes: Partial<Pick<StudioConversationRow, "title" | "model" | "modelSince" | "updatedAt">>,
 ): void {
   db.update(studioConversations).set(changes).where(eq(studioConversations.id, id)).run();
 }

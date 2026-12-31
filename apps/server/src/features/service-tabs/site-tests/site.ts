@@ -8,6 +8,7 @@ import { GATE_COOKIE } from "../../services/compile/protection";
 import type { ServiceRecord } from "../../services/repo";
 import type { ServiceTarget } from "../../services/service";
 import { BASIC_AUTH_PASSWORD_CONTEXT } from "../../services/spec";
+import { heldRelay } from "../../site-relay/node-routes";
 import { mainDomain } from "../domains/repo";
 import { externalUrl, listDomainRows } from "../domains/service";
 
@@ -69,6 +70,13 @@ export async function routeToSite(deps: AppDeps, target: ServiceTarget, site: Si
     proxy: address,
   };
 }
+
+/**
+ * On a node: whether the site's visitors all come through its panel's server, which shows them the certificate it
+ * has. This server has none for that name, and what its proxy shows in its place is seen by our browser only.
+ */
+export const isShownElsewhere = ({ db }: Pick<AppDeps, "db">, { origin }: Site): boolean =>
+  (heldRelay(db)?.hosts ?? []).some(({ host, direct }) => !direct && host === new URL(origin).hostname);
 
 /** The running container of the service on this very server, for a test to share its network. */
 export async function containerOf(deps: AppDeps, target: ServiceTarget): Promise<string | null> {

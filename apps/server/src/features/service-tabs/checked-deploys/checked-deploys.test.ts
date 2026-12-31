@@ -178,18 +178,26 @@ const askedNow = (): Asked => askedOf(tools().calls.filter(isLook).at(-1) as Too
 
 /**
  * Asks the proxy whether something listens there. Counted from the first look on: before it, all is well. `null`
- * is a proxy that can't tell. What a service answers itself, when it is asked for a page, is what `answers` says.
+ * is a proxy that can't tell. What a service answers itself, when it is asked for a page, is what `answers` says,
+ * and `sockets` is where its container listens, as the kernel writes it.
  */
 async function proxyThatSays(
   listens: (asked: number, host: string, port: number) => boolean | null,
   answers: (host: string, path: string) => number = () => 200,
+  sockets?: readonly string[],
 ): Promise<void> {
   await context.docker.createService({
     Name: PROXY_SERVICE,
     TaskTemplate: { ContainerSpec: { Image: "traefik:3" } },
   });
   let asked = 0;
-  scriptExec(context, ({ options: { env = [] } }) => {
+  scriptExec(context, ({ options: { command, env = [] } }) => {
+    if (command[0] === "cat") {
+      const lines = sockets?.map((one, index) => `${index}: ${one} 00000000:0000 0A`) ?? [];
+      return sockets === undefined
+        ? { exitCode: 126, output: "" }
+        : { exitCode: 0, output: `sl local_address rem_address st\n${lines.join("\n")}\n` };
+    }
     const told = (name: string) => env.find((one) => one.startsWith(`${name}=`))?.slice(name.length + 1);
     const host = told("PROBE_HOST") ?? "";
     const path = told("PROBE_PATH");
@@ -701,6 +709,29 @@ describe("a checked deployment", () => {
       expect(action.status).toBe("succeeded");
       expect(seen).toEqual(["look 1", "another site", "another site", "another site", "look 2"]);
       expect(action.log).toContain("Nothing listens on port 80 of web yet. It has 180 s to start.");
+    });
+
+    it("says which of the sites it is that doesn't answer, one after the other", async () => {
+      const FRONT = "/projects/shop/services/front";
+      await deploy();
+      await api("/projects/shop/services", "POST", { name: "front" });
+      await api(`${FRONT}/source`, "PUT", { image: OLD });
+      await run(`${FRONT}/deploy`);
+      await settings({ databases: null, fronts: ["front"] });
+      show((look) => [look < 3 ? {} : { status: 502 }]);
+      const wait = clockAhead();
+      // The first of them takes all the time there is: the other is only asked once, and nothing announces it.
+      await proxyThatSays(
+        () => {
+          wait(looks() < 2 ? 0 : 100_000);
+          return false;
+        },
+        undefined,
+        ["00000000:1F90"],
+      );
+      const { log } = await check({ tag: "1.27" });
+      expect(log).toContain("Something in web listens on port 8080 instead. If its site is there,");
+      expect(log).toContain("Something in front listens on port 8080 instead. If its site is there,");
     });
 
     it("is looked at all the same once its time is over", async () => {
@@ -2702,15 +2733,18 @@ describe("a service without a domain", () => {
         return update(name, spec, options);
       });
       show(() => [{}]);
-      await proxyThatSays((_, host) => {
+      const listening = (_: number, host: string) => {
         const isGone = !isUp("web")(host) && updates === 1;
         wait(isGone ? 100_000 : 0);
         return !isGone;
-      });
+      };
+      await proxyThatSays(listening, undefined, ["0100007F:0BB8"]);
       const action = await check({ tag: "1.27" });
       expect(action.error).toBe(
         "web answered on port 80 before, and does not any more. Version 1 runs again.",
       );
+      // Said while the container that knows is still there.
+      expect(action.log).toContain("What listens in web does so on 127.0.0.1 only, on port 3000");
       expect(await newest()).toMatchObject({ status: "reverted", reason: "deploy-failed", stillWorse: [] });
       expect(await runs(OLD)).toBe(true);
       // Before, then once the version from before is back: nothing was worth opening in between.

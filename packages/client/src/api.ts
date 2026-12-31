@@ -5,6 +5,7 @@ import type {
   ActionPage,
   Approval,
   ApprovalList,
+  ApproveApprovalRequest,
   AskApprovalRequest,
   AskedAction,
   AskedImageBuild,
@@ -87,6 +88,7 @@ import type {
   ProjectWatch,
   PublicationState,
   ReadActionQuery,
+  RefuseApprovalRequest,
   RegistryCopies,
   RegistryShares,
   ReleaseList,
@@ -176,6 +178,8 @@ export const ROUTES = {
   askApproval: { method: "POST", path: "/api/v1/approvals" },
   approval: { method: "GET", path: "/api/v1/approvals/{approval}" },
   withdrawApproval: { method: "DELETE", path: "/api/v1/approvals/{approval}" },
+  approveApproval: { method: "POST", path: "/api/v1/approvals/{approval}/approve" },
+  refuseApproval: { method: "POST", path: "/api/v1/approvals/{approval}/refuse" },
   nodes: { method: "GET", path: "/api/v1/nodes" },
   node: { method: "GET", path: "/api/v1/nodes/{node}" },
   project: { method: "GET", path: "/api/v1/projects/{project}" },
@@ -386,12 +390,29 @@ export function panelApi(client: PanelClient) {
     dnsChanges: () => call<DnsChangeList>(ROUTES.dnsChanges),
     undoDnsChange: (id: string) => call<ActionEntry>(ROUTES.undoDnsChange, { id }),
     /** What a person was asked to approve, by this key or by anybody whose request they can answer. */
-    approvals: () => call<ApprovalList>(ROUTES.approvals),
+    approvals: ({ waiting }: { waiting?: true } = {}) =>
+      call<ApprovalList>(ROUTES.approvals, {}, { query: { waiting } }),
     /** Asks a person for calls a key can't make. Nothing is done until one of them approves. */
     askApproval: (request: AskApprovalRequest) => call<Approval>(ROUTES.askApproval, {}, { body: request }),
     approval: (approval: string, signal?: AbortSignal) =>
       call<Approval>(ROUTES.approval, { approval }, { signal }),
     withdrawApproval: (approval: string) => call<Approval>(ROUTES.withdrawApproval, { approval }),
+    /**
+     * For a person at a screen, which the phone app is: the panel takes neither from a key nor from the
+     * command line. `revision` is that of the request as they read it.
+     */
+    approveApproval: (approval: string, revision: string) =>
+      call<Approval>(
+        ROUTES.approveApproval,
+        { approval },
+        { body: { revision } satisfies ApproveApprovalRequest },
+      ),
+    refuseApproval: (approval: string, comment = "") =>
+      call<Approval>(
+        ROUTES.refuseApproval,
+        { approval },
+        { body: (comment === "" ? {} : { comment }) satisfies RefuseApprovalRequest },
+      ),
     nodes: () => call<ManagedNodeList>(ROUTES.nodes),
     node: (node: string) => call<ManagedNode>(ROUTES.node, { node }),
     /** What is created goes on the panel's own server, unless `node` names another. */

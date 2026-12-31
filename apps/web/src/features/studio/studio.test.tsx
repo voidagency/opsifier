@@ -1474,6 +1474,28 @@ describe("a Studio project", () => {
     );
   });
 
+  it("asks for a new conversation with the model the page shows, whatever the panel has set since", async () => {
+    const server = installFakeServer(
+      base({
+        [`GET ${APP}`]: detail({ conversations: [], lastConversation: null }),
+        "GET /studio/models": { active: "cloud", models: [QWEN, CLOUD] },
+        [`POST ${APP}/conversations`]: conversation,
+      }),
+    );
+    renderApp("/studio/lovable/sample-studio-preview");
+
+    const picker = await screen.findByRole("combobox", { name: "Model" });
+    expect(picker.textContent).toContain("claude-sonnet-4-5");
+    fireEvent.change(screen.getByLabelText("Message to the agent"), { target: { value: "Bonjour" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    await waitFor(() =>
+      expect(
+        server.calls.find((call) => call.method === "POST" && call.path.endsWith("/conversations"))?.body,
+      ).toEqual({ text: "Bonjour", images: [], model: "cloud" }),
+    );
+  });
+
   it("stops the agent while it works", async () => {
     const server = installFakeServer(
       base({
@@ -1739,7 +1761,20 @@ describe("a Studio project", () => {
       expect(await screen.findAllByRole("button", { name: /Go on with/ })).toHaveLength(1);
     });
 
-    it("waits for a sleeping agent to say which one it worked with", async () => {
+    it("can be chosen while the agent sleeps, when the panel knows which one it worked with", async () => {
+      installFakeServer(
+        base({
+          "GET /studio/models": { active: "qwen-rtx", models: [QWEN, CLOUD] },
+          [EVENTS]: page({ items: [gone("e4")], model: QWEN, asleep: true }),
+        }),
+      );
+      renderApp("/studio/lovable/sample-studio-preview");
+
+      expect(await screen.findByRole("button", { name: /Go on with claude-sonnet-4-5/ })).toBeTruthy();
+      expect(screen.getByRole("combobox", { name: "Model" }).textContent).toContain("Qwen3.6-27B");
+    });
+
+    it("waits for a sleeping agent to say which one it worked with, when the panel doesn't know", async () => {
       const server = installFakeServer(
         base({
           "GET /studio/models": { active: "qwen-rtx", models: [QWEN, CLOUD] },

@@ -68,5 +68,8 @@ export const routes = {
     ({ pathname: "/[server]/studio/[project]/[service]", params: { server, project, service } }) as const,
   action: (server: string, id: string) =>
     ({ pathname: "/[server]/action/[id]", params: { server, id } }) as const,
+  /** What a program asked a person for: where it is read and answered. */
+  approval: (server: string, id: string) =>
+    ({ pathname: "/[server]/approval/[id]", params: { server, id } }) as const,
   activity: (server: string) => ({ pathname: "/[server]/activity", params: { server } }) as const,
 };

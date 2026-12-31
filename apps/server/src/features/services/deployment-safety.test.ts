@@ -4,12 +4,13 @@ import type {
   ActionEntry,
   ComposeDetail,
   DomainEntry,
+  DomainList,
   PortList,
   ServiceDetail,
   ServiceSource,
 } from "@opsifier/contract";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { TaskInfo } from "../../core/docker";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { DockerDriverError, type TaskInfo } from "../../core/docker";
 import {
   apiErrorOf,
   call,
@@ -21,8 +22,10 @@ import {
 import { scriptExec } from "../databases/testing";
 import { PROXY_SERVICE } from "../projects/network";
 import { BUILT_IN_PROVIDER_ID } from "../storage-providers/service";
+import { proxyTiming } from "./availability";
 import { qualifiedName } from "./compile";
 import { parseProcNet } from "./host-ports";
+import { listeningTiming } from "./listening";
 import { findService, saveRuntimeUncertain } from "./repo";
 import { runtimeUncertainty } from "./runtime-state";
 
@@ -879,6 +882,267 @@ describe("whether a deployed service answers", () => {
     expect(deployed.status).toBe("succeeded");
     expect(deployed.log).toContain("nothing answers on port 80");
     expect((await detail()).answering).toBe(false);
+  });
+
+  /** The proxy's answer to whoever asks it, and what the container says of where it listens. */
+  async function listeningOn(answer: "opsifier-ok" | "opsifier-silent", sockets: readonly string[]) {
+    await withProxy();
+    return scriptExec(context, ({ options }) =>
+      options.command[0] === "cat"
+        ? {
+            exitCode: 0,
+            output: `  sl  local_address rem_address   st\n${sockets.map((one, index) => `   ${index}: ${one} 00000000:0000 0A 0\n`).join("")}`,
+          }
+        : { exitCode: 0, output: `${answer}\n` },
+    );
+  }
+
+  it("comes with the port something listens on instead", async () => {
+    const calls = await listeningOn("opsifier-silent", ["00000000:0BB8", "0B00007F:ADB7"]);
+
+    await createWeb();
+    const deployed = await deploy();
+
+    expect(deployed.status).toBe("succeeded");
+    expect(deployed.log).toMatch(/nothing answers on port 80[^\n]*\n[^\n]*listens on port 3000 instead/);
+    // Read once, in the service's own container, and only once nothing answered for good.
+    const read = calls.filter(({ options }) => options.command[0] === "cat");
+    expect(read.map(({ options }) => options.service)).toEqual(["shop_web"]);
+    expect(calls.at(-1)).toBe(read[0]);
+  });
+
+  it("comes with a warning when it only answers on one address of its container", async () => {
+    await listeningOn("opsifier-ok", ["1628000A:0050"]);
+
+    await createWeb();
+    const deployed = await deploy();
+
+    expect(deployed.status).toBe("succeeded");
+    expect(deployed.log).toMatch(/Answering on port 80\n[^\n]*web listens on 10\.0\.40\.22 only/);
+    expect((await detail()).answering).toBe(true);
+  });
+
+  it("says nothing more of one that listens everywhere", async () => {
+    await listeningOn("opsifier-ok", ["00000000:0050"]);
+
+    await createWeb();
+    const deployed = await deploy();
+
+    expect(deployed.log).toContain("Answering on port 80");
+    expect(deployed.log).not.toContain("listens on");
+  });
+
+  it("is told of the version that stays, not of one that is still ending", async () => {
+    const calls = await listeningOn("opsifier-ok", ["1628000A:0050"]);
+    await deployedWeb();
+    const [before] = (await running()) as [TaskInfo];
+    // A program that doesn't hear it has to end, or takes its time.
+    const list = context.docker.listTasks.bind(context.docker);
+    vi.spyOn(context.docker, "listTasks").mockImplementation(async (filter) => {
+      const tasks = await list(filter);
+      return tasks.some(({ id, state }) => id === before.id && state === "running")
+        ? tasks
+        : [{ ...before, desiredState: "shutdown" }, ...tasks.filter(({ id }) => id !== before.id)];
+    });
+    calls.length = 0;
+
+    expect((await deploy()).status).toBe("succeeded");
+
+    const [after] = (await running()) as [TaskInfo];
+    expect(after.containerId).not.toBe(before.containerId);
+    const read = calls.filter(({ options }) => options.command[0] === "cat");
+    expect(read.map(({ options }) => options.containerId)).toEqual([after.containerId]);
+  });
+
+  it("is not told of one that is ending, when nothing else runs", async () => {
+    const calls = await listeningOn("opsifier-ok", ["1628000A:0050"]);
+    await deployedWeb();
+    calls.length = 0;
+    const list = context.docker.listTasks.bind(context.docker);
+    vi.spyOn(context.docker, "listTasks").mockImplementation(async (filter) => {
+      const tasks = await list(filter);
+      return calls.length === 0 ? tasks : tasks.map((task) => ({ ...task, desiredState: "shutdown" }));
+    });
+
+    const deployed = await deploy();
+
+    expect(deployed.log).toContain("Answering on port 80");
+    expect(calls.map(({ options }) => options.command[0])).toEqual(["sh"]);
+  });
+
+  it.each([
+    ["in the container", "cat", true, { ...listeningTiming }, listeningTiming],
+    ["from the proxy", "sh", null, { ...proxyTiming }, proxyTiming],
+  ])(
+    "isn't held up by a command %s that Docker takes and never starts",
+    async (_, command, answering, usual, timing) => {
+      await listeningOn("opsifier-ok", ["00000000:0050"]);
+      const attach = vi.mocked(context.docker.execAttach).getMockImplementation();
+      vi.mocked(context.docker.execAttach).mockImplementation((options) =>
+        options.command[0] === command
+          ? new Promise(() => {})
+          : (attach?.(options) as ReturnType<typeof context.docker.execAttach>),
+      );
+      onTestFinished(() => {
+        Object.assign(timing, usual);
+      });
+      Object.assign(timing, { readMs: 30, answerMs: 30 });
+
+      await createWeb();
+
+      expect((await deploy()).status).toBe("succeeded");
+      expect((await detail()).answering).toBe(answering);
+    },
+  );
+
+  it("puts the version before back when it is cancelled while its container is read", async () => {
+    await listeningOn("opsifier-ok", ["00000000:0050"]);
+    await deployedWeb();
+    await api(`${SERVICE}/source`, "PUT", { image: "traefik/whoami:v1.11" });
+    const attach = vi.mocked(context.docker.execAttach).getMockImplementation();
+    let deploying = "";
+    vi.mocked(context.docker.execAttach).mockImplementation(async (options) => {
+      if (options.command[0] === "cat") {
+        expect((await api(`/actions/${deploying}/cancel`, "POST")).status).toBeLessThan(300);
+      }
+      return attach?.(options) as ReturnType<typeof context.docker.execAttach>;
+    });
+
+    deploying = (await api<ActionEntry>(`${SERVICE}/deploy`, "POST")).body.id;
+    const cancelled = await waitForAction(deploying);
+
+    expect(cancelled.status).toBe("cancelled");
+    expect(cancelled.log).toContain("The previous version is running again");
+    expect((await swarm())?.spec.TaskTemplate.ContainerSpec.Image).toBe(await pinnedOf(IMAGE));
+  });
+
+  it("doesn't fail a deployment whose container can't be read", async () => {
+    await listeningOn("opsifier-ok", []);
+    const attach = vi.mocked(context.docker.execAttach).getMockImplementation();
+    const refused = vi.mocked(context.docker.execAttach).mockImplementation(async (options) => {
+      if (options.command[0] === "cat") {
+        throw new DockerDriverError("cat: executable file not found in $PATH", 400);
+      }
+      return attach?.(options) as ReturnType<typeof context.docker.execAttach>;
+    });
+
+    await createWeb();
+    const deployed = await deploy();
+
+    expect(refused).toHaveBeenCalledWith(
+      expect.objectContaining({ command: expect.arrayContaining(["cat"]) }),
+    );
+    expect(deployed.status).toBe("succeeded");
+    expect((await detail()).answering).toBe(true);
+  });
+
+  describe("when nothing did at its deployment", () => {
+    /** A service nothing answered on, and which ports something listens on from now on. */
+    async function silentWeb() {
+      await withProxy();
+      const listening = new Set<string>();
+      const calls = scriptExec(context, ({ options }) => ({
+        exitCode: 0,
+        output: listening.has(options.env?.[1] ?? "") ? "opsifier-ok\n" : "opsifier-silent\n",
+      }));
+      await deployedWeb();
+      calls.length = 0;
+      return { calls, listenOn: (port: number) => listening.add(`PROBE_PORT=${port}`) };
+    }
+
+    /** Whatever follows the answer to somebody who looks: nothing that begins later than that. */
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+    /** Looks at the service once it may be asked again, and waits for what its page then ends up showing. */
+    async function comesToShow(answering: boolean | null): Promise<void> {
+      context.advance(15_000);
+      await detail();
+      await settled();
+      await vi.waitFor(async () => expect((await detail()).answering).toBe(answering));
+    }
+
+    const ownDomain = async () =>
+      (await api<DomainList>(`${SERVICE}/domains`)).body.domains[0] as DomainEntry;
+
+    it("is right again once a slow program has started, without another deployment", async () => {
+      const { calls, listenOn } = await silentWeb();
+      await comesToShow(false);
+      expect(calls).toHaveLength(1);
+
+      listenOn(80);
+
+      await comesToShow(true);
+      // The deployment itself goes on saying what it found.
+      const { body } = await api<{ items: { deployment: { answering: boolean } | null }[] }>(
+        `${SERVICE}/deployments`,
+      );
+      expect(body.items[0]?.deployment?.answering).toBe(false);
+    });
+
+    it("is right again once its domain has the right port", async () => {
+      const { calls, listenOn } = await silentWeb();
+      listenOn(8080);
+      await comesToShow(false);
+
+      const { id, host } = await ownDomain();
+      expect((await api(`${SERVICE}/domains/${id}`, "PUT", { host, port: 8080 })).status).toBe(200);
+
+      await comesToShow(true);
+      expect(calls.map(({ options }) => options.env?.[1])).toEqual(["PROBE_PORT=80", "PROBE_PORT=8080"]);
+    });
+
+    it("has nothing to answer for once its domain is gone", async () => {
+      const { calls } = await silentWeb();
+      expect((await api(`${SERVICE}/domains/${(await ownDomain()).id}`, "DELETE")).status).toBe(200);
+
+      await comesToShow(null);
+      expect(calls).toEqual([]);
+    });
+
+    it("is asked once in a while, however many people look", async () => {
+      const { calls } = await silentWeb();
+      context.advance(15_000);
+
+      await Promise.all([detail(), detail(), detail()]);
+      await vi.waitFor(() => expect(calls).toHaveLength(1));
+      context.advance(14_999);
+      await detail();
+      await settled();
+
+      expect(calls).toHaveLength(1);
+    });
+
+    it("isn't asked while it is stopped", async () => {
+      const { calls } = await silentWeb();
+      await waitForAction((await api<ActionEntry>(`${SERVICE}/stop`, "POST")).body.id);
+
+      await comesToShow(false);
+      expect(calls).toEqual([]);
+    });
+
+    it("leaves the last word to a deployment that ended meanwhile", async () => {
+      const { listenOn } = await silentWeb();
+      listenOn(80);
+      const attach = vi.mocked(context.docker.execAttach).getMockImplementation();
+      let answer: () => void = () => {};
+      const held = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      vi.mocked(context.docker.execAttach).mockImplementationOnce(async (options) => {
+        await held;
+        return attach?.(options) as ReturnType<typeof context.docker.execAttach>;
+      });
+      context.advance(15_000);
+      await detail();
+
+      // The next version is up, and nobody could tell whether it answers.
+      vi.mocked(context.docker.execAttach).mockRejectedValue(new DockerDriverError("no such container", 404));
+      expect((await deploy()).status).toBe("succeeded");
+      answer();
+      await settled();
+
+      expect((await detail()).answering).toBeNull();
+    });
   });
 
   it("says it could not tell when there is no proxy to ask", async () => {

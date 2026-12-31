@@ -8,7 +8,7 @@ import { endedWith, lastWords } from "./docker";
 import { ensureTestImage, newestTestImage } from "./image";
 import { type Outcome, readPagesOutcome } from "./results";
 import { simulatePages } from "./simulated";
-import { gateCookies, routeToSite, type Site, sitePassword } from "./site";
+import { gateCookies, isShownElsewhere, routeToSite, type Site, sitePassword } from "./site";
 
 const MINUTE_MS = 60_000;
 /** What the check gives itself, short of what the panel gives it: it ends with what it has seen. */
@@ -55,6 +55,7 @@ export async function checkPages(
     input: {
       origin: site.origin,
       address: route.proxy,
+      certificateElsewhere: isShownElsewhere(deps, site),
       ownHosts: site.hosts,
       paths,
       devices: ["desktop", "phone"],

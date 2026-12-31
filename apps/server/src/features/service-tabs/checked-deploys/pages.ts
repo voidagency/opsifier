@@ -4,7 +4,7 @@ import type { TestNote } from "@opsifier/contract";
 import { testDevice } from "@opsifier/contract";
 import type { ActionContext } from "../../../core/actions";
 import type { AppDeps } from "../../../core/context";
-import { type Listening, untilListening } from "../../services/availability";
+import { type Listening, tellWhySilent, untilListening } from "../../services/availability";
 import { findService, listServiceRecords, type ServiceRecord } from "../../services/repo";
 import { proxyConfigOf, type ServiceTarget } from "../../services/service";
 import { testLane, urgentLane, withTestFolder } from "../site-tests/container";
@@ -86,6 +86,9 @@ export async function leftOnceListening(
         `Nothing listens on port ${ports.join(", ")} of ${target.serviceName} yet. It has ${Math.ceil(givenMs / 1000)} s to start.`,
       ),
   });
+  if (listens === false) {
+    await tellWhySilent(deps, target, ports, ctx);
+  }
   return { leftMs: Math.max(0, Math.round(givenMs - waitedMs)), listens };
 }
 

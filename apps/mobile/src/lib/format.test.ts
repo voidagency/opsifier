@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { elapsed, formatBytes, formatDuration, formatMoment, formatPercent, formatRelative } from "./format";
+import {
+  elapsed,
+  formatBytes,
+  formatDuration,
+  formatMoment,
+  formatPercent,
+  formatRelative,
+  formatUntil,
+} from "./format";
 
 describe("figures as each language writes them", () => {
   it("writes sizes in powers of 1024, with French units in French", () => {
@@ -37,6 +45,21 @@ describe("figures as each language writes them", () => {
     expect(elapsed("2026-12-03T12:00:00Z", null, now)).toBe(10_000);
     expect(elapsed("2026-12-03T12:00:00Z", "2026-12-03T12:00:03Z", now)).toBe(3_000);
     expect(elapsed(null, null, now)).toBeNull();
+  });
+});
+
+describe("how long before something ends", () => {
+  const now = Date.parse("2026-12-31T12:00:00Z");
+
+  it("counts in minutes, then in hours", () => {
+    expect(formatUntil("2026-12-31T12:25:00Z", "en", now)).toBe("in 25 min");
+    expect(formatUntil("2026-12-31T12:59:40Z", "en", now)).toBe("in 1 h");
+    expect(formatUntil("2027-01-01T11:10:00Z", "fr", now)).toBe("dans 23 h");
+  });
+
+  it("never says that it has ended already", () => {
+    expect(formatUntil("2026-12-31T11:59:00Z", "fr", now)).toBe("dans 1 min");
+    expect(formatUntil("soon", "fr", now)).toBe("soon");
   });
 });
 

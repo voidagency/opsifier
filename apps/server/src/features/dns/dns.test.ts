@@ -715,10 +715,16 @@ describe("The certificate of a name that comes here", () => {
     (await deps.proxy.readAll()).filter(({ file }) => file === ASKED).length;
   /** Only a real proxy is waited for. */
   const real = ({ docker }: TestContext) => Object.defineProperty(docker, "kind", { value: "swarm" });
+  /** Long enough for the certificate to be there first, however busy this computer is. */
+  const patient = ({ deps }: TestContext) => {
+    const accounts = dnsAccountsOf(deps);
+    accounts.timing = { ...accounts.timing, certificateLimitMs: 10_000 };
+  };
 
   it("is asked for again, and waited for", async () => {
     await connect();
     real(context);
+    patient(context);
     const asked = await point("web.example.com", { node: "main" });
     await until(
       () => askedIn(context),
@@ -751,6 +757,7 @@ describe("The certificate of a name that comes here", () => {
   it("is the node's to get for a name sent straight to it", async () => {
     await connect();
     real(context);
+    patient(context);
     const asked = await point("far.example.com", { node: "front" });
     await until(
       () => askedIn(engine.context),

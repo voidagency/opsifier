@@ -6,6 +6,7 @@ import { useServerQuery } from "../../state/use-server-query";
 export const studioKeys = {
   overview: ["studio", "overview"] as const,
   models: ["studio", "models"] as const,
+  panel: ["studio", "panel"] as const,
   app: ({ project, service }: ServiceRef) => ["studio", "app", project, service] as const,
   versions: ({ project, service }: ServiceRef) => ["studio", "versions", project, service] as const,
   remarks: ({ project, service }: ServiceRef) => ["studio", "remarks", project, service] as const,
