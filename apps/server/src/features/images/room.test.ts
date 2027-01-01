@@ -285,7 +285,13 @@ describe("the cleanup of a server", () => {
     await panel.settled(await panel.start({ kind: "branch", name: "main" }));
     panel.images.cacheBytes = 3 * GB;
     expect((await panel.ask<CleanupPreview>(PAGE)).items).toEqual([
-      { id: imageBuilderCacheItem, type: "build-cache", label: "Image builder", sizeBytes: 3 * GB },
+      {
+        id: imageBuilderCacheItem,
+        type: "build-cache",
+        label: "Image builder",
+        sizeBytes: 3 * GB,
+        freesBytes: 3 * GB,
+      },
     ]);
 
     const items = [imageBuilderCacheItem];

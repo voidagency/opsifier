@@ -5,7 +5,7 @@ import { bodyLimit } from "hono/body-limit";
 import { secureHeaders } from "hono/secure-headers";
 import { authenticate, originGuard, requireAuthentication, SESSION_COOKIE } from "./core/auth";
 import type { ApiApp, AppDeps, AppEnv, Feature } from "./core/context";
-import { createErrorHandler, errorBody, notFoundHandler, validationHook } from "./core/errors";
+import { AppError, createErrorHandler, errorBody, notFoundHandler, validationHook } from "./core/errors";
 import { cameOverLink } from "./core/link";
 import { ownPagePolicy } from "./core/page-policy";
 import { PROXY_PAGES_PREFIX } from "./core/proxy";
@@ -40,9 +40,11 @@ function logRequests(deps: Pick<AppDeps, "logger">): MiddlewareHandler<AppEnv> {
       path: c.req.path,
       status: c.res.status,
       ms: Math.round(performance.now() - startedAt),
+      ...(c.error instanceof AppError ? { code: c.error.code } : {}),
     };
-    // The proxy's error pages answer 502, 503 and the like on purpose.
-    if (c.res.status >= 500 && !c.req.path.startsWith(PROXY_PAGES_PREFIX)) {
+    // The proxy's error pages answer 502, 503 and the like on purpose. And what somebody asked of another
+    // server ends as if that one were out of reach when they leave the page before it answers.
+    if (c.res.status >= 500 && !c.req.path.startsWith(PROXY_PAGES_PREFIX) && !c.req.raw.signal.aborted) {
       deps.logger.error(entry, "Request failed");
     } else {
       deps.logger.debug(entry, "Request");

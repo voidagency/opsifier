@@ -15,6 +15,7 @@ import {
   type ActionEntry,
   type CallerIdentity,
   type CreateDatabaseRequest,
+  type CreateProjectRequest,
   type EnvSummary,
   endOfLog,
   type LogSearchQuery,
@@ -27,7 +28,6 @@ import {
   type ServiceDetail,
   type ServiceLogLine,
   type ServiceSummary,
-  type SetProjectExpiryRequest,
 } from "@opsifier/contract";
 import { asPerson, endKeptSession, loginWithBrowser, usersCommand } from "./accounts";
 import { APPROVALS_COMMAND, type AskedCall, askOptions, askPerson } from "./approvals";
@@ -41,7 +41,14 @@ import { IMPORT_COMMAND } from "./data-import";
 import { DEPS_COMMAND } from "./dependencies";
 import { DNS_COMMAND } from "./dns";
 import { ENV_NAME, readEnv, setEnv, unsetEnv } from "./env";
-import { EPHEMERAL_COMMANDS, expiryFlag, expiryOptions, expiryText } from "./ephemeral";
+import {
+  closedOption,
+  EPHEMERAL_COMMANDS,
+  expiryFlag,
+  expiryOptions,
+  expiryText,
+  networkFlag,
+} from "./ephemeral";
 import { EVENTS_COMMAND } from "./events";
 import { APPROVE_COMMAND, EXECUTIONS_COMMAND } from "./executions";
 import { EXEMPTIONS_COMMAND } from "./exemptions";
@@ -54,14 +61,17 @@ import { MAINTENANCE_COMMAND } from "./maintenance";
 import type { MessageKey } from "./messages";
 import { chosenNode, NODES_COMMAND, nodeColumn, nodeField, nodeOption, projectsOn } from "./nodes";
 import { OPERATE_COMMANDS } from "./operate";
+import { OUTSIDE_COMMANDS } from "./outside";
 import { PIPELINE_COMMAND } from "./pipeline";
 import { MANIFEST_COMMAND, PROFILE_COMMAND } from "./project-profile";
 import { PUBLICATION_COMMAND } from "./publication";
 import { GIT_COMMAND } from "./repository";
 import { requestOptions } from "./requests";
+import { SANDBOX_COMMANDS } from "./sandboxes";
 import { SCAN_COMMAND } from "./scan";
 import { SECURITY_COMMAND } from "./security";
 import { assertProjectFolder, packToSend } from "./sending";
+import { SERIES_COMMAND } from "./series";
 import { SERVERS_COMMANDS } from "./servers";
 import {
   argument,
@@ -450,7 +460,7 @@ export const COMMANDS: readonly Command[] = [
       "create <project>/<service> --registry",
       "create <project>/<service> --box drupal [--with-database mariadb] [--deploy [--wait]]",
       "create <project>/<service> --image nginx:1.27 --node <node>",
-      "create <project> --expires 7d",
+      "create <project> [--expires 7d] [--closed-network]",
     ],
     options: {
       image: { type: "string", description: "flag.image" },
@@ -465,6 +475,7 @@ export const COMMANDS: readonly Command[] = [
       "database-name": { type: "string", description: "flag.databaseName" },
       node: { type: "string", description: "flag.onNode" },
       ...expiryOptions,
+      ...closedOption,
       link: { type: "boolean", description: "flag.link" },
       deploy: { type: "boolean", description: "flag.deployCreated" },
       ...waitOption,
@@ -520,7 +531,12 @@ export const COMMANDS: readonly Command[] = [
               ? context.t("whoami.session")
               : context.t(credential.expiresAt === null ? "whoami.keyLineNever" : "whoami.keyLine", {
                   name: credential.name,
-                  level: credential.pipeline === true ? context.t("whoami.pipeline") : credential.level,
+                  level:
+                    credential.sandboxModels !== undefined
+                      ? context.t("whoami.sandboxes", { models: credential.sandboxModels.join(", ") })
+                      : credential.pipeline === true
+                        ? context.t("whoami.pipeline")
+                        : credential.level,
                   expires: formatTime(credential.expiresAt),
                 });
           return renderFields([
@@ -832,6 +848,9 @@ export const COMMANDS: readonly Command[] = [
   SCAN_COMMAND,
   SECURITY_COMMAND,
   PIPELINE_COMMAND,
+  ...SANDBOX_COMMANDS,
+  ...OUTSIDE_COMMANDS,
+  SERIES_COMMAND,
   APPROVE_COMMAND,
   EXECUTIONS_COMMAND,
   PUBLICATION_COMMAND,
@@ -1373,19 +1392,22 @@ const DATABASE_ENGINES = ["postgres", "mysql", "mariadb", "mongo", "redis"] as c
 async function ensureProject(
   context: CommandContext,
   name: string,
-  expiry: SetProjectExpiryRequest | undefined,
+  { expiry, closedNetwork }: Omit<CreateProjectRequest, "name">,
 ): Promise<ProjectSummary | undefined> {
   try {
     await context.api.project(name);
   } catch (error) {
     if (error instanceof ClientError && error.status === 404) {
-      return context.api.createProject(name, expiry);
+      return context.api.createProject(name, { expiry, closedNetwork });
     }
     throw error;
   }
   // Giving a date to a project that others may count on is never a side effect.
   if (expiry !== undefined) {
     throw usage(context.t("usage.expiresExisting", { project: name }));
+  }
+  if (closedNetwork === true) {
+    throw usage(context.t("usage.closedExisting", { project: name }));
   }
   return undefined;
 }
@@ -1416,12 +1438,12 @@ async function create(context: CommandContext): Promise<CommandResult> {
   if (flags["database-name"] !== undefined && flags["with-database"] === undefined) {
     throw usage(t("usage.databaseNameAlone"));
   }
-  const expiry = expiryFlag(context);
+  const kind = { expiry: expiryFlag(context), ...networkFlag(context) };
   if (!value.includes("/")) {
     if (sources.length > 0 || flags.link === true || flags.deploy === true || flags.node !== undefined) {
       throw usage(t("usage.projectOnly", { project: value }));
     }
-    const project = await context.api.createProject(value, expiry);
+    const project = await context.api.createProject(value, kind);
     return { data: project, text: () => projectLines(context, project).join("\n") };
   }
 
@@ -1455,7 +1477,7 @@ async function create(context: CommandContext): Promise<CommandResult> {
           ? { type: "dockerfile", dockerfile: await readTextFile(context, dockerfilePath) }
           : undefined;
 
-  const projectCreated = await ensureProject(context, target.project, expiry);
+  const projectCreated = await ensureProject(context, target.project, kind);
   let service: ServiceDetail;
   try {
     service =

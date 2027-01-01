@@ -1,5 +1,6 @@
 import type { ActionContext } from "../../core/actions";
 import type { AppDeps } from "../../core/context";
+import { pullPatiently } from "../../core/docker";
 import { refusalOf, rightTo, sharedIdentity } from "../registry/projects/right";
 import { isOnServer, isSameImage } from "../services/already-here";
 import { logPullProgress } from "../services/pull-progress";
@@ -58,12 +59,13 @@ export async function pullForStack(
   ctx: Pick<ActionContext, "log" | "signal">,
 ): Promise<void> {
   try {
-    await deps.docker.pullImage(image, {
+    const options = {
       registryAuth: sharedIdentity(deps, target.projectName, image),
       platform,
       signal: ctx.signal,
       onProgress: logPullProgress(ctx),
-    });
+    };
+    await pullPatiently(deps.docker, image, options, ctx.log);
   } catch (error) {
     ctx.signal.throwIfAborted();
     const refusal = refusalOf(deps, target.projectName, image);

@@ -8,6 +8,7 @@ import type { ActionContext } from "../../core/actions";
 import type { AppDeps } from "../../core/context";
 import { AppError, conflict } from "../../core/errors";
 import type { Redactor } from "../../core/tools";
+import { closedNetworkRefusal, hasClosedNetwork } from "../projects/closed-network";
 import { foreignNetworkRefusal, prepareRoutedNetworks } from "../projects/network";
 import { listDomainRows } from "../service-tabs/domains/service";
 import { verifyTree } from "../service-tabs/source/build/archive";
@@ -35,8 +36,11 @@ import {
   composeProject,
 } from "./names";
 import {
+  asksOut,
+  leadingOut,
   type OverrideChild,
   overrideChildren,
+  ownNetworks,
   renderComposeOverride,
   resolvedOverrideChildren,
 } from "./override";
@@ -277,13 +281,14 @@ export interface StackDeployOptions {
   commit?: string;
 }
 
-function assertRunnable(content: string): { services: Record<string, unknown> } {
+function assertRunnable(content: string): { services: Record<string, unknown>; networks?: unknown } {
   const parsed: unknown = parse(content, { merge: true });
-  const services = (parsed as { services?: unknown } | null)?.services;
+  const file = parsed as { services?: unknown; networks?: unknown } | null;
+  const services = file?.services;
   if (typeof services !== "object" || services === null) {
     throw new Error("This Compose file defines no services.");
   }
-  return { services: services as Record<string, unknown> };
+  return { services: services as Record<string, unknown>, networks: file?.networks };
 }
 
 /** What a child said just before it died, in its own words. */
@@ -413,10 +418,11 @@ export async function stackFilesOnDisk(
 }
 
 async function writeOverride(
-  deps: Pick<AppDeps, "config">,
+  deps: Pick<AppDeps, "config" | "db">,
   target: ServiceTarget,
   record: ServiceRecord,
   children: readonly OverrideChild[],
+  networks: readonly string[],
 ): Promise<void> {
   await writeFileAtomic(
     composeOverrideFile(deps, target),
@@ -427,6 +433,7 @@ async function writeOverride(
       qualified: composeProject(target),
       copyOf: record.spec.copyOf,
       children,
+      closes: hasClosedNetwork(deps.db, target.projectName) ? networks : null,
     }),
     0o600,
   );
@@ -436,12 +443,15 @@ async function writeOverride(
  * Marks every child of the file on the page as the panel's and puts it on the project's networks.
  * Written before Compose reads the stack, and again from what it resolved before anything starts.
  */
-export const writeStackOverride = (
-  deps: Pick<AppDeps, "config">,
+export function writeStackOverride(
+  deps: Pick<AppDeps, "config" | "db">,
   target: ServiceTarget,
   record: ServiceRecord,
   content: string,
-): Promise<void> => writeOverride(deps, target, record, overrideChildren(assertRunnable(content)));
+): Promise<void> {
+  const file = assertRunnable(content);
+  return writeOverride(deps, target, record, overrideChildren(file), ownNetworks(file));
+}
 
 /** What a stack reaches on the server, and what stops it outright, read through Compose with nothing started. */
 export interface StackAccess {
@@ -453,6 +463,8 @@ export interface StackAccess {
   published: HostPort[];
   /** Every child Compose resolved, included ones among them, as the override that starts them marks it. */
   children: OverrideChild[];
+  /** The networks the stack has of its own, as Compose resolved them. */
+  networks: string[];
   /** What the children mount from the stack's own folder, walked again right before they start. */
   mounts: LocalPath[];
   /** What the builds read or write in the stack's own folder, walked again right before they run. */
@@ -752,6 +764,7 @@ export async function readStackAccess(
     access: [],
     published: [],
     children: [],
+    networks: [],
     mounts: [],
     inputs: [],
     contexts: [],
@@ -773,6 +786,10 @@ export async function readStackAccess(
   const foreign = foreignNetworks(resolved, scope);
   if (foreign[0] !== undefined) {
     return refuse(foreignNetworkRefusal(foreign[0].detail));
+  }
+  const out = hasClosedNetwork(deps.db, target.projectName) ? asksOut(resolved) : null;
+  if (out !== null) {
+    return refuse(closedNetworkRefusal(target.projectName, out));
   }
   const {
     issues,
@@ -856,6 +873,7 @@ export async function readStackAccess(
     access,
     published: resolvedHostPorts(resolved),
     children: resolvedOverrideChildren(resolved, scope.stack),
+    networks: ownNetworks(resolved),
     mounts,
     inputs,
     contexts,
@@ -915,6 +933,30 @@ function assertAccessConfirmed(
   );
 }
 
+/**
+ * In a project whose network is closed: reads the stack a last time, with what the panel adds to it, for a network
+ * that would lead out all the same. Compose makes them as it says here.
+ */
+async function assertStaysClosed(
+  deps: AppDeps,
+  target: ServiceTarget,
+  files: ComposeFiles,
+  variables: Readonly<Record<string, string>>,
+  redact: Redactor,
+  ctx: ActionContext,
+): Promise<void> {
+  if (!hasClosedNetwork(deps.db, target.projectName)) {
+    return;
+  }
+  const open = leadingOut(await resolveWithCompose(deps, target, files, variables, redact, ctx.signal));
+  if (open.length > 0) {
+    throw closedNetworkRefusal(
+      target.projectName,
+      `Compose would let this stack out through ${open.join(", ")}. Nothing was started.`,
+    );
+  }
+}
+
 /** Pulls and builds, starts the containers, and only reports success once they have stayed up. */
 export async function deployStack(
   deps: AppDeps,
@@ -944,7 +986,8 @@ export async function deployStack(
   await assertNothingRunningHolds(deps, target, stack);
   // Every child as Compose resolved it, so that an included one is marked and pulls like the rest.
   const { children, pulls } = await settleImages(deps, target, stack.children);
-  await writeOverride(deps, target, record, children);
+  await writeOverride(deps, target, record, children, stack.networks);
+  await assertStaysClosed(deps, target, files, variables, redact, ctx);
   for (const note of stack.notes) {
     ctx.log(note);
   }

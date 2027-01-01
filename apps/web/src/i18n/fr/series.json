@@ -1,0 +1,61 @@
+{
+  "title": "Séries d'essais",
+  "description": "Une recette passe par plusieurs projets, l'un après l'autre, et donne un seul tableau de ce qui tient dans chacun. Chaque projet est d'abord copié, sur un réseau qui ne mène nulle part, et il ne reste rien de la copie ensuite.",
+  "new": "Nouvelle série",
+  "again": "Relancer",
+  "stop": "Arrêter",
+  "resume": "Reprendre",
+  "markdown": "Copier en Markdown",
+  "markdownHint": "Le tableau et ce qui ne tient pas, pour un ticket ou un message",
+  "copied": "Copié",
+  "csv": "CSV",
+  "csvHint": "Une ligne par point, pour un tableur",
+  "log": "Journal",
+  "ticket": "ticket {{ticket}}",
+  "asked": "demandée le {{when}} par {{who}}",
+  "took": "a duré {{time}}",
+  "copy": "copie",
+  "results": "Ce qui a été trouvé dans chaque projet",
+  "flaws": "Ce qui ne tient pas",
+  "on": {
+    "copies": "contrôlé sur des copies",
+    "services": "contrôlé sur place"
+  },
+  "legend": {
+    "one": "Combien de points tiennent, pour chaque contrôle.",
+    "change": "Combien de points tiennent pour chaque contrôle, avant le changement et après."
+  },
+  "states": {
+    "waiting": "Attend son tour",
+    "running": "En cours",
+    "passed": "Réussie",
+    "failed": "Échouée",
+    "stopped": "Arrêtée",
+    "interrupted": "Interrompue par un redémarrage du panneau"
+  },
+  "list": {
+    "series": "Série",
+    "found": "Trouvé",
+    "asked": "Demandée",
+    "project": "Projet",
+    "result": "Résultat"
+  },
+  "empty": {
+    "title": "Aucune série pour l'instant",
+    "description": "Une série fait les mêmes contrôles sur plusieurs projets et donne un seul tableau, avant un changement et après s'il y en a un à faire."
+  },
+  "recipe": {
+    "label": "Recette",
+    "copy": "Copier la recette",
+    "run": "Lancer la série",
+    "description": "Les projets, ce qu'il faut contrôler dans chacun, et ce qu'il faut changer entre deux tours de contrôles. Elle s'écrit en YAML, et ce qui suit un # est là pour aider.",
+    "password": "N'écrivez aucun mot de passe dans une recette : elle est gardée avec ce qui a été trouvé. Un script lit ceux de son service dans ses variables, comme le service.",
+    "wrong": "Cette recette ne peut pas être suivie telle quelle",
+    "line": "Ligne {{line}} :"
+  },
+  "forget": {
+    "label": "Supprimer",
+    "title": "Supprimer {{name}} ?",
+    "description": "Le panneau oublie sa recette et ce qu'elle a trouvé. Les projets ne sont pas touchés."
+  }
+}

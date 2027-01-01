@@ -1,4 +1,10 @@
-import type { StudioSync, StudioSyncReason } from "@opsifier/contract";
+import {
+  cloneUrlOf,
+  gitHostLabel,
+  repositoryLabel,
+  type StudioSync,
+  type StudioSyncReason,
+} from "@opsifier/contract";
 import { z } from "zod";
 import type { AppDeps } from "../../core/context";
 import { DockerDriverError } from "../../core/docker";
@@ -14,10 +20,11 @@ import { scriptPrelude } from "./git-scripts";
 import type * as repo from "./repo";
 import { requireLinked } from "./service";
 import { readStudioSettings } from "./settings";
+import { refreshUnasked } from "./site";
 import { refuseWhilePaused } from "./viewing";
 
 /**
- * Opening a project brings its folder up to date with its branch on GitHub, so that the preview and
+ * Opening a project brings its folder up to date with its branch at its Git host, so that the preview and
  * the agent start from what a hosted builder, another designer or anyone else pushed meanwhile. Only
  * a fast-forward, which never overwrites a file made here: the agent, which pulls before every
  * change, brings the two together when they have both moved.
@@ -36,7 +43,7 @@ const SYNC_TIMEOUT_MS = 240_000;
 const RECENT_MS = 15_000;
 /** How long an update waits for the project's agent server to start, before saying it is starting. */
 const AGENT_WAKE_MS = 20_000;
-/** How long a preview's start waits for the project's update, so as to start from what is on GitHub. */
+/** How long a preview's start waits for the project's update, so as to start from what its host has. */
 const START_WAITS_FOR_SYNC_MS = 8_000;
 /** How long a restart for new packages waits for a start or deployment under way to end. */
 const RESTART_WAITS_MS = 5 * 60_000;
@@ -44,14 +51,15 @@ const RESTART_WAITS_MS = 5 * 60_000;
 /**
  * Fetches the folder's branch from the project's repository and fast-forwards the folder to it. Files
  * a development server writes again by itself, from the files they are made from, are set back when
- * they are all that stands in the way. It runs with the container's own git settings, which send
- * GitHub's address to the panel, and never with a token: a request not marked `relay` is refused.
+ * they are all that stands in the way. It runs with the container's own git settings, which send the
+ * repository's address to the panel, and never with a token: a request not marked `relay` is refused.
+ * A branch of the project's own (`work`) that its host does not have yet has nothing to bring in.
  */
 export const SYNC_SCRIPT = `${scriptPrelude(SYNC_PREFIX)}import re, time
 target = request["dir"]
 RELAY = bool(request.get("relay"))
 GENERATED = ("src/routeTree.gen.ts",)
-MANIFESTS = ("package.json", "bun.lock", "bun.lockb", "package-lock.json")
+MANIFESTS = ("package.json", "bun.lock", "bun.lockb", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml")
 SAFE = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "maintenance.auto=false", "-c", "gc.auto=0"]
 if not RELAY:
     done({"ok": False, "code": "failed", "message": "The update runs only through a project's own agent server."})
@@ -93,10 +101,18 @@ if named.returncode != 0 or not branch:
 if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*", branch) or ".." in branch or "//" in branch or branch.endswith((".", "/", ".lock")) or git("check-ref-format", "refs/heads/" + branch).returncode != 0:
     done({"ok": False, "code": "failed", "message": "The folder's branch has a name the Studio does not fetch."})
 url = request.get("url") or ""
-if not url:
+if url:
+    known = re.fullmatch(r"https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9_.~+-]+)+", url)
+else:
     url = git("remote", "get-url", "origin").stdout.strip()
-if not re.fullmatch(r"https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", url):
-    done({"ok": False, "code": "failed", "branch": branch, "message": "The folder's repository is not on GitHub."})
+    known = re.fullmatch(r"https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", url)
+if not known:
+    done({"ok": False, "code": "failed", "branch": branch, "message": "The Studio does not know where the folder's repository is."})
+def count(spec):
+    out = git("rev-list", "--count", spec).stdout.strip()
+    return int(out) if out.isdigit() else 0
+def changed():
+    return len([line for line in git("status", "--porcelain", "--untracked-files=no").stdout.splitlines() if line.strip()])
 # Fetched into the Studio's own name: what the agent knows of GitHub moves only once the folder holds it.
 fetched_ref = "refs/opsifier/sync/" + branch
 tracking = "refs/remotes/origin/" + branch
@@ -104,6 +120,9 @@ fetched = git("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--", ur
 if fetched.returncode != 0:
     said = fetched.stderr.lower()
     if "couldn't find remote ref" in said:
+        if branch == request.get("work"):
+            ahead = count("refs/remotes/origin/" + request["from"] + "..HEAD") if request.get("from") else 0
+            done({"ok": True, "state": "ahead" if ahead else "current", "branch": branch, "behind": 0, "ahead": ahead, "pulled": 0, "changed": changed(), "blocking": [], "dependencies": False})
         done({"ok": False, "code": "no_branch", "branch": branch})
     if ".lock" in said:
         done({"ok": False, "code": "interrupted" if stale_lock() else "busy", "branch": branch})
@@ -114,11 +133,6 @@ theirs = git("rev-parse", "--verify", "--quiet", fetched_ref + "^{commit}").stdo
 git("update-ref", "-d", fetched_ref)
 if not re.fullmatch(r"[0-9a-f]{40,64}", theirs):
     done({"ok": False, "code": "failed", "branch": branch, "message": "The fetched branch could not be read."})
-def count(spec):
-    out = git("rev-list", "--count", spec).stdout.strip()
-    return int(out) if out.isdigit() else 0
-def changed():
-    return len([line for line in git("status", "--porcelain", "--untracked-files=no").stdout.splitlines() if line.strip()])
 def seen():
     # The folder holds GitHub's branch: the agent's view of it may say so, and its pushes stay safe.
     git("update-ref", tracking, theirs)
@@ -222,7 +236,7 @@ export function readSyncResult(output: string): SyncScriptResult | null {
   }
 }
 
-/** What the panel says when the script could not look at GitHub. */
+/** What the panel says when the script could not look at the repository's host. */
 const REASONS: Record<SyncCode, StudioSyncReason> = {
   refused: "agent_unavailable",
   unreachable: "agent_unavailable",
@@ -366,7 +380,8 @@ async function bringUpToDate(
   if (!settings.enabled || model === null) {
     throw conflict("studio_off", "Turn the Studio on and choose its agent server first.");
   }
-  const url = app.repository === null ? {} : { url: `https://github.com/${app.repository}.git` };
+  const repository = app.repository === null ? null : { host: app.gitHost, path: app.repository };
+  const host = gitHostLabel(app.gitHost);
   // Whoever writes the folder decides where its git runs: a project with an agent server of its own
   // keeps it, and its folder, whatever the setting says now.
   const agentRecord = app.agentServiceId === null ? undefined : findServiceById(deps.db, app.agentServiceId);
@@ -391,7 +406,8 @@ async function bringUpToDate(
     result = await runScript(deps, qualifiedName(awake.projectName, awake.name), {
       relay: true,
       dir: app.workspaceDir,
-      ...url,
+      ...(repository === null ? {} : { url: cloneUrlOf(repository) }),
+      ...(app.pushesTo === null ? {} : { work: app.pushesTo, from: app.madeFrom }),
       ...(working ? { fetchOnly: true } : {}),
     });
   } else {
@@ -402,7 +418,7 @@ async function bringUpToDate(
     if (result.code === "failed" && result.message !== undefined) {
       deps.logger.warn(
         { project: record.projectName, service: record.name, message: result.message },
-        "Could not bring a Studio project up to date with GitHub",
+        "Could not bring a Studio project up to date with its repository",
       );
     }
     return unavailable(REASONS[result.code] ?? "failed", result.branch ?? null);
@@ -412,12 +428,14 @@ async function bringUpToDate(
   const previewRestarted =
     result.state === "updated" &&
     result.dependencies &&
+    app.site === null &&
     (await restartForPackages(deps, preview, actorEmail));
   if (result.state === "updated") {
+    await refreshUnasked(deps, { projectName: record.projectName, serviceName: record.name }, app);
     const changes = `${result.pulled} change${result.pulled === 1 ? "" : "s"}`;
     deps.actions.record({
       type: "studio.sync",
-      title: `Bring ${app.repository ?? app.workspaceDir} up to date with GitHub: ${changes} on ${result.branch}`,
+      title: `Bring ${repository === null ? app.workspaceDir : repositoryLabel(repository)} up to date with ${host}: ${changes} on ${result.branch}`,
       projectName: record.projectName,
       serviceName: record.name,
       actorEmail,
@@ -447,7 +465,7 @@ interface Update {
 const updates = new Map<string, Update>();
 
 /**
- * Brings a Studio project's folder up to date with GitHub, for whoever may work on it. Two openings
+ * Brings a Studio project's folder up to date with its repository, for whoever may work on it. Two openings
  * at once share one update, and an opening just after one that found good news gets its answer: git
  * works in one folder one command at a time. `force`, for someone who asks again, only shares one
  * under way.
@@ -495,7 +513,7 @@ export function syncStudioProject(
 
 /**
  * Brings the project up to date before its preview starts, which installs its packages from the
- * folder as it is then. GitHub may be slow: the start never waits more than a few seconds, and goes
+ * folder as it is then. Its host may be slow: the start never waits more than a few seconds, and goes
  * on whatever the update found. A project's agent server that sleeps is left to the start, which
  * wakes it with the preview: the Studio's own update, as the project opens, follows once it is up.
  */

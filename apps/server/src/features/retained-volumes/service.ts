@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { rm, rmdir } from "node:fs/promises";
+import { readdir, rm, rmdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { RetainedVolumeList } from "@opsifier/contract";
@@ -53,11 +53,34 @@ export async function retainServiceVolumes(
     kept.set(databaseVolume, "database");
   }
 
+  // Docker only makes a volume when a container first mounts it: a copy that never started has its files already.
+  if (record !== undefined && record.spec.compose === null) {
+    for (const mount of await filledFolders(
+      join(serviceDir(deps, target.projectName, target.serviceName), "volumes"),
+    )) {
+      kept.set(`${stack}_${mount}`, folderVolumeKind(record));
+    }
+  }
+
   const retainedAt = new Date(deps.now());
   for (const [name, kind] of kept) {
     saveRetainedVolume(deps, { name, kind, retainedAt, ...toKey(target) });
     log(`Keeping the volume ${name}. It can be deleted later under Monitor, Storage.`);
   }
+}
+
+/** The folders in there that hold something, or that can't be read. None when it isn't there. */
+async function filledFolders(directory: string): Promise<string[]> {
+  const entries = await readdir(directory, { withFileTypes: true }).catch(() => []);
+  const filled = await Promise.all(
+    entries
+      .filter((entry) => entry.isDirectory())
+      .map(async ({ name }) => {
+        const held = await readdir(join(directory, name)).catch(() => null);
+        return held?.length === 0 ? [] : [name];
+      }),
+  );
+  return filled.flat();
 }
 
 /** Whether a kept volume holds the images of a registry, for a volume that is in a folder of the panel's. */

@@ -21,7 +21,9 @@
     "visitors_direct": "Send the visitors of every site of {{server}} straight to it",
     "visitors_panel": "Bring the visitors of every site of {{server}} back through the panel's server",
     "site_direct": "Send the visitors of {{value}} straight to {{server}}",
-    "site_panel": "Bring the visitors of {{value}} back through the panel's server"
+    "site_panel": "Bring the visitors of {{value}} back through the panel's server",
+    "outside_delivery": "Put {{value}} of {{site}} online",
+    "outside_return": "Bring {{site}} back to {{value}}, from {{from}}"
   },
   "effect": {
     "exemption_path": "Anyone who has an address there can open it. Every other address still asks for the password.",
@@ -32,7 +34,9 @@
     "visitors_direct": "Visitors then go straight to that server, and no longer through the panel's.",
     "visitors_panel": "Visitors then go through the panel's server again, which passes them on.",
     "site_direct": "Visitors then go straight to that server, and no longer through the panel's.",
-    "site_panel": "Visitors then go through the panel's server again, which passes them on."
+    "site_panel": "Visitors then go through the panel's server again, which passes them on.",
+    "outside_delivery": "It goes online on the site's own server. The version before comes back by itself if the site gets worse.",
+    "outside_return": "What the site was given since that version can be lost, if going back brings its data back too."
   },
   "range_one": "This range holds {{count, number}} address.",
   "range_other": "This range holds {{count, number}} addresses.",

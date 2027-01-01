@@ -202,6 +202,24 @@
       "copy-removal": "Old versions taken away from a copy",
       "copy-agree": "Versions allowed to leave a copy",
       "switch": "Copy put in the place of its registry"
+    },
+    "sandbox": {
+      "settings": "Rules of the sandboxes",
+      "model": "What sandboxes are made of",
+      "keep": "Sandbox kept as a project",
+      "end": "Removal of a sandbox"
+    },
+    "outside": {
+      "read": "Site elsewhere read",
+      "save": "Site elsewhere added or changed",
+      "remove": "Site elsewhere removed",
+      "deliver": "Version of a site elsewhere put online",
+      "version": "Version of a site elsewhere asked for",
+      "program": "Program of a site elsewhere changed",
+      "count": "Access log of a site elsewhere counted"
+    },
+    "series": {
+      "run": "Series of checks"
     }
   },
   "healthLabel": "Recent actions by outcome",
@@ -275,7 +293,13 @@
     "check-before": "Looking at the pages before",
     "scripts": "Running the scripts that follow",
     "check-after": "Looking at the pages after",
-    "undo": "Going back"
+    "undo": "Going back",
+    "outside-before": "Reading the site as it is",
+    "outside-version": "Asking which version runs",
+    "outside-prepare": "Getting ready",
+    "outside-deliver": "Putting the version there",
+    "outside-after": "Reading the site again",
+    "outside-back": "Bringing the version before back"
   },
   "resume": "Deploy again",
   "resumed": "Deployment started"

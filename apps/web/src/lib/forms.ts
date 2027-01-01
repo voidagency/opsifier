@@ -10,13 +10,16 @@ export interface FormFailure<K extends string = string> {
   fields: FieldErrors<K>;
 }
 
+/** What the sentence of a refusal is made with. One with several reasons names its own in `problem`: each has a sentence. */
+const valuesOf = ({ params }: ApiError) => ({ ...params, context: params.problem });
+
 /** A readable sentence for any error a request can throw. Known codes are translated. */
 export function errorMessage(error: unknown, t: TFunction): string {
   if (isApiError(error)) {
     if (error.isNetworkError) {
       return t("common:errors.network");
     }
-    return t(`common:apiErrors.${error.code}`, { ...error.params, defaultValue: error.message });
+    return t(`common:apiErrors.${error.code}`, { ...valuesOf(error), defaultValue: error.message });
   }
   return t("common:errors.unexpected");
 }
@@ -38,7 +41,7 @@ export function applyApiError<K extends string>(
     const entries = Object.entries(error.fields);
     // A specific failure naming one field, like a wrong password: the field gets the translated
     // reason, and the banner stays general so the two don't repeat each other.
-    const specific = t(`common:apiErrors.${error.code}`, { ...error.params, defaultValue: "" });
+    const specific = t(`common:apiErrors.${error.code}`, { ...valuesOf(error), defaultValue: "" });
     if (specific && error.code !== "validation_failed" && entries.length === 1) {
       const name = entries[0]?.[0] ?? "";
       if ((fieldNames as readonly string[]).includes(name)) {

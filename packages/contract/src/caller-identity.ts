@@ -30,6 +30,8 @@ export const callerIdentity = z.object({
       level: apiKeyLevel,
       /** Whether it is a delivery pipeline's, which `operations` lists all of. Left out for any other key. */
       pipeline: z.boolean().optional(),
+      /** What it may have copied into a sandbox, for a key that does nothing else. Left out for any other key. */
+      sandboxModels: z.array(z.string()).optional(),
       /** The only projects the key reaches. Null means every project its owner reaches. */
       projects: z.array(z.string()).nullable(),
       expiresAt: z.iso.datetime().nullable(),

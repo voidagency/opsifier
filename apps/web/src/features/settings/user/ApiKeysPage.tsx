@@ -33,10 +33,17 @@ import {
 } from "../../../ui";
 import { useCurrentUser } from "../../auth/session";
 import { projectsQuery } from "../../projects/api";
+import { sandboxesQuery } from "../../sandboxes/api";
 import { accessApi, myKeysQuery } from "../server/api";
 
-/** What a key is made for. A delivery pipeline's makes a few calls of its own, whatever else it could reach. */
-type KeyUse = ApiKeyLevel | "pipeline";
+/**
+ * What a key is made for. A delivery pipeline's makes a few calls of its own, whatever else it could reach, and so does
+ * that of a program that works in sandboxes, which names projects to copy and reaches none of them.
+ */
+type KeyUse = ApiKeyLevel | "pipeline" | "sandbox";
+
+const useOf = ({ level, pipeline, sandboxModels }: ApiKey): KeyUse =>
+  sandboxModels != null ? "sandbox" : pipeline === true ? "pipeline" : level;
 
 /** The moment a key is created is the only moment its secret exists anywhere readable. */
 export function KeySecretDialog({ secret, onClose }: { secret: CreatedApiKey | null; onClose: () => void }) {
@@ -84,15 +91,24 @@ export function CreateKeyDialog({
   const queryClient = useQueryClient();
   const user = useCurrentUser();
   const { data } = useQuery({ ...projectsQuery, enabled: open });
-  const projects = data?.projects.map((project) => project.name) ?? [];
   const [use, setUse] = useState<KeyUse>("read");
+  const isAdmin = user?.role === "admin";
+  const { data: sandboxes } = useQuery({
+    ...sandboxesQuery,
+    enabled: open && use === "sandbox",
+    refetchInterval: false,
+  });
+  const projects =
+    (use === "sandbox"
+      ? sandboxes?.models.map(({ project }) => project)
+      : data?.projects.map(({ name }) => name)) ?? [];
   const [scope, setScope] = useState<string[] | null>(null);
   const form = useForm({
     t,
     initialValues: { name: "", expiresInDays: String(API_KEY_DEFAULT_DAYS), scope: "" },
     validate: ({ name, expiresInDays }) => {
       const errors: Partial<Record<"name" | "expiresInDays" | "scope", string>> = {};
-      if (use === "pipeline" && scope === null) {
+      if ((use === "pipeline" || use === "sandbox") && scope === null) {
         errors.scope = t("keys.errors.scope");
       }
       if (name.trim() === "") {
@@ -107,9 +123,12 @@ export function CreateKeyDialog({
     onSubmit: async ({ name, expiresInDays }) => {
       const body: CreateApiKeyRequest = {
         name,
-        ...(use === "pipeline" ? { pipeline: true } : { level: use }),
         expiresInDays: Number(expiresInDays),
-        projects: scope,
+        ...(use === "sandbox"
+          ? { sandboxModels: scope }
+          : use === "pipeline"
+            ? { pipeline: true, projects: scope }
+            : { level: use, projects: scope }),
       };
       const created = await accessApi.createKey(body);
       await queryClient.invalidateQueries({ queryKey: ["api-keys"] });
@@ -136,11 +155,18 @@ export function CreateKeyDialog({
     });
   };
   const scopeHint =
-    use === "pipeline"
-      ? t("keys.scopeHintPipeline")
-      : user?.role === "admin"
-        ? t("keys.scopeHintAdmin")
-        : t("keys.scopeHint");
+    use === "sandbox"
+      ? t(sandboxes?.models.length === 0 ? "keys.noModel" : "keys.scopeHintSandbox")
+      : use === "pipeline"
+        ? t("keys.scopeHintPipeline")
+        : t(isAdmin ? "keys.scopeHintAdmin" : "keys.scopeHint");
+  const choose = (next: KeyUse) => {
+    if ((next === "sandbox") !== (use === "sandbox")) {
+      // The projects to pick from are others.
+      setScope(null);
+    }
+    setUse(next);
+  };
 
   return (
     <Dialog
@@ -166,16 +192,24 @@ export function CreateKeyDialog({
         </Field>
         <Field
           label={t("keys.level")}
-          hint={use === "pipeline" ? t("keys.pipelineHint") : t("keys.levelHint")}
+          hint={t(
+            use === "pipeline"
+              ? "keys.pipelineHint"
+              : use === "sandbox"
+                ? "keys.sandboxHint"
+                : "keys.levelHint",
+          )}
         >
           <Segmented
             label={t("keys.level")}
             value={use}
-            onChange={setUse}
+            onChange={choose}
             options={[
               { value: "read", label: t("keys.levels.read") },
               { value: "write", label: t("keys.levels.write") },
               { value: "pipeline", label: t("keys.levels.pipeline") },
+              // What such a key does takes an administrator, so nobody else has one.
+              ...(isAdmin ? [{ value: "sandbox" as const, label: t("keys.levels.sandbox") }] : []),
             ]}
           />
         </Field>
@@ -184,7 +218,7 @@ export function CreateKeyDialog({
           error={form.errors.expiresInDays}
           hint={t("keys.expiresHint", { max: API_KEY_MAX_DAYS })}
         >
-          <Input {...form.field("expiresInDays")} inputMode="numeric" className="w-24" />
+          <Input {...form.field("expiresInDays")} inputMode="numeric" className="max-w-24" />
         </Field>
         <fieldset className="grid gap-2">
           <legend className="text-sm font-medium">{t("keys.scope")}</legend>
@@ -229,11 +263,11 @@ export function KeyRow({ apiKey, onRevoke }: { apiKey: ApiKey; onRevoke: () => v
       <TD mono className="text-muted">{`${apiKey.prefix}…`}</TD>
       <TD>
         <Badge tone={apiKey.level === "write" ? "accent" : "neutral"}>
-          {t(`keys.levels.${apiKey.pipeline === true ? "pipeline" : apiKey.level}`)}
+          {t(`keys.levels.${useOf(apiKey)}`)}
         </Badge>
       </TD>
       <TD className="text-xs text-muted">
-        {apiKey.projects === null ? t("keys.allProjects") : apiKey.projects.join(", ")}
+        {(apiKey.sandboxModels ?? apiKey.projects)?.join(", ") ?? t("keys.allProjects")}
       </TD>
       <TD className="text-xs text-muted">
         {apiKey.lastUsedAt === null

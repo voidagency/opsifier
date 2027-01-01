@@ -13,6 +13,7 @@ import {
 import type { AppDeps } from "../../core/context";
 import { badRequest, conflict, notFound } from "../../core/errors";
 import { assertCapacityAllows } from "../project-expiry/capacity";
+import { asPublished } from "../projects/closed-network";
 import { type CompiledService, qualifiedName } from "../services/compile";
 import { compileDatabaseService, type DatabaseSecrets } from "../services/compile/database";
 import { openEnvironment } from "../services/env-store";
@@ -101,7 +102,7 @@ export function compileDatabaseRecord(
     service: {
       id: record.id,
       name: target.serviceName,
-      spec: { ...record.spec, stopped: overrides.stopped ?? record.spec.stopped },
+      spec: { ...asPublished(record.spec, project), stopped: overrides.stopped ?? record.spec.stopped },
     },
     env: openEnvironment(deps, project, record.spec),
     secrets: unsealSecrets(deps, record.spec.database),

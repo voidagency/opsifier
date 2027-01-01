@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { projectName, resourceName } from "./common";
+import { envText } from "./env";
+import { isBranchName } from "./service-tabs/box-repository";
 import { servicePath, serviceStatus } from "./services";
+import { studioBranch, studioProjectName } from "./studio-git";
+import { studioPlace, studioSetup } from "./studio-setup";
+import { studioSite } from "./studio-site";
 
 const absolutePath = z
   .string()
@@ -42,7 +47,7 @@ export const studioSettings = z.object({
   /**
    * Each project gets an agent server of its own, in an Opsifier project of its own with its preview:
    * it sees its project's folder and nothing else, reaches its preview and no other service, and has
-   * no GitHub token. The service named in `agent` becomes the model each one is copied from: its
+   * no key to its Git host. The service named in `agent` becomes the model each one is copied from: its
    * image, its settings and its models, never its secrets.
    */
   agentPerProject: z.boolean().default(false),
@@ -123,6 +128,22 @@ export type StudioVersions = z.infer<typeof studioVersions>;
 export const studioPause = z.object({ at: z.iso.datetime(), by: z.string().nullable() });
 export type StudioPause = z.infer<typeof studioPause>;
 
+/** A project's repository, as the panel passes its agent's changes on to it. */
+export const studioProjectRepository = z.object({
+  /** Its Git host, such as github.com. */
+  host: z.string(),
+  /** It in a few words: owner/name on GitHub, its address without https:// elsewhere. */
+  label: z.string(),
+  url: z.string(),
+  /** The only branch the panel lets the agent push to. Null for a project that works on the repository's own. */
+  pushesTo: z.string().nullable(),
+  /** The branch that one was made from. */
+  madeFrom: z.string().nullable(),
+  /** Where to ask for that branch to be merged, on the hosts that have a page for it. */
+  mergeUrl: z.string().nullable(),
+});
+export type StudioProjectRepository = z.infer<typeof studioProjectRepository>;
+
 export const studioApp = z.object({
   project: z.string(),
   service: z.string(),
@@ -138,6 +159,14 @@ export const studioApp = z.object({
   viewing: studioViewing.nullable(),
   /** Put on pause: its preview and its own agent server are stopped until someone resumes it. */
   paused: studioPause.nullable(),
+  /** Where its own agent sends its changes. Null on the shared agent server, which knows by itself. */
+  repository: studioProjectRepository.nullable(),
+  /** What its preview runs. Null for the Studio's own Vite, for a site, and for a service linked by hand. */
+  setup: studioSetup.nullable(),
+  /** The site its preview shows, when that runs its own image. Null for every other project. */
+  site: studioSite.nullable().default(null),
+  /** How that site is. Null when there is none, or when its service is gone. */
+  siteStatus: serviceStatus.nullable().default(null),
 });
 export type StudioApp = z.infer<typeof studioApp>;
 
@@ -172,25 +201,120 @@ export const linkStudioAppRequest = z.object({ workspaceDir: absolutePath });
 export type LinkStudioAppRequest = z.infer<typeof linkStudioAppRequest>;
 
 /**
- * POST /api/v1/studio/projects: copies a GitHub repository into the projects folder, from inside the
- * agent server's container and with its GitHub token, makes the project's preview, and links it.
+ * POST /api/v1/studio/projects: copies a Git repository into the projects folder, from inside the agent
+ * server's container and with the Studio's key for it, makes the project's preview, and links it. A
+ * repository elsewhere than on GitHub, and a branch of the project's own, ask for one agent per project.
  */
-export const addStudioProjectRequest = z.object({
-  /** https://github.com/owner/name, git@github.com:owner/name.git, or owner/name. */
-  repository: z.string().trim().min(1, "Required").max(300),
-  /** The branch to work on. The repository's default branch when left out. */
-  branch: z
-    .string()
-    .trim()
-    .max(200)
-    .regex(/^[A-Za-z0-9._/-]+$/, "A branch name")
-    .refine((value) => !value.startsWith("-") && !value.includes(".."), "A branch name")
-    .optional(),
-});
+export const addStudioProjectRequest = z
+  .object({
+    /**
+     * Its address, such as https://bitbucket.org/team/site or git@github.com:owner/name.git, or owner/name
+     * for one on GitHub.
+     */
+    repository: z.string().trim().min(1, "Required").max(300),
+    /** The branch to start from. The repository's default branch when left out. */
+    branch: studioBranch.optional(),
+    /**
+     * The project's name, from the repository's when left out: another one lets the Studio have several
+     * projects on one repository, each on its branch.
+     */
+    name: studioProjectName.optional(),
+    /**
+     * The only branch its agent may push to, made from `branch` when the repository does not have it yet.
+     * Null has it work on `branch` itself. Left out: null on GitHub, and `studio/<name>` on any other host.
+     */
+    pushTo: studioBranch
+      .refine((value) => isBranchName(value), "A branch name")
+      .nullable()
+      .optional(),
+    /**
+     * What its preview runs, as `look` finds it. Null for the Studio's own Vite, at the repository's root.
+     * Left out, the panel looks by itself, and takes what it finds when there is no choice to make.
+     */
+    setup: studioSetup.nullable().optional(),
+    /** The variables its preview starts with, as `NAME=value` lines: what a site needs to find its contents. */
+    env: envText.default(""),
+    /**
+     * The service of a copied project whose place its preview takes: it answers under that service's name and
+     * addresses, with its variables, so that the rest of the copy works with it. Its agent server goes next to it.
+     * Taking the project out of the Studio deletes that service. Null gives the project an Opsifier project of its
+     * own.
+     */
+    inPlaceOf: studioPlace.nullable().default(null),
+    /**
+     * A site of a copied project that keeps its own image and reads some of its folders from the repository. Its
+     * preview is then a window on that site. It has no `setup`: nothing else runs.
+     */
+    site: studioSite.nullable().default(null),
+  })
+  .superRefine(({ inPlaceOf, site, setup, env }, context) => {
+    if (site === null) {
+      return;
+    }
+    const refuse = (field: string, message: string) =>
+      context.addIssue({ code: "custom", path: [field], message });
+    if (inPlaceOf !== null) {
+      refuse(
+        "inPlaceOf",
+        "Its preview takes a service's place, or shows a site that keeps its own: not both",
+      );
+    }
+    if ((setup ?? null) !== null) {
+      refuse("setup", "A site runs its own image: there is no development server to set up");
+    }
+    if (env !== "") {
+      refuse("env", "A site has the variables of its own service: change them there");
+    }
+  });
 export type AddStudioProjectRequest = z.input<typeof addStudioProjectRequest>;
+
+/** PUT .../studio/setup: what the project's preview runs from its next start, which follows at once. */
+export const saveStudioSetupRequest = z.strictObject({ setup: studioSetup });
+export type SaveStudioSetupRequest = z.input<typeof saveStudioSetupRequest>;
 
 /** DELETE .../studio: the service is no longer in the Studio. Its preview and folder stay. */
 export const unlinkedStudioApp = z.object({ project: z.string(), service: z.string() });
+
+/** Whether an Opsifier project has the name of those the Studio makes, each for one of its own. */
+export const isStudioProjectName = (project: string): boolean => project.startsWith("studio-");
+
+/**
+ * What goes with a project that is taken out of the Studio, besides its agent and its conversations: the
+ * Opsifier project that was made for it, the service whose place its preview took, or only its window on a
+ * site, which stays.
+ */
+export function goesWithStudioApp({
+  site,
+  agentMode,
+  setup,
+  project,
+}: Pick<StudioApp, "site" | "agentMode" | "setup" | "project">): "project" | "place" | "window" {
+  if (site !== null) {
+    return "window";
+  }
+  return agentMode === "own" && setup !== null && !isStudioProjectName(project) ? "place" : "project";
+}
+
+/** Why the site a project shows has nothing to show. Null when it runs or is about to, and without a site. */
+export function siteTrouble({
+  site,
+  siteStatus,
+}: Pick<StudioApp, "site" | "siteStatus">): "gone" | "stopped" | "failing" | null {
+  if (site === null) {
+    return null;
+  }
+  switch (siteStatus) {
+    case null:
+      return "gone";
+    case "stopped":
+    case "undeployed":
+      return "stopped";
+    case "failing":
+      return "failing";
+    default:
+      return null;
+  }
+}
 
 /** An account a Studio project is shared with. */
 export const studioMember = z.object({ userId: z.string(), email: z.string(), addedAt: z.string() });
@@ -564,70 +688,6 @@ export const studioVersionPath = servicePath.extend({
 export const studioViewingState = z.object({ viewing: studioViewing.nullable() });
 export type StudioViewingState = z.infer<typeof studioViewingState>;
 export const studioEventsQuery = z.object({ after: conversationId.optional() });
-
-/** A GitHub account or organization, as it appears in github.com/<owner>/<repository>. */
-export const githubOwner = z
-  .string()
-  .trim()
-  .regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/, "A GitHub account or organization name");
-
-/** A GitHub token as GitHub writes them: a fine-grained one starts with github_pat_. */
-export const githubTokenValue = z
-  .string()
-  .trim()
-  .min(20, "A GitHub token is longer than that")
-  .max(255, "Must be at most 255 characters")
-  .regex(/^[A-Za-z0-9_]+$/, "A GitHub token holds letters, digits and underscores only");
-
-/**
- * One of the Studio's GitHub keys: a token for every repository of one account or organization, which
- * the panel uses for a project whose repository that owner holds. The token itself is never sent back.
- */
-export const studioGithubKey = z.object({
-  id: z.string(),
-  owner: z.string(),
-  createdAt: z.iso.datetime(),
-  updatedAt: z.iso.datetime(),
-  /**
-   * What the last check found: whether GitHub took the token, whose it is, when it expires, and when it
-   * was checked. Null until a check says, and again once the token is replaced.
-   */
-  valid: z.boolean().nullable(),
-  login: z.string().nullable(),
-  expiresAt: z.iso.datetime().nullable(),
-  checkedAt: z.iso.datetime().nullable(),
-});
-export type StudioGithubKey = z.infer<typeof studioGithubKey>;
-
-/** GET /api/v1/settings/studio/github-keys */
-export const studioGithubKeyList = z.object({ keys: z.array(studioGithubKey) });
-export type StudioGithubKeyList = z.infer<typeof studioGithubKeyList>;
-
-/** POST /api/v1/settings/studio/github-keys: one key per owner. */
-export const addStudioGithubKeyRequest = z.strictObject({ owner: githubOwner, token: githubTokenValue });
-export type AddStudioGithubKeyRequest = z.infer<typeof addStudioGithubKeyRequest>;
-
-/** PUT /api/v1/settings/studio/github-keys/{key}: a new token for the same owner. */
-export const replaceStudioGithubKeyRequest = z.strictObject({ token: githubTokenValue });
-export type ReplaceStudioGithubKeyRequest = z.infer<typeof replaceStudioGithubKeyRequest>;
-
-export const studioGithubKeyPath = z.object({ key: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/, "Invalid id") });
-
-/** DELETE /api/v1/settings/studio/github-keys/{key} */
-export const deletedStudioGithubKey = z.object({ id: z.string() });
-
-/**
- * POST /api/v1/settings/studio/github-keys/{key}/check: what GitHub says of the token. `repositories`
- * counts the private repositories of the owner it reads, when GitHub says.
- */
-export const studioGithubKeyCheck = z.object({
-  ok: z.boolean(),
-  login: z.string().nullable(),
-  expiresAt: z.iso.datetime().nullable(),
-  repositories: z.number().int().min(0).nullable(),
-  message: z.string().nullable(),
-});
-export type StudioGithubKeyCheck = z.infer<typeof studioGithubKeyCheck>;
 
 const recordId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/, "Invalid id");
 

@@ -1,5 +1,11 @@
 import { posix } from "node:path";
-import type { StudioIsolateAll, StudioIsolated } from "@opsifier/contract";
+import {
+  cloneUrlOf,
+  repositoryLabel,
+  type StudioIsolateAll,
+  type StudioIsolated,
+  type StudioRepository,
+} from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
 import { AppError, conflict, notFound } from "../../core/errors";
 import { requireToGiveHostAccess } from "../access/guard";
@@ -11,16 +17,18 @@ import { indexActiveActions } from "../services/status";
 import { callAgent } from "./agent";
 import {
   createOwnAgent,
-  freeAgentName,
+  freeName,
   hashGitToken,
   type Model,
   newGitToken,
+  OWN_AGENT,
   OWN_PREVIEW,
   remoteAddresses,
   requireModel,
   requirePanelUrl,
 } from "./agents";
-import { createOwnProject, inspectFolder, requireNoCredentials } from "./own-project";
+import { inspectFolder, requireNoCredentials } from "./folder";
+import { createOwnProject } from "./own-project";
 import { parseRepository, projectsHostDir } from "./projects";
 import * as repo from "./repo";
 import { rewriteRoutes } from "./service";
@@ -41,6 +49,49 @@ function folderOf(model: Model, workspaceDir: string): string {
   return relative;
 }
 
+const bare = (address: string): string =>
+  address
+    .toLowerCase()
+    .replace(/\/$/, "")
+    .replace(/\.git$/, "");
+
+/** Whether an address is one of this repository's: over SSH or not, with `.git` at its end or not. */
+const leadsTo = (repository: StudioRepository, address: string): boolean =>
+  remoteAddresses(repository, null).some((known) => bare(known) === bare(address));
+
+/**
+ * The repository an agent server of its own opens. What the folder says is for its agent to write, and a key of the
+ * Studio's can open several: it counts for a project that somebody linked, the first time, and never again.
+ */
+function repositoryOf(app: repo.StudioAppRow, origin: string): StudioRepository {
+  if (app.repository !== null) {
+    const kept = { host: app.gitHost, path: app.repository };
+    if (!leadsTo(kept, origin)) {
+      const command = `git -C ${app.workspaceDir} remote set-url origin ${cloneUrlOf(kept)}`;
+      throw conflict(
+        "studio_repository_changed",
+        `The folder ${app.workspaceDir} does not name ${repositoryLabel(kept)} as its remote any more. Put its address back, with \`${command}\` in the agent server's console, then try again.`,
+        undefined,
+        { command },
+      );
+    }
+    return kept;
+  }
+  let named: StudioRepository | null = null;
+  try {
+    named = parseRepository(origin);
+  } catch {
+    // Said below.
+  }
+  if (named === null) {
+    throw conflict(
+      "studio_repository_unknown",
+      `${app.workspaceDir} is not a copy of a Git repository on the web, so an agent server of its own would have nowhere to push.`,
+    );
+  }
+  return named;
+}
+
 const hasOwnAgent = (deps: Pick<AppDeps, "db">, app: repo.StudioAppRow): boolean =>
   app.agentServiceId !== null && findServiceById(deps.db, app.agentServiceId) !== undefined;
 
@@ -57,7 +108,8 @@ const isolating = new Set<string>();
  *   for an administrator to remove: still running, it would show the folder without the sign-in;
  * - anything else there is refused: the Studio does not know how to make it again elsewhere.
  * Nothing is deployed: each project's services start when it is first opened. Its conversations on
- * the shared agent server, which holds the GitHub token, are paused.
+ * the shared agent server, which holds the GitHub token, are paused. The agent goes on working on the
+ * repository's own branches: it was linked, or added, to do so.
  */
 export async function isolateStudioApp(
   deps: AppDeps,
@@ -115,15 +167,7 @@ async function isolate(deps: AppDeps, isolation: Isolation): Promise<StudioIsola
   }
   requireNoCredentials(folder, app.workspaceDir);
   const origin = withoutCredentials(folder.origin);
-  let slug: string;
-  try {
-    slug = parseRepository(origin).slug;
-  } catch {
-    throw conflict(
-      "studio_repository_unknown",
-      `${app.workspaceDir} is not a copy of a GitHub repository, so an agent server of its own would have nowhere to push.`,
-    );
-  }
+  const repository = repositoryOf(app, origin);
   const now = new Date(deps.now());
 
   const shared = repo
@@ -136,23 +180,29 @@ async function isolate(deps: AppDeps, isolation: Isolation): Promise<StudioIsola
     const token = newGitToken();
     const agent = await createOwnAgent(deps, {
       project: record.projectName,
-      name: freeAgentName(deps, record.projectName),
+      name: freeName(deps, record.projectName, OWN_AGENT),
       model,
       hostDir,
       workspaceDir: app.workspaceDir,
       appId: app.serviceId,
-      addresses: remoteAddresses(slug, origin),
+      addresses: remoteAddresses(repository, origin),
       token,
+      showsSite: app.site !== null,
       actorEmail,
     });
     repo.setAppAgent(
       deps.db,
       app.serviceId,
-      { agentServiceId: agent.id, repository: slug, gitTokenHash: hashGitToken(token) },
+      {
+        agentServiceId: agent.id,
+        gitHost: repository.host,
+        repository: repository.path,
+        gitTokenHash: hashGitToken(token),
+      },
       now,
     );
     await pauseShared(deps, model, shared);
-    recordIsolation(deps, record.projectName, actorEmail, target);
+    recordIsolation(deps, record.projectName, actorEmail, target, repository);
     return { project: record.projectName, service: record.name };
   }
 
@@ -169,9 +219,9 @@ async function isolate(deps: AppDeps, isolation: Isolation): Promise<StudioIsola
     folder: posix.basename(app.workspaceDir),
     hostDir,
     workspaceDir: app.workspaceDir,
-    slug,
+    repository,
     origin,
-    preview: { kind: "vite", uid: folder.uid, gid: folder.gid },
+    preview: { uid: folder.uid, gid: folder.gid, setup: null, env: "" },
     access,
     actorEmail,
     isAdmin,
@@ -181,8 +231,13 @@ async function isolate(deps: AppDeps, isolation: Isolation): Promise<StudioIsola
       serviceId: own.preview.id,
       workspaceDir: app.workspaceDir,
       agentServiceId: own.agent.id,
-      repository: own.repository,
+      gitHost: repository.host,
+      repository: repository.path,
       gitTokenHash: own.gitTokenHash,
+      pushesTo: app.pushesTo,
+      madeFrom: app.madeFrom,
+      setup: app.setup,
+      site: app.site,
       viewing: null,
       // The move starts what it makes: the project is not on pause anymore.
       paused: null,
@@ -194,7 +249,7 @@ async function isolate(deps: AppDeps, isolation: Isolation): Promise<StudioIsola
   await rewriteRoutes(deps, target);
   await pauseShared(deps, model, shared);
   await stopOldPreview(deps, target, actorEmail);
-  recordIsolation(deps, own.project, actorEmail, target);
+  recordIsolation(deps, own.project, actorEmail, target, repository);
   return { project: own.project, service: OWN_PREVIEW };
 }
 
@@ -251,10 +306,11 @@ function recordIsolation(
   project: string,
   actorEmail: string | undefined,
   from: ServiceTarget,
+  repository: StudioRepository,
 ): void {
   deps.actions.record({
     type: "studio.isolate",
-    title: `Give ${from.projectName}/${from.serviceName} an agent server of its own, in ${project}`,
+    title: `Give ${from.projectName}/${from.serviceName} an agent server of its own, in ${project}, for ${repositoryLabel(repository)}`,
     projectName: project,
     serviceName: OWN_PREVIEW,
     actorEmail,

@@ -9,7 +9,7 @@ const AGENT_STARTING_RETRY_MS = 5_000;
 const AGENT_STARTING_RETRIES = 8;
 
 /**
- * Opening a project brings its folder up to date with GitHub, once per visit, and again whenever
+ * Opening a project brings its folder up to date with its repository, once per visit, and again whenever
  * someone asks. When the project's agent server, which runs its git, is still starting, the update is
  * asked for again until it can run. A project without an agent server of its own is left to its agent.
  */
@@ -77,10 +77,12 @@ export function useProjectSync({ project, service }: ServiceRef, enabled: boolea
 /** What bringing the project up to date found, when it is worth saying. */
 export function syncNotice(
   sync: { result: StudioSync | null; failed: boolean },
+  /** What people call the host of its repository. */
+  host: string,
   t: Translate,
 ): string | null {
   if (sync.failed) {
-    return t("studio.sync.failed");
+    return t("studio.sync.failed", { host });
   }
   const { result } = sync;
   switch (result?.state) {
@@ -88,22 +90,22 @@ export function syncNotice(
     case "current":
       return null;
     case "updated": {
-      const brought = t("studio.sync.updated", { count: result.pulled, branch: result.branch ?? "" });
+      const brought = t("studio.sync.updated", { count: result.pulled, branch: result.branch ?? "", host });
       return result.previewRestarted ? `${brought} ${t("studio.sync.restarting")}` : brought;
     }
     case "blocked":
-      return t("studio.sync.blocked", { files: result.blocking.join(", ") });
+      return t("studio.sync.blocked", { files: result.blocking.join(", "), host });
     case "diverged":
-      return t("studio.sync.diverged");
+      return t("studio.sync.diverged", { host });
     case "deferred":
-      return t("studio.sync.deferred");
+      return t("studio.sync.deferred", { host });
     case "ahead":
-      return t("studio.sync.ahead", { count: result.ahead });
+      return t("studio.sync.ahead", { count: result.ahead, host });
     case "unavailable":
       // A folder that is no copy of a repository, or a project that waits for its own agent server, has
       // nothing to bring in yet: nothing to say.
       return result.reason === null || result.reason === "not_a_copy" || result.reason === "no_agent"
         ? null
-        : t(`studio.sync.reasons.${result.reason}`, { branch: result.branch ?? "" });
+        : t(`studio.sync.reasons.${result.reason}`, { branch: result.branch ?? "", host });
   }
 }

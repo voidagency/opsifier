@@ -109,7 +109,7 @@ export async function helperImage(deps: Pick<AppDeps, "config" | "docker">): Pro
 }
 
 /** The disk a folder is on, as this process sees it. */
-async function readDisk(path: string): Promise<DiskReading | null> {
+export async function readDisk(path: string): Promise<DiskReading | null> {
   try {
     const fs = await statfs(path);
     const usedBytes = Number(fs.blocks - fs.bfree) * fs.bsize;

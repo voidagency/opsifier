@@ -27,6 +27,8 @@ export const approvalActions = [
   "visitors_panel",
   "site_direct",
   "site_panel",
+  "outside_delivery",
+  "outside_return",
 ] as const;
 export const approvalAction = z.enum(approvalActions);
 export type ApprovalAction = z.infer<typeof approvalAction>;

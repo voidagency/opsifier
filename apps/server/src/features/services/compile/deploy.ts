@@ -19,7 +19,16 @@ export interface DeployInput {
   forceUpdate: number;
   /** Two tasks can't run side by side, whatever the settings ask: the one that runs has to stop first. */
   oneAtATime?: boolean;
+  /** The network of its project leads nowhere. */
+  closedNetwork?: boolean;
 }
+
+/**
+ * What lets a program write its packets itself, down to the machine that gets them. Docker gives it to every
+ * container. On a closed network, one could be handed to the proxy and be for somebody else: the proxy has a way
+ * out, and its kernel would pass it on. So nothing there has it, unless an administrator gave it by its name.
+ */
+export const RAW_PACKETS = "NET_RAW";
 
 export interface CompiledDeploy {
   container: Pick<SwarmServiceSpec["TaskTemplate"]["ContainerSpec"], "Command" | "Args"> &
@@ -106,14 +115,16 @@ function commandFields(command: string): Pick<CompiledDeploy["container"], "Comm
   return words === null ? { Command: ["/bin/sh"], Args: ["-c", command] } : { Command: words };
 }
 
-function containerOptions(settings: DeploySettings): CompiledDeploy["container"] {
+function containerOptions(settings: DeploySettings, closedNetwork: boolean): CompiledDeploy["container"] {
+  const closes = closedNetwork && !settings.capAdd.includes(RAW_PACKETS);
+  const capDrop = [...new Set([...settings.capDrop, ...(closes ? [RAW_PACKETS] : [])])];
   return {
     Init: settings.tiniInit,
     StopGracePeriod: settings.stopGraceSeconds * NANOS_PER_SECOND,
     ...(settings.stopSignal === null ? {} : { StopSignal: settings.stopSignal }),
     ...(settings.command === null ? {} : commandFields(settings.command)),
     ...(settings.capAdd.length > 0 ? { CapabilityAdd: [...settings.capAdd] } : {}),
-    ...(settings.capDrop.length > 0 ? { CapabilityDrop: [...settings.capDrop] } : {}),
+    ...(capDrop.length > 0 ? { CapabilityDrop: capDrop } : {}),
     ...(Object.keys(settings.sysctls).length > 0 ? { Sysctls: { ...settings.sysctls } } : {}),
     ...(settings.groups.length > 0 ? { Groups: [...settings.groups] } : {}),
   };
@@ -124,9 +135,10 @@ export function compileDeploy({
   stopped,
   forceUpdate,
   oneAtATime = false,
+  closedNetwork = false,
 }: DeployInput): CompiledDeploy {
   return {
-    container: containerOptions(settings),
+    container: containerOptions(settings, closedNetwork),
     task: {
       RestartPolicy: RESTART_POLICY,
       LogDriver: { Name: "json-file", Options: { "max-file": "3", "max-size": "10m" } },

@@ -20,6 +20,7 @@ import { isShown, useChosenNode } from "../nodes/chosen";
 import { MoreOnOthers, NothingOnNode } from "../nodes/NothingOnNode";
 import { ExpiryBadge } from "../project-expiry/ExpiryBadge";
 import { MovingNotice } from "../project-move/MoveProject";
+import { SandboxBadge } from "../sandboxes/network";
 import { resourcesKey, useAllServiceResources } from "../service-runtime/resources";
 import { ServiceRow } from "../services/ServiceRow";
 import { serviceCounts, serviceState, servicesState, sortServices } from "../services/serviceState";
@@ -90,6 +91,7 @@ export function ProjectPage() {
           <span className="inline-flex flex-wrap items-center gap-2">
             <span className="font-mono">{project}</span>
             <ExpiryBadge expiry={data?.expiry ?? null} className="text-base font-normal" />
+            <SandboxBadge project={data} className="text-base font-normal" />
           </span>
         }
         description={

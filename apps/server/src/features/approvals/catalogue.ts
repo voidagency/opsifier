@@ -6,6 +6,10 @@ import {
   createAllowlistEntryRequest,
   type DirectServer,
   type DirectVisitorsState,
+  isOutsideVersion,
+  type OutsideDeliveryList,
+  type OutsideSite,
+  outsideDeliveryRequest,
   type ServerPurposeState,
   serverConfirmWords,
   setDirectNameRequest,
@@ -258,6 +262,70 @@ async function visitorsOfSite(asked: Asked): Promise<Prepared> {
   };
 }
 
+/** A site on somebody else's server, and what the program there was last heard to run. */
+async function siteElsewhere({ call: { names }, read }: Asked) {
+  const path = `/api/v1/outside-sites/${names[0]}`;
+  const [site, { program, deliveries }] = await Promise.all([
+    read<OutsideSite>(path),
+    read<OutsideDeliveryList>(`${path}/deliveries?limit=50`),
+  ]);
+  if (program === null) {
+    throw notFound(`Nobody has written what puts the versions of ${site.name} online.`);
+  }
+  if (!program.delivers) {
+    throw conflict("outside_delivers_nothing", `The program of ${site.name} puts no version online.`);
+  }
+  return { site, program, deliveries };
+}
+
+/** What a request about one of them says, but for its sentence. */
+const aboutSite = ({ name, host, project }: OutsideSite, values: ApprovalWhat["values"]) => ({
+  server: null,
+  project,
+  service: null,
+  values: { site: name, ...values },
+  addresses: [host],
+});
+
+async function outsideDelivery(asked: Asked): Promise<Prepared> {
+  const body = parsed(outsideDeliveryRequest, asked.body);
+  const { site, program } = await siteElsewhere(asked);
+  const { version } = body;
+  if (!isOutsideVersion(program.versions, version)) {
+    throw badRequest("validation_failed", `Only versions like ${program.versions} are put online there.`);
+  }
+  return {
+    body,
+    what: {
+      action: "outside_delivery",
+      title: `Put ${version} of ${site.name} online`,
+      ...aboutSite(site, { value: version }),
+    },
+  };
+}
+
+async function outsideReturn(asked: Asked): Promise<Prepared> {
+  const { site, deliveries } = await siteElsewhere(asked);
+  const last = deliveries.find(({ id }) => id === asked.call.names[1]);
+  if (last === undefined) {
+    throw notFound("No such delivery.");
+  }
+  if (!last.canGoBack || last.previous === null) {
+    throw conflict(
+      "outside_no_way_back",
+      "There is only a way back from the last version that was put online.",
+    );
+  }
+  return {
+    body: undefined,
+    what: {
+      action: "outside_return",
+      title: `Bring ${site.name} back to ${last.previous}, from ${last.version}`,
+      ...aboutSite(site, { value: last.previous, from: last.version }),
+    },
+  };
+}
+
 /**
  * What each call would change, in terms a page can say to a person. It is worked out when somebody asks,
  * with their own rights, so that what can't be done is refused before anyone is called to read it. And once
@@ -270,4 +338,6 @@ export const catalogue: Record<Askable, (asked: Asked) => Promise<Prepared>> = {
   "proxy-restart": proxyRestart,
   "direct-server": visitorsOfServer,
   "direct-site": visitorsOfSite,
+  "outside-delivery": outsideDelivery,
+  "outside-return": outsideReturn,
 };

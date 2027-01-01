@@ -13,6 +13,7 @@ import { findAction } from "../actions/repo";
 import { assertProgramMayOpenServer } from "../pipeline/barrier";
 import { isPipelineCall } from "../pipeline/calls";
 import { belongsToCurrent } from "../projects/generation";
+import { isSandboxCall } from "../sandboxes/calls";
 import { isPanelHostAllowed, isPanelOwnName } from "../server/panel-host";
 import { anyTaskReachesServer, reachesServer, taskReachesServer } from "../services/reach";
 import { findService, type ServiceRecord } from "../services/repo";
@@ -175,12 +176,21 @@ function assertWriteAllowed(access: Access, method: string): void {
   }
 }
 
-/** The key of a delivery pipeline makes the calls of its list and no other, whatever the table opens. */
+/** The key of a delivery pipeline, or of sandboxes, makes the calls of its list and no other, whatever the table opens. */
 function assertCallable({ principal }: Access, method: string, path: string): void {
-  if (principal.kind === "token" && principal.pipeline && !isPipelineCall(method, path)) {
+  if (principal.kind !== "token") {
+    return;
+  }
+  if (principal.pipeline && !isPipelineCall(method, path)) {
     throw forbidden(
       "pipeline_key",
       "This API key is a delivery pipeline's: this is not one of the few calls such a key can make.",
+    );
+  }
+  if (principal.sandboxModels !== null && !isSandboxCall(method, path)) {
+    throw forbidden(
+      "sandbox_key",
+      "This API key only makes sandboxes and works in them: this is not one of the few calls such a key can make.",
     );
   }
 }
@@ -214,6 +224,19 @@ function enforce(access: Access, method: string, requirement: Requirement, db?: 
       return;
     case "project":
       requireLevel(access, method, requirement);
+      return;
+    case "sandboxes":
+      if (access.principal.kind === "token" && access.principal.sandboxModels !== null) {
+        // Only an administrator is given one. Should the account not be one any more, neither is its key of any use.
+        if (access.principal.user.role !== "admin") {
+          throw forbidden("admin_required", "Only an administrator can do this.");
+        }
+        return;
+      }
+      if (!access.admin || access.scoped) {
+        throw forbidden("admin_required", "Only an administrator can do this.");
+      }
+      assertWriteAllowed(access, method);
       return;
     case "studio":
       if (access.admin && !access.scoped) {

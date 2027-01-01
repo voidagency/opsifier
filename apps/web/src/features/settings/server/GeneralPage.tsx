@@ -333,6 +333,9 @@ function CleanupDialog({ kind, onClose }: { kind: DockerCleanupKind | null; onCl
   }, [kind]);
 
   const selected = (data?.items ?? []).filter((item) => !unchecked.has(item.id));
+  // A server that could not measure its images only knows what each weighs, shared layers and all.
+  const isMeasured = selected.every((item) => item.freesBytes !== undefined || item.sizeBytes === null);
+  const givesBack = selected.reduce((total, item) => total + (item.freesBytes ?? item.sizeBytes ?? 0), 0);
   const word = kind ?? "";
 
   const run = async () => {
@@ -423,18 +426,17 @@ function CleanupDialog({ kind, onClose }: { kind: DockerCleanupKind | null; onCl
                       }}
                     />
                     {item.sizeBytes !== null && (
-                      <span className="font-mono text-xs text-muted">{formatBytes(item.sizeBytes)}</span>
+                      <span className="font-mono text-xs text-muted">
+                        {formatBytes(item.freesBytes ?? item.sizeBytes)}
+                      </span>
                     )}
                   </li>
                 ))}
               </ul>
             )}
             <p className="text-xs text-muted">
-              {t("cleanup.summary", {
-                retained: data.retained.length,
-                foreign: data.foreignCount,
-                size: formatBytes(data.reclaimableBytes),
-              })}
+              {t(isMeasured ? "cleanup.about" : "cleanup.upTo", { size: formatBytes(givesBack) })}{" "}
+              {t("cleanup.kept", { retained: data.retained.length, foreign: data.foreignCount })}
             </p>
             {data.items.length > 0 && (
               <Field

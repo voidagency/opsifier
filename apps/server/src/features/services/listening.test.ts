@@ -1,5 +1,13 @@
-import { describe, expect, it } from "vitest";
-import { type Listener, onlyByLuck, parseListeners, whySilent } from "./listening";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { DockerDriver, TaskInfo } from "../../core/docker";
+import {
+  type Listener,
+  listeningPortsOf,
+  listeningTiming,
+  onlyByLuck,
+  parseListeners,
+  whySilent,
+} from "./listening";
 
 const HEADER =
   "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode";
@@ -42,6 +50,48 @@ describe("where a container listens", () => {
     expect(parseListeners("")).toBeNull();
     // Read, and with nothing in it: a worker.
     expect(parseListeners(`${HEADER}\n`)).toEqual([]);
+  });
+});
+
+describe("a Docker that takes a command and never starts it", () => {
+  const { readMs } = listeningTiming;
+  afterEach(() => {
+    listeningTiming.readMs = readMs;
+  });
+
+  it("is sent a few an hour at most, however long the page is open", async () => {
+    listeningTiming.readMs = 5;
+    const running = {
+      containerId: "c",
+      state: "running",
+      desiredState: "running",
+      createdAt: "2030-01-01T00:00:00.000Z",
+      updatedAt: "2030-01-01T00:00:00.000Z",
+    } as TaskInfo;
+    let answer: (result: never) => void = () => undefined;
+    const execAttach = vi.fn(() => new Promise<never>((resolve) => (answer = resolve)));
+    const docker = { listTasks: async () => [running], execAttach } as unknown as DockerDriver;
+    let now = 0;
+    const read = async () => {
+      now += 15_000;
+      return listeningPortsOf({ docker, now: () => now }, { projectName: "shop", serviceName: "web" });
+    };
+
+    for (let time = 0; time < 5; time += 1) {
+      expect(await read()).toEqual({ listening: null, justStarted: false });
+    }
+    expect(execAttach).toHaveBeenCalledTimes(1);
+    // It may never answer that one, and answer the next.
+    for (let time = 0; time < 40; time += 1) {
+      await read();
+    }
+    expect(execAttach).toHaveBeenCalledTimes(2);
+
+    answer(undefined as never);
+    await vi.waitFor(async () => {
+      await read();
+      expect(execAttach.mock.calls.length).toBeGreaterThan(2);
+    });
   });
 });
 

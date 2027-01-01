@@ -227,7 +227,8 @@ export const en = {
     list: {
       serviceDown: "Services stopped, or restarting again and again",
       serverUnreachable: "Servers that can't be reached",
-      certificateExpiring: "Certificates close to their end",
+      certificateExpiring: "Certificates and GitHub tokens close to their end",
+      outsideSite: "Sites elsewhere that are not as expected, or as expected again",
       deploy: "Deployments",
       backup: "Backups",
       dockerCleanup: "Docker clean-ups",
@@ -552,7 +553,8 @@ export const fr: Shape<typeof en> = {
     list: {
       serviceDown: "Services arrêtés ou qui redémarrent sans cesse",
       serverUnreachable: "Serveurs injoignables",
-      certificateExpiring: "Certificats proches de leur fin",
+      certificateExpiring: "Certificats et jetons GitHub proches de leur fin",
+      outsideSite: "Sites extérieurs en écart, ou de nouveau comme attendu",
       deploy: "Déploiements",
       backup: "Sauvegardes",
       dockerCleanup: "Nettoyages Docker",

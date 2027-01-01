@@ -1,4 +1,4 @@
-import { duplicateProjectRequest, MAX_SERVICES_PER_PROJECT } from "@opsifier/contract";
+import { duplicateProjectRequest, MAX_SERVICES_PER_PROJECT, sandboxLimits } from "@opsifier/contract";
 import { z } from "zod";
 import { actionSource } from "../../core/actions/source";
 
@@ -43,10 +43,29 @@ const about = z.object({ project: name, copy: name });
 
 export const askedAbout = about;
 
+export const askedFit = z.object({ project: name });
+export type AskedFit = z.infer<typeof askedFit>;
+
+/** A service of a project, as the server that runs it sees what would become of its copy. */
+export const triable = z.object({
+  name,
+  /** Whether it runs, so that its copy would be started as well. */
+  runs: z.boolean(),
+  /** What its copy would work in, or have a hold on, that is not the copy's. Null when it stays to itself. */
+  touches: text.nullable(),
+  /** What its copy would start without. */
+  lacks: text.nullable(),
+});
+export type Triable = z.infer<typeof triable>;
+export const triableServices = z.object({ services: z.array(triable).max(MAX_SERVICES_PER_PROJECT) });
+
 export const askedPlan = about.extend({
   data: duplicateProjectRequest.shape.data,
   /** Whether the copy has a date to go: a server over its limits takes no such project. */
   ephemeral: z.boolean(),
+  /** Whether those limits hold it back where nobody turned them on too. */
+  onlyWithRoom: z.boolean(),
+  sandbox: z.boolean(),
 });
 export type AskedPlan = z.infer<typeof askedPlan>;
 export const plannedPart = z.object({ services: z.array(plannedService).max(MAX_SERVICES_PER_PROJECT) });
@@ -56,6 +75,8 @@ export const askedServices = about.extend({
   services: z.array(name).max(MAX_SERVICES_PER_PROJECT),
   /** Made by the steps of a scenario, which start what they need and nothing else. */
   unattended: z.boolean(),
+  /** What each service of a sandbox is held to. Null for any other copy. */
+  sandbox: sandboxLimits.nullable(),
 });
 export type AskedServices = z.infer<typeof askedServices>;
 

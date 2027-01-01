@@ -22,6 +22,11 @@ export const createProjectRequest = z.object({
   name: projectName.refine((name) => !isReservedProjectName(name), RESERVED_PROJECT_NAME_MESSAGE),
   /** Makes it ephemeral from the start. */
   expiry: setProjectExpiryRequest.optional(),
+  /**
+   * Closes its networks: nothing that runs in it reaches the Internet, another network or a mail server, and it
+   * publishes no port. Its sites still answer through the proxy. Decided here, once and for all.
+   */
+  closedNetwork: z.boolean().optional(),
 });
 export type CreateProjectRequest = z.infer<typeof createProjectRequest>;
 
@@ -44,6 +49,10 @@ export const projectSummary = z.object({
   expiry: projectExpiry.nullable().default(null),
   /** Set while its data goes to another server: nothing can be changed in it until it is there. */
   moving: projectMoving.nullish(),
+  /** Whether nothing that runs in it leaves the server. Left out for a project that isn't closed. */
+  closedNetwork: z.boolean().optional(),
+  /** What it was copied from, when it is a sandbox. Left out for any other project. */
+  sandboxOf: z.string().optional(),
   services: z.array(serviceSummary),
 });
 export type ProjectSummary = z.infer<typeof projectSummary>;

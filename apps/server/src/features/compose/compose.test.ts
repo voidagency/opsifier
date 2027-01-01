@@ -2243,6 +2243,14 @@ describe("the Compose API", () => {
         expect((await deploy()).status).toBe("succeeded");
         expect(pulled).toEqual(["registry.example.test/assets:1"]);
 
+        context.docker.failNext(
+          "pullImage",
+          new Error("dial tcp: lookup registry.example.test: no such host"),
+        );
+        const patient = await deploy();
+        expect(patient.status).toBe("succeeded");
+        expect(patient.log).toContain("no such host. Its registry is asked again");
+
         context.docker.failNext("pullImage");
         fake().calls.length = 0;
         const refused = await deploy();

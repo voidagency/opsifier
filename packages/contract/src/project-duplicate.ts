@@ -22,6 +22,16 @@ export const duplicateProjectRequest = z.object({
   deploy: z.boolean().default(true),
   /** Makes the copy ephemeral, as for a new project. */
   expiry: setProjectExpiryRequest.optional(),
+  /**
+   * Closes the copy's networks, as for a new project: it writes to nobody in the place of its original. Left out,
+   * the copy is closed when the original is.
+   */
+  closedNetwork: z.boolean().optional(),
+  /**
+   * Makes no copy on a server that is over its limits for ephemeral projects, even where they hold nobody back: for
+   * whatever makes copies by itself. Left out, those limits count as each server has them.
+   */
+  onlyWithRoom: z.boolean().optional(),
 });
 export type DuplicateProjectRequest = z.input<typeof duplicateProjectRequest>;
 export type DuplicateProjectFields = z.output<typeof duplicateProjectRequest>;

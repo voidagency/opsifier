@@ -11,7 +11,7 @@ import {
   isDeploymentAction,
   resourceName,
 } from "@opsifier/contract";
-import { and, desc, eq, inArray, isNull, lt, notInArray, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, notInArray } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import type { Logger } from "pino";
 import { type Db, isDatabaseFailure, type StorageHealth } from "../db";
@@ -93,6 +93,18 @@ class GaveWay extends Error {
 /** Whether an Action was stopped for the panel to restart: whoever asked for its work still wants it done. */
 export const gaveWay = (signal: AbortSignal): boolean => signal.reason instanceof GaveWay;
 
+/** Why the signal of an Action was aborted by a panel that stops, whatever it is stopped for. */
+class ShuttingDown extends Error {
+  override readonly name = "AbortError";
+
+  constructor() {
+    super("The panel is shutting down.");
+  }
+}
+
+/** Whether an Action was cut short by the panel stopping, and by nobody who wanted it to end. */
+export const wasShutDown = (signal: AbortSignal): boolean => signal.reason instanceof ShuttingDown;
+
 export interface EnqueueInput {
   type: string;
   title: string;
@@ -111,7 +123,8 @@ export interface EnqueueInput {
   lane?: string;
   /**
    * For work that can take long and that its feature does again by itself: rather than keep the panel from
-   * restarting into another version, it is stopped as soon as that is asked, as {@link gaveWay} tells.
+   * restarting into another version, it is stopped as soon as that is asked, as {@link gaveWay} tells. So is all
+   * that a program does in a sandbox, which is there to be tried again.
    */
   yields?: boolean;
   run: ActionRun;
@@ -125,7 +138,7 @@ export interface EnqueueInput {
 }
 
 /** An Action of a node, as it stands there. What a deployment put in place is only known on that node. */
-export type MirroredAction = Omit<ActionRow, "seq" | "node" | "deployment">;
+export type MirroredAction = Omit<ActionRow, "seq" | "node" | "ephemeral" | "deployment">;
 
 const FINAL_STATUSES: ReadonlySet<string> = new Set(["succeeded", "failed", "cancelled", "uncertain"]);
 
@@ -275,6 +288,7 @@ export class ActionEngine {
   private handedOver: Job | null = null;
   private retentionTimer: NodeJS.Timeout | undefined;
   private redaction: ActionRedaction | undefined;
+  private isEphemeral: (projectName: string) => boolean = () => false;
   private readonly guards: ActionGuard[] = [];
   private readonly startGuards: ActionGuard[] = [];
   private readonly interruptedClaims: Array<(row: ActionRow) => boolean> = [];
@@ -309,6 +323,11 @@ export class ActionEngine {
   /** Everything an Action writes passes through this, so that no feature can forget a secret. */
   redactWith(redaction: ActionRedaction): void {
     this.redaction = redaction;
+  }
+
+  /** Tells which projects have a date to go, whose Actions are counted apart when the oldest are forgotten. */
+  countApart(isEphemeral: (projectName: string) => boolean): void {
+    this.isEphemeral = isEphemeral;
   }
 
   /** For a feature that keeps others from starting anything while it is at work on the same thing. */
@@ -398,14 +417,15 @@ export class ActionEngine {
   /**
    * Deletes the rows and log files of everything older than the newest {@link RETAINED_ACTIONS}.
    * Queued and running actions count towards that number but are never removed, however old. Each node
-   * has that many of its own, so that a busy one does not push out what the others did.
+   * has that many of its own, so that a busy one does not push out what the others did. So have, on each
+   * server, the projects that have a date to go: what is tried in them can take hundreds in an hour.
    */
   async prune(): Promise<number> {
     const removed = this.db
-      .selectDistinct({ node: actions.node })
+      .selectDistinct({ node: actions.node, ephemeral: actions.ephemeral })
       .from(actions)
       .all()
-      .flatMap(({ node }) => this.pruneRows(node === null ? isNull(actions.node) : eq(actions.node, node)));
+      .flatMap(({ node, ephemeral }) => this.pruneRows(node, ephemeral));
 
     for (const row of removed) {
       if (row.hasLog && row.node === null) {
@@ -420,7 +440,14 @@ export class ActionEngine {
     return removed.length;
   }
 
-  private pruneRows(whose: SQL): Array<Pick<ActionRow, "id" | "hasLog" | "node">> {
+  private pruneRows(
+    node: string | null,
+    ephemeral: boolean,
+  ): Array<Pick<ActionRow, "id" | "hasLog" | "node">> {
+    const whose = and(
+      node === null ? isNull(actions.node) : eq(actions.node, node),
+      eq(actions.ephemeral, ephemeral),
+    );
     const oldestKept = this.db
       .select({ seq: actions.seq })
       .from(actions)
@@ -452,7 +479,7 @@ export class ActionEngine {
     }
     const row = this.db
       .insert(actions)
-      .values({ ...copy, node })
+      .values({ ...copy, node, ephemeral: this.isOfEphemeral(copy) })
       .onConflictDoUpdate({ target: actions.id, set: { ...copy, node } })
       .returning()
       .get();
@@ -469,7 +496,8 @@ export class ActionEngine {
   private countMirrored(node: string): void {
     const count = (this.mirrored.get(node) ?? 0) + 1;
     if (count >= MIRRORED_BEFORE_PRUNING) {
-      this.pruneRows(eq(actions.node, node));
+      this.pruneRows(node, false);
+      this.pruneRows(node, true);
     }
     this.mirrored.set(node, count % MIRRORED_BEFORE_PRUNING);
   }
@@ -583,7 +611,7 @@ export class ActionEngine {
       key,
       services,
       guarded: this.guardedOf(input),
-      yields: input.yields ?? false,
+      yields: this.yieldsOf(input),
       run: input.run,
       join: input.join,
       joined: 0,
@@ -602,6 +630,10 @@ export class ActionEngine {
     }
     queueMicrotask(() => this.pump());
     return row;
+  }
+
+  private yieldsOf({ yields }: EnqueueInput): boolean {
+    return yields ?? currentSource()?.sandbox === true;
   }
 
   /** What is past its point of no return is left to end, which it is about to. */
@@ -725,7 +757,7 @@ export class ActionEngine {
 
     const running = [...this.running.values()];
     for (const job of running) {
-      job.controller.abort(new DOMException("The panel is shutting down.", "AbortError"));
+      job.controller.abort(new ShuttingDown());
     }
 
     let timer: NodeJS.Timeout | undefined;
@@ -822,6 +854,8 @@ export class ActionEngine {
     }
     job.run = input.join(job.run);
     job.joined += 1;
+    // It does the work of both from now on, and only gives way when neither would mind.
+    job.yields &&= this.yieldsOf(input);
     job.sources.push(this.sourceOf(input));
     return this.db.select().from(actions).where(eq(actions.id, job.id)).get() ?? null;
   }
@@ -899,6 +933,7 @@ export class ActionEngine {
         status,
         projectName: input.projectName ?? null,
         serviceName: input.serviceName ?? null,
+        ephemeral: this.isOfEphemeral(input),
         actorEmail: source.actorEmail ?? null,
         origin: source.origin,
         originDetail: source.detail ?? null,
@@ -910,6 +945,10 @@ export class ActionEngine {
       })
       .returning()
       .get();
+  }
+
+  private isOfEphemeral({ projectName }: { projectName?: string | null }): boolean {
+    return typeof projectName === "string" && this.isEphemeral(projectName);
   }
 
   private pump(): void {

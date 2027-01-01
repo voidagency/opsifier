@@ -1,6 +1,6 @@
-import type { ServiceStatus, StudioApp } from "@opsifier/contract";
+import { goesWithStudioApp, type ServiceStatus, type StudioApp } from "@opsifier/contract";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { Boxes, Link2, Pause, Play, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -24,6 +24,7 @@ import {
 } from "../../ui";
 import { useCurrentUser } from "../auth/session";
 import { projectsQuery } from "../projects/api";
+import { AddProjectDialog } from "./AddProject";
 import { studioApi, studioAppName, studioKey, studioOverviewQuery } from "./api";
 
 type LampState = "running" | "stopped" | "progress" | "failed" | "unknown";
@@ -138,6 +139,9 @@ export function StudioPage() {
     </div>
   );
 }
+
+/** The words that say what taking a project out of the Studio deletes: not the same in a copied project. */
+const REMOVALS = { project: "description", place: "descriptionInPlace", window: "descriptionSite" } as const;
 
 function AppRow({ app }: { app: StudioApp }) {
   const { t } = useTranslation(["studio", "common"]);
@@ -276,7 +280,11 @@ function AppRow({ app }: { app: StudioApp }) {
           open={removing}
           onOpenChange={setRemoving}
           title={t("remove.title", { name })}
-          description={t("remove.description")}
+          description={t(`remove.${REMOVALS[goesWithStudioApp(app)]}`, {
+            preview: `${app.project}/${app.service}`,
+            project: app.project,
+            site: app.site === null ? "" : `${app.site.project}/${app.site.service}`,
+          })}
           confirmLabel={t("remove.confirm")}
           confirmText={name}
           onConfirm={remove}
@@ -351,75 +359,6 @@ function LinkDialog({ onClose }: { onClose: () => void }) {
             spellCheck={false}
           />
         </Field>
-      </div>
-    </Dialog>
-  );
-}
-
-/**
- * Adds a GitHub project: the panel copies it into the projects folder with the agent server's own
- * GitHub token, makes its preview and links it, then opens it. The copy can take a minute.
- */
-function AddProjectDialog({ onClose }: { onClose: () => void }) {
-  const { t } = useTranslation(["studio", "common"]);
-  const queryClient = useQueryClient();
-  const navigate = useNavigate();
-  const form = useForm({
-    t,
-    initialValues: { repository: "", branch: "" },
-    validate: (values) => ({
-      ...(values.repository.trim() === "" ? { repository: t("add.repositoryRequired") } : {}),
-    }),
-    onSubmit: async (values) => {
-      const added = await studioApi.addProject({
-        repository: values.repository.trim(),
-        ...(values.branch.trim() === "" ? {} : { branch: values.branch.trim() }),
-      });
-      await queryClient.invalidateQueries({ queryKey: studioKey });
-      toast.success(t("add.done", { name: added.service }));
-      onClose();
-      await navigate({
-        to: "/studio/$project/$service",
-        params: { project: added.project, service: added.service },
-        search: {},
-      });
-    },
-  });
-
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => !open && !form.pending && onClose()}
-      size="sm"
-      title={t("add.title")}
-      description={t("add.description")}
-      onSubmit={form.handleSubmit}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={form.pending}>
-            {t("common:actions.cancel")}
-          </Button>
-          <Button type="submit" variant="primary" pending={form.pending}>
-            {t("add.submit")}
-          </Button>
-        </>
-      }
-    >
-      <div className="grid gap-4">
-        {form.banner && <FormBanner>{form.banner}</FormBanner>}
-        <Field label={t("add.repository")} hint={t("add.repositoryHint")} error={form.errors.repository}>
-          <Input
-            {...form.field("repository")}
-            mono
-            placeholder="https://github.com/owner/name"
-            autoComplete="off"
-            spellCheck={false}
-          />
-        </Field>
-        <Field label={t("add.branch")} hint={t("add.branchHint")} error={form.errors.branch} optional>
-          <Input {...form.field("branch")} mono placeholder="main" autoComplete="off" spellCheck={false} />
-        </Field>
-        {form.pending && <p className="text-sm text-muted">{t("add.working")}</p>}
       </div>
     </Dialog>
   );

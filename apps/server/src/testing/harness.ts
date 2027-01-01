@@ -7,7 +7,7 @@ import { TOTP } from "otpauth";
 import { type AuthLimits, BINDING_HEADER, defaultAuthLimits } from "../core/auth";
 import { loadConfig } from "../core/config";
 import type { ApiApp, AppDeps } from "../core/context";
-import { FakeDriver, type RolloutTiming } from "../core/docker";
+import { FakeDriver, pullTiming, type RolloutTiming } from "../core/docker";
 import { BINDING_PROTOCOL_PREFIX, PANEL_PROTOCOL } from "../core/realtime";
 import { seedProtection } from "../features/server-purpose/repo";
 import { createRuntime, type Runtime } from "../runtime";
@@ -65,6 +65,8 @@ export async function createTestContext(options: TestContextOptions = {}): Promi
   });
   let clock = Date.now();
   const docker = new FakeDriver({ tickMs: 5 });
+  // A registry that can't be reached is asked again as in earnest, and at once.
+  pullTiming.againAfterMs = [1, 1];
   const start = (lock?: { lockDataDirectory: () => () => void }) =>
     createRuntime(config, {
       ...lock,

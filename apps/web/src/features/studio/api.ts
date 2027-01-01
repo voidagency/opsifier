@@ -9,7 +9,11 @@ import {
   deletedStudioGuestLink,
   deletedStudioRemark,
   type LinkStudioAppRequest,
+  type LookAtRepositoryRequest,
+  type ReplaceStudioGithubKeyRequest,
   type SaveStudioModelRequest,
+  type SaveStudioSetupRequest,
+  type SaveStudioSiteRequest,
   type SetStudioMembersRequest,
   type StudioApp,
   type StudioMessageRequest,
@@ -25,6 +29,7 @@ import {
   studioGuestLinkList,
   studioIsolateAll,
   studioIsolated,
+  studioLook,
   studioMembers,
   studioModelCheck,
   studioModelDone,
@@ -33,6 +38,7 @@ import {
   studioModels,
   studioOverview,
   studioPreviewStart,
+  studioRefresh,
   studioRemark,
   studioRemarkList,
   studioSettings,
@@ -147,8 +153,20 @@ export const studioSettingsQuery = queryOptions({
 export const studioApi = {
   saveSettings: (body: StudioSettings) => api.put("/settings/studio", { body, schema: studioSettings }),
   check: () => api.post("/settings/studio/check", { schema: studioCheck }),
+  /** What a repository has that a preview can run, before it is added. */
+  lookAtRepository: (body: LookAtRepositoryRequest) =>
+    api.post("/studio/projects/look", { body, schema: studioLook }),
   addProject: (body: AddStudioProjectRequest) =>
     api.post("/studio/projects", { body, schema: studioAppDetail }),
+  /** Changes what the project's preview runs, and deploys it again with it. */
+  saveSetup: (project: string, service: string, body: SaveStudioSetupRequest) =>
+    api.put(`${appPath(project, service)}/setup`, { body, schema: studioAppDetail }),
+  /** Changes what the site a project shows reads of it. */
+  saveSite: (project: string, service: string, body: SaveStudioSiteRequest) =>
+    api.put(`${appPath(project, service)}/site`, { body, schema: studioAppDetail }),
+  /** Has that site show the project's files as they are now. */
+  refreshSite: (project: string, service: string) =>
+    api.post(`${appPath(project, service)}/refresh`, { schema: studioRefresh }),
   setMembers: (project: string, service: string, body: SetStudioMembersRequest) =>
     api.put(`${appPath(project, service)}/members`, { body, schema: studioMembers }),
   isolate: (project: string, service: string) =>
@@ -162,7 +180,7 @@ export const studioApi = {
   /** Resumes a project on pause: its preview starts again, and its own agent server with it. */
   resume: (project: string, service: string) =>
     api.post(`${appPath(project, service)}/resume`, { schema: studioPreviewStart }),
-  /** Brings the project's folder up to date with GitHub, when that loses nothing made here. */
+  /** Brings the project's folder up to date with its repository, when that loses nothing made here. */
   sync: (project: string, service: string, force = false) =>
     api.post(`${appPath(project, service)}/sync`, {
       ...(force ? { query: { force: "true" } } : {}),
@@ -174,12 +192,15 @@ export const studioApi = {
     api.delete(appPath(project, service), { schema: unlinkedStudioApp }),
   addGithubKey: (body: AddStudioGithubKeyRequest) =>
     api.post("/settings/studio/github-keys", { body, schema: studioGithubKey }),
-  replaceGithubKey: (id: string, token: string) =>
-    api.put(`/settings/studio/github-keys/${id}`, { body: { token }, schema: studioGithubKey }),
+  replaceGithubKey: (id: string, body: ReplaceStudioGithubKeyRequest) =>
+    api.put(`/settings/studio/github-keys/${id}`, { body, schema: studioGithubKey }),
   removeGithubKey: (id: string) =>
     api.delete(`/settings/studio/github-keys/${id}`, { schema: deletedStudioGithubKey }),
-  checkGithubKey: (id: string) =>
-    api.post(`/settings/studio/github-keys/${id}/check`, { schema: studioGithubKeyCheck }),
+  checkGithubKey: (id: string, repository?: string) =>
+    api.post(`/settings/studio/github-keys/${id}/check`, {
+      ...(repository === undefined ? {} : { query: { repository } }),
+      schema: studioGithubKeyCheck,
+    }),
   saveModel: (name: string, body: SaveStudioModelRequest) =>
     api.put(`/settings/studio/models/${segment(name)}`, { body, schema: studioModelSetting }),
   checkModel: (name: string, body: CheckStudioModelRequest = {}) =>

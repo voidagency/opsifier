@@ -26,6 +26,7 @@ import { GetStarted, useGuideVisible } from "../onboarding/GetStarted";
 import { ExpiryBadge } from "../project-expiry/ExpiryBadge";
 import { projectsQuery } from "../projects/api";
 import { CreateProjectDialog } from "../projects/CreateProjectDialog";
+import { SandboxBadge } from "../sandboxes/network";
 import { resourcesKey, type ServiceResources, useAllServiceResources } from "../service-runtime/resources";
 import { ServiceChip, ServiceRow } from "../services/ServiceRow";
 import {
@@ -105,6 +106,7 @@ function ProjectBlock({
           </Link>
         </h2>
         <ExpiryBadge expiry={project.expiry} />
+        <SandboxBadge project={project} />
         <div className="order-last flex w-full flex-wrap items-center gap-1.5 pl-7 sm:order-none sm:w-auto sm:pl-1">
           {project.services.length === 0 ? (
             <span className="text-xs text-muted">{t("noServices")}</span>

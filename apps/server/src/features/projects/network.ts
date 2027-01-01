@@ -12,7 +12,8 @@ import { type DockerDriver, DockerDriverError, type NetworkInfo, type ServiceInf
 import { conflict } from "../../core/errors";
 import { leaveProjectNetwork } from "../private-network/containers";
 import { projectNetworkName, projectProxyNetworkName, SHARED_NETWORK } from "../services/compile";
-import { listProjects } from "./repo";
+import { closedNetworkRefusal, type NetworkOwner } from "./closed-network";
+import { findProject, listProjects } from "./repo";
 
 /**
  * The Swarm service earlier versions ran Traefik as. The panel moves it to a plain container when it
@@ -30,17 +31,33 @@ export const foreignNetworkRefusal = (network: string) =>
     `This stack uses ${network}, a network its project does not own: a project only joins its own, so that one project can't reach into another. Remove it from the file. ${SUPPORTED_WAY}`,
   );
 
-async function ensureNetwork(docker: DockerDriver, name: string, project: string): Promise<NetworkInfo> {
+/** Docker never closes a network it made open: nothing of a closed project goes on one that leads out. */
+function held(network: NetworkInfo, { name, closedNetwork }: NetworkOwner): NetworkInfo {
+  if (closedNetwork && network.internal !== true) {
+    throw closedNetworkRefusal(
+      name,
+      `${network.name} leads out of the server, so nothing starts on it. Remove that network from Docker, then deploy again.`,
+    );
+  }
+  return network;
+}
+
+async function ensureNetwork(
+  docker: DockerDriver,
+  name: string,
+  project: NetworkOwner,
+): Promise<NetworkInfo> {
   const existing = await docker.inspectNetwork(name);
   if (existing !== null) {
-    return existing;
+    return held(existing, project);
   }
   try {
     return await docker.createNetwork({
       name,
       driver: "overlay",
       attachable: true,
-      labels: { "opsifier.project": project },
+      labels: { "opsifier.project": project.name },
+      ...(project.closedNetwork ? { internal: true } : {}),
     });
   } catch (error) {
     // Two deploys can race to create it. Whichever loses just uses the winner's network.
@@ -51,17 +68,17 @@ async function ensureNetwork(docker: DockerDriver, name: string, project: string
     if (again === null) {
       throw error;
     }
-    return again;
+    return held(again, project);
   }
 }
 
 /** The project's network: what its services talk to each other over, and all a database ever joins. */
-export const ensureProjectNetwork = (docker: DockerDriver, project: string): Promise<NetworkInfo> =>
-  ensureNetwork(docker, projectNetworkName(project), project);
+export const ensureProjectNetwork = (docker: DockerDriver, project: NetworkOwner): Promise<NetworkInfo> =>
+  ensureNetwork(docker, projectNetworkName(project.name), project);
 
 /** The network the proxy reaches the project's routed workloads on, and holds nothing else. */
-export const ensureProxyNetwork = (docker: DockerDriver, project: string): Promise<NetworkInfo> =>
-  ensureNetwork(docker, projectProxyNetworkName(project), project);
+export const ensureProxyNetwork = (docker: DockerDriver, project: NetworkOwner): Promise<NetworkInfo> =>
+  ensureNetwork(docker, projectProxyNetworkName(project.name), project);
 
 type ProxyNetworks = NonNullable<ServiceInfo["spec"]["TaskTemplate"]["Networks"]>;
 
@@ -154,20 +171,25 @@ function detachProxyFromNetworks(
  */
 export async function prepareRoutedNetworks(
   deps: Pick<AppDeps, "docker" | "db">,
-  project: string,
+  projectName: string,
   log: (line: string) => void,
 ): Promise<void> {
   const { docker } = deps;
+  const project = findProject(deps.db, projectName);
+  if (project === undefined) {
+    // A network made for it now could be an open one, for a project that is closed.
+    throw new Error(`${projectName} is not there any more.`);
+  }
   await ensureProjectNetwork(docker, project);
   const own = await ensureProxyNetwork(docker, project);
   const known = await docker.listNetworks();
   const others = await Promise.all(
     listProjects(deps.db)
-      .filter(({ name }) => name !== project)
-      .map(({ name }) => {
-        const existing = known.find((network) => network.name === projectProxyNetworkName(name));
+      .filter(({ name }) => name !== projectName)
+      .map((other) => {
+        const existing = known.find((network) => network.name === projectProxyNetworkName(other.name));
         // Another project's network is no reason to fail this deployment: its own will see to it.
-        return existing ?? ensureProxyNetwork(docker, name).catch(() => null);
+        return existing ?? ensureProxyNetwork(docker, other).catch(() => null);
       }),
   );
   await joinProxyToNetworks(docker, [own, ...others.filter((network) => network !== null)], log);

@@ -45,6 +45,13 @@ export function membershipsOf(
 
 export function accessOf(db: DbHandle, principal: Principal): Access {
   const admin = principal.user.role === "admin";
+  if (principal.kind === "token" && principal.sandboxModels !== null) {
+    // An operator in the sandboxes it asked for, for what is on its list, which `assertCallable` keeps it to. An
+    // administrator's rights stay with the account: nothing here says that this caller is one.
+    const own = admin ? (principal.projects ?? []) : [];
+    const operates = new Map(own.map((project): [string, ProjectAccessRole] => [project, "operator"]));
+    return { principal, admin: false, scoped: true, projects: operates, canWrite: true };
+  }
   const keyProjects = principal.kind === "token" ? principal.projects : null;
   // What a pipeline can call at all is a list of its own, which `assertCallable` keeps it to.
   const canWrite = principal.kind === "session" || principal.level === "write" || principal.pipeline;

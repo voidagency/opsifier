@@ -96,6 +96,30 @@ describe("volumes kept from destroyed services", () => {
     ]);
   });
 
+  it("lists the files of one that never started, and deletes them like the others", async () => {
+    await api(`${SERVICE}/storage/mounts`, "POST", {
+      type: "volume",
+      name: "uploads",
+      mountPath: "/data/uploads",
+    });
+    for (const [folder, file] of [
+      ["uploads", "photo.jpg"],
+      ["empty", null],
+    ] as const) {
+      mkdirSync(join(dataDirectory(), "..", folder), { recursive: true });
+      if (file !== null) {
+        writeFileSync(join(dataDirectory(), file), "x");
+      }
+    }
+    await run(SERVICE, "DELETE", { confirm: "web" });
+    expect(await list()).toEqual([expect.objectContaining({ name: VOLUME, kind: "app" })]);
+
+    const deleted = await run(`/retained-volumes/${VOLUME}`, "DELETE", { confirm: VOLUME });
+    expect(deleted.error).toBeNull();
+    expect(existsSync(dataDirectory())).toBe(false);
+    expect(await list()).toEqual([]);
+  });
+
   it("stops listing a volume that is gone from Docker and from the disk", async () => {
     await keepVolume();
     await context.docker.removeVolume(VOLUME);

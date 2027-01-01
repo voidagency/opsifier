@@ -193,6 +193,11 @@ The guides below are also published, with search, at [opsifier.com/docs](https:/
 - [Keep your own container images](docs/REGISTRY.md): a registry on your server, who can download and send its images, rules for the old versions, and a copy on another server that can take its place.
 - [Build images for other servers](docs/IMAGES.md): images made from Git and sent to your registries, at each new tag or push.
 - [Let a program deliver to staging](docs/PIPELINES.md): a key that builds and deploys where you said it may, and never touches production.
+- [Let a program try things in a copy](docs/SANDBOXES.md): a copy of a project on a closed network, which goes by itself, and a key that opens nothing else.
+- [Keep an eye on a site that runs elsewhere](docs/OUTSIDE-SITES.md): what to expect of its pages, headers, certificate and DNS, and an alert when that changes.
+- [Put its new versions online](docs/OUTSIDE-DELIVERIES.md) without the panel ever going into that server, and have the one before come back by itself when the site is not as it was.
+- [Count what its access log says](docs/OUTSIDE-LOGS.md) of a day: errors, pages not found, what a robot was answered, and no line of the log ever leaves its server.
+- [Run the same checks on several projects](docs/SERIES.md): one recipe, on copies that leave nothing behind, and one table of what holds in each.
 - [See who attacks your sites](docs/ATTACK_WATCH.md): what CrowdSec would block, and what it doesn't see.
 - [Domains and HTTPS](docs/DOMAINS.md): default addresses, your own domains, certificates, paths and wildcards.
 - [Back up databases and whole servers](docs/BACKUPS.md): destinations, schedules, retention, downloads, restores, and rebuilding a server from its backup.

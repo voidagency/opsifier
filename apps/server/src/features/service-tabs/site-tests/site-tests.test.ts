@@ -316,6 +316,22 @@ describe("checking the pages of a site", () => {
     expect(readdirSync(join(context.dataDir, "tmp"))).toEqual([]);
   });
 
+  it("gives a site the time to show that it was deployed a moment ago, when it is told so", async () => {
+    await deployWeb();
+    const given: unknown[] = [];
+    answerTests((output, { settleMs }) => {
+      given.push(settleMs);
+      write(output, "results.json", { version: 1, notes: [], links: [], pages: [page()] });
+      return undefined;
+    });
+
+    await test({ kind: "pages", paths: ["/"], justDeployed: true });
+    await test({ kind: "pages", paths: ["/"], justDeployed: false });
+    await test({ kind: "pages", paths: ["/"] });
+
+    expect(given).toEqual([45_000, 0, 0]);
+  });
+
   it("gives the container every file the scripts it runs need", async () => {
     await withTestFolder(context.deps, async ({ input }) => {
       const runner = new URL("./runner/", import.meta.url);

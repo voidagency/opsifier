@@ -14,16 +14,17 @@ import {
 import { type ActionContext, type ActionRow, interruptedByRestart } from "../../../core/actions";
 import { runAs } from "../../../core/actions/source";
 import type { AppDeps } from "../../../core/context";
-import { AppError, badRequest, conflict, notFound } from "../../../core/errors";
+import { AppError, badRequest, conflict, forbidden, notFound } from "../../../core/errors";
 import { holdToRequester, requireHostAccessNow } from "../../access/guard";
 import type { Access } from "../../access/rules";
 import { requireRunningBox } from "../../box/availability";
 import { isBoxRecord, requireBox } from "../../box/service";
 import type { Upload } from "../../data-import/receive";
 import { emitEvent } from "../../notifications/service";
+import { isSandboxKey } from "../../sandboxes/calls";
 import { findService, type ServiceRecord } from "../../services/repo";
 import { requireService, type ServiceTarget } from "../../services/service";
-import { type TestFolder, testLane, withTestFolder } from "./container";
+import { sandboxLane, type TestFolder, testLane, withTestFolder } from "./container";
 import { findRunFile, keepFiles, type RunFile, removeRunFile, sweepRunFiles } from "./files";
 import { checkPages, SETTLE_MS } from "./pages";
 import {
@@ -241,8 +242,9 @@ async function conduct(
   target: ServiceTarget,
   kind: "pages" | "suite",
   work: (folder: TestFolder) => Promise<Finished>,
+  lane = testLane(deps),
 ): Promise<void> {
-  await testLane(deps).run(
+  await lane.run(
     ctx.signal,
     () => ctx.log("Waiting for the tests of another service to finish."),
     () =>
@@ -303,7 +305,11 @@ function refusePages(reason: ServiceTests["pagesUnavailable"]): void {
 function enqueuePages(
   deps: AppDeps,
   target: ServiceTarget,
-  { paths, fresh = false }: { paths?: readonly string[]; fresh?: boolean },
+  {
+    paths,
+    fresh = false,
+    sandbox = false,
+  }: { paths?: readonly string[]; fresh?: boolean; sandbox?: boolean },
   actorEmail: string | undefined,
 ): ActionRow {
   refusePages(pagesUnavailable(deps, target, requireService(deps, target)));
@@ -313,22 +319,29 @@ function enqueuePages(
     ...target,
     actorEmail,
     run: (ctx) =>
-      conduct(deps, ctx, target, "pages", async (folder) => {
-        // Both may have changed while this waited for its turn.
-        const record = requireService(deps, target);
-        refusePages(pagesUnavailable(deps, target, record));
-        const site = siteOf(deps, target) as Site;
-        const checked = paths ?? readSettings(deps.db, target).paths;
-        const found = await checkPages(
-          deps,
-          ctx,
-          target,
-          record,
-          { site, paths: checked, settleMs: fresh ? SETTLE_MS : 0 },
-          folder,
-        );
-        return { ...found, address: site.origin, folder: null, sent: false };
-      }),
+      conduct(
+        deps,
+        ctx,
+        target,
+        "pages",
+        async (folder) => {
+          // Both may have changed while this waited for its turn.
+          const record = requireService(deps, target);
+          refusePages(pagesUnavailable(deps, target, record));
+          const site = siteOf(deps, target) as Site;
+          const checked = paths ?? readSettings(deps.db, target).paths;
+          const found = await checkPages(
+            deps,
+            ctx,
+            target,
+            record,
+            { site, paths: checked, settleMs: fresh ? SETTLE_MS : 0 },
+            folder,
+          );
+          return { ...found, address: site.origin, folder: null, sent: false };
+        },
+        sandbox ? sandboxLane(deps) : undefined,
+      ),
     // The same pages, opened once for everyone who asked. A check of other pages is another check.
     join: paths === undefined ? (waiting) => waiting : undefined,
   });
@@ -431,9 +444,16 @@ export async function startTestRun(
   request: StartTestRunRequest,
   requester: Requester,
 ): Promise<ActionRow> {
-  return request.kind === "pages"
-    ? enqueuePages(deps, target, request, requester.actorEmail)
-    : enqueueSuite(deps, target, request, requester);
+  const sandbox = isSandboxKey(requester.access.principal);
+  if (request.kind === "pages") {
+    const { paths, justDeployed: fresh } = request;
+    return enqueuePages(deps, target, { paths, fresh, sandbox }, requester.actorEmail);
+  }
+  if (sandbox) {
+    // A suite runs beside the service, where what the sandbox is held to doesn't count.
+    throw forbidden("sandbox_key", "This API key can only have the pages of its sandboxes checked.");
+  }
+  return enqueueSuite(deps, target, request, requester);
 }
 
 /** Takes in a suite for the run that will name it. */

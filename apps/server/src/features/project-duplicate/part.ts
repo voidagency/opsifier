@@ -5,8 +5,9 @@ import type { AppDeps } from "../../core/context";
 import { AppError, conflict } from "../../core/errors";
 import { findAction } from "../actions/repo";
 import { backupOpsFor } from "../backups/engines";
+import { volumeDirectory } from "../backups/run";
 import { hasRunningTask } from "../backups/service";
-import type { Mention } from "../compose/inspect";
+import { keepsVolumes, type Mention } from "../compose/inspect";
 import { currentContent, inspectStackFile } from "../compose/service";
 import { isDatabaseRecord, pickVolumeName } from "../databases/service";
 import type { WorkContext } from "../nodes/work";
@@ -14,6 +15,7 @@ import { assertCapacityForNewEphemeral } from "../project-expiry/capacity";
 import { mentionsOf } from "../projects/isolation";
 import { findProject } from "../projects/repo";
 import { newStoredRegistry } from "../registry/service";
+import { assertFits } from "../sandboxes/fit";
 import { copyCheckedSettings } from "../service-tabs/checked-deploys/repo";
 import { type DomainRow, mainDomain } from "../service-tabs/domains/repo";
 import { assignDefaultDomain, type DomainTreatment, listDomainRows } from "../service-tabs/domains/service";
@@ -27,6 +29,7 @@ import { reachesServer } from "../services/reach";
 import { insertService, listServiceRecords, type ServiceRecord } from "../services/repo";
 import {
   assertAddressFree,
+  assertHoldsNothing,
   assertNameFits,
   requireProject,
   type ServiceTarget,
@@ -35,7 +38,7 @@ import {
 import { indexActiveActions, readLiveState, summarize } from "../services/status";
 import { assertSettled, copyDatabase, copyUploadedArchive, copyVolume } from "./copy";
 import { type GivenText, holdsData, namingAddresses, outsideDatabase, outsideStorage } from "./outside";
-import { copiedSpec, databasePorts, type OwnParts, publishesPorts } from "./spec";
+import { copiedSpec, databasePorts, holdToSandbox, type OwnParts, publishesPorts } from "./spec";
 import type {
   AskedData,
   AskedDeployment,
@@ -43,6 +46,7 @@ import type {
   AskedServices,
   PlannedPart,
   PlannedService,
+  Triable,
 } from "./wire";
 
 /**
@@ -129,31 +133,135 @@ function toldOfDatabase(
   return outsideDatabase(mentions, texts, published);
 }
 
-/** Whether a service of a copy of `source` would work in data that is not the copy's once it is started. */
-export async function worksOutside(deps: AppDeps, record: ServiceRecord, source: string): Promise<boolean> {
+/**
+ * What would have a service of a copy of `source` work in data that is not the copy's once it is started: the
+ * variable or the text that says where it is, or the folder that it is in. Null when nothing does.
+ */
+export async function leadsOutside(
+  deps: AppDeps,
+  record: ServiceRecord,
+  source: string,
+): Promise<string | null> {
   const published: number[] = [];
   for (const other of listServiceRecords(deps.db, source)) {
     published.push(...databasePorts(other.spec, await stackOf(deps, other)));
   }
+  if (isDatabaseRecord(record)) {
+    return null;
+  }
   const { mentions, shared } = await givenTo(deps, record);
-  return (
-    !isDatabaseRecord(record) && (shared.length > 0 || toldOfDatabase(record, mentions, published) !== null)
+  return shared[0] ?? toldOfDatabase(record, mentions, published);
+}
+
+/** Whether a service of a copy of `source` would work in data that is not the copy's once it is started. */
+export const worksOutside = async (deps: AppDeps, record: ServiceRecord, source: string): Promise<boolean> =>
+  (await leadsOutside(deps, record, source)) !== null;
+
+/** A service of the project, and what it is given on this server. */
+interface LookedAt {
+  record: ServiceRecord;
+  given: Given;
+  /** What tells it of a database that is not one of the project's. Null for one that nothing tells. */
+  outside: string | null;
+}
+
+async function lookAtAll(deps: AppDeps, project: string): Promise<LookedAt[]> {
+  const all: Array<Omit<LookedAt, "outside">> = [];
+  for (const record of listServiceRecords(deps.db, project)) {
+    all.push({ record, given: await givenTo(deps, record) });
+  }
+  // The ports of this server that lead to a database of the project.
+  const published = all.flatMap(({ given }) => given.ports);
+  return all.map(({ record, given }) => ({
+    record,
+    given,
+    outside: isDatabaseRecord(record) ? null : toldOfDatabase(record, given.mentions, published),
+  }));
+}
+
+/** Whether the copy of a service would work in data that is not the copy's. A database writes where it is told to. */
+const worksElsewhere = ({ record, given: { shared }, outside }: LookedAt): boolean =>
+  shared.length > 0 || (!isDatabaseRecord(record) && outside !== null);
+
+const toLooked = (looked: LookedAt) => ({
+  name: looked.record.name,
+  type: looked.record.type,
+  reachesServer: reachesServer(looked.record),
+  outside: worksElsewhere(looked),
+});
+
+/** Refuses a project that no sandbox can be made of, as this server has it. Read only. */
+export async function assertSandboxFit(deps: AppDeps, project: string): Promise<void> {
+  assertFits(deps, project, (await lookAtAll(deps, project)).map(toLooked));
+}
+
+/** Which services of a project run, as far as this server has them. */
+async function runningOf(
+  deps: AppDeps,
+  records: readonly ServiceRecord[],
+): Promise<(record: ServiceRecord) => boolean> {
+  const live = await readLiveState(deps);
+  const active = indexActiveActions(deps);
+  const running = new Set(records.filter((one) => !IDLE.has(summarize(deps, one, live, active).status)));
+  return (record) => running.has(record);
+}
+
+/**
+ * What the copy of a service would work in, or have a hold on, that is not the copy's. A database of the panel's is
+ * given its own volume and nothing else, whatever its settings say.
+ */
+function touchedBy({ record, given: { shared }, outside }: LookedAt): string | null {
+  if (isDatabaseRecord(record)) {
+    return null;
+  }
+  if (shared.length > 0) {
+    return `it works in ${listed(shared)}, which its copy would share`;
+  }
+  if (reachesServer(record)) {
+    return "it runs with access to the server, and so would its copy";
+  }
+  return outside === null
+    ? null
+    : `${listed([outside])} gives it the address of a database that is not in the project`;
+}
+
+/** What the copy of a service would start without, though the service has it. */
+function lackedBy(stack: string | null, { spec }: ServiceRecord): string | null {
+  if (spec.registry !== null) {
+    return "its images are not copied, so its copy would start empty";
+  }
+  return stack !== null && keepsVolumes(stack)
+    ? "the volumes of a Compose stack are not copied, so its copy would start empty"
+    : null;
+}
+
+/** Says of each service here what somebody has to know who would try something on a copy of it. Read only. */
+export async function lookForTrial(deps: AppDeps, project: string): Promise<Triable[]> {
+  const all = await lookAtAll(deps, project);
+  const isRunning = await runningOf(
+    deps,
+    all.map(({ record }) => record),
+  );
+  return Promise.all(
+    all.map(async (looked) => ({
+      name: looked.record.name,
+      runs: isRunning(looked.record),
+      touches: touchedBy(looked),
+      lacks: lackedBy(await stackOf(deps, looked.record), looked.record),
+    })),
   );
 }
 
-interface Around {
+interface Around extends Pick<LookedAt, "given" | "outside"> {
   data: DuplicateDataMode;
   running: boolean;
-  given: Given;
-  /** The ports of this server that lead to a database of the project. */
-  published: readonly number[];
   /** The addresses the project has on this server. */
   addresses: ReadonlySet<string>;
 }
 
 /** What the copy of one service takes, and what it leaves out. */
 function planService(record: ServiceRecord, around: Around): PlannedService {
-  const { data, running, published, addresses } = around;
+  const { data, running, outside, addresses } = around;
   const { mentions, shared, ports } = around.given;
   const { spec, projectName } = record;
   const isDatabase = isDatabaseRecord(record);
@@ -201,7 +309,6 @@ function planService(record: ServiceRecord, around: Around): PlannedService {
       `${record.name}: its copy ${isDatabase ? "writes" : "would write"} in ${listed(shared)} too${isDatabase ? "" : ", so it is not started by itself"}`,
     );
   }
-  const outside = isDatabase ? null : toldOfDatabase(record, mentions, published);
   if (outside !== null) {
     notes.push(
       `${record.name}: ${listed([outside])} gives the address of a database, which is not one of the copy's. It would work in the data of ${projectName}, so it is not started by itself`,
@@ -228,22 +335,33 @@ function planService(record: ServiceRecord, around: Around): PlannedService {
  */
 export async function planPart(
   deps: AppDeps,
-  { project, copy, data, ephemeral }: AskedPlan,
+  { project, copy, data, ephemeral, onlyWithRoom, sandbox }: AskedPlan,
 ): Promise<PlannedPart> {
   // A node can have kept a project its panel knows nothing of. Nothing of the copy goes in with it.
   if (findProject(deps.db, copy) !== undefined) {
     throw conflict("project_exists", "A project with this name already exists.");
   }
-  if (ephemeral) {
-    assertCapacityForNewEphemeral(deps);
+  const all = await lookAtAll(deps, project);
+  if (sandbox) {
+    assertFits(deps, project, all.map(toLooked));
   }
-  const records = listServiceRecords(deps.db, project);
+  if (ephemeral || onlyWithRoom) {
+    assertCapacityForNewEphemeral(deps, { always: onlyWithRoom });
+  }
+  const records = all.map(({ record }) => record);
   for (const record of records) {
     assertNameFits(copy, record.name);
     assertAddressFree(deps, targetOf(copy, record.name));
   }
-  for (const record of records) {
-    await assertNameFreeInDocker(deps, targetOf(copy, record.name));
+  for (const { name, spec } of records) {
+    const target = targetOf(copy, name);
+    await assertNameFreeInDocker(deps, target);
+    // What an earlier project of the copy's name left there would be mixed with the data, or taken for it.
+    for (const mount of data === "copy" ? spec.mounts : []) {
+      if (mount.type === "volume") {
+        await assertHoldsNothing(volumeDirectory(deps, target, mount.name));
+      }
+    }
   }
   for (const record of data === "copy" ? records : []) {
     if (!isDatabaseRecord(record) || backupOpsFor(record.spec.database.engine) === null) {
@@ -255,8 +373,7 @@ export async function planPart(
     }
     assertSettled(deps, target);
   }
-  const live = await readLiveState(deps);
-  const active = indexActiveActions(deps);
+  const isRunning = await runningOf(deps, records);
   const addresses = new Set(
     records.flatMap((record) =>
       listDomainRows(deps.db, targetOf(project, record.name)).flatMap(({ host, wildcard }) =>
@@ -264,18 +381,13 @@ export async function planPart(
       ),
     ),
   );
-  const all: Array<{ record: ServiceRecord; given: Given }> = [];
-  for (const record of records) {
-    all.push({ record, given: await givenTo(deps, record) });
-  }
-  const published = all.flatMap(({ given }) => given.ports);
   return {
-    services: all.map(({ record, given }) =>
+    services: all.map(({ record, given, outside }) =>
       planService(record, {
         data,
-        running: !IDLE.has(summarize(deps, record, live, active).status),
+        running: isRunning(record),
         given,
-        published,
+        outside,
         addresses,
       }),
     ),
@@ -303,7 +415,7 @@ const byDependency = (a: ServiceRecord, b: ServiceRecord): number =>
 /** Writes the services of the copy that go on this server, a domain for each that had one, and schedules. */
 export async function writePart(
   deps: AppDeps,
-  { project, copy, services, unattended }: AskedServices,
+  { project, copy, services, unattended, sandbox }: AskedServices,
 ): Promise<void> {
   requireProject(deps, copy);
   const records = listServiceRecords(deps.db, project)
@@ -334,8 +446,12 @@ export async function writePart(
         spec.stopped = true;
         spec.scripts = [];
       }
+      if (sandbox !== null) {
+        holdToSandbox(spec, sandbox);
+      }
       insertService(tx, copy, record.name, record.type, spec, now);
-      if (!unattended) {
+      // Nobody is there to be told how the pages of a sandbox do after each of its deployments.
+      if (!unattended && sandbox === null) {
         copyTestSettings(tx, source, target);
         copyCheckedSettings(tx, source, target);
       }

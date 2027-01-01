@@ -6,7 +6,7 @@ import {
   type TestRun,
   type TestRunDetail,
 } from "@opsifier/contract";
-import { and, desc, eq, getTableColumns, notInArray, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, gte, notInArray, type SQL, sql } from "drizzle-orm";
 import type { Db, DbHandle } from "../../../core/db";
 import { checkedDeploys, siteTestSettings as settingsTable, testRuns } from "../../../core/db/schema";
 import type { ServiceTarget } from "../../services/service";
@@ -86,12 +86,38 @@ export function readSettings(db: DbHandle, { projectName, serviceName }: Service
 }
 
 /** Whether some service has its pages checked after each of its deployments. */
-export const checksFollowDeployments = (db: DbHandle): boolean =>
+const checksFollowDeployments = (db: DbHandle): boolean =>
   db
     .select({ settings: settingsTable.settings })
     .from(settingsTable)
     .all()
     .some(({ settings }) => settings.afterDeploy);
+
+/** A project that is worked on is tested more often than this. */
+const BROWSER_KEPT_MS = 30 * 24 * 60 * 60_000;
+
+/**
+ * What this server still needs browsers for: the versions of Playwright its tests ran with in the last
+ * month, and whether it opens pages at deployments, which it does with the newest it has.
+ */
+export function browsersInUse(db: DbHandle, now: number): { versions: Set<string>; newest: boolean } {
+  const since = new Date(now - BROWSER_KEPT_MS);
+  const runs = db
+    .select({ version: testRuns.playwright })
+    .from(testRuns)
+    .where(gte(testRuns.startedAt, since))
+    .all();
+  const checked = db
+    .select({ id: checkedDeploys.id })
+    .from(checkedDeploys)
+    .where(gte(checkedDeploys.startedAt, since))
+    .limit(1)
+    .get();
+  return {
+    versions: new Set(runs.map(({ version }) => version)),
+    newest: checked !== undefined || checksFollowDeployments(db),
+  };
+}
 
 export function writeSettings(
   db: DbHandle,

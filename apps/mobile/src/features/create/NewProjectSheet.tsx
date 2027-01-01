@@ -23,7 +23,11 @@ export function NewProjectSheet({
   const [deleteVolumes, setDeleteVolumes] = useState(false);
   const wanted = name.trim();
   const create = useCall(
-    (api) => api.createProject(wanted, ephemeral ? { expiresAt: inDays(days), deleteVolumes } : undefined),
+    (api) =>
+      api.createProject(
+        wanted,
+        ephemeral ? { expiry: { expiresAt: inDays(days), deleteVolumes } } : undefined,
+      ),
     {
       refresh: [["projects"]],
       done: (project) => t("create.makeProject.created", { name: project.name }),

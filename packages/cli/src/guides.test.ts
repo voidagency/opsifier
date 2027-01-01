@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readSeriesFile } from "@opsifier/contract/series-file";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { COMMANDS } from "./commands";
 import { cliFor, type TestedCli } from "./testing";
@@ -11,12 +12,18 @@ const GUIDES = [
   "docs/CLI.md",
   "docs/FIRST-APP.md",
   "docs/NODES.md",
+  "docs/OUTSIDE-DELIVERIES.md",
+  "docs/OUTSIDE-LOGS.md",
+  "docs/OUTSIDE-SITES.md",
+  "docs/PIPELINES.md",
+  "docs/SANDBOXES.md",
+  "docs/SERIES.md",
   "packages/cli/README.md",
   "skills/opsifier-cli/SKILL.md",
 ] as const;
 
 /** The files the guides name, as if they were in the folder the commands run in. */
-const FILES = ["resources.json", "build.sh", "dump.sql", "dump.sql.gz", "photos.zip"];
+const FILES = ["resources.json", "build.sh", "dump.sql", "dump.sql.gz", "photos.zip", "change.tar.gz"];
 
 /** Those the command line reads before it asks the panel anything, so what is in them has to be right. */
 const READ_FIRST = {
@@ -32,6 +39,8 @@ const READ_FIRST = {
       packages: [{ name: "example/image-tools", to: "exact", version: "1.4.3" }],
     },
   },
+  "site.json": { host: "www.shop.example", name: "Shop", expectations: [{ kind: "page", path: "/" }] },
+  "program.json": { steps: { current: "cat version", deliver: 'echo "$VERSION" >version' } },
   "profile.json": {
     autonomy: "paused",
     decidedOn: "2025-01-01",
@@ -46,6 +55,11 @@ const READ_FIRST = {
     host: "Host",
     cdn: null,
     hazards: [],
+  },
+  "recipe.yml": {
+    name: "Contact form",
+    projects: ["shop", "blog"],
+    checks: [{ name: "Form", in: "web", run: "form" }],
   },
   ".opsifier.yml": {
     version: 1,
@@ -139,6 +153,14 @@ describe.each(GUIDES)("%s", (guide) => {
     }
 
     expect(wrong).toEqual([]);
+  });
+});
+
+describe("the guide to series", () => {
+  it("only gives recipes that can be followed", async () => {
+    const recipes = [...(await read("docs/SERIES.md")).matchAll(/^```yaml\n([\s\S]*?)^```$/gm)];
+    expect(recipes.length).toBeGreaterThan(1);
+    expect(recipes.flatMap(([, recipe = ""]) => readSeriesFile(recipe).issues)).toEqual([]);
   });
 });
 

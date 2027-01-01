@@ -56,9 +56,9 @@ Point a DNS `A` record for your domain at the server's IP address. Then, on the 
 
 ### When nothing answers
 
-A deployment ends by asking the app for an answer on the port of its primary domain, from where the proxy is. When there is none, the app is marked **Not answering**, until it does: one that is only slow to start loses the mark by itself, and so does one whose domain gets the right port. The log of the deployment says where it listens instead, with what to change, when the image has the `cat` command to read it with:
+A deployment ends by asking the app for an answer on the port of its primary domain, from where the proxy is. When there is none, the app is marked **Not answering**, until it does: one that is only slow to start loses the mark by itself, and so does one whose domain gets the right port. The log of the deployment says where it listens instead, with what to change, when the image has the `cat` command to read it with. So does the app's **Domains** tab for as long as it runs, under each domain that leads to a port nobody listens on:
 
-- **On another port.** Give that one to the domain. An app that comes with a domain of its own starts with port 80.
+- **On another port.** Give that one to the domain: **Use port 3000**, or whichever it is, does it at once, without deploying again. An app that started less than two minutes ago isn't offered one yet, since its site may be the last thing it opens. An app that comes with a domain of its own starts with port 80.
 - **On `127.0.0.1` only**, which reaches nothing but its own container. Have it listen on `0.0.0.0`: most servers have a setting for it, often a `HOST` variable or a `--host` option.
 - **On one address of its container only.** A container is on two networks, its project's and the proxy's, with an address on each. The standalone server of Next.js takes the first one it finds, from the variable `HOSTNAME` that Docker fills in: set `HOSTNAME` to `0.0.0.0` on the **Environment** tab, under **Configuration**. The log warns about this one even when the app does answer, since the next start may pick the other address.
 - **On no port yet.** Its own logs say what it is doing. A background worker has nothing to answer with, and can do without a domain.
@@ -66,6 +66,20 @@ A deployment ends by asking the app for an answer on the port of its primary dom
 A domain can also route a path only, such as `/api`. Redirects, basic authentication and maintenance mode have tabs of their own: **Redirects**, **Security** and **Maintenance**. A password under **Security** can spare some requests, such as the forms a front end sends: see [Let some requests skip a service's password](DOMAINS.md#let-some-requests-skip-a-services-password).
 
 Each domain also shows, after →, the address the project's other apps reach this one at, such as `http://demo_web:80/`. It goes straight over the project's own network, without the proxy, so no basic authentication or redirect applies there: see [Reach a service from another one](DOMAINS.md#reach-a-service-from-another-one).
+
+### When it doesn't stay up
+
+An app that ends is started again by Docker, and the version before is put back when a deployment made it so. Its page then says why it ended, whichever tab you are on, and so does the log of the deployment, the start or the restart that failed:
+
+- **It was stopped for lack of memory.** Its own limit, which you can raise on the **Resources** tab, under **Configuration**, or all the server has. When only one of its programs was, some time before it ended, the page says so beside the reason.
+- **Its program came to its end, without an error.** A server that restarts ends its programs this way, and Docker starts them again. When it keeps happening, it is the program: a service has to go on running, which the image of a plain system or of a one-off command doesn't. Give it a **start command** that does, on the **Advanced** tab.
+- **Its start command isn't in its image, or can't be run.** The page names it when Docker does.
+- **Docker could not start it.** Its own words are there: a file that is mounted over a folder, or no room on the server, for example.
+- **Its health check failed**, too many times in a row.
+- **It stopped on an instruction the processor refused.** Some images need a recent processor, as MongoDB does since its version 5, and a virtual machine often shows an older one than the server has.
+- **An error of its own.** Only its logs can tell.
+
+An app that runs again says no more about it, except for a day when it lacked memory or failed its health check, since that can happen again.
 
 ## 7. Change it, and go back
 
@@ -90,7 +104,7 @@ A new volume starts with what is in that folder: the image's files, and those th
 
 ## Deploy from a repository
 
-Choose **Git** on the **Source** tab, under **Delivery**, and enter the repository's address (`https://`, `ssh://` or `user@host:path`), a branch, a tag or a commit, and the folder to build from. **GitHub** does the same with a repository written as `owner/repository`, and private repositories need a token, added under **Settings, GitHub**. A private repository over SSH uses a deploy key, and its host has to be in **Settings, Known hosts**.
+Choose **Git** on the **Source** tab, under **Delivery**, and enter the repository's address (`https://`, `ssh://` or `user@host:path`), a branch, a tag or a commit, and the folder to build from. **GitHub** does the same with a repository written as `owner/repository`, and private repositories need a token, added under **Settings, GitHub**. GitHub ends most tokens on the day chosen when they were made: that page shows it, and the panel [tells you](PRODUCTION.md#be-told-when-something-goes-wrong) two weeks before. A private repository over SSH uses a deploy key, and its host has to be in **Settings, Known hosts**.
 
 The code is built on the server, and nothing is pushed anywhere. With no build settings, a `Dockerfile` in the build folder is used if there is one, and Nixpacks otherwise. The **Build** section can choose a Dockerfile, Nixpacks, Railpack or Cloud Native Buildpacks, at a fixed version. [Builders](BUILDERS.md) lists what each one supports.
 

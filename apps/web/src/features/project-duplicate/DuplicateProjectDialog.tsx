@@ -1,12 +1,13 @@
 import { type DuplicateDataMode, duplicateProjectRequest, isReservedProjectName } from "@opsifier/contract";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useForm } from "../../lib/forms";
 import { Button, Dialog, Field, FormBanner, Input, Segmented, Switch, toast } from "../../ui";
 import { EphemeralFields, expiryRequestOf, noEphemeral } from "../project-expiry/EphemeralFields";
-import { projectsKey } from "../projects/api";
+import { projectQuery, projectsKey } from "../projects/api";
+import { ClosedNetworkSwitch } from "../sandboxes/network";
 import { projectDuplicateApi, suggestedCopyName } from "./api";
 
 /** Asks for the copy's name and what it takes, then starts the copy and opens it. */
@@ -25,6 +26,9 @@ export function DuplicateProjectDialog({
   const [data, setData] = useState<DuplicateDataMode>("copy");
   const [deploy, setDeploy] = useState(true);
   const [ephemeral, setEphemeral] = useState(noEphemeral);
+  const { data: source } = useQuery({ ...projectQuery(project), enabled: open });
+  /** Null until somebody chooses: the copy is then as its original is. */
+  const [closed, setClosed] = useState<boolean | null>(null);
 
   const form = useForm({
     t,
@@ -48,6 +52,7 @@ export function DuplicateProjectDialog({
         data,
         deploy,
         expiry: expiryRequestOf(ephemeral),
+        closedNetwork: closed ?? undefined,
       });
       await queryClient.invalidateQueries({ queryKey: projectsKey });
       onOpenChange(false);
@@ -63,6 +68,7 @@ export function DuplicateProjectDialog({
       setData("copy");
       setDeploy(true);
       setEphemeral(noEphemeral);
+      setClosed(null);
     }
   }, [open, project]);
 
@@ -108,6 +114,7 @@ export function DuplicateProjectDialog({
           onCheckedChange={setDeploy}
         />
         <EphemeralFields value={ephemeral} onChange={setEphemeral} />
+        <ClosedNetworkSwitch checked={closed ?? source?.closedNetwork === true} onChange={setClosed} />
       </div>
     </Dialog>
   );

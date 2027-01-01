@@ -5,6 +5,7 @@ import { formatRelativeTime } from "../../lib/format";
 import { Badge, EmptyState, FormBanner, Lamp, Tooltip } from "../../ui";
 import { isProving } from "../checked-deploys/api";
 import { useServiceParams } from "./api";
+import { EndNotice } from "./EndNotice";
 import { PendingChangesDialog } from "./tabs/deployments/PendingChanges";
 
 /** One short word beside the state, with the sentence behind it. */
@@ -72,17 +73,22 @@ export function RuntimeNotice({ detail }: { detail: ServiceDetail }) {
       </FormBanner>
     );
   }
-  if (detail.runtimeUncertain === null || detail.activeAction !== null) {
+  if (detail.activeAction !== null) {
     return null;
   }
   return (
-    <FormBanner
-      tone="warning"
-      title={t(`notice.uncertain.${detail.runtimeUncertain}.title`)}
-      className="mb-3"
-    >
-      {t(`notice.uncertain.${detail.runtimeUncertain}.description`)}
-    </FormBanner>
+    <>
+      {detail.runtimeUncertain !== null && (
+        <FormBanner
+          tone="warning"
+          title={t(`notice.uncertain.${detail.runtimeUncertain}.title`)}
+          className="mb-3"
+        >
+          {t(`notice.uncertain.${detail.runtimeUncertain}.description`)}
+        </FormBanner>
+      )}
+      {detail.lastEnd != null && <EndNotice detail={detail} end={detail.lastEnd} />}
+    </>
   );
 }
 

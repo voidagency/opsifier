@@ -27,6 +27,7 @@ import { prepareDemoDirectory, seedDemoAccounts, startDemo } from "./features/de
 import { forgetPanel } from "./features/nodes/state";
 import { addressCertificatesGuard } from "./features/opsifier-address/certificates";
 import { restoreInterruptedUpdate } from "./features/panel-update/journal";
+import { isEphemeral } from "./features/project-expiry/capacity";
 import { gateRemembering } from "./features/server-purpose/gate";
 import { protectionGuard } from "./features/server-purpose/service";
 import { simulatedBuilderLabels } from "./features/service-tabs/source/build/base-images";
@@ -145,6 +146,7 @@ function assembleRuntime(
     now,
   };
   deps.actions.redactWith((scope) => actionRedactor(deps, scope));
+  deps.actions.countApart((projectName) => isEphemeral(deps, projectName));
 
   if (deps.tools instanceof FakeTools && deps.docker instanceof FakeDriver) {
     const docker = deps.docker;

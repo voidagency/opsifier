@@ -212,7 +212,10 @@ export const cleanupItem = z.object({
   id: z.string(),
   type: cleanupItemType,
   label: z.string(),
+  /** What it weighs, with the layers an image shares with others. */
   sizeBytes: z.number().min(0).nullable(),
+  /** What the disk gets back when it goes alone. Left out when Docker did not say in time. */
+  freesBytes: z.number().min(0).optional(),
 });
 export type CleanupItem = z.infer<typeof cleanupItem>;
 
@@ -225,6 +228,7 @@ export const cleanupPreview = z.object({
   retained: z.array(z.object({ label: z.string(), reason: cleanupRetainReason })),
   /** Things the panel did not create, which no cleanup ever touches. */
   foreignCount: z.number().int().min(0),
+  /** The `sizeBytes` of them all, which counts a layer once for each image that has it. */
   reclaimableBytes: z.number().min(0),
 });
 export type CleanupPreview = z.infer<typeof cleanupPreview>;

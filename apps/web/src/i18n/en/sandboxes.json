@@ -1,0 +1,107 @@
+{
+  "title": "Sandboxes",
+  "description": "A sandbox is a copy of a project, data included, made for a program to try something in. What runs in it reaches neither the Internet nor the server, and all of it goes at its time. A program asks for one with a key of its own, made on the API keys page.",
+  "panel": {
+    "switch": "Let sandboxes be made on this panel",
+    "switchHint": "Off, no other is made. Those there are go at their time.",
+    "limit": "At once",
+    "limitHint": "For everybody together, {{max}} at most.",
+    "defaultHours": "Lasts, in hours",
+    "defaultHoursHint": "When whoever asks doesn't say.",
+    "maxHours": "At most, in hours",
+    "maxHoursHint": "{{max}} at most.",
+    "save": "Save",
+    "saved": "Sandboxes saved",
+    "same": "Nothing to save"
+  },
+  "errors": {
+    "whole": "A whole number from 1 to {{max}}.",
+    "tooLong": "No longer than the longest.",
+    "memory": "A whole number of megabytes, 64 at least.",
+    "cpus": "A number of cores, 0.1 at least."
+  },
+  "models": {
+    "title": "What can be copied",
+    "hint": "The projects that sandboxes are made of. A key of sandboxes names the ones it may have copied.",
+    "add": "Add a project",
+    "addHint": "All that a project holds is in each copy of it, where the program can read it: its data, its files, its passwords and its keys. Choose one made for this, with no data of a client or a visitor.",
+    "pick": "Pick a project",
+    "submit": "Let it be copied",
+    "save": "Save",
+    "added": "{{project}} can be copied into sandboxes",
+    "changed": "Limits of {{project}} saved",
+    "none": "No project can be copied yet.",
+    "project": "Project",
+    "server": "Server",
+    "each": "For each service",
+    "limits": "{{memory}}, {{cpus}} cores",
+    "memory": "Memory, in MB",
+    "cpus": "Cores",
+    "limitsHint": "A service that has a lower limit in the project keeps it.",
+    "fits": "Can be copied",
+    "unfit": "Can't be copied",
+    "edits": "Changes",
+    "editShort": "Change its limits",
+    "edit": "Limits of the copies of {{project}}",
+    "remove": "Copy it no more",
+    "removeOne": "Copy {{project}} no more",
+    "removeTitle": "Copy {{project}} no more?",
+    "removeHint": "The project stays as it is, and the sandboxes there are of it go at their time. No other is made.",
+    "removed": "{{project}} is copied no more",
+    "projectHint": "Those already chosen and the sandboxes are left out.",
+    "memoryHint": "For each service of a copy.",
+    "cpusHint": "For each service of a copy, such as 0.5 or 2."
+  },
+  "problems": {
+    "empty": "It holds no service.",
+    "several_servers": "Its services are on several servers.",
+    "production": "One of its services is in production.",
+    "sandbox": "It is a sandbox itself.",
+    "stack": "It holds a Compose stack, whose volumes are not copied.",
+    "registry": "It holds an image registry, whose images are not copied.",
+    "reaches_server": "One of its services has access to the server.",
+    "outside": "One of its services works in data that is not in the project."
+  },
+  "list": {
+    "title": "The sandboxes there are",
+    "hint": "One that has gone is listed for a day more. The project it was a copy of is never touched.",
+    "none": "There is none now.",
+    "make": "Make one",
+    "project": "Project",
+    "model": "Copy of",
+    "state": "State",
+    "madeBy": "Asked for by",
+    "ends": "Goes",
+    "remove": "Remove it now",
+    "removeOne": "Remove {{project}} now",
+    "removeTitle": "Remove {{project}} now?",
+    "removeHint": "Its services, its data and its files go, and nothing of it can be brought back. {{model}} stays as it is.",
+    "removing": "{{project}} is on its way out"
+  },
+  "states": {
+    "making": "Being made",
+    "ready": "Ready",
+    "failed": "Failed",
+    "ending": "Going",
+    "ended": "Gone"
+  },
+  "make": {
+    "title": "Make a sandbox",
+    "description": "As a program would with its key, to see what it is given. It goes by itself, with all it holds.",
+    "hours": "For how long, in hours",
+    "submit": "Make it",
+    "started": "{{project}} is being made",
+    "modelHint": "One that can't be copied as it is now is left out."
+  },
+  "network": {
+    "label": "Closed network",
+    "hint": "What runs in the project reaches neither the Internet, nor a mail server, nor the rest of the server. Its sites still answer their visitors. This can't be changed afterwards.",
+    "none": "The network of this project is closed: its services reach each other on their own server, and nothing else."
+  },
+  "badge": {
+    "sandbox": "Sandbox of {{model}}",
+    "sandboxHint": "A copy made for a program to try something in, on a closed network. It goes at its time, with all it holds.",
+    "closedHint": "What runs here reaches neither the Internet nor the rest of the server. Its sites still answer their visitors."
+  },
+  "keepHint": "This project is a sandbox. Made to stay, it becomes a project like any other, and the program that asked for it no longer reaches it."
+}

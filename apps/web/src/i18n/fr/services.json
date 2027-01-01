@@ -229,19 +229,49 @@
     "uncertain": {
       "interrupted": {
         "title": "Un déploiement n'a pas abouti",
-        "description": "Personne ne peut dire avec certitude ce que ce service exécute. Les sauvegardes, restaurations, renommages, la suppression et les changements de ports ou de domaines sont refusés jusqu'à ce qu'un déploiement réussisse."
+        "description": "Personne ne peut dire avec certitude ce que ce service exécute. Les sauvegardes, les restaurations, les renommages et les changements de ports ou de domaines sont refusés jusqu'à ce qu'un déploiement réussisse. Il peut toujours être supprimé."
       },
       "restore_failed": {
         "title": "La version précédente n'a pas pu être rétablie",
-        "description": "Un déploiement a échoué et le retour à la version précédente aussi. Les sauvegardes, restaurations, renommages, la suppression et les changements de ports ou de domaines sont refusés jusqu'à ce qu'un déploiement réussisse."
+        "description": "Un déploiement a échoué et le retour à la version précédente aussi. Les sauvegardes, les restaurations, les renommages et les changements de ports ou de domaines sont refusés jusqu'à ce qu'un déploiement réussisse. Il peut toujours être supprimé."
       }
     }
+  },
+  "ended": {
+    "again": "{{service}} s'arrête sans cesse",
+    "againOne": "Un conteneur de {{service}} s'arrête sans cesse",
+    "down": "{{service}} s'est arrêté {{when}}",
+    "downOne": "Un conteneur de {{service}} s'est arrêté {{when}}",
+    "over": "{{service}} s'est arrêté {{when}}, puis a redémarré",
+    "overOne": "Un conteneur de {{service}} s'est arrêté {{when}}, puis a redémarré",
+    "held": "{{service}} ne peut pas démarrer",
+    "heldOne": "Un conteneur de {{service}} ne peut pas démarrer",
+    "started": "{{service}} a eu du mal à démarrer, et tourne maintenant",
+    "startedOne": "Un conteneur de {{service}} a eu du mal à démarrer, et tourne maintenant",
+    "justNow": "il y a moins d'une minute",
+    "memoryLimit": "Il a été arrêté faute de mémoire : il a droit à {{limit}}. Donnez-lui en plus, ou cherchez ce qui la prend.",
+    "serverMemory": "Le serveur n'avait plus de mémoire, et Linux l'a arrêté pour faire de la place. Libérez-en, ou donnez une limite aux services qui en prennent le plus.",
+    "unhealthy": "Son contrôle de santé a échoué trop de fois de suite, alors Docker l'a arrêté. Ses journaux disent ce qu'il faisait pendant ce temps.",
+    "noCommand": "{{command}} n'est pas dans son image. Regardez sa commande de démarrage.",
+    "noCommandUnnamed": "Une commande qu'il lance, ou une bibliothèque dont elle a besoin, n'est pas dans son image. Ses journaux la nomment souvent. Regardez aussi sa commande de démarrage.",
+    "notExecutable": "{{command}} ne peut pas être lancé : ce fichier n'est pas exécutable, ou le compte du conteneur n'a pas le droit de le lancer.",
+    "notExecutableUnnamed": "Une commande qu'il lance ne peut pas l'être : le fichier n'est pas exécutable, ou le compte du conteneur n'a pas le droit de le lancer. Ses journaux la nomment souvent.",
+    "processor": "Il s'est arrêté sur une instruction que le processeur refuse. Son image est peut-être faite pour un processeur plus récent que celui de ce serveur, ou que celui que montre sa machine virtuelle.",
+    "finished": "Son programme est arrivé à sa fin, sans erreur.",
+    "finishedAgain": "Un service doit continuer de tourner : donnez-lui une commande de démarrage qui le fait.",
+    "finishedOnce": "Un serveur qui redémarre arrête ainsi ses programmes.",
+    "shortOfMemory": "Depuis son démarrage, Linux avait arrêté un de ses programmes, faute de mémoire.",
+    "refused": "Docker n'a pas pu le lancer : {{said}}",
+    "refusedUnsaid": "Docker n'a pas pu le lancer, et ne dit pas pourquoi.",
+    "error": "Son programme s'est terminé sur une erreur, code {{exitCode}}. Ses journaux disent pourquoi.",
+    "errorUnsaid": "Son programme s'est terminé sur une erreur. Ses journaux disent pourquoi.",
+    "open": "Ouvrir {{section}}"
   },
   "flags": {
     "pending": "Changements en attente",
     "pendingHint": "Des réglages enregistrés que la version en marche n'a pas encore. Ils arrivent au prochain déploiement. Cliquez pour les voir.",
     "silent": "Ne répond pas",
-    "silentHint": "Ses tâches tournent, mais rien ne répond sur le port de son domaine. Un conteneur démarré ne prouve pas que l'application fonctionne. Le journal de son dernier déploiement dit parfois pourquoi. Cette mention disparaît dès que quelque chose y répond.",
+    "silentHint": "Ses tâches tournent, mais rien ne répond sur le port de son domaine. Un conteneur démarré ne prouve pas que l'application fonctionne. Le journal de son dernier déploiement dit parfois pourquoi, et son onglet Domaines sur quel port elle écoute. Cette mention disparaît dès que quelque chose y répond.",
     "emulated": "Émulé",
     "emulatedHint": "Son image est faite pour {{madeFor}} et le processeur de son serveur est {{server}} : le service tourne à travers un émulateur, plus lentement. Une image faite pour {{server}} s'en passe."
   },

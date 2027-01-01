@@ -6,7 +6,7 @@ import {
 } from "@opsifier/contract";
 
 /** A method and a path under `/api/v1/`, where `*` stands for one part that names something. */
-type Pattern = `${"GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "ANY"} ${string}`;
+export type Pattern = `${"GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "ANY"} ${string}`;
 
 const PREFIX = "/api/v1/";
 
@@ -134,6 +134,9 @@ const SETTINGS: readonly Pattern[] = [
   "PUT pipeline",
   "PUT projects/*/pipeline",
   "PUT projects/*/pipeline/services/*",
+  "PUT sandboxes/settings",
+  "PUT sandboxes/models/*",
+  "DELETE sandboxes/models/*",
 ];
 
 /** Says what pipelines may do, and what is in production: what holds every program back, whatever its credential. */

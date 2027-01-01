@@ -30,6 +30,7 @@ import {
 } from "../../testing/harness";
 import { ImagePanel } from "../images/testing";
 import { Callers, refusalOf } from "../pipeline/testing";
+import { saveRuntimeUncertain } from "../services/repo";
 import { AGENT_IDLE_MS, forgetAgentActivity, stopIdleAgents } from "./agents";
 import { keepCopy, readCopy } from "./conversation-copy";
 import { forgetGithubToken } from "./relay";
@@ -371,10 +372,10 @@ async function prepareModel(): Promise<void> {
 }
 
 /** Adds a project with its own agent server, and waits for both its services to be deployed. */
-async function addOwnProject(): Promise<StudioAppDetail> {
+async function addOwnProject(more: Record<string, unknown> = {}): Promise<StudioAppDetail> {
   await prepareModel();
   await saveSettings({ agentPerProject: true });
-  const added = await api<StudioAppDetail>("/studio/projects", "POST", { repository: REPOSITORY });
+  const added = await api<StudioAppDetail>("/studio/projects", "POST", { repository: REPOSITORY, ...more });
   expect(added.status).toBe(201);
   await settle();
   return added.body;
@@ -522,6 +523,18 @@ describe("an agent server for each project", () => {
 
     const page = await api(`${ADDED}/preview/studio/conversations/${started.id}/events`);
     expect(page.status).toBe(200);
+  });
+
+  it("tells its agent what the preview runs, when that is not the Studio's own Vite", async () => {
+    await addOwnProject({
+      setup: { directory: "apps/site", node: "24", command: "yarn dev", port: 3000 },
+    });
+    const { id } = await startConversation(`${ADDED}/preview`, "Bonjour");
+    const additions = (agents.conversations.get(id)?.started.agent_launch_additions ?? {}) as Raw;
+    const suffix = String(additions.system_message_suffix_append);
+    expect(suffix).toContain("It runs `yarn dev` in its folder `apps/site`, with Node 24,");
+    expect(suffix).toContain("Never start a development server yourself, by that command or another,");
+    expect(suffix).not.toContain("vite");
   });
 
   it("gives a conversation under way a model saved since, and its own as it is set today", async () => {
@@ -1465,6 +1478,17 @@ describe("taking a project out of the Studio", () => {
     const again = await api<StudioAppDetail>("/studio/projects", "POST", { repository: REPOSITORY });
     expect(again.status).toBe(201);
     expect(again.body.project).toBe("studio-sample-landing");
+  });
+
+  it("deletes them though a deployment left what they run uncertain", async () => {
+    await addOwnProject();
+    for (const name of ["agent", "preview"]) {
+      const uncertain = { reason: "interrupted", actionId: "gone" } as const;
+      saveRuntimeUncertain(context.deps.db, "studio-sample-landing", name, uncertain);
+    }
+    expect((await api(REMOVE, "POST", { confirm: "sample-landing" })).status).toBe(202);
+    await settle();
+    expect((await api("/projects/studio-sample-landing")).status).toBe(404);
   });
 
   it("keeps the project while it still builds an image", async () => {

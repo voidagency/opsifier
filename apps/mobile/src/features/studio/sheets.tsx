@@ -1,5 +1,15 @@
-import { type ServiceRef, studioProjectName } from "@opsifier/client";
-import type { CreatedStudioGuestLink, StudioAppDetail, StudioVersion } from "@opsifier/contract";
+import { ClientError, type ServiceRef, studioProjectName } from "@opsifier/client";
+import {
+  type AddStudioProjectRequest,
+  type CreatedStudioGuestLink,
+  gitHostLabel,
+  goesWithStudioApp,
+  offeredBranch,
+  type StudioApp,
+  type StudioAppDetail,
+  type StudioLook,
+  type StudioVersion,
+} from "@opsifier/contract";
 import { useRouter } from "expo-router";
 import { Fragment, type ReactNode, useState } from "react";
 import { ActivityIndicator, Share, StyleSheet, Text, View } from "react-native";
@@ -14,6 +24,7 @@ import { confirm, showMenu } from "../../ui/kit/menu";
 import { ConfirmByName, Sheet } from "../../ui/kit/sheet";
 import { routes } from "../../ui/navigation";
 import { space, usePalette } from "../../ui/theme";
+import { onlySite, withServer } from "./add-project";
 import { studioKeys } from "./queries";
 
 /** What a list shows while it is read, or when it could not be. */
@@ -31,28 +42,108 @@ function Waiting({
   return query.isError ? <ErrorView error={query.error} onRetry={() => query.refetch()} /> : children;
 }
 
-/** Copies a GitHub repository for the agent, and opens it once its preview is made. */
-export function AddProjectSheet({ onClose }: { onClose: () => void }) {
+/**
+ * Copies a repository for the agent, and opens it once its preview is made. When each project has an agent
+ * of its own, the panel looks at the repository first, and asks which site the preview shows if it has several.
+ */
+export function AddProjectSheet({ own, onClose }: { own: boolean; onClose: () => void }) {
   const { t } = useI18n();
   const { server } = useServer();
   const router = useRouter();
   const [repository, setRepository] = useState("");
   const [branch, setBranch] = useState("");
+  const [found, setFound] = useState<StudioLook | null>(null);
+  const [chosen, setChosen] = useState(0);
+  const asked = {
+    repository: repository.trim(),
+    ...(branch.trim() === "" ? {} : { branch: branch.trim() }),
+  };
   const add = useCall(
-    (api) =>
-      api.studio.addProject({
-        repository: repository.trim(),
-        ...(branch.trim() === "" ? {} : { branch: branch.trim() }),
-      }),
+    (api, more: Partial<AddStudioProjectRequest>) => api.studio.addProject({ ...asked, ...more }),
     {
       refresh: [studioKeys.overview],
-      done: (app) => t("studio.add.done", { name: studioProjectName(app) }),
+      done: (app) =>
+        app.site === null
+          ? t("studio.add.done", { name: studioProjectName(app) })
+          : t("studio.add.doneSite", {
+              name: studioProjectName(app),
+              site: `${app.site.project}/${app.site.service}`,
+            }),
       onDone: (app) => {
         onClose();
         router.push(routes.studio(server.id, app.project, app.service));
       },
     },
   );
+  const look = useCall((api) => api.studio.look(asked), {
+    onDone: (answer) => {
+      const only = onlySite(answer);
+      if (only === null) {
+        setChosen(0);
+        setFound(answer);
+      } else {
+        add.mutate(withServer(answer, only));
+      }
+    },
+    // A panel from before this looks by itself as it adds the project.
+    onError: (error) => {
+      const before = error instanceof ClientError && error.status === 404;
+      if (before) {
+        add.mutate({});
+      }
+      return before;
+    },
+  });
+  const working = add.isPending ? <Muted>{t("studio.add.working")}</Muted> : null;
+
+  if (found !== null) {
+    const server = found.servers[chosen];
+    const pushTo = offeredBranch(found, server);
+    return (
+      <Sheet
+        title={found.repository.label}
+        onClose={onClose}
+        footer={
+          server === undefined ? (
+            <Button label={t("studio.add.back")} onPress={() => setFound(null)} />
+          ) : (
+            <Button
+              label={t("studio.add.submit")}
+              loading={add.isPending}
+              onPress={() => add.mutate(withServer(found, server))}
+            />
+          )
+        }
+      >
+        {server === undefined ? (
+          <Muted>{t("studio.add.noServer")}</Muted>
+        ) : (
+          <>
+            <Section title={t("studio.add.runs")}>
+              <ChoiceRows
+                options={found.servers.map((one, index) => ({
+                  value: index,
+                  label: `${one.framework ?? one.setup?.command ?? ""} · ${one.directory || t("studio.add.atRoot")}`,
+                }))}
+                value={chosen}
+                onChange={setChosen}
+              />
+            </Section>
+            <Muted>
+              {pushTo === null
+                ? t("studio.add.direct", { branch: found.branch })
+                : t("studio.add.ownBranch", {
+                    branch: pushTo,
+                    from: found.branch,
+                    host: gitHostLabel(found.repository.host),
+                  })}
+            </Muted>
+          </>
+        )}
+        {working}
+      </Sheet>
+    );
+  }
   return (
     <Sheet
       title={t("studio.add.title")}
@@ -60,16 +151,16 @@ export function AddProjectSheet({ onClose }: { onClose: () => void }) {
       footer={
         <Button
           label={t("studio.add.submit")}
-          loading={add.isPending}
+          loading={look.isPending || add.isPending}
           disabled={repository.trim() === ""}
-          onPress={() => add.mutate()}
+          onPress={() => (own ? look.mutate() : add.mutate({}))}
         />
       }
     >
       <Muted>{t("studio.add.lead")}</Muted>
       <TextField
         label={t("studio.add.repository")}
-        hint={t("studio.add.repositoryHint")}
+        hint={t(own ? "studio.add.repositoryHint" : "studio.add.repositoryHintShared")}
         value={repository}
         onChangeText={setRepository}
         keyboardType="url"
@@ -82,7 +173,7 @@ export function AddProjectSheet({ onClose }: { onClose: () => void }) {
         onChangeText={setBranch}
         placeholder="main"
       />
-      {add.isPending ? <Muted>{t("studio.add.working")}</Muted> : null}
+      {look.isPending ? <Muted>{t("studio.add.looking")}</Muted> : working}
     </Sheet>
   );
 }
@@ -406,13 +497,10 @@ export function MembersSheet({ target, onClose }: { target: ServiceRef; onClose:
 }
 
 /** Takes a project out of the Studio with what the Studio made for it, once its name is typed. */
-export function RemoveProjectSheet({
-  app,
-  onClose,
-}: {
-  app: { project: string; service: string; workspaceDir: string };
-  onClose: () => void;
-}) {
+/** The words that say what goes with the project: not the same in a copied project. */
+const REMOVALS = { project: "text", place: "textInPlace", window: "textSite" } as const;
+
+export function RemoveProjectSheet({ app, onClose }: { app: StudioApp; onClose: () => void }) {
   const { t } = useI18n();
   const follow = useFollowAction();
   const name = studioProjectName(app);
@@ -427,7 +515,11 @@ export function RemoveProjectSheet({
   return (
     <ConfirmByName
       title={t("studio.remove.title", { name })}
-      text={t("studio.remove.text")}
+      text={t(`studio.remove.${REMOVALS[goesWithStudioApp(app)]}`, {
+        preview: `${app.project}/${app.service}`,
+        project: app.project,
+        site: app.site === null ? "" : `${app.site.project}/${app.site.service}`,
+      })}
       name={name}
       action={t("studio.remove.action")}
       busy={remove.isPending}

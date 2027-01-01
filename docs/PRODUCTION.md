@@ -12,8 +12,13 @@ What to set up before a server carries sites that matter, what Opsifier does by 
 6. **Set up a notification channel** and send a test: see below.
 7. **Watch your sites from outside** with an uptime service. Opsifier tells you that a container stopped, not that a site answers well, and a server that is down tells nobody.
 8. **Give your services a memory limit**, under **Configuration, Resources**. Without one, a single app can take all the memory and bring others down with it.
-9. **Turn on the daily Docker cleanup**, under **Settings, General**. Each deployment and each update of the panel leaves an image behind, which can fill a disk within weeks on a server that deploys often. The cleanup keeps the image of every service, the versions kept for going back, and the panel's own earlier version. It removes the other images of the same repositories, those you pulled by hand included.
+9. **Turn on the daily Docker cleanup**, under **Settings, General**. Each deployment and each update of the panel leaves an image behind, which can fill a disk within weeks on a server that deploys often. The cleanup keeps the image of every service, the versions kept for going back, and the panel's own earlier version. It removes the other images of the same repositories, those you pulled by hand included. Each server has its own: while it is off on one, the message that a disk fills up says about how much it would give back there, from 1 GB on.
 10. **Have Docker's `live-restore` option left off** by whoever looks after the system. Security checklists often ask for it, but with Swarm Docker then doesn't start any more, and every site is down until the option is off again.
+11. **Let more programs watch files at once** on a server that runs dozens of containers. Many systems stop at 128 for each user (`sysctl fs.inotify.max_user_instances`), and every container that runs as root counts for the same one, the proxy included. Past that, a program that starts fails with `too many open files`, though the disk and the memory are fine. To raise it for good:
+
+    ```bash
+    echo 'fs.inotify.max_user_instances = 1024' | sudo tee /etc/sysctl.d/60-inotify.conf && sudo sysctl -p /etc/sysctl.d/60-inotify.conf
+    ```
 
 ## Be told when something goes wrong
 
@@ -27,6 +32,7 @@ Under **Settings, Notifications**, a channel sends to e-mail, Slack, Discord, Te
 | A server can't be reached         | After five minutes, for [the other servers](NODES.md) of the panel, then once more when it is back                               |
 | A model of the Studio is silent   | About ten minutes after it stopped a conversation, when it has answered nobody since, then once more when it answers again       |
 | A certificate is close to its end | Two weeks before, when it should have renewed itself, then three days before. A month then a week before, for one you imported   |
+| A Git token nears its end         | Two weeks before, three days before, once it has ended, or the day after GitHub revoked it: the panel's, and the Studio's keys   |
 | A disk fills up                   | At 90 % and at 95 %, at once. Past 80 %, or the level you choose, at the next daily look, then for 3 points more or after a week |
 | A backup failed, or didn't run    | At once, or six hours after its time                                                                                             |
 | A backup went well                | With the next message, or within the hour                                                                                        |
@@ -44,10 +50,13 @@ What happens at the same time makes one message, sent within half a minute, exce
 | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | An app crashes                    | Docker starts it again within seconds, as often as it takes                                                                                                                                  |
 | An app stops by itself            | The same, without an error too, or when its health check fails. One last deployed before 0.40.0 is started again by the panel, within a few minutes, if it had been running for a day        |
+| An app runs out of memory         | The same. Its page says so for a day, with the memory it may use, and so does the log of a deployment it makes fail                                                                          |
 | A deployment fails                | The version that ran is put back                                                                                                                                                             |
+| A registry can't be reached       | What runs goes on. A deployment asks for its image twice more within half a minute, then fails with nothing replaced                                                                         |
 | The server restarts               | The panel, the proxy, apps and databases start again by themselves. The containers of a Compose stack do when its file says `restart: unless-stopped`: the panel points out those that don't |
 | The panel stops, or is updated    | Sites go on without it. On a server that isn't in production, a visitor who hasn't given the password yet gets an error meanwhile                                                            |
 | An update of the panel goes wrong | The earlier version comes back with its data. You can also go back yourself                                                                                                                  |
+| GitHub ends the panel's token     | Private repositories can't be read, so nothing is built or deployed from them until somebody saves another under **Settings, GitHub**. What runs goes on                                     |
 | A certificate can't be renewed    | The proxy goes on with the one it has and tries again. It starts a month ahead                                                                                                               |
 | The disk is full                  | The panel blocks changes and says so. It keeps some room for itself, so that you can still sign in and free some space                                                                       |
 | The server is lost                | [Restore the server backup](BACKUPS.md#restore-a-whole-server) on a new one. What changed since the last backup is lost                                                                      |

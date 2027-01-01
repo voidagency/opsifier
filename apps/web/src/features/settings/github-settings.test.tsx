@@ -39,6 +39,39 @@ describe("the GitHub settings page", () => {
     expect(screen.getByText(/admin:repo_hook/)).toBeTruthy();
   });
 
+  describe("a token that GitHub ends", () => {
+    const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+
+    it("shows until when it is good", async () => {
+      await open({ "GET /settings/github": { ...CONNECTED, expiresAt: "2099-05-01T06:30:00.000Z" } });
+      expect(await screen.findByText("Connected as octocat")).toBeTruthy();
+      expect(screen.getByText(/^GitHub ends this token on May 1, 2099/)).toBeTruthy();
+      expect(screen.queryByText(/make another/)).toBeNull();
+    });
+
+    it("says what to do in its last two weeks", async () => {
+      await open({ "GET /settings/github": { ...CONNECTED, expiresAt: inDays(13) } });
+      expect(await screen.findByText(/^GitHub ends this token on .* make another on GitHub/)).toBeTruthy();
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("no longer calls the panel connected once it has ended", async () => {
+      await open({ "GET /settings/github": { ...CONNECTED, method: "oauth", expiresAt: inDays(-1) } });
+      expect((await screen.findByRole("alert")).textContent).toMatch(
+        /^GitHub ended the token of octocat on .*connect GitHub again below\.$/,
+      );
+      expect(screen.queryByText(/^Connected/)).toBeNull();
+    });
+
+    it("nor when GitHub refuses it", async () => {
+      await open({ "GET /settings/github": { ...CONNECTED, refused: true } });
+      expect((await screen.findByRole("alert")).textContent).toMatch(
+        /^GitHub refuses the token of octocat: it was revoked, or has ended.*save it here\.$/,
+      );
+      expect(screen.queryByText(/^Connected/)).toBeNull();
+    });
+  });
+
   describe("connecting through an OAuth app", () => {
     const WITH_APP = { ...EMPTY, oauthApp: { clientId: "Iv1.abc" } };
 

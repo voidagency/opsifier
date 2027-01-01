@@ -1,0 +1,72 @@
+{
+  "title": "Journal d'accès",
+  "about": "Ce que dit le journal d'accès du site sur certains jours, en nombres. Il est lu sur son propre serveur : aucune de ses lignes ne vient ici.",
+  "notYet": {
+    "text": "Ce que dit le journal d'accès de ce site n'est pas compté d'ici.",
+    "setUp": "Dire comment le lire"
+  },
+  "empty": "Rien n'a encore été compté.",
+  "count": {
+    "label": "Compter des jours",
+    "title": "Compter ce que dit le journal de {{name}}",
+    "what": "Combien de réponses de chaque sorte le site a données, et les pages introuvables. Rien ne change là-bas.",
+    "from": "Premier jour",
+    "fromHint": "Les jours que le journal ne garde plus manqueront.",
+    "until": "Dernier jour",
+    "untilHint": "Compté jusqu'à sa fin. 31 jours en tout, au plus.",
+    "timeZone": "Fuseau horaire",
+    "timeZoneHint": "Chaque jour y commence à minuit.",
+    "paths": "Adresses à compter une à une",
+    "pathsHint": "Une par ligne, comme /contact. Avec /boutique/*, tout ce qui s'y trouve est compté ensemble.",
+    "agent": "Un seul programme",
+    "agentHint": "Un mot du nom qu'il se donne, comme Googlebot. N'importe qui peut se donner ce nom.",
+    "note": "Note",
+    "noteHint": "Un ticket, ou tout ce qui dit pourquoi.",
+    "submit": "Compter"
+  },
+  "status": {
+    "running": "Relevé en cours",
+    "counted": "Compté",
+    "doubtful": "Compté, mais il peut manquer quelque chose",
+    "failed": "Pas compté"
+  },
+  "waiting": "Le programme posé sur le serveur du site passe une fois par minute, puis y lit le journal.",
+  "list": {
+    "label": "Ce qui a été compté",
+    "by": "{{who}}, le {{when}}",
+    "more_one": "En montrer {{count}} de plus",
+    "more_other": "En montrer {{count}} de plus"
+  },
+  "numbers": {
+    "label": "Nombres",
+    "days": "Jour par jour",
+    "day": "Jour",
+    "addresses": "Adresses comptées une à une",
+    "address": "Adresse",
+    "missing": "Les plus souvent introuvables",
+    "times": "Fois",
+    "others": "Autres"
+  },
+  "csv": "CSV",
+  "csvHint": "Chaque nombre sur sa propre ligne, pour un tableur.",
+  "stop": {
+    "label": "Arrêter",
+    "failed": "L'arrêt n'a pas abouti"
+  },
+  "problems": {
+    "from": "Entrez un jour.",
+    "until": "Entrez un jour.",
+    "backwards": "Le dernier jour vient après le premier.",
+    "tooLong": "Comptez {{days}} jours au plus.",
+    "ahead": "Ce jour n'a pas encore commencé.",
+    "timeZone": "Entrez un fuseau horaire comme Europe/Paris.",
+    "paths": "Entrez {{count}} adresses au plus, commençant chacune par /, sans espace.",
+    "path": "écrivez-la avec un / au début, sans espace.",
+    "query": "Retirez le ? et ce qui le suit : ce n'est jamais lu.",
+    "star": "L'étoile * ne va qu'à la fin, après un /.",
+    "twice": "Cette adresse y est deux fois.",
+    "line": "Adresse {{line}} : {{problem}}",
+    "agent": "Utilisez des lettres, chiffres, espaces, points, tirets, barres obliques et plus, 60 au maximum.",
+    "note": "Utilisez 200 caractères au plus."
+  }
+}

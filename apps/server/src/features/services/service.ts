@@ -1,8 +1,9 @@
-import { mkdir, rename as moveDirectory, readdir } from "node:fs/promises";
+import { mkdir, rename as moveDirectory, readdir, rmdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   type CreateServiceRequest,
+  type LastEnd,
   MAX_SERVICES_PER_PROJECT,
   type RenameServiceRequest,
   type ServiceDetail,
@@ -29,10 +30,12 @@ import { hasPendingChanges } from "./applied";
 import { compileService, type ProxyConfig, qualifiedName } from "./compile";
 import { volumeName } from "./compile/mounts";
 import { builtImageName, formerNames, heldImageName, networkNames } from "./compile/names";
+import { lastEndOf } from "./endings";
 import { hasDiskOfItsOwn } from "./own-disk";
 import { assertNameFreeInDocker, isOwnedSwarmService, isOwnedVolume, removeOwnedService } from "./ownership";
 import {
   countServices,
+  deleteServiceRow,
   findService,
   insertService,
   listServiceIdentities,
@@ -80,6 +83,10 @@ export function requireService(deps: Pick<AppDeps, "db">, target: ServiceTarget)
   }
   return service;
 }
+
+/** How long the name of a project can be, for it to hold services with these names. */
+export const roomForProjectName = (services: readonly string[]): number =>
+  MAX_QUALIFIED_NAME - 1 - Math.max(0, ...services.map((name) => name.length));
 
 /** Docker caps the qualified name, and each part only knows its own length. */
 export function assertNameFits(project: string, service: string): void {
@@ -177,13 +184,14 @@ export async function writeProxyConfig(
 export async function getServiceDetail(deps: AppDeps, target: ServiceTarget): Promise<ServiceDetail> {
   const record = requireService(deps, target);
   const live = await readLiveState(deps);
-  return toDetail(deps, record, live);
+  return toDetail(deps, record, live, await lastEndOf(deps, record, live));
 }
 
 function toDetail(
   deps: AppDeps,
   record: ServiceRecord,
   live: Awaited<ReturnType<typeof readLiveState>>,
+  lastEnd: LastEnd | null,
 ): ServiceDetail {
   const { source, notes, notesHidden, stopped } = record.spec;
   const target = { projectName: record.projectName, serviceName: record.name };
@@ -201,7 +209,19 @@ function toDetail(
       madeFor === null
         ? null
         : { madeFor: processorName(madeFor), server: processorName(otherThan(madeFor)) },
+    lastEnd,
   };
+}
+
+/** Takes back a service that was being made, and that nothing was deployed of. */
+export async function discardService(
+  deps: AppDeps,
+  { projectName, serviceName }: ServiceTarget,
+): Promise<void> {
+  deleteServiceRow(deps.db, projectName, serviceName);
+  await deps.proxy.removeService(projectName, serviceName).catch(() => undefined);
+  // Only an empty folder can go, so one that a former service of this name left its volumes in stays.
+  await rmdir(serviceDir(deps, projectName, serviceName)).catch(() => undefined);
 }
 
 export async function createService(
@@ -229,8 +249,14 @@ export async function createService(
     assignDefaultDomain(deps, tx, target, now);
   });
 
-  await mkdir(serviceDir(deps, projectName, request.name), { recursive: true, mode: 0o700 });
-  await writeProxyConfig(deps, target, spec);
+  try {
+    await mkdir(serviceDir(deps, projectName, request.name), { recursive: true, mode: 0o700 });
+    await writeProxyConfig(deps, target, spec);
+  } catch (error) {
+    // On a full disk, for one. Left there, it would hold a name that nobody was told was given.
+    await discardService(deps, target);
+    throw error;
+  }
 
   deps.actions.record({
     type: "service.create",
@@ -262,7 +288,7 @@ export async function performRename(
   const record = requireService(deps, from);
   const to = { projectName: request.projectName, serviceName: request.name };
   assertMayBringTo(deps, from, to);
-  await assertDestinationFree(deps, to);
+  await assertHoldsNothing(serviceDir(deps, to.projectName, to.serviceName));
 
   await removeOwnedService(deps, from, log);
   await carryBuiltImage(deps, record, from, to, log);
@@ -361,9 +387,9 @@ async function removeRenamedVolumes(
   }
 }
 
-/** A service that is gone can have left kept volumes in the folder a rename would move into. */
-async function assertDestinationFree(deps: Pick<AppDeps, "config">, to: ServiceTarget): Promise<void> {
-  const entries = await readdir(serviceDir(deps, to.projectName, to.serviceName)).catch(() => []);
+/** Refuses a name when a folder that would become the service's holds what an earlier one left. */
+export async function assertHoldsNothing(folder: string): Promise<void> {
+  const entries = await readdir(folder).catch(() => []);
   if (entries.length > 0) {
     throw conflict(
       "name_holds_kept_data",
@@ -422,7 +448,7 @@ export async function validateRename(
     });
   }
   assertAddressFree(deps, { projectName: request.projectName, serviceName: request.name }, { moving: from });
-  await assertDestinationFree(deps, { projectName: request.projectName, serviceName: request.name });
+  await assertHoldsNothing(serviceDir(deps, request.projectName, request.name));
   await assertNameFreeInDocker(deps, { projectName: request.projectName, serviceName: request.name });
   // What someone else runs under this name is no reason to keep it: leaving it is the way out.
   const swarm = await deps.docker.inspectService(qualifiedName(from.projectName, from.serviceName));

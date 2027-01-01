@@ -1,0 +1,72 @@
+{
+  "title": "Access log",
+  "about": "What the access log of the site says of some days, in numbers. It is read on its own server: no line of it comes here.",
+  "notYet": {
+    "text": "What the access log of this site says is not counted from here.",
+    "setUp": "Say how to read it"
+  },
+  "empty": "Nothing was counted yet.",
+  "count": {
+    "label": "Count some days",
+    "title": "Count what the log of {{name}} says",
+    "what": "How many answers of each kind the site gave, and the pages that were not found. Nothing changes over there.",
+    "from": "First day",
+    "fromHint": "The days before those the log still holds will be missing.",
+    "until": "Last day",
+    "untilHint": "Counted to its end. 31 days in all at most.",
+    "timeZone": "Time zone",
+    "timeZoneHint": "Each day begins at midnight there.",
+    "paths": "Addresses to count one by one",
+    "pathsHint": "One on each line, such as /contact. With /shop/*, all that is under it is counted together.",
+    "agent": "Only one program",
+    "agentHint": "A word of the name it gives, such as Googlebot. Anybody can give that name.",
+    "note": "Note",
+    "noteHint": "A ticket, or anything else that says why.",
+    "submit": "Count them"
+  },
+  "status": {
+    "running": "Being counted",
+    "counted": "Counted",
+    "doubtful": "Counted, but something may be missing",
+    "failed": "Not counted"
+  },
+  "waiting": "The program on the server of the site comes by once a minute, then reads the log there.",
+  "list": {
+    "label": "What was counted",
+    "by": "{{who}}, on {{when}}",
+    "more_one": "Show {{count}} more",
+    "more_other": "Show {{count}} more"
+  },
+  "numbers": {
+    "label": "Numbers",
+    "days": "Day by day",
+    "day": "Day",
+    "addresses": "Addresses counted one by one",
+    "address": "Address",
+    "missing": "Not found most often",
+    "times": "Times",
+    "others": "Others"
+  },
+  "csv": "CSV",
+  "csvHint": "Every number on a line of its own, for a spreadsheet.",
+  "stop": {
+    "label": "Stop",
+    "failed": "It could not be stopped"
+  },
+  "problems": {
+    "from": "Enter a day.",
+    "until": "Enter a day.",
+    "backwards": "The last day comes after the first one.",
+    "tooLong": "Count {{days}} days at most.",
+    "ahead": "This day has not begun yet.",
+    "timeZone": "Enter a time zone like Europe/Paris.",
+    "paths": "Enter {{count}} addresses at most, each beginning with /, with no space in them.",
+    "path": "write it with a / first, and no space in it.",
+    "query": "Leave out the ? and what follows it: it is never read.",
+    "star": "A * only goes at the end, after a /.",
+    "twice": "This address is there twice.",
+    "line": "Address {{line}}: {{problem}}",
+    "agent": "Use letters, digits, spaces, dots, dashes, slashes and pluses, 60 at most.",
+    "note": "Use 200 characters at most."
+  }
+}

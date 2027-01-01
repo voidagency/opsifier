@@ -21,6 +21,15 @@ describe("describeError", () => {
     expect(describeError(refused("node_busy", { node: "front" }), french)).toContain("front");
   });
 
+  it("says which of its reasons a refusal gives, when it has several", () => {
+    const said = (params: Record<string, string>) =>
+      describeError(refused("studio_folder_on_branch", params), french);
+    expect(said({ branch: "main", problem: "direct" })).toContain("directement sur main");
+    expect(said({ branch: "studio/old" })).toContain("indiquez studio/old");
+    // A later panel may have more of them.
+    expect(said({ branch: "studio/old", problem: "something_new" })).toContain("indiquez studio/old");
+  });
+
   it("keeps the panel's message when it has no words for a refusal, or lacks what they name", () => {
     expect(describeError(refused("something_new"), french)).toBe("The panel's own message.");
     expect(describeError(refused("node_busy"), french)).toBe("The panel's own message.");

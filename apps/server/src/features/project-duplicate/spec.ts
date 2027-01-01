@@ -1,3 +1,4 @@
+import type { SandboxLimits } from "@opsifier/contract";
 import { withoutRepositoryAccess } from "../box/spec";
 import { stackPorts } from "../compose/inspect";
 import type { StoredRegistry } from "../registry/spec";
@@ -24,6 +25,7 @@ export interface OwnParts {
  * - the key and the token a box sends its commits with: the copy keeps the address of its repository;
  * - the template install it came from, which belongs to the source's project;
  * - the basic auth exceptions that name one of the source's domains, so the copy asks for the password;
+ * - the folders the Studio has it read from a repository, which a project of the Studio changes for the source;
  * - what was built, which the copy builds again.
  *
  * It remembers what it was copied from, whose names it answers to on its own project's network.
@@ -62,8 +64,31 @@ export function copiedSpec(
           },
     compose: spec.compose === null ? null : { ...spec.compose, pendingAccess: [], completedChildren: [] },
     copyOf: [...spec.copyOf, { project: projectName, service: name }],
+    studio: null,
     template: null,
   };
+}
+
+/** A limit of 0 is none. */
+const atMost = (own: number, most: number): number => (own === 0 ? most : Math.min(own, most));
+
+/**
+ * Several of them run at once, of what a program tries: none takes the memory or the processors of all that is
+ * beside it. Its scripts are there to be run, and none by itself.
+ */
+export function holdToSandbox(spec: AppServiceSpec, { memoryMb, cpus }: SandboxLimits): void {
+  const { memoryLimit, memoryReservation, cpuLimit, cpuReservation } = spec.resources;
+  const memory = atMost(memoryLimit, memoryMb);
+  const cores = atMost(cpuLimit, cpus);
+  spec.resources = {
+    memoryLimit: memory,
+    memoryReservation: Math.min(memoryReservation, memory),
+    cpuLimit: cores,
+    cpuReservation: Math.min(cpuReservation, cores),
+  };
+  // The limits are those of one container.
+  spec.deploy = { ...spec.deploy, replicas: Math.min(spec.deploy.replicas, 1) };
+  spec.scripts = spec.scripts.map((script) => ({ ...script, schedule: null }));
 }
 
 /** Whether the copy leaves something out that the source publishes on the server. */

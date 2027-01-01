@@ -1,5 +1,11 @@
 import type { ServiceRef } from "@opsifier/client";
-import type { ServiceStatus, StudioAppDetail, StudioRemark } from "@opsifier/contract";
+import {
+  GITHUB_HOST,
+  gitHostLabel,
+  type ServiceStatus,
+  type StudioAppDetail,
+  type StudioRemark,
+} from "@opsifier/contract";
 import {
   readSelected,
   readTextEdit,
@@ -36,6 +42,7 @@ import {
 } from "./preview-bridge";
 import { studioKeys } from "./queries";
 import { syncNotice, useProjectSync } from "./use-project-sync";
+import { siteNotice, useSiteRefresh } from "./use-site-refresh";
 
 /** A page sent back to sign in this soon after it opened did not keep its sign-in: asking again would loop. */
 const SIGNED_OUT_AT_ONCE_MS = 10_000;
@@ -72,6 +79,7 @@ export function PreviewPane({
   visible,
   starting,
   onStart,
+  answers,
   resuming,
   onResume,
   onSelected,
@@ -92,6 +100,8 @@ export function PreviewPane({
   /** A start was asked for, and is not over. */
   starting: boolean;
   onStart: () => void;
+  /** How many times the agent finished working since the screen is open: its changes are then to be seen. */
+  answers: number;
   resuming: boolean;
   onResume: () => void;
   onSelected: (element: SelectedElement) => void;
@@ -142,7 +152,9 @@ export function PreviewPane({
     const later = setTimeout(() => refresh(studioKeys.app(target)), RESTART_CHECK_MS);
     return () => clearTimeout(later);
   }, [sync.result]);
-  const notice = viewing === null && !noticeHidden ? syncNotice(sync, t) : null;
+  const host = gitHostLabel(app.repository?.host ?? GITHUB_HOST);
+  const mergeUrl = app.repository?.mergeUrl ?? null;
+  const notice = viewing === null && !noticeHidden ? syncNotice(sync, host, t) : null;
 
   // Each opening has its number: an address that comes after another was asked for is not used.
   const opening = useRef(0);
@@ -205,6 +217,11 @@ export function PreviewPane({
     }
   };
 
+  // A site that keeps its own image shows a change once its caches are empty: its page is loaded again then.
+  const onSite = app.site !== null && paused === null;
+  const site = useSiteRefresh(target, onSite, answers, reload);
+  const aboutSite = onSite ? siteNotice(app, t) : null;
+
   // Another version is in the folder: the page is loaded again once its server has read it.
   const viewingSha = viewing?.sha ?? null;
   const shownVersion = useRef(viewingSha);
@@ -216,7 +233,7 @@ export function PreviewPane({
     const wasViewing = shownVersion.current !== null;
     shownVersion.current = viewingSha;
     const later = setTimeout(reload, VERSION_RELOAD_MS);
-    // An earlier version is on no branch: nothing was brought from GitHub while it was shown.
+    // An earlier version is on no branch: nothing was brought from its host while it was shown.
     if (wasViewing && viewingSha === null && sync.result?.reason === "detached") {
       sync.run();
     }
@@ -412,9 +429,19 @@ export function PreviewPane({
             },
           }
         : null,
-      app.agentMode === "own" && paused === null && viewing === null
-        ? { label: t("studio.sync.action"), icon: "logo-github", onPress: sync.run }
+      onSite && !site.refreshing
+        ? { label: t("studio.site.refresh"), icon: "refresh-circle-outline", onPress: site.run }
         : null,
+      app.agentMode === "own" && paused === null && viewing === null
+        ? { label: t("studio.sync.action", { host }), icon: "git-branch-outline", onPress: sync.run }
+        : null,
+      mergeUrl === null
+        ? null
+        : {
+            label: t("studio.sync.merge", { host }),
+            icon: "git-pull-request-outline",
+            onPress: () => outside(mergeUrl),
+          },
       { label: t("studio.links.title"), icon: "link-outline", onPress: onShare },
       previewUrl === null
         ? null
@@ -585,6 +612,11 @@ export function PreviewPane({
             onPress={onRestoreShown}
           />
         </Strip>
+      )}
+      {aboutSite === null ? null : <Strip text={aboutSite} />}
+      {site.refreshing ? <Strip text={t("studio.site.refreshing")} /> : null}
+      {site.trouble === null || site.refreshing || aboutSite !== null ? null : (
+        <Strip text={site.trouble} onClose={site.dismiss} closeLabel={t("common.close")} />
       )}
       {/* The page keeps the room while someone points at it or writes in it. */}
       {notice === null || mode !== null ? null : (

@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type { RegistryCopyProblem } from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
 import { LINK_PREFIX, type LinkHealth, linkHealth } from "../../core/link/protocol";
@@ -7,14 +6,17 @@ import { listNodeServices } from "../nodes/directory";
 import { hasJoined, nodesOf } from "../nodes/manager";
 import { ownServerName } from "../nodes/panel-server";
 import { listNodeRows, type NodeRow } from "../nodes/repo";
-import { emitEvent, type PanelEvent } from "../notifications/service";
+import { emitEvent } from "../notifications/service";
+import { isPassing } from "../projects/passing";
+import { noteDisks } from "../sandboxes/disks";
 import { readPanelDomain } from "../server/panel-host";
 import { listServiceIdentities } from "../services/repo";
 import { watchModels } from "../studio/model-watch";
 import { AlertBook } from "./book";
 import { reportDisks, type ServerDisk, type Tell, watchDisks } from "./disks";
 import { busyProjects, readHealth } from "./health";
-import { duration, watchOne, withNext } from "./telling";
+import { duration, type Item, tellTogether, watchOne, withNext } from "./telling";
+import { watchTokens } from "./tokens";
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
@@ -34,8 +36,6 @@ const GOES_ON_MS = 2 * MINUTE_MS;
 /** Days before its end when a certificate is told of again: one that renews itself, and one that does not. */
 const LAST_DAYS = { renewed: 3, imported: 7 };
 
-/** How many of them one message names. */
-const NAMED = 15;
 const HEALTH_LIMITS = { maxBytes: 1024 * 1024, timeoutMs: 30_000 };
 
 /** A server as this panel sees it at one moment. */
@@ -47,44 +47,6 @@ interface Watched {
   health: LinkHealth | null;
   /** The services it is known to have, whatever it says itself. */
   services: Array<{ projectName: string; name: string }>;
-}
-
-/** One line of a message about several things of the same kind, and what to say when it is alone. */
-interface Item {
-  id: string;
-  since: number;
-  line: string;
-  title: string;
-  body: string;
-}
-
-/** The same trouble has the same name for as long as it lasts, so no channel hears of it twice. */
-function eventId(kind: string, items: readonly Item[]): string {
-  const about = items.map(({ id, since }) => `${id}@${since}`).join("\n");
-  return `${kind}:${createHash("sha256").update(about).digest("hex").slice(0, 24)}`;
-}
-
-/** Everything of one kind that a look found, in one message. */
-function tellTogether(
-  tell: Tell,
-  kind: string,
-  name: PanelEvent["name"],
-  found: readonly Item[],
-  title: (count: number) => string,
-): void {
-  const items = [...found].sort((a, b) => a.line.localeCompare(b.line));
-  const [first] = items;
-  if (first === undefined) {
-    return;
-  }
-  const more = items.length - NAMED;
-  const lines = items.slice(0, NAMED).map(({ line }) => line);
-  tell({
-    id: eventId(kind, items),
-    name,
-    title: items.length === 1 ? first.title : title(items.length),
-    body: items.length === 1 ? first.body : [...lines, ...(more > 0 ? [`and ${more} more`] : [])].join("\n"),
-  });
 }
 
 type ServiceTrouble = NonNullable<LinkHealth["services"]>[number];
@@ -368,13 +330,19 @@ export async function watch(deps: AppDeps, book: AlertBook, tell: Tell): Promise
     const row = rows.get(id);
     return row === undefined ? [] : [{ row, health }];
   });
+  const isWatched = ({ projectName }: { projectName: string }) => !isPassing(deps.db, projectName);
   const servers: Watched[] = [
-    { key: MAIN, name: ownName(deps), health: own, services: listServiceIdentities(deps.db) },
+    {
+      key: MAIN,
+      name: ownName(deps),
+      health: own,
+      services: listServiceIdentities(deps.db).filter(isWatched),
+    },
     ...nodes.map(({ row, health }) => ({
       key: row.id,
       name: row.name,
       health,
-      services: listNodeServices(deps.db, { nodeId: row.id }),
+      services: listNodeServices(deps.db, { nodeId: row.id }).filter(isWatched),
     })),
   ];
 
@@ -399,6 +367,11 @@ export async function watch(deps: AppDeps, book: AlertBook, tell: Tell): Promise
   const disks = servers.flatMap(({ key, name, health }): ServerDisk[] =>
     (health?.disks ?? []).map((disk) => ({ ...disk, server: key, serverName: name })),
   );
+  // No copy of a project is on a disk that a registry has to itself: taking some away makes no room there.
+  noteDisks(
+    deps,
+    disks.filter(({ registry }) => registry === undefined),
+  );
   watchDisks(
     deps,
     book,
@@ -409,6 +382,7 @@ export async function watch(deps: AppDeps, book: AlertBook, tell: Tell): Promise
   reportDisks(deps, disks, tell);
   watchImages(deps, book, tell, ownName(deps));
   watchModels(deps, book, tell);
+  watchTokens(deps, book, tell);
   book.close();
 }
 

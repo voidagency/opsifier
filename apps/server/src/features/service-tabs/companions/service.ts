@@ -18,6 +18,7 @@ import {
 } from "../../databases/service";
 import { COMPANION_TOKEN_CONTEXT, type StoredCompanion } from "../../databases/spec";
 import { liveAddressDomain } from "../../opsifier-address/repo";
+import { hasClosedNetwork } from "../../projects/closed-network";
 import { prepareRoutedNetworks, releaseProxyFromProjectNetwork } from "../../projects/network";
 import { isReservedForPanel } from "../../server/panel-host";
 import {
@@ -128,6 +129,7 @@ function compileFor(
     host: stored.host,
     username: stored.username,
     token: deps.secrets.unseal(stored.sealedToken, COMPANION_TOKEN_CONTEXT),
+    closedNetwork: hasClosedNetwork(deps.db, target.projectName),
   });
 }
 

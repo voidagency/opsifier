@@ -62,6 +62,13 @@ const typePictograms: Readonly<Record<string, PictogramName>> = {
   "pipeline.environment": "settings",
   "pipeline.refused": "access",
   "pipeline.stop": "maintenance",
+  "sandbox.settings": "settings",
+  "outside.read": "test",
+  "outside.deliver": "deployment",
+  "outside.version": "test",
+  "outside.program": "settings",
+  "outside.count": "test",
+  "series.run": "test",
   "panel.update": "deployment",
   "panel.rollback": "restore",
 };
@@ -83,6 +90,8 @@ const familyPictograms: Readonly<Record<string, PictogramName>> = {
   node: "node",
   "private-network": "network",
   pipeline: "deployment",
+  sandbox: "box",
+  outside: "domain",
   studio: "editor",
   image: "image",
 };

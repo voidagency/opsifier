@@ -11,7 +11,7 @@ const NAMES_A_CONNECTION =
 const SPEAKS_OF_ONE = /\b(?:db|database|mysql|mariadb|postgres|pg_|psql|mongo)/i;
 
 /** An address: its scheme, then whose account on which server, then what of that server. */
-const ADDRESS = /([a-z][a-z0-9+.-]*):\/\/[^\s/?#"'`]*([^\s"'`<>]*)/gi;
+const ADDRESS = /(?<![a-z0-9+.-])([a-z][a-z0-9+.-]*):\/\/[^\s/?#"'`]*([^\s"'`<>]*)/gi;
 /** The schemes that lead to a database, whatever driver they name: `postgresql+asyncpg`, `mongodb+srv`. */
 const LEADS_TO_ONE = /sql|maria|postg|pg|mongo|ecto|db/i;
 

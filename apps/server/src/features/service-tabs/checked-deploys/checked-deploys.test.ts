@@ -2534,6 +2534,12 @@ describe("the databases a service names", () => {
     expect(read("$db['database'] = 'shop';")).toContain("shop");
     expect(read("location /shop { root /app; }")).toEqual([]);
   });
+
+  it("are read in a time that goes with the length of a word, however long it is", () => {
+    const from = performance.now();
+    expect(words({ KEY: "a".repeat(200_000), STORE: "jdbc:mysql://db/shop" })).toEqual(["shop"]);
+    expect(performance.now() - from).toBeLessThan(5_000);
+  });
 });
 
 describe("what a checked deployment looks after", () => {

@@ -29,6 +29,7 @@ import {
 import type { AppDeps } from "../../core/context";
 import { badRequest, conflict, forbidden, notFound } from "../../core/errors";
 import { deleteInvitationsBy } from "../invitations/repo";
+import { assertSandboxModels } from "../sandboxes/repo";
 import { revokeBoxIdeTokensOfAccount } from "../service-tabs/box-ide/service";
 import { revokeTriggersOfAccount } from "../service-tabs/deployments/trigger";
 import * as repo from "./repo";
@@ -63,8 +64,9 @@ export function toApiKey(row: repo.ApiKeyRow): ApiKey {
     id: row.id,
     name: row.name,
     prefix: row.tokenPrefix,
-    level: row.pipeline ? "write" : row.level,
+    level: row.pipeline || row.sandboxModels != null ? "write" : row.level,
     ...(row.pipeline ? { pipeline: true } : {}),
+    ...(row.sandboxModels == null ? {} : { sandboxModels: row.sandboxModels }),
     projects: row.projects ?? null,
     createdAt: row.createdAt.toISOString(),
     lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
@@ -561,6 +563,13 @@ export function createApiKey(
     }
   }
 
+  if (request.sandboxModels !== null) {
+    if (!accessOf(deps.db, owner).admin) {
+      throw forbidden("admin_required", "Only an administrator can make a key of sandboxes.");
+    }
+    assertSandboxModels(deps.db, request.sandboxModels);
+  }
+
   const now = deps.now();
   const { token, row } = createApiToken(deps.db, {
     userId: owner.user.id,
@@ -568,6 +577,7 @@ export function createApiKey(
     now,
     level: request.level,
     pipeline: request.pipeline,
+    sandboxModels: request.sandboxModels,
     projects: request.projects,
     expiresAt: new Date(now + request.expiresInDays * MS_PER_DAY),
   });
@@ -575,7 +585,9 @@ export function createApiKey(
     type: "auth.api-key-create",
     title: request.pipeline
       ? `Create the API key ${request.name}, for a delivery pipeline`
-      : `Create the API key ${request.name}`,
+      : request.sandboxModels !== null
+        ? `Create the API key ${request.name}, for sandboxes of ${request.sandboxModels.join(", ")}`
+        : `Create the API key ${request.name}`,
     actorEmail: owner.user.email,
   });
   return { ...toApiKey(row), token };

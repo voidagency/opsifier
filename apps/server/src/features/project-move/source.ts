@@ -140,7 +140,7 @@ export async function surveyProject(
       block("box", `${name} is a box, and a box can't be moved.`);
       continue;
     }
-    if (linked.has(name)) {
+    if (linked.has(name) || spec.studio !== null) {
       block("studio", `${name} belongs to an app of the Studio, which works on this server only.`);
     }
     if (reachesServer(record) || (await anyTaskReachesServer(deps, target))) {

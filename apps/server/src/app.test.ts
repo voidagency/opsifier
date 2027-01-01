@@ -2,10 +2,10 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createRoute, z } from "@hono/zod-openapi";
 import { apiError } from "@opsifier/contract";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "./app";
 import type { Feature } from "./core/context";
-import { AppError, conflict } from "./core/errors";
+import { AppError, conflict, serviceUnavailable } from "./core/errors";
 import {
   apiErrorOf,
   authPost,
@@ -45,10 +45,13 @@ function appWithTestFeature() {
     });
 
   const feature: Feature = {
-    publicPaths: ["/api/v1/test/crash", "/api/v1/test/conflict", "/api/v1/test/nested"],
+    publicPaths: ["/api/v1/test/crash", "/api/v1/test/conflict", "/api/v1/test/nested", "/api/v1/test/away"],
     register(app) {
       app.openapi(route("/api/v1/test/crash"), () => {
         throw new Error("secret internal detail");
+      });
+      app.get("/api/v1/test/away", () => {
+        throw serviceUnavailable("node_unreachable", "It can't be reached.");
       });
       app.openapi(route("/api/v1/test/conflict"), () => {
         throw conflict("name_taken", "That name is taken.", { name: "Already used" });
@@ -78,6 +81,23 @@ function appWithTestFeature() {
   };
   return createApp(context.deps, [feature]);
 }
+
+describe("the log of what was asked", () => {
+  it("says what a request failed for, unless whoever made it had left", async () => {
+    const app = appWithTestFeature();
+    const failed = vi.spyOn(context.deps.logger, "error");
+
+    expect((await app.request("/api/v1/test/away")).status).toBe(503);
+    expect(failed.mock.calls).toEqual([
+      [expect.objectContaining({ status: 503, code: "node_unreachable" }), "Request failed"],
+    ]);
+
+    failed.mockClear();
+    const left = AbortSignal.abort();
+    expect((await app.request("/api/v1/test/away", { signal: left })).status).toBe(503);
+    expect(failed).not.toHaveBeenCalled();
+  });
+});
 
 describe("the error shape", () => {
   it("is used for failed validation, with a message per field", async () => {

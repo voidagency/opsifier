@@ -82,7 +82,8 @@
     "levels": {
       "read": "Lecture",
       "write": "Écriture",
-      "pipeline": "Chaîne de livraison"
+      "pipeline": "Chaîne de livraison",
+      "sandbox": "Bacs à sable"
     },
     "expires": "Expire",
     "expiresHint": "Jours avant expiration, {{max}} au maximum.",
@@ -111,7 +112,10 @@
     "nameHint": "Un nom pour reconnaître cette clé.",
     "secretHint": "Copiez-la maintenant. Elle ne sera plus affichée.",
     "pipelineHint": "Pour un programme qui construit des images et déploie en préproduction. Elle ne peut rien faire d'autre, et ne touche jamais à ce qui est en production.",
-    "scopeHintPipeline": "Choisissez les projets de cette chaîne."
+    "scopeHintPipeline": "Choisissez les projets de cette chaîne.",
+    "sandboxHint": "Pour un programme qui essaie des choses dans des copies d'un projet. Elle fait faire ces copies, y travaille, et n'atteint rien d'autre.",
+    "scopeHintSandbox": "Choisissez les projets que cette clé peut faire copier.",
+    "noModel": "Aucun projet ne peut être copié pour l'instant. Choisissez-en un dans Réglages, Bacs à sable."
   },
   "invitations": {
     "invite": "Inviter",

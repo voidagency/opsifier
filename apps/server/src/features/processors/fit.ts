@@ -1,6 +1,6 @@
 import type { AppDeps } from "../../core/context";
 import type { DeployedImage } from "../../core/db/schema";
-import { OtherProcessorError, type RegistryAuth } from "../../core/docker";
+import { OtherProcessorError, pullPatiently, type RegistryAuth } from "../../core/docker";
 import { logPullProgress } from "../services/pull-progress";
 import { emulatorsOf, type Told } from "./emulators";
 import { otherThan, type Processor, platformOf, processorName, processorOf } from "./kinds";
@@ -17,8 +17,10 @@ export async function fetchImage(
   ctx: Told & { signal: AbortSignal },
 ): Promise<void> {
   const options = { registryAuth, signal: ctx.signal, onProgress: logPullProgress(ctx) };
+  const pull = (more: { platform?: string } = {}) =>
+    pullPatiently(deps.docker, ref, { ...options, ...more }, ctx.log);
   try {
-    await deps.docker.pullImage(ref, options);
+    await pull();
   } catch (error) {
     if (!(error instanceof OtherProcessorError)) {
       throw error;
@@ -28,7 +30,7 @@ export async function fetchImage(
     ctx.log(
       `${ref} is not made for ${processorName(own)} processors, which this server has. Looking for the one made for ${processorName(other)}`,
     );
-    await deps.docker.pullImage(ref, { ...options, platform: platformOf(other) }).catch((second: unknown) => {
+    await pull({ platform: platformOf(other) }).catch((second: unknown) => {
       ctx.signal.throwIfAborted();
       // Made for neither: what was said first is what there is to say.
       throw second instanceof OtherProcessorError ? error : second;

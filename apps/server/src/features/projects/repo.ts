@@ -12,8 +12,17 @@ export function listProjects(db: DbHandle): ProjectRow[] {
   return db.select().from(projects).orderBy(asc(projects.name)).all();
 }
 
-export function insertProject(db: DbHandle, name: string, now: Date): ProjectRow {
-  return db.insert(projects).values({ name, createdAt: now, updatedAt: now }).returning().get();
+export function insertProject(
+  db: DbHandle,
+  name: string,
+  now: Date,
+  own: Partial<Pick<ProjectRow, "closedNetwork" | "sandbox">> = {},
+): ProjectRow {
+  return db
+    .insert(projects)
+    .values({ name, ...own, createdAt: now, updatedAt: now })
+    .returning()
+    .get();
 }
 
 export function updateProjectEnv(

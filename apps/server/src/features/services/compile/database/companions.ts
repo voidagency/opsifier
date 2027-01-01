@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { type CompanionTool, type DatabaseEngine, databaseEngineInfo } from "@opsifier/contract";
 import type { SwarmServiceSpec } from "../../../../core/docker";
 import { assertHostname } from "../../../../core/proxy";
+import { RAW_PACKETS } from "../deploy";
 import { qualifiedName, routedNetworks } from "../names";
 import { type ConnectionTarget, connectionUrl } from "./connection";
 
@@ -19,6 +20,8 @@ export interface CompanionCompileInput {
   /** The sign-in the proxy asks for in front of the tool. */
   username: string;
   token: string;
+  /** The network of its project leads nowhere. */
+  closedNetwork?: boolean;
 }
 
 /** What a database's web tool becomes: one Swarm service and one routing file, like any workload. */
@@ -128,6 +131,7 @@ export function compileCompanion(input: CompanionCompileInput): CompiledCompanio
       ContainerSpec: {
         Image: definition.image,
         Env: definition.env({ ...input, connection }),
+        ...(input.closedNetwork === true ? { CapabilityDrop: [RAW_PACKETS] } : {}),
       },
       RestartPolicy: { Condition: "any", Delay: 5 * NANOS_PER_SECOND, MaxAttempts: 0 },
       Networks: routedNetworks(project, [name]),

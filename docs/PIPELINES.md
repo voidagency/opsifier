@@ -1,6 +1,6 @@
 # Let a program deliver to staging
 
-A delivery pipeline is a program of yours that takes a change from its commit to a staging site. It asks for an image, has it put in place, reads what became of the site's pages, and takes the version back when they are worse. It ends there: what goes to production is for people to decide, on the panel's pages.
+A delivery pipeline is a program of yours that takes a change from its commit to a staging site. It asks for an image, has it put in place, reads what became of the site's pages, and takes the version back when they are worse. It ends there: what goes to production is for people to decide, on the panel's pages. To try a change before it has a commit, a program can have [a copy of the project](SANDBOXES.md) made, with another key.
 
 It holds a key of its own, which makes the few calls below and no other, and only where an administrator said so. **Everything starts closed**: a panel where nobody has set any of this lets no pipeline do anything, and works as it did.
 

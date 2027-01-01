@@ -1,21 +1,32 @@
 import { rmdir } from "node:fs/promises";
 import { join } from "node:path";
+import {
+  parseEnvText,
+  type ResourcesSpec,
+  type StudioRepository,
+  type StudioSetup,
+} from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
-import { DockerDriverError } from "../../core/docker";
-import { conflict, serviceUnavailable } from "../../core/errors";
+import { conflict } from "../../core/errors";
 import type { Access } from "../access/rules";
-import { runInDatabase } from "../databases/exec";
 import { removeProjectNetwork } from "../projects/network";
 import { deleteProject } from "../projects/repo";
 import { createProject } from "../projects/service";
 import { getPanelDomainSettings } from "../server/settings";
 import { createFromDefinition } from "../service-definition/service";
-import { qualifiedName } from "../services/compile";
+import { deleteDomain } from "../service-tabs/domains/repo";
+import { assignDefaultDomain, listDomainRows, primaryUrl } from "../service-tabs/domains/service";
+import { saveServiceSource } from "../service-tabs/source/service";
+import { addMount } from "../service-tabs/storage/service";
+import { openEnv, sealEnv } from "../services/env-store";
 import { enqueueDeploy } from "../services/lifecycle";
-import { deleteServiceRow, type ServiceRecord } from "../services/repo";
-import { requireService, serviceDir } from "../services/service";
+import { type ServiceRecord, saveServiceSpec } from "../services/repo";
+import { requireService, type ServiceTarget } from "../services/service";
+import { type AppServiceSpec, appServiceSpec } from "../services/spec";
 import {
   createOwnAgent,
+  discardServices,
+  freeName,
   hashGitToken,
   type Model,
   newGitToken,
@@ -24,116 +35,21 @@ import {
   ownProjectName,
   remoteAddresses,
 } from "./agents";
-import { inspectorEnv, PREVIEW_RESOURCES, previewDockerfile } from "./preview";
-
-const FOLDER_PREFIX = "opsifier-studio-folder ";
-const FOLDER_TIMEOUT_MS = 30_000;
-
-/**
- * Runs in the model's container: what a project's folder holds, its GitHub remote, whether it is a
- * Vite project, as whom the agent server writes there, and which of its git settings hold a
- * credential: a user or token in a remote's address or a rewrite, an extra header, a credential file.
- * Only the settings' names come back, never their values. The request comes on standard input.
- */
-export const FOLDER_SCRIPT = `
-import json, os, re, subprocess, sys
-request = json.load(sys.stdin)
-target = request["dir"]
-origin = ""
-credentials = []
-if os.path.isdir(os.path.join(target, ".git")):
-    origin = subprocess.run(["git", "-C", target, "remote", "get-url", "origin"], capture_output=True, text=True).stdout.strip()
-    listed = subprocess.run(["git", "-C", target, "config", "--local", "--list"], capture_output=True, text=True).stdout
-    for line in listed.splitlines():
-        key, _, value = line.partition("=")
-        name = key.lower()
-        if name.startswith("http.") and name.endswith(".extraheader"):
-            credentials.append(key)
-        elif name.startswith("remote.") or name.startswith("url."):
-            if re.search(r"[a-z][a-z0-9+.-]*://(?!git@)[^/@\\s]+@", key + " " + value, re.I):
-                credentials.append(key)
-        elif name.startswith("credential") and name.endswith("helper") and "--file" in value:
-            credentials.append(key)
-packages = {}
-try:
-    with open(os.path.join(target, "package.json")) as handle:
-        manifest = json.load(handle)
-    for field in ("dependencies", "devDependencies"):
-        if isinstance(manifest.get(field), dict):
-            packages.update(manifest[field])
-except Exception:
-    pass
-print(${JSON.stringify(FOLDER_PREFIX)} + json.dumps({"exists": os.path.isdir(target), "origin": origin, "uid": os.getuid(), "gid": os.getgid(), "vite": "vite" in packages, "credentials": sorted(set(credentials))}))
-print("opsifier-ok")
-`;
-
-export interface FolderReport {
-  exists: boolean;
-  origin: string;
-  uid: number;
-  gid: number;
-  vite: boolean;
-  /** The names of the git settings that hold a credential. */
-  credentials: string[];
-}
-
-export function readFolderReport(output: string): FolderReport | null {
-  const line = output
-    .split("\n")
-    .reverse()
-    .find((one) => one.startsWith(FOLDER_PREFIX));
-  if (line === undefined) {
-    return null;
-  }
-  try {
-    const report = JSON.parse(line.slice(FOLDER_PREFIX.length)) as FolderReport;
-    return { ...report, credentials: Array.isArray(report.credentials) ? report.credentials : [] };
-  } catch {
-    return null;
-  }
-}
-
-/** What a project's folder holds, looked at from inside the model's container. */
-export async function inspectFolder(deps: AppDeps, model: Model, dir: string): Promise<FolderReport> {
-  let outcome: Awaited<ReturnType<typeof runInDatabase>>;
-  try {
-    outcome = await runInDatabase(
-      deps,
-      qualifiedName(model.agent.project, model.agent.service),
-      { command: ["python3", "-c", FOLDER_SCRIPT], stdin: JSON.stringify({ dir }) },
-      { timeoutMs: FOLDER_TIMEOUT_MS },
-    );
-  } catch (error) {
-    if (error instanceof DockerDriverError) {
-      throw conflict(
-        "studio_agent_not_running",
-        `The agent server's service ${model.agent.project}/${model.agent.service} is not running.`,
-      );
-    }
-    throw error;
-  }
-  const report = outcome.ok ? readFolderReport(outcome.output) : null;
-  if (report === null) {
-    throw serviceUnavailable(
-      "studio_agent_unavailable",
-      "The agent server's container did not look at the folder.",
-    );
-  }
-  return report;
-}
-
-/**
- * A folder whose git settings hold a credential is refused: the project's own agent server would read
- * it, and reach GitHub with it rather than through the panel.
- */
-export function requireNoCredentials(report: FolderReport, dir: string): void {
-  if (report.credentials.length > 0) {
-    throw conflict(
-      "studio_folder_credentials",
-      `The git settings of ${dir} hold a credential (${report.credentials.join(", ")}): remove it, then try again. A project's own agent server reaches GitHub through the panel only.`,
-    );
-  }
-}
+import type { PlaceRecord } from "./places";
+import { portsAskedFor, toldIn } from "./ports";
+import {
+  PREVIEW_PORT,
+  PREVIEW_RESOURCES,
+  type PreviewUser,
+  previewDockerfile,
+  previewEnv,
+  SERVER_DEPLOY,
+  SERVER_RESOURCES,
+  WINDOW_RESOURCES,
+  windowDockerfile,
+  windowEnv,
+  withPreviewEnv,
+} from "./preview";
 
 export interface OwnProjectOptions {
   model: Model;
@@ -142,11 +58,18 @@ export interface OwnProjectOptions {
   /** The project's folder on the server, and where the agent servers see it. */
   hostDir: string;
   workspaceDir: string;
-  /** owner/name on GitHub, and the remote its copy knows it by. */
-  slug: string;
+  /** The repository, and the remote its copy knows it by. */
+  repository: StudioRepository;
   origin: string | null;
-  /** The Studio's own preview, of a Vite project, run as the agent server's user so that both write the same files. */
-  preview: { kind: "vite"; uid: number; gid: number };
+  /**
+   * What its preview runs, null for the Studio's own Vite, and as whom: the agent server's user, so that
+   * both write the same files.
+   */
+  preview: PreviewUser & {
+    setup: StudioSetup | null;
+    /** The project's own variables, as `NAME=value` lines. */
+    env: string;
+  };
   access: Access;
   actorEmail: string | undefined;
   isAdmin: boolean;
@@ -156,8 +79,11 @@ export interface OwnProject {
   project: string;
   preview: ServiceRecord & { id: string };
   agent: ServiceRecord & { id: string };
-  repository: string;
   gitTokenHash: string;
+  /** What its preview runs, as it was settled: a port that was taken gave way. */
+  setup: StudioSetup | null;
+  /** Leaves everything as it was before, as long as nothing of it was deployed. */
+  undo: () => Promise<void>;
 }
 
 const withId = (record: ServiceRecord): ServiceRecord & { id: string } => {
@@ -166,6 +92,34 @@ const withId = (record: ServiceRecord): ServiceRecord & { id: string } => {
   }
   return { ...record, id: record.id };
 };
+
+const targetOf = (record: Pick<ServiceRecord, "projectName" | "name">): ServiceTarget => ({
+  projectName: record.projectName,
+  serviceName: record.name,
+});
+
+/** The project's agent server, next to its preview, and what the panel knows it by. */
+async function giveAgent(
+  deps: AppDeps,
+  options: OwnProjectOptions,
+  preview: ServiceRecord & { id: string },
+  { name, showsSite = false }: { name: string; showsSite?: boolean },
+): Promise<Pick<OwnProject, "agent" | "gitTokenHash">> {
+  const token = newGitToken();
+  const agent = await createOwnAgent(deps, {
+    project: preview.projectName,
+    name,
+    model: options.model,
+    hostDir: options.hostDir,
+    workspaceDir: options.workspaceDir,
+    appId: preview.id,
+    addresses: remoteAddresses(options.repository, options.origin),
+    token,
+    showsSite,
+    actorEmail: options.actorEmail,
+  });
+  return { agent: withId(agent), gitTokenHash: hashGitToken(token) };
+}
 
 /**
  * A Studio project's own Opsifier project: `studio-<folder>`, with its preview and its agent server.
@@ -180,40 +134,210 @@ export async function createOwnProject(deps: AppDeps, options: OwnProjectOptions
   try {
     const previewTarget = { projectName: project, serviceName: OWN_PREVIEW };
     const panel = getPanelDomainSettings(deps).url;
+    const { setup } = options.preview;
     await createFromDefinition(
       deps,
       project,
       {
         name: OWN_PREVIEW,
-        source: { type: "dockerfile", dockerfile: previewDockerfile(options.preview) },
-        env: inspectorEnv(panel),
+        source: {
+          type: "dockerfile",
+          dockerfile: previewDockerfile(options.preview, setup?.node ?? null),
+        },
+        env: withPreviewEnv(options.preview.env, previewEnv(panel, setup)),
         domains: [],
         mounts: [{ type: "bind", hostPath: options.hostDir, mountPath: "/app", acknowledgeRisk: false }],
-        resources: PREVIEW_RESOURCES,
+        resources: setup === null ? PREVIEW_RESOURCES : SERVER_RESOURCES,
         deploy: false,
       },
       options.access,
       options.actorEmail,
       options.isAdmin,
     );
+    if (setup !== null) {
+      const made = requireService(deps, previewTarget);
+      const deploy = { ...made.spec.deploy, ...SERVER_DEPLOY };
+      saveServiceSpec(deps.db, project, OWN_PREVIEW, { ...made.spec, deploy }, new Date(deps.now()));
+    }
     const preview = withId(requireService(deps, previewTarget));
-
-    const token = newGitToken();
-    const agent = withId(
-      await createOwnAgent(deps, {
-        project,
-        model: options.model,
-        hostDir: options.hostDir,
-        workspaceDir: options.workspaceDir,
-        appId: preview.id,
-        addresses: remoteAddresses(options.slug, options.origin),
-        token,
-        actorEmail: options.actorEmail,
-      }),
-    );
-    return { project, preview, agent, repository: options.slug, gitTokenHash: hashGitToken(token) };
+    return {
+      project,
+      preview,
+      setup,
+      ...(await giveAgent(deps, options, preview, { name: OWN_AGENT })),
+      undo: () => discardOwnProject(deps, project),
+    };
   } catch (error) {
     await discardOwnProject(deps, project);
+    throw error;
+  }
+}
+
+/** A service's variables with others in their place: a name that is given again takes its new value. */
+export function withVariables(before: string, given: string): string {
+  const names = new Set(parseEnvText(given).map(({ key }) => key));
+  if (names.size === 0) {
+    return before;
+  }
+  const kept = before
+    .split(/\r?\n/)
+    .filter((line) => !parseEnvText(line).some(({ key }) => names.has(key)))
+    .join("\n")
+    .trimEnd();
+  return `${kept === "" ? "" : `${kept}\n`}${given}`;
+}
+
+/** Room enough for a development server, and never less than the service had. */
+const roomFor = ({ memoryLimit, cpuLimit }: ResourcesSpec): ResourcesSpec => ({
+  ...SERVER_RESOURCES,
+  memoryLimit: Math.max(memoryLimit, SERVER_RESOURCES.memoryLimit),
+  cpuLimit: Math.max(cpuLimit, SERVER_RESOURCES.cpuLimit),
+});
+
+/**
+ * What is left of a service once a project takes its place: its name, its addresses and its variables, so that the
+ * rest of the copy works with it as it did. What made it run goes: its command, its files, its scripts and the
+ * ports it published mean nothing to a development server.
+ */
+export function takenOver(
+  deps: Pick<AppDeps, "secrets">,
+  { spec }: PlaceRecord,
+  given: string,
+): AppServiceSpec {
+  const fresh = appServiceSpec.parse({});
+  return {
+    ...spec,
+    build: fresh.build,
+    sealedEnv: sealEnv(deps, withVariables(openEnv(deps, spec.sealedEnv), given)),
+    deploy: { ...fresh.deploy, ...SERVER_DEPLOY },
+    resources: roomFor(spec.resources),
+    mounts: [],
+    ports: [],
+    scripts: [],
+  };
+}
+
+/** The port asked for, or the next one after it that is not taken. */
+function freePort(asked: number, taken: readonly number[]): number {
+  let port = asked;
+  while (taken.includes(port)) {
+    port = port === 65_535 ? 1_024 : port + 1;
+  }
+  return port;
+}
+
+/**
+ * A project whose preview takes the place of a service of a copied project, which it is from then on. `place` is
+ * that service as it is now: when any part fails, it is put back so.
+ */
+export async function createInPlace(
+  deps: AppDeps,
+  options: OwnProjectOptions & { preview: { setup: StudioSetup } },
+  place: PlaceRecord,
+): Promise<OwnProject> {
+  const target = targetOf(place);
+  // The rest of the copy goes on asking for it where it did.
+  const told = await toldIn(deps, place.projectName);
+  const listen = [...new Set([PREVIEW_PORT, ...portsAskedFor(deps, place, told)])];
+  const asked = options.preview.setup;
+  const setup = { ...asked, port: freePort(asked.port, listen) };
+  const name = freeName(deps, place.projectName, OWN_AGENT);
+  const had = new Set(listDomainRows(deps.db, target).map(({ id }) => id));
+  const putBack = () => {
+    saveServiceSpec(deps.db, place.projectName, place.name, place.spec, new Date(deps.now()));
+    for (const { id } of listDomainRows(deps.db, target)) {
+      if (!had.has(id)) {
+        deleteDomain(deps.db, id);
+      }
+    }
+  };
+  try {
+    await saveServiceSource(
+      deps,
+      target,
+      { type: "dockerfile", dockerfile: previewDockerfile(options.preview, setup.node) },
+      { actorEmail: options.actorEmail, isAdmin: options.isAdmin, access: options.access },
+    );
+    const { source } = requireService(deps, target).spec;
+    const spec = takenOver(deps, place, options.preview.env);
+    const looks = previewEnv(getPanelDomainSettings(deps).url, setup, listen);
+    saveServiceSpec(
+      deps.db,
+      place.projectName,
+      place.name,
+      {
+        ...spec,
+        source,
+        sealedEnv: sealEnv(deps, withPreviewEnv(openEnv(deps, spec.sealedEnv), looks)),
+      },
+      new Date(deps.now()),
+    );
+    addMount(
+      deps,
+      target,
+      { type: "bind", hostPath: options.hostDir, mountPath: "/app", acknowledgeRisk: false },
+      options.access,
+    );
+    const preview = withId(requireService(deps, target));
+    const agent = await giveAgent(deps, options, preview, { name });
+    // Last of all: its routes are written once it is linked, with the Studio's sign-in.
+    if (primaryUrl(deps.db, target) === null) {
+      assignDefaultDomain(deps, deps.db, target, new Date(deps.now()), { port: PREVIEW_PORT });
+    }
+    return {
+      project: place.projectName,
+      preview,
+      setup,
+      ...agent,
+      undo: async () => {
+        putBack();
+        await discardServices(deps, place.projectName, [name]);
+      },
+    };
+  } catch (error) {
+    putBack();
+    throw error;
+  }
+}
+
+/**
+ * A project whose preview shows a site of a copied project, which keeps its own image: the Studio's window on that
+ * site, and the project's agent server, both next to it. The site itself is left to the caller.
+ */
+export async function createBesideSite(
+  deps: AppDeps,
+  options: OwnProjectOptions,
+  project: string,
+  shown: { target: string; host: string | null },
+): Promise<OwnProject> {
+  const [window, name] = [freeName(deps, project, OWN_PREVIEW), freeName(deps, project, OWN_AGENT)];
+  await createFromDefinition(
+    deps,
+    project,
+    {
+      name: window,
+      source: { type: "dockerfile", dockerfile: windowDockerfile() },
+      env: windowEnv(getPanelDomainSettings(deps).url, shown),
+      domains: [],
+      mounts: [],
+      resources: WINDOW_RESOURCES,
+      deploy: false,
+    },
+    options.access,
+    options.actorEmail,
+    options.isAdmin,
+  );
+  try {
+    const preview = withId(requireService(deps, { projectName: project, serviceName: window }));
+    return {
+      project,
+      preview,
+      setup: null,
+      ...(await giveAgent(deps, options, preview, { name, showsSite: true })),
+      undo: () => discardServices(deps, project, [name, window]),
+    };
+  } catch (error) {
+    await discardServices(deps, project, [window]);
     throw error;
   }
 }
@@ -221,11 +345,7 @@ export async function createOwnProject(deps: AppDeps, options: OwnProjectOptions
 /** Takes back a project whose making failed: nothing of it was deployed yet. */
 async function discardOwnProject(deps: AppDeps, project: string): Promise<void> {
   try {
-    for (const name of [OWN_AGENT, OWN_PREVIEW]) {
-      deleteServiceRow(deps.db, project, name);
-      await deps.proxy.removeService(project, name).catch(() => undefined);
-      await rmdir(serviceDir(deps, project, name)).catch(() => undefined);
-    }
+    await discardServices(deps, project, [OWN_AGENT, OWN_PREVIEW]);
     deleteProject(deps.db, project);
     await removeProjectNetwork(deps, project, () => undefined);
     // Only an empty folder can go, as when a project is deleted.
@@ -238,9 +358,9 @@ async function discardOwnProject(deps: AppDeps, project: string): Promise<void> 
 /** The first deployment of a project's preview and agent server, once the Studio project is linked. */
 export function deployOwnProject(
   deps: AppDeps,
-  own: Pick<OwnProject, "project">,
+  own: Pick<OwnProject, "preview" | "agent">,
   actorEmail: string | undefined,
 ): void {
-  enqueueDeploy(deps, { projectName: own.project, serviceName: OWN_PREVIEW }, actorEmail);
-  enqueueDeploy(deps, { projectName: own.project, serviceName: OWN_AGENT }, actorEmail);
+  enqueueDeploy(deps, targetOf(own.preview), actorEmail);
+  enqueueDeploy(deps, targetOf(own.agent), actorEmail);
 }

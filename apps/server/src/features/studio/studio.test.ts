@@ -25,6 +25,7 @@ import {
 import { AlertBook } from "../alerts/book";
 import { watch } from "../alerts/service";
 import { previewDockerfile } from "./preview";
+import { DROP_SCRIPT } from "./repository-copy";
 import { lookAtTurns } from "./turns";
 
 let context: TestContext;
@@ -518,6 +519,7 @@ describe("adding a project to the Studio", () => {
         keyFile: AGENT.keyFile,
         secret: "GITHUB_TOKEN",
         url: "https://github.com/sample-contributor/sample-landing.git",
+        shared: true,
         dir: "/projects/sample-landing",
       },
     ]);
@@ -566,6 +568,26 @@ describe("adding a project to the Studio", () => {
     expect((await api(ADDED)).status).toBe(404);
   });
 
+  it.each([
+    [{ code: "late" }, { problem: "late" }, "Git takes too long to fetch"],
+    [{ code: "large" }, { problem: "large" }, "takes more memory than the Studio lets it"],
+    [{ code: "failed", message: "" }, { problem: "silent" }, "does not say why"],
+    [{ code: "failed", message: "fatal: no" }, { detail: "fatal: no" }, "could not fetch"],
+  ])("says why git could not copy it, and makes nothing: %j", async (why, params, said) => {
+    await prepare();
+    installFakeClone({ ok: false, ...why });
+
+    const refused = await add({ repository: REPOSITORY });
+
+    expect(refused.status).toBe(502);
+    expect(apiErrorOf(refused)).toMatchObject({
+      code: "studio_clone_failed",
+      params,
+      message: expect.stringContaining(said),
+    });
+    expect((await api(ADDED)).status).toBe(404);
+  });
+
   it("refuses a project its previews cannot run, before making anything", async () => {
     await prepare();
     installFakeClone({ ...copied, manifest: false, vite: false });
@@ -575,6 +597,8 @@ describe("adding a project to the Studio", () => {
     expect(refused.status).toBe(422);
     expect(apiErrorOf(refused).code).toBe("studio_project_unsupported");
     expect((await api(ADDED)).status).toBe(404);
+    // Its copy stays: a service made by hand, with another image, can still show it.
+    expect(context.docker.execs.map(({ options }) => String(options.command[2]))).not.toContain(DROP_SCRIPT);
   });
 
   it("needs the projects folder, mounted from the server in the agent server's container", async () => {
@@ -589,11 +613,11 @@ describe("adding a project to the Studio", () => {
     expect(apiErrorOf(unmounted).code).toBe("studio_projects_unmounted");
   });
 
-  it("refuses an address that is not a GitHub repository, and a preview that already exists", async () => {
+  it("refuses what is not a repository's address, and a preview that already exists", async () => {
     await prepare();
     installFakeClone(copied);
 
-    const invalid = await add({ repository: "https://gitlab.com/someone/site" });
+    const invalid = await add({ repository: "https://github.com/someone" });
     expect(invalid.status).toBe(400);
     expect(apiErrorOf(invalid).code).toBe("studio_repository_invalid");
 
@@ -601,6 +625,24 @@ describe("adding a project to the Studio", () => {
     const taken = await add({ repository: REPOSITORY });
     expect(taken.status).toBe(409);
     expect(apiErrorOf(taken).code).toBe("studio_project_exists");
+  });
+
+  it("asks for an agent per project before another host than GitHub, or a branch of its own", async () => {
+    await prepare();
+    const inputs = installFakeClone(copied);
+
+    for (const body of [
+      { repository: "https://gitlab.com/someone/site" },
+      { repository: REPOSITORY, pushTo: "studio/landing" },
+      { repository: REPOSITORY, setup: { command: "next dev" } },
+    ]) {
+      const refused = await add(body);
+      expect(refused.status).toBe(409);
+      expect(apiErrorOf(refused).code).toBe("studio_agent_per_project_off");
+    }
+    expect(inputs).toEqual([]);
+    const looked = await api("/studio/projects/look", "POST", { repository: "https://gitlab.com/a/b" });
+    expect(apiErrorOf(looked).code).toBe("studio_agent_per_project_off");
   });
 });
 

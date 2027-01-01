@@ -19,6 +19,7 @@ import {
 } from "../../testing/harness";
 import { fakeEngine } from "../backups/testing";
 import * as notifications from "../notifications/service";
+import { savePanelDomain } from "../server/settings";
 import { busy, Callers, heldInPlace, hoursAround, refusalOf, type Send } from "./testing";
 
 const WEB = "/projects/shop/services/web";
@@ -62,6 +63,7 @@ describe("a version that is taken back", () => {
     const told = vi.spyOn(notifications, "emitEvent");
     const news = () =>
       told.mock.calls.flatMap(([, event]) => (event.name === "pipelineStopped" ? [event] : []));
+    await savePanelDomain(context.deps, { customDomain: "panel.example.com", serveOnIp: true }, undefined);
     await setImage(BROKEN);
     const { id, status } = await panel.done(CHECKED, {}, courier);
     expect([status, (await newest())?.status]).toEqual(["failed", "reverted"]);
@@ -83,7 +85,9 @@ describe("a version that is taken back", () => {
     await vi.waitFor(() => expect(news()).toHaveLength(1));
     expect(news()[0]).toMatchObject({
       title: "Delivery pipelines are stopped in shop",
-      body: expect.stringMatching(/^web: a version it had put in place did not hold and was taken back\.\n/),
+      body: expect.stringMatching(
+        /^web: a version it had put in place did not hold and was taken back\.\n.+ https:\/\/panel\.example\.com\/projects\/shop\/settings$/,
+      ),
     });
 
     // Building goes the same way: nothing goes on until somebody has looked.

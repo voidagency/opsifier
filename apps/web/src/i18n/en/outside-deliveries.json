@@ -1,0 +1,208 @@
+{
+  "title": "Versions",
+  "none": {
+    "text": "Nothing is asked of the server of this site: neither to put a version online, nor to count what its access log says.",
+    "setUp": "Set up its program"
+  },
+  "facts": {
+    "program": "Program",
+    "version": "Runs",
+    "unknown": "Not known yet",
+    "at": "As of {{when}}",
+    "versions": "Versions allowed",
+    "any": "Any",
+    "seen": "Last heard of",
+    "never": "Never"
+  },
+  "standing": {
+    "ready": {
+      "state": "Ready"
+    },
+    "no_key": {
+      "state": "No key yet",
+      "reason": "The program has no key yet.",
+      "todo": "Make its key on the page of the program, then put both on the server of the site."
+    },
+    "never_seen": {
+      "state": "Not heard of yet",
+      "reason": "The program was never heard of.",
+      "todo": "Put it on the server of the site, with its key and its cron line. It asks once a minute."
+    },
+    "silent": {
+      "state": "Silent",
+      "reason": "The program has not been heard of for some minutes.",
+      "todo": "Nothing was heard of the program for some minutes. Look at its cron line, and whether its server reaches this panel."
+    },
+    "other_program": {
+      "state": "Not the one written here",
+      "reason": "The program on the server of the site is not the one that is written here.",
+      "todo": "The program on the server of the site is not the one that is written here. Go and fetch it again."
+    },
+    "two_servers": {
+      "state": "Two servers ask",
+      "reason": "Two servers ask with the same key.",
+      "todo": "Two servers ask with the same key, and only one of them would be given the version. Give each its own site and its own key."
+    }
+  },
+  "ask": {
+    "label": "Ask which one runs",
+    "done": "{{name}} runs {{version}}",
+    "failed": "Nobody could say which version of {{name}} runs"
+  },
+  "deliver": {
+    "label": "Put a version online",
+    "title": "Put a version of {{name}} online",
+    "what": "The site is read before and after. If something that was as expected no longer is, the version before comes back by itself.",
+    "version": "Version",
+    "versionHint": "Only versions like {{versions}} are allowed there.",
+    "anyHint": "A tag, a commit or a date, as the program there knows it.",
+    "note": "Note",
+    "noteHint": "A ticket, or anything else that says why.",
+    "noPage": "No page is expected of this site. Nothing would tell whether it got worse, so no version of it can be put online.",
+    "noPageReason": "No page is expected of this site.",
+    "expect": "Say which pages should answer",
+    "submit": "Put it online"
+  },
+  "status": {
+    "running": "Being put online",
+    "delivered": "Put online",
+    "undone": "Did not stay",
+    "stopped": "Nothing changed",
+    "stuck": "Needs a look"
+  },
+  "statusBack": {
+    "running": "Being brought back",
+    "delivered": "Brought back"
+  },
+  "worse": {
+    "running": "Not as it was yet",
+    "undone": "What it had cost",
+    "stuck": "No longer as it was"
+  },
+  "list": {
+    "label": "What was put online",
+    "empty": "No version was put online from here yet.",
+    "by": "{{who}}, on {{when}}",
+    "more_one": "Show {{count}} more",
+    "more_other": "Show {{count}} more"
+  },
+  "stop": {
+    "label": "Stop",
+    "title": "Stop putting {{version}} online?",
+    "hint": "As long as the version is not being put there, it is not put online: what was begun before it goes to its end. After that, the version before is brought back.",
+    "backTitle": "Stop bringing {{version}} back?",
+    "backHint": "Nothing has changed so far: the version that runs now stays.",
+    "late": "The version before is on its way back, which can't be stopped."
+  },
+  "back": {
+    "label": "Bring {{version}} back",
+    "title": "Bring {{version}} back?",
+    "hint": "This brings {{name}} back from {{from}} to {{version}}. If going back restores data, what the site was given since is lost."
+  },
+  "page": {
+    "label": "Program",
+    "title": "Program of {{name}}",
+    "about": "It runs on the server of the site. Once a minute, it asks this panel whether there is something to do. It holds the commands itself: the panel only answers with the name of a step, a version or some days, and never goes in there."
+  },
+  "steps": {
+    "title": "Put new versions online",
+    "about": "Commands for sh. They run on the server of the site, in the folder of the program, and stop at the first that fails. What they write is kept with each delivery: have them write no password. Leave the four blank for a program that only counts what the access log says.",
+    "variables": "What these commands find",
+    "VERSION": "The version to put there",
+    "PREVIOUS": "The one that ran before",
+    "SAVED": "The last line of “Before anything is changed”",
+    "current": "Which version runs",
+    "currentHint": "The last line it writes is the version, and nothing else. Have it ask what really runs.",
+    "prepare": "Before anything is changed",
+    "prepareHint": "A copy of the database, for one. When it fails, nothing is put online. Its last line becomes $SAVED.",
+    "deliver": "Put the version there",
+    "deliverHint": "It only ends once the version is really in place.",
+    "back": "Bring the one before back",
+    "backHint": "Left blank, it is the step above, with the version before.",
+    "FROM": "When the days to count begin, such as 2026-12-31T00:00:00Z",
+    "UNTIL": "When they end, written the same way",
+    "logs": "Print the access log",
+    "logsHint": "It may print more than these days: the rest is not counted. The days of a file it leaves out will be missing, those already compressed included. What it writes of its own errors is thrown away."
+  },
+  "limits": {
+    "title": "What it allows",
+    "versions": "Versions allowed",
+    "versionsHint": "* stands for anything, as in prod-1.*",
+    "stepMinutes": "Minutes for a step",
+    "stepMinutesHint": "From 1 to 60. A step that is not over by then has failed.",
+    "settleMinutes": "Minutes to be as before",
+    "settleMinutesHint": "From 0 to 30. How long the site gets to be as it was, once a version is there."
+  },
+  "save": {
+    "label": "Save the program",
+    "done": "The program of {{name}} is written",
+    "replace": "The one on its server has to be replaced: “Put it there” says how."
+  },
+  "setup": {
+    "title": "Put it there",
+    "about": "On the server of the site, with the account that is to run its steps.",
+    "copy": "Copy {{what}}",
+    "key": "Make its key",
+    "keyHint": "It tells this panel which program is asking, and opens nothing else.",
+    "keyMade": "Made on {{when}} by {{who}}.",
+    "fetch": "Put the key and the program in their folder",
+    "fetchHint": "One command after the other. The second one waits for the key file: paste it, then press Ctrl-D. The first two are shown with the key as well, and running them once is enough.",
+    "read": "Read the program before it ever runs",
+    "readHint": "All that can ever be done from here is in that file. It only takes the place of the one before with the second command, once you have read it.",
+    "cron": "Have it ask once a minute",
+    "cronHint": "Add this line with crontab -e.",
+    "other": "The program there is not the one that is written here",
+    "otherHint": "Nothing is asked of it until it is replaced. Read the new one below, then run the first and the third command of step 2 there again, and both of step 3. Its key stays.",
+    "ready": "To try it, ask which version runs: that changes nothing.",
+    "waiting": "This changes by itself, within a minute or so of the program being there.",
+    "readyToCount": "To try it, count a day on the page of the site: that changes nothing.",
+    "toSite": "Go to the page of the site"
+  },
+  "key": {
+    "make": "Make the key",
+    "again": "Make another key",
+    "againTitle": "Make another key?",
+    "againHint": "The key that is there now is worth nothing any more. The program can't ask for anything until the new one is in its place.",
+    "title": "Key of {{name}}",
+    "once": "This is the whole key file. It is shown once, and the panel does not keep it.",
+    "former": "The key before it is worth nothing any more.",
+    "commands": "On the server of the site, run these two commands. The second one waits.",
+    "file": "Paste this file there, then press Ctrl-D.",
+    "copy": "Copy the key file",
+    "done": "Done"
+  },
+  "text": {
+    "title": "The program",
+    "copy": "Copy the program",
+    "digest": "SHA-256",
+    "digestHint": "On its server, sha256sum program has to say the same."
+  },
+  "remove": {
+    "label": "Remove the program",
+    "about": "The panel forgets the program and its key. What was put online and counted so far stays on the page of the site.",
+    "title": "Remove the program of {{name}}?",
+    "hint": "Nothing is put online nor counted from here any more, and the key is worth nothing any more. On the server of the site, take away its cron line and the program, in ~/{{folder}}.",
+    "done": "The program of {{name}} is removed",
+    "doneHint": "Take the program and its cron line away from its server."
+  },
+  "problems": {
+    "required": "Say what this step does.",
+    "long": "Use {{max}} characters at most.",
+    "control": "This holds characters that can't be typed.",
+    "end": "No line can be {{end}}: it marks the end of a step in the program.",
+    "saved": "$SAVED is the last line of “Before anything is changed”, and that step is blank.",
+    "versions": "Write it like a version of 100 characters at most, with * for anything, such as prod-1.*",
+    "stepMinutes": "Enter a whole number from 1 to 60.",
+    "settleMinutes": "Enter a whole number from 0 to 30.",
+    "blank": "Enter a version.",
+    "version": "Use letters, digits, dots, dashes, pluses and underscores, 100 at most.",
+    "notAllowed": "Only versions like {{versions}} are allowed there.",
+    "refused": "The program does not allow this version any more.",
+    "note": "Use 200 characters at most."
+  },
+  "log": {
+    "title": "Count what the access log says",
+    "about": "Commands that print the access log of the site. The program reads it there and sends numbers: no line of it ever comes to this panel.",
+    "variables": "What these commands find"
+  }
+}

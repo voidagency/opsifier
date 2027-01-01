@@ -23,6 +23,7 @@ const EVENTS: readonly PlainEvent[] = [
   "serviceDown",
   "serverUnreachable",
   "certificateExpiring",
+  "outsideSite",
   "backup",
   "scheduleMissed",
   "scriptFailed",

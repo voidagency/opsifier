@@ -1,6 +1,7 @@
 import type { ActionEntry, CapacityGateState, ProjectSummary } from "@opsifier/contract";
 import { eq, inArray } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { runAs } from "../../core/actions";
 import { actions } from "../../core/db/schema";
 import {
   apiErrorOf,
@@ -15,7 +16,7 @@ import { writeEnvironment } from "../pipeline/repo";
 import { findProject } from "../projects/repo";
 import { deleteRetainedVolume, findRetainedVolume, saveRetainedVolume } from "../retained-volumes/repo";
 import { enqueueDeploy } from "../services/lifecycle";
-import { findService, insertService, listServiceRecords } from "../services/repo";
+import { findService, insertService, listServiceRecords, saveRuntimeUncertain } from "../services/repo";
 import { appServiceSpec } from "../services/spec";
 import { noteCapacityReading, READING_FRESH_MS } from "./capacity";
 import { dropExpiry, saveExpiry } from "./repo";
@@ -251,6 +252,52 @@ describe("when the date has come", () => {
     const types = typesIn("preview");
     expect(types.filter((type) => type === "service.destroy")).toHaveLength(2);
     expect(types).toContain("project.destroy");
+  });
+
+  it("removes a service whose last deployment left it uncertain too", async () => {
+    await api("/projects", "POST", { name: "preview", expiry: { expiresAt: inFromNow(HOUR) } });
+    addService("preview", "web");
+    saveRuntimeUncertain(context.deps.db, "preview", "web", { reason: "restore_failed", actionId: "gone" });
+
+    context.advance(2 * HOUR);
+    await sweepUntilSettled();
+
+    expect(findProject(context.deps.db, "preview")).toBeUndefined();
+  });
+
+  // What programs do is stopped in a sandbox alone, which is made for them to try things in.
+  it.each([
+    ["a person", { origin: "session", actorEmail: "somebody@example.com" }],
+    ["a program", { origin: "api_key", detail: "deployer" }],
+  ] as const)("waits for the end of what %s does there", async (_, source) => {
+    await api("/projects", "POST", { name: "preview", expiry: { expiresAt: inFromNow(HOUR) } });
+    addService("preview", "web");
+    let finish = () => {};
+    const { id } = runAs(source, () =>
+      context.deps.actions.enqueue({
+        type: "service.script",
+        title: "Work",
+        projectName: "preview",
+        serviceName: "web",
+        run: () =>
+          new Promise<void>((resolve) => {
+            finish = resolve;
+          }),
+      }),
+    );
+    const status = () => context.deps.db.select().from(actions).where(eq(actions.id, id)).get()?.status;
+
+    context.advance(2 * HOUR);
+    for (let pass = 0; pass < 3; pass += 1) {
+      await sweepExpiries(context.deps);
+    }
+    expect(status()).toBe("running");
+    expect(findService(context.deps.db, "preview", "web")).toBeDefined();
+
+    finish();
+    await sweepUntilSettled();
+    expect(status()).toBe("succeeded");
+    expect(findProject(context.deps.db, "preview")).toBeUndefined();
   });
 
   it("leaves projects that stay, and ephemeral ones whose date has not come, alone", async () => {

@@ -4,6 +4,7 @@ import type {
   CreatedStudioGuestLink,
   CreateStudioGuestLinkRequest,
   DestroyRequest,
+  LookAtRepositoryRequest,
   SetStudioMembersRequest,
   StudioAppDetail,
   StudioAttachment,
@@ -11,11 +12,13 @@ import type {
   StudioEventPage,
   StudioGuestLink,
   StudioGuestLinkList,
+  StudioLook,
   StudioMembers,
   StudioMessageRequest,
   StudioModels,
   StudioOverview,
   StudioPreviewOpening,
+  StudioRefresh,
   StudioRemark,
   StudioRemarkList,
   StudioSync,
@@ -33,6 +36,7 @@ const CONVERSATION = `${APP}/conversations/{conversation}` as const;
 export const STUDIO_ROUTES = {
   studio: { method: "GET", path: "/api/v1/studio" },
   studioModels: { method: "GET", path: "/api/v1/studio/models" },
+  lookAtStudioRepository: { method: "POST", path: "/api/v1/studio/projects/look" },
   addStudioProject: { method: "POST", path: "/api/v1/studio/projects" },
   studioApp: { method: "GET", path: APP },
   removeStudioProject: { method: "POST", path: `${APP}/remove` },
@@ -41,6 +45,7 @@ export const STUDIO_ROUTES = {
   startStudioPreview: { method: "POST", path: `${APP}/preview/start` },
   openStudioPreview: { method: "POST", path: `${APP}/preview/open` },
   syncStudioProject: { method: "POST", path: `${APP}/sync` },
+  refreshStudioSite: { method: "POST", path: `${APP}/refresh` },
   pauseStudioProject: { method: "POST", path: `${APP}/pause` },
   resumeStudioProject: { method: "POST", path: `${APP}/resume` },
   attachStudioFile: { method: "POST", path: `${APP}/attachments` },
@@ -77,6 +82,8 @@ export interface StudioPreviewStart {
 const MESSAGE_TIMEOUT_MS = 120_000;
 /** A file of ten megabytes on a phone's line. */
 const ATTACHMENT_TIMEOUT_MS = 5 * 60_000;
+/** A site may have to start again first, and its command has its own time. */
+const REFRESH_TIMEOUT_MS = 6 * 60_000;
 
 /**
  * The calls of the Studio: its projects, their conversations with the agent, their preview, their
@@ -87,7 +94,10 @@ export function studioApi(ask: Call, download: Download) {
   return {
     overview: () => ask<StudioOverview>(STUDIO_ROUTES.studio),
     models: () => ask<StudioModels>(STUDIO_ROUTES.studioModels),
-    /** Copies a GitHub repository for the agent, which can take a minute, and makes its preview. */
+    /** What a repository has that a preview can run, before it is added. */
+    look: (request: LookAtRepositoryRequest) =>
+      ask<StudioLook>(STUDIO_ROUTES.lookAtStudioRepository, {}, { body: request, timeoutMs: 2 * 60_000 }),
+    /** Copies a repository for the agent, which can take a minute, and makes its preview. */
     addProject: (request: AddStudioProjectRequest) =>
       ask<StudioAppDetail>(STUDIO_ROUTES.addStudioProject, {}, { body: request, timeoutMs: 5 * 60_000 }),
     app: (target: ServiceRef) => ask<StudioAppDetail>(STUDIO_ROUTES.studioApp, target),
@@ -106,12 +116,15 @@ export function studioApi(ask: Call, download: Download) {
     /** Where to open the preview from a window without the panel's cookie: good once, for a minute. */
     openPreview: (target: ServiceRef, path = "/") =>
       ask<StudioPreviewOpening>(STUDIO_ROUTES.openStudioPreview, target, { body: { path } }),
-    /** Brings the project's folder up to date with GitHub, when that loses nothing made here. */
+    /** Brings the project's folder up to date with its repository, when that loses nothing made here. */
     sync: (target: ServiceRef, force = false) =>
       ask<StudioSync>(STUDIO_ROUTES.syncStudioProject, target, {
         query: force ? { force: "true" } : {},
         timeoutMs: MESSAGE_TIMEOUT_MS,
       }),
+    /** Has the site the project shows look at the project's files again: its command empties its caches. */
+    refreshSite: (target: ServiceRef) =>
+      ask<StudioRefresh>(STUDIO_ROUTES.refreshStudioSite, target, { timeoutMs: REFRESH_TIMEOUT_MS }),
     pause: (target: ServiceRef) =>
       ask<StudioAppDetail>(STUDIO_ROUTES.pauseStudioProject, target, { timeoutMs: MESSAGE_TIMEOUT_MS }),
     resume: (target: ServiceRef) =>

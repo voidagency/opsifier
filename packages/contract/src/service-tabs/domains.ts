@@ -221,6 +221,19 @@ export const domainPath = servicePath.extend({ domain: z.string().min(1).max(64)
 export const deletedDomain = z.object({ id: z.string() });
 export type DeletedDomain = z.infer<typeof deletedDomain>;
 
-/** GET .../domains/exposed-ports: what the service's image declares. Empty until it has been pulled. */
-export const exposedPorts = z.object({ ports: z.array(portNumber) });
+/** A port that what runs listens on: by every address of its container, by one of them only, or from inside it only. */
+export const listeningPort = z.object({
+  port: portNumber,
+  reach: z.enum(["everywhere", "one_address", "itself"]),
+});
+export type ListeningPort = z.infer<typeof listeningPort>;
+
+/** GET .../domains/exposed-ports: what the service's image declares, empty until it has been pulled. */
+export const exposedPorts = z.object({
+  ports: z.array(portNumber),
+  /** What it listens on at this moment. Null for what doesn't run, and when nothing in its image can tell. */
+  listening: z.array(listeningPort).nullable().default(null),
+  /** Whether it started less than two minutes ago, and may open others: its site is not always the first. */
+  justStarted: z.boolean().default(false),
+});
 export type ExposedPorts = z.infer<typeof exposedPorts>;

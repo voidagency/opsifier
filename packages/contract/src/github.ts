@@ -8,6 +8,10 @@ export const githubStatus = z.object({
   updatedAt: z.iso.datetime().nullable(),
   /** How the token got here: pasted, or granted through the panel's OAuth app. */
   method: z.enum(["token", "oauth"]).nullable(),
+  /** When GitHub ends the token. Null for one without an end, and until GitHub has said. */
+  expiresAt: z.iso.datetime().nullable().default(null),
+  /** Whether GitHub refused the token the last time the panel asked when it ends: it was revoked, or has ended. */
+  refused: z.boolean().default(false),
   /** The OAuth app the panel can sign in with, if one has been registered. Its secret stays on the server. */
   oauthApp: z.object({ clientId: z.string() }).nullable(),
 });

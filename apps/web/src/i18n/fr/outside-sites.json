@@ -1,0 +1,198 @@
+{
+  "title": "Sites extérieurs",
+  "description": "Des sites qui tournent sur le serveur de quelqu'un d'autre. Le panneau regarde chacun de l'extérieur, comme un visiteur, n'y change rien, et dit ce qui n'est pas comme vous l'attendez.",
+  "add": "Ajouter un site",
+  "since": "Depuis le {{when}}",
+  "changed": "Ce site a été modifié ici après sa dernière lecture. Ce qui suit peut encore parler de ce qui était attendu avant.",
+  "counts_one": "{{held}} comme attendu, {{broken}} en écart, {{count}} non mesuré",
+  "counts_other": "{{held}} comme attendu, {{broken}} en écart, {{count}} non mesurés",
+  "states": {
+    "broken": "Pas comme attendu",
+    "unmeasured": "Pas mesurable",
+    "atWork": "Programme au travail",
+    "reading": "Lecture en cours",
+    "held": "Comme attendu",
+    "never": "Jamais lu"
+  },
+  "list": {
+    "site": "Site",
+    "found": "Constaté",
+    "about": "Lié à",
+    "broken": "En écart",
+    "busy": "En cours",
+    "edits": "Actions",
+    "due": "Sous peu",
+    "none": "Aucun site n'est dans cet état."
+  },
+  "empty": {
+    "title": "Aucun site extérieur pour l'instant",
+    "description": "Dites ce que vous attendez d'un site qui tourne sur un autre serveur : des pages qui s'ouvrent, des adresses qui restent fermées, des en-têtes, un certificat, des enregistrements DNS. Le panneau le regarde de l'extérieur et vous dit quand quelque chose n'est pas comme prévu.",
+    "agreed": "N'ajoutez qu'un site dont le propriétaire est d'accord."
+  },
+  "facts": {
+    "last": "Dernière lecture",
+    "next": "Prochaine lecture",
+    "onDemand": "À la demande",
+    "schedule": "Horaire",
+    "witness": "Page témoin",
+    "notify": "Alertes",
+    "told": "Activées",
+    "untold": "Désactivées",
+    "project": "Projet",
+    "reference": "Référence"
+  },
+  "atWork": "Le programme posé sur son serveur est au travail.",
+  "read": {
+    "label": "Lire maintenant",
+    "one": "Lire {{name}} maintenant",
+    "already": "Ce site est en cours de lecture. Attendez que ce soit fini.",
+    "done": "{{name}} a été lu",
+    "failed": "{{name}} n'a pas pu être lu"
+  },
+  "change": {
+    "label": "Modifier",
+    "one": "Modifier {{name}}"
+  },
+  "remove": {
+    "label": "Retirer",
+    "one": "Retirer {{name}}",
+    "title": "Retirer {{name}} ?",
+    "hint": "Le panneau ne le regarde plus, et tout ce qui en a été constaté part aussi. Le site lui-même n'est pas touché.",
+    "program": "Si un programme y met ses versions en ligne, sa clé ne vaut plus rien. Retirez-le de ce serveur, avec sa ligne cron.",
+    "done": "{{name}} a été retiré"
+  },
+  "unknown": {
+    "title": "On ne sait encore rien de ce site",
+    "description": "Ce qui est comme attendu et ce qui ne l'est pas s'affichera ici après sa première lecture."
+  },
+  "history": {
+    "title": "Historique",
+    "period": "Du {{from}} au {{to}}",
+    "times_one": "{{count}} lecture",
+    "times_other": "{{count}} lectures",
+    "first": "Première lecture.",
+    "same": "Aucun changement d'état : seul ce qu'on attend, ou un détail de ce qui a été vu, est différent.",
+    "more": "Afficher la suite"
+  },
+  "form": {
+    "new": "Nouveau site",
+    "site": "Le site",
+    "name": "Nom",
+    "nameHint": "Le nom que vous lui donnez ici.",
+    "host": "Adresse",
+    "hostHint": "Le nom que tapent les visiteurs, sans https://. N'ajoutez qu'un site dont le propriétaire est d'accord.",
+    "hostMoves": "À une autre adresse, c'est un autre site : son historique repart de zéro une fois ceci enregistré.",
+    "project": "Projet",
+    "projectHint": "Le projet de ce panneau auquel il est lié.",
+    "noProject": "Aucun",
+    "reference": "Référence",
+    "referenceHint": "Un ticket, ou tout ce qui dit pourquoi il est regardé.",
+    "reading": "Comment il est lu",
+    "witness": "Page témoin",
+    "witnessHint": "Une adresse qui devrait toujours s'ouvrir. Quand elle ne s'ouvre pas, on ne peut rien dire des autres.",
+    "schedule": "Horaire",
+    "scheduleHint": "Cinq champs cron à l'heure du serveur, avec quinze minutes au moins entre deux lectures. Laissé vide, le site n'est lu qu'à la demande.",
+    "notify": "Prévenir quand quelque chose change",
+    "notifyHint": "L'alerte part vers les canaux de notification qui demandent les sites extérieurs.",
+    "expected": "Ce qui est attendu",
+    "expectedHint": "Chaque chose est regardée à part. Une ligne laissée vide n'est pas gardée.",
+    "removeRow": "Retirer",
+    "save": "Enregistrer",
+    "added": "{{name}} a été ajouté",
+    "saved": "{{name}} a été modifié"
+  },
+  "blocks": {
+    "closed": {
+      "title": "Adresses fermées",
+      "hint": "Une par ligne. Un visiteur doit y être refusé, invité à se connecter, ou ne rien trouver."
+    },
+    "pages": {
+      "title": "Pages qui répondent",
+      "hint": "Le code que chacune doit répondre, et les textes qui doivent y être ou non, un par ligne.",
+      "add": "Ajouter une page",
+      "row": "page {{number}}",
+      "remove": "Retirer la page {{number}}",
+      "path": "Adresse",
+      "status": "Code",
+      "contains": "Textes qui doivent y être",
+      "lacks": "Textes qui ne doivent pas y être"
+    },
+    "redirects": {
+      "title": "Renvois",
+      "hint": "Où une adresse envoie les visiteurs : vers une autre du site, ou vers une adresse entière qui commence par https://.",
+      "add": "Ajouter un renvoi",
+      "row": "renvoi {{number}}",
+      "remove": "Retirer le renvoi {{number}}",
+      "path": "De",
+      "to": "Vers"
+    },
+    "headers": {
+      "title": "En-têtes",
+      "hint": "Ce qui accompagne une réponse sans s'afficher. Le même peut être attendu de plusieurs adresses, une par ligne.",
+      "add": "Ajouter un en-tête",
+      "row": "en-tête {{number}}",
+      "remove": "Retirer l'en-tête {{number}}",
+      "name": "Nom",
+      "rule": "Règle",
+      "value": "Texte",
+      "paths": "Adresses",
+      "plain": "Http simple"
+    },
+    "safety": {
+      "title": "Https et certificat",
+      "https": "Les visiteurs sont envoyés vers https",
+      "httpsHint": "Qui arrive en http simple est envoyé vers https, ou n'y trouve rien.",
+      "certificate": "Le certificat est valable",
+      "certificateHint": "Les navigateurs l'acceptent, et il ne se termine pas trop tôt.",
+      "days": "Jours restants, au moins",
+      "daysHint": "De 1 à 90."
+    },
+    "records": {
+      "title": "Enregistrements DNS",
+      "hint": "Ce que le DNS dit d'un nom, qui peut commencer par un tiret bas, comme _dmarc.shop.example.",
+      "add": "Ajouter un enregistrement",
+      "row": "enregistrement {{number}}",
+      "remove": "Retirer l'enregistrement {{number}}",
+      "type": "Type",
+      "name": "Nom",
+      "rule": "Règle",
+      "value": "Texte"
+    }
+  },
+  "rules": {
+    "present": "Est là",
+    "absent": "N'est pas là",
+    "contains": "Contient",
+    "lacks": "Ne contient pas",
+    "no_version": "Sans version"
+  },
+  "presets": {
+    "label": "Prêt à l'emploi :",
+    "security": "En-têtes de sécurité",
+    "versions": "Aucune version dévoilée",
+    "records": "Enregistrements de messagerie et de certificat",
+    "isThere": "Tout cela est déjà attendu.",
+    "needsHost": "Entrez d'abord l'adresse du site."
+  },
+  "errors": {
+    "host": "Entrez le nom seul, comme www.shop.example.",
+    "hostKept": "Des versions de ce site sont mises en ligne depuis ici. Ajoutez l'autre adresse comme un site à part.",
+    "name": "Donnez-lui un nom, de 64 caractères au plus.",
+    "nameTaken": "Un autre site porte ce nom.",
+    "project": "Ce projet n'existe plus.",
+    "reference": "Utilisez 120 caractères au plus.",
+    "schedule": "Entrez cinq champs cron qui laissent quinze minutes au moins entre deux lectures, comme 0 7 * * *.",
+    "path": "Entrez une adresse du site telle qu'un navigateur la demande. Elle commence par /.",
+    "to": "Entrez une adresse qui commence par /, ou une adresse entière qui commence par https://.",
+    "status": "De 200 à 599.",
+    "texts": "Donnez dix textes au plus, de 200 caractères chacun.",
+    "headerName": "Utilisez des lettres, des chiffres et des tirets, comme x-frame-options.",
+    "recordName": "Entrez un nom entier, comme www.shop.example.",
+    "value": "Dites quoi chercher, en 200 caractères au plus.",
+    "days": "Entrez un nombre entier de 1 à 90.",
+    "twice": "C'est attendu deux fois.",
+    "line": "{{line}} : {{problem}}",
+    "none": "Attendez au moins une chose.",
+    "tooMany": "{{amount}} choses sont attendues de ce site, et {{max}} est le maximum."
+  }
+}

@@ -113,6 +113,7 @@ export function buildState(deps: AppDeps, nodeId: string): LinkState {
         taken: [...new Set([...namesHere(db, project.name), ...namesOnNodes(db, project.name, nodeId)])]
           .filter((name) => !moving.held.has(`${project.name}/${name}`))
           .sort(),
+        ...(project.closedNetwork ? { closedNetwork: true } : {}),
       }))
       .sort((a, b) => a.name.localeCompare(b.name)),
     ...credentialsFor(deps, nodeId),
@@ -195,10 +196,10 @@ export function forgetPanel(deps: Pick<AppDeps, "config" | "db" | "secrets" | "n
  */
 export async function applyState(deps: AppDeps, state: LinkState): Promise<void> {
   const now = new Date(deps.now());
-  for (const { name } of state.projects) {
+  for (const { name, closedNetwork = false } of state.projects) {
     if (findProject(deps.db, name) === undefined) {
-      await ensureProjectNetwork(deps.docker, name);
-      const network = await ensureProxyNetwork(deps.docker, name);
+      await ensureProjectNetwork(deps.docker, { name, closedNetwork });
+      const network = await ensureProxyNetwork(deps.docker, { name, closedNetwork });
       await joinProxyToNetworks(deps.docker, [network], (line) => deps.logger.info(line)).catch(
         (error: unknown) => {
           // The next deployment tries again, as for a project made on a panel.
@@ -306,21 +307,28 @@ function receiveProjects(
   for (const project of shared) {
     const existing = findProject(db, project.name);
     const env = existing === undefined ? null : openEnv(deps, existing.sealedEnv);
+    const { closedNetwork = false } = project;
     if (existing === undefined) {
       db.insert(projects)
         .values({
           name: project.name,
           sealedEnv: sealEnv(deps, project.env),
+          closedNetwork,
           createdAt: new Date(project.createdAt),
           updatedAt: now,
         })
         .run();
-    } else if (env !== project.env || existing.createdAt.getTime() !== project.createdAt) {
+    } else if (
+      env !== project.env ||
+      existing.createdAt.getTime() !== project.createdAt ||
+      existing.closedNetwork !== closedNetwork
+    ) {
       const gone = valuesGone(parseEnvText(env ?? ""), parseEnvText(project.env));
       db.update(projects)
         .set({
           sealedEnv: sealEnv(deps, project.env),
           sealedRetired: sealRetired(deps, existing.sealedRetired, gone),
+          closedNetwork,
           createdAt: new Date(project.createdAt),
           updatedAt: now,
         })

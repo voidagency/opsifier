@@ -2,10 +2,14 @@ import { EXPIRY_WARNING_HOURS, type ProjectSummary, type SetProjectExpiryRequest
 import type { AppDeps } from "../../core/context";
 import { AppError, conflict } from "../../core/errors";
 import type { ExpiryRemoval, ExpiryStep } from "../../core/link/protocol";
+import { forgetRestores } from "../backups/repo";
 import { dropImagesOf } from "../images/settings";
+import { forgetLogs } from "../monitor/logstore";
 import { removeFromNodes } from "../nodes/expiry";
+import { SharedRun } from "../nodes/shared-run";
 import { emitEvent } from "../notifications/service";
 import { environmentsIn } from "../pipeline/known";
+import { isPassing } from "../projects/passing";
 import type { ProjectRow } from "../projects/repo";
 import { enqueueProjectDestroy, getProjectSummary } from "../projects/service";
 import { switchAmong } from "../registry/copies/meanwhile";
@@ -16,6 +20,7 @@ import { listServiceRecords } from "../services/repo";
 import { requireProject } from "../services/service";
 import {
   activeProjectActions,
+  activeWorkOfPrograms,
   dropExpiry,
   listProjectsWithExpiry,
   markStarted,
@@ -84,6 +89,10 @@ function announce(
   kind: "warning" | "started" | "blocked" | "kept",
   body: string,
 ) {
+  // They come and go all day, for whoever asked for them. What keeps one from going is for people to hear of.
+  if (isPassing(deps.db, project.name) && kind !== "blocked") {
+    return;
+  }
   const at = project.expiresAt?.toISOString() ?? "";
   const titles = {
     warning: `Project ${project.name} expires soon`,
@@ -160,6 +169,7 @@ async function removeStep(deps: AppDeps, project: ProjectRow, expiresAt: Date): 
     project: name,
     since: project.createdAt.getTime(),
     deleteVolumes: project.expiryDeletesVolumes,
+    passing: isPassing(deps.db, name),
   };
   const steps = [removeHoldings(deps, removal), ...(await removeFromNodes(deps, removal))];
   const problems = steps.flatMap((step) => step.problems);
@@ -178,13 +188,36 @@ async function removeStep(deps: AppDeps, project: ProjectRow, expiresAt: Date): 
   finishStep(deps, project, expiresAt, problems);
 }
 
+/** What a removal is made of, whoever began it. */
+const REMOVING: ReadonlySet<string> = new Set(["service.destroy", "volume.delete", "project.destroy"]);
+
+/**
+ * Stops what programs do in a project. Work that a person began ends by itself and is waited for. A program could
+ * begin something else each time, and stay for as long as it likes.
+ */
+function stopPrograms(deps: AppDeps, project: string): void {
+  for (const { id, type } of activeWorkOfPrograms(deps.db, project)) {
+    if (REMOVING.has(type)) {
+      continue;
+    }
+    try {
+      deps.actions.cancel(id);
+    } catch {
+      // Over by now, or as good as: the next pass finds nothing of it.
+    }
+  }
+}
+
 /**
  * Goes as far as it can now with what this server holds of a project, and says what stands in the way.
  * Services go first, then the volumes they kept.
  */
 export function removeHoldings(deps: AppDeps, removal: ExpiryRemoval): ExpiryStep {
-  const { project: name, since, deleteVolumes } = removal;
+  const { project: name, since, deleteVolumes, passing } = removal;
   const problems: string[] = [];
+  if (passing) {
+    stopPrograms(deps, name);
+  }
   const queued = activeProjectActions(deps.db, name, ["service.destroy", "volume.delete"]);
   const underWay = (type: string) =>
     new Set(queued.filter((action) => action.type === type).map((action) => action.serviceName));
@@ -205,6 +238,11 @@ export function removeHoldings(deps: AppDeps, removal: ExpiryRemoval): ExpirySte
   }
   if (services.length > 0) {
     return { problems, empty: false };
+  }
+  if (passing) {
+    // The next one takes the same name, and may be another program's.
+    forgetLogs(deps.db, name);
+    forgetRestores(deps.db, name);
   }
 
   // Only what this project kept: a project made later under the same name is not the one they were about.
@@ -243,6 +281,18 @@ function finishStep(deps: AppDeps, project: ProjectRow, expiresAt: Date, problem
   if (reason !== project.expiryBlocked) {
     saveBlocked(deps.db, project.name, expiresAt, reason);
   }
+}
+
+const passes = new WeakMap<AppDeps, SharedRun>();
+
+/** Goes through the ephemeral projects as they are from now on. Never twice at once, whoever asks. */
+export function sweepNow(deps: AppDeps): Promise<void> {
+  let run = passes.get(deps);
+  if (run === undefined) {
+    run = new SharedRun(() => sweepExpiries(deps));
+    passes.set(deps, run);
+  }
+  return run.run();
 }
 
 /** One pass over every ephemeral project: warn the ones whose date is near, remove the ones past it. */

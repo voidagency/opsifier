@@ -27,7 +27,7 @@ export function ExpirySettings({
   project: ProjectSummary;
   administrator: boolean;
 }) {
-  const { t, i18n } = useTranslation(["project-expiry", "common"]);
+  const { t, i18n } = useTranslation(["project-expiry", "sandboxes", "common"]);
   const queryClient = useQueryClient();
   const expiry = project.expiry;
   const [choice, setChoice] = useState<string>("7");
@@ -93,6 +93,7 @@ export function ExpirySettings({
 
   return (
     <div className="grid max-w-[640px] gap-4">
+      {project.sandboxOf !== undefined && <p className="text-sm text-muted">{t("sandboxes:keepHint")}</p>}
       {expiry === null ? (
         <p className="text-sm text-muted">{t("settings.stays")}</p>
       ) : expiry.removing ? (

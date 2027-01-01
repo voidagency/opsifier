@@ -1,8 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ActionEntry, ProjectSummary } from "@opsifier/contract";
 import { eq } from "drizzle-orm";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { projectMembers, users } from "../../core/db/schema";
 import { requirementFor } from "../access/policy";
 import { updateRestore } from "../backups/repo";
@@ -13,6 +13,7 @@ import { findProject } from "../projects/repo";
 import { listDomainRows } from "../service-tabs/domains/service";
 import { listSchedulesOf } from "../service-tabs/scripts/repo";
 import { findService, saveServiceSpec } from "../services/repo";
+import * as copying from "./copy";
 
 let suite: DatabaseTestContext;
 
@@ -21,6 +22,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await suite.close();
 });
 
@@ -225,24 +227,56 @@ describe("duplicating a project", () => {
     expect(await docker().inspectService("stage_worker")).toBeNull();
   });
 
-  it("never mixes the copy with files an earlier project of the same name left", async () => {
-    await app("web", false);
-    await suite.api(`/projects/${PROJECT}/services/web/storage/mounts`, "POST", {
-      type: "volume",
-      name: "uploads",
-      mountPath: "/data",
+  describe("under a name that files of an earlier project are kept under", () => {
+    const left = () => join(suite.context.dataDir, "projects", "stage", "web", "volumes", "uploads");
+    const leave = () => {
+      mkdirSync(left(), { recursive: true });
+      writeFileSync(join(left(), "old.txt"), "old");
+    };
+
+    beforeEach(async () => {
+      await app("web", false);
+      await suite.api(`/projects/${PROJECT}/services/web/storage/mounts`, "POST", {
+        type: "volume",
+        name: "uploads",
+        mountPath: "/data",
+      });
+      await suite.run(`/projects/${PROJECT}/services/web/deploy`);
     });
-    await suite.run(`/projects/${PROJECT}/services/web/deploy`);
-    const left = join(suite.context.dataDir, "projects", "stage", "web", "volumes", "uploads");
-    mkdirSync(left, { recursive: true });
-    writeFileSync(join(left, "old.txt"), "old");
 
-    const action = await duplicated({ name: "stage" });
+    it("copies nothing, and says so before there is any copy", async () => {
+      leave();
 
-    expect(action.status).toBe("failed");
-    expect(action.error).toMatch(/web: its data could not be copied/);
-    expect(await docker().inspectService("stage_web")).toBeNull();
-    expect(existsSync(join(left, "old.txt"))).toBe(true);
+      const refused = await duplicate({ name: "stage" });
+
+      expect(refused.status).toBe(409);
+      expect(apiErrorOf(refused)).toMatchObject({
+        code: "name_holds_kept_data",
+        fields: { name: "Holds volumes kept from an earlier service" },
+      });
+      expect(findProject(db(), "stage")).toBeUndefined();
+      expect(existsSync(join(left(), "old.txt"))).toBe(true);
+      // The folder a volume that went left empty holds nothing, and settings alone are mixed with no file.
+      rmSync(join(left(), "old.txt"));
+      expect((await duplicated({ name: "stage", deploy: false })).status).toBe("succeeded");
+      leave();
+      expect((await duplicate({ name: "other", data: "none", deploy: false })).status).toBe(202);
+    });
+
+    it("never mixes the copy with files that came there meanwhile", async () => {
+      const { copyVolume } = copying;
+      vi.spyOn(copying, "copyVolume").mockImplementation((...asked) => {
+        leave();
+        return copyVolume(...asked);
+      });
+
+      const action = await duplicated({ name: "stage" });
+
+      expect(action.status).toBe("failed");
+      expect(action.error).toMatch(/web: its data could not be copied/);
+      expect(await docker().inspectService("stage_web")).toBeNull();
+      expect(existsSync(join(left(), "old.txt"))).toBe(true);
+    });
   });
 
   it("exports each database while it runs and loads it into the copy, with the same passwords", async () => {

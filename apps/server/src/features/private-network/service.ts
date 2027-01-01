@@ -14,6 +14,7 @@ import { nodesOf } from "../nodes/manager";
 import { listNodeRows, type NodeRow, updateNodeRow } from "../nodes/repo";
 import { requireNode } from "../nodes/service";
 import type { ServerId } from "../project-move/repo";
+import { closedNetworkRefusal } from "../projects/closed-network";
 import { qualifiedName } from "../services/compile/names";
 import { requireProject } from "../services/service";
 import { getSystemInfo } from "../system/service";
@@ -227,7 +228,10 @@ export async function setProjectNetwork(
   { enabled }: ProjectNetworkRequest,
   access: Access,
 ): Promise<ProjectNetworkState> {
-  requireProject(deps, name);
+  const { closedNetwork } = requireProject(deps, name);
+  if (enabled && closedNetwork) {
+    throw closedNetworkRefusal(name, "its services reach each other on their own server, and nothing else.");
+  }
   if (isNetworked(deps.db, name) !== enabled) {
     setNetworked(deps.db, name, enabled, new Date(deps.now()));
     deps.actions.record({

@@ -125,6 +125,10 @@ describe("a database outside the project", () => {
     ['sh -c "mysqldump -h192.0.2.10 app | gzip"', true],
     ["serve --api https://api.example.com --db mysql://app@db/app", false],
     ["odoo --db_host=db --smtp mail.example.com", false],
+    ["mysqldump -h mail.example.com app", true],
+    ["pg_dump --host=smtp.example.com app", true],
+    ["mysqldump -u mailer -h mail.example.com app", true],
+    ["mysqldump \\\n  -u mailer \\\n  -h mail.example.com app", true],
     ["mysql -h db app", false],
     ["run --server 192.0.2.10", false],
     ["ping 192.0.2.10", false],
@@ -147,6 +151,40 @@ describe("a database outside the project", () => {
       "['database' => 'app', 'host' => 'db', 'port' => '3306'], ['host' => 'smtp.example.com']",
       false,
     ],
+    ["/app/mail.yml", "database:\n  host: db\nmailer:\n  host: email-smtp.eu-west-1.amazonaws.com\n", false],
+    ["/app/mail.yml", "database:\n  host: db\nmailer:\n  host: live.smtp.example.com\n", false],
+    ["/app/mail.php", "'database' => ['host' => 'db'], 'mail' => ['host' => 'in-v3.mailjet.com']", false],
+    ["/app/mail.yml", "database:\n  host: db-smtp.example.com\n", true],
+    ["/app/mail.yml", "database:\n  host: mail-db.example.com\n", true],
+    ["/app/mail.yml", "database:\n  host: mailjet.example.com\n", true],
+    ["/app/all.yml", "database:\n  host: mail.example.com\nmailer:\n  host: smtp.example.com\n", true],
+    ["/app/all.yml", "database:\n  host: db\nmailer:\n  host: mail.example.com\n", false],
+    [
+      "/app/all.yml",
+      "database:\n  host: db\n  port: 3306\nmailer:\n  host: mail.example.com\n  port: 587\n",
+      false,
+    ],
+    ["/app/.env", "APP_HOST=mail.example.com\nAPP_PORT=3306\n", true],
+    ["/app/all.yml", "- host: mail.example.com\n  type: mysql\n- host: db\n", true],
+    ["/app/all.yml", "- host: mail.example.com\n  type: smtp\n- host: db\n  type: mysql\n", false],
+    // A user or a name that speaks of mail makes no mail server of a database.
+    ["/app/a.php", "['driver' => 'mysql', 'username' => 'webmail', 'host' => 'mail.example.com']", true],
+    ["/app/a.php", "['driver' => 'mysql', 'database' => 'mailing', 'host' => 'mail.example.com']", true],
+    [
+      "/app/a.php",
+      "['prefix' => 'mail_', 'host' => 'mail.example.com', 'options' => [], 'driver' => 'mysql']",
+      true,
+    ],
+    ["/app/all.yml", "database:\n  driver: mysql\n  user: webmail\n  host: mail.example.com\n", true],
+    ["/app/all.yml", "- driver: mysql\n  on:\n    - eu\n  user: webmail\n  host: mail.example.com\n", true],
+    ["/app/all.ini", "[database]\ndriver = mysql\nuser = webmail\nhost = mail.example.com\n", true],
+    ["/app/all.ini", "[database]\ndriver = mysql\nhost = db\n[mail]\nhost = mail.example.com\n", false],
+    ["/app/all.conf", "driver = mysql\nhost = db\n\n# Mail\nhost = mail.example.com\n", false],
+    [
+      "/app/a.js",
+      "{ db: { dialect: 'mysql', host: 'db' }, mail: { host: 'mail.example.com', ssl: {} } }",
+      false,
+    ],
     ["/etc/nginx.conf", "server {\n server_name web.example.com;\n proxy_pass http://192.0.2.10;\n}", false],
     ["/etc/mysql/custom.cnf", "[mysqld]\nbind-address = 0.0.0.0\nport = 3306\n", false],
   ])("is seen in %s, holding %j: %s", (label, text, isSeen) => {
@@ -158,6 +196,20 @@ describe("a database outside the project", () => {
     expect(saidOfAll("HOST=192.0.2.10\nPORT=5432")).toBe("HOST");
     expect(saidOfAll("API_HOST=api.example.com\nHOST=db\nPORT=5432")).toBeNull();
     expect(saidOfAll("SMTP_HOST=mail.example.com\nSMTP_PORT=587\nDB_HOST=db\nDB_PORT=3306")).toBeNull();
+  });
+
+  it.each([
+    "mail-prod.c9akciq32.eu-west-1.rds.amazonaws.com",
+    "app-smtp-prod.c9akciq32.eu-west-1.rds.amazonaws.com",
+    "mail.cluster-c9akciq32.eu-west-1.docdb.amazonaws.com",
+    "mail-cache.x1y2z3.0001.euw1.cache.amazonaws.com",
+    "mail-prod.a.aivencloud.com",
+    "mail.example.com",
+  ])("is seen at %s, which is no mail server for all that", (host) => {
+    const settings = `['driver' => 'mysql', 'database' => 'shop', 'host' => '${host}', 'port' => 3306]`;
+    expect(outsideDatabase([], [{ label: "/app/settings.php", text: settings }])).toBe("/app/settings.php");
+    expect(saidOfAll(`APP_HOST=${host}\nAPP_PORT=3306`)).toBe("APP_HOST");
+    expect(said("DB_HOST", host)).toBe("DB_HOST");
   });
 
   it("is seen by a port that one of the project's is reached on through the server", () => {
@@ -229,6 +281,8 @@ it.each([
   "1.1.1.1 ",
   "a.b:3306 ",
   "X_HOST=a.b\n",
+  "host=mail.a.b\n",
+  "{host: mail.a.b, mysql: ",
   "[",
 ])("reads the longest value there can be in no time, full of %j", (piece) => {
   const value = piece.repeat((128 * 1024) / piece.length);

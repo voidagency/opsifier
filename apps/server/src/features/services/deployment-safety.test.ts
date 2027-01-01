@@ -634,7 +634,6 @@ describe("a runtime nobody can vouch for", () => {
     expect((await detail()).runtimeUncertain).toBe("interrupted");
     const domains = (await api<{ domains: DomainEntry[] }>(`${SERVICE}/domains`)).body.domains;
     const refusals = await Promise.all([
-      api(SERVICE, "DELETE", { confirm: "web" }),
       api(`${SERVICE}/rename`, "POST", { projectName: "shop", name: "web2" }),
       api(`${SERVICE}/advanced/ports/0`, "DELETE"),
       api(`${SERVICE}/advanced/ports/0`, "PUT", { ...PUBLISHED, published: 30081 }),
@@ -646,6 +645,17 @@ describe("a runtime nobody can vouch for", () => {
       expect(apiErrorOf(refusal).code).toBe("runtime_uncertain");
       expect(refusal.status).toBe(409);
     }
+  });
+
+  it("goes all the same when it is deleted, with whatever it runs", async () => {
+    await deployedWeb();
+    interrupted();
+
+    const destroyed = await api<ActionEntry>(SERVICE, "DELETE", { confirm: "web" });
+
+    expect((await waitForAction(destroyed.body.id)).status).toBe("succeeded");
+    expect(findService(context.deps.db, "shop", "web")).toBeUndefined();
+    expect(await context.docker.inspectService("shop_web")).toBeNull();
   });
 
   it("still allows what gives nothing up", async () => {

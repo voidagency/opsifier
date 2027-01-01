@@ -331,6 +331,22 @@ describe("applying an update", () => {
     expect((await status()).inProgress).toMatchObject({ toVersion: "1.1.0", state: "applying" });
   });
 
+  it("asks for the new version again when the way to its registry was only cut for a moment", async () => {
+    const ctx = await panelAt("1.0.0");
+    cookie = await setupAdmin(ctx.app);
+    await installPanelService(ctx);
+    stubFeed();
+    await check();
+    (ctx.docker as FakeDriver).failNext("pullImage", new Error("dial tcp: i/o timeout"));
+
+    const started = await api<ActionEntry>("/system/update", "POST", { version: "1.1.0", confirm: "update" });
+    await until(() => readJournal({ dataDir })?.state === "applying");
+
+    expect((await api<ActionEntry & { log: string }>(`/actions/${started.body.id}`)).body.log).toContain(
+      "i/o timeout. Its registry",
+    );
+  });
+
   it("fails the Action and forgets the attempt when Docker refuses the update", async () => {
     const ctx = await panelAt("1.0.0");
     cookie = await setupAdmin(ctx.app);

@@ -36,6 +36,8 @@ const linkActor = z.discriminatedUnion("kind", [
     level: z.enum(["read", "write"]),
     /** A delivery pipeline's. Its level says that it only reads, which is all an older node lets it do. */
     pipeline: z.boolean().optional(),
+    /** Of a program that works in sandboxes only. `projects` are those it has, as the panel says. */
+    sandbox: z.boolean().optional(),
     projects: z.array(z.string()).nullable(),
   }),
 ]);

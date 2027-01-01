@@ -39,10 +39,15 @@ const URL_PASSWORD = /^[a-z][a-z0-9+.-]*:\/\/[^/@\s:]*:([^/@\s]+)@/i;
 /** The armour around a PEM block is the same in every key, so no piece of it says anything. */
 const PEM_ARMOUR = /^-----(?:BEGIN|END) /;
 
+/** How a program writes a value between quotes: Docker in its errors, and any in a line of JSON. */
+const quoted = (secret: string): string => secret.replace(/(["\\])/g, "\\$1");
+
 /** Removes known secrets and anything shaped like one, from one line at a time. See {@link LineRedactor}. */
 export class Redactor {
   private readonly literals = new Set<string>();
   private readonly pieces = new Set<string>();
+  /** Pieces of a secret as a program writes it between quotes. Those of one in JSON are in many lines of JSON. */
+  private readonly quotedPieces = new Set<string>();
   /** The longest first, so one secret containing another is removed whole. */
   private ordered: string[] | null = [];
   private readonly known: ReadonlySet<string>;
@@ -62,19 +67,15 @@ export class Redactor {
 
   /** A value known to be a secret: short ones count, and so does any long enough piece of one. */
   addSecret(secret: string): this {
-    this.register(secret, MIN_SECRET_CHARS);
     this.register(encodeURIComponent(secret), MIN_SECRET_CHARS);
-    for (const line of secret.split(/\r?\n/)) {
-      if (!PEM_ARMOUR.test(line)) {
-        const text = line.trim().slice(0, MAX_PIECED_CHARS);
-        for (let at = 0; at + PIECE_CHARS <= text.length; at += 1) {
-          const piece = text.slice(at, at + PIECE_CHARS);
-          // Words of a passphrase are also words of everything else.
-          if (!/\s/.test(piece)) {
-            this.pieces.add(piece);
-          }
-        }
-      }
+    this.register(secret, MIN_SECRET_CHARS);
+    this.cutInPieces(secret, this.pieces);
+    if (quoted(secret) !== secret) {
+      // What is too short to be hidden as it is doesn't become long enough between quotes.
+      const lines = secret.split(/\r?\n/).filter((line) => line.trim().length >= MIN_SECRET_CHARS);
+      const written = quoted(lines.join("\n"));
+      this.register(written, MIN_SECRET_CHARS);
+      this.cutInPieces(written, this.quotedPieces);
     }
     return this;
   }
@@ -105,6 +106,21 @@ export class Redactor {
     return this;
   }
 
+  private cutInPieces(secret: string, pieces: Set<string>): void {
+    for (const line of secret.split(/\r?\n/)) {
+      if (!PEM_ARMOUR.test(line)) {
+        const text = line.trim().slice(0, MAX_PIECED_CHARS);
+        for (let at = 0; at + PIECE_CHARS <= text.length; at += 1) {
+          const piece = text.slice(at, at + PIECE_CHARS);
+          // Words of a passphrase are also words of everything else.
+          if (!/\s/.test(piece)) {
+            pieces.add(piece);
+          }
+        }
+      }
+    }
+  }
+
   private register(secret: string, minChars: number): this {
     for (const line of secret.split(/\r?\n/)) {
       const trimmed = line.trim();
@@ -117,12 +133,26 @@ export class Redactor {
   }
 
   apply(text: string): string {
+    return this.mask(text, (piece) => this.pieces.has(piece));
+  }
+
+  /**
+   * The same for words that can stand between quotes, as Docker's do: a secret that is cut short there is known too.
+   * A log is not for this one: it would lose what any line of JSON has in common with a secret in JSON.
+   */
+  applyQuoted(text: string): string {
+    return this.mask(text, (piece) => this.pieces.has(piece) || this.quotedPieces.has(piece));
+  }
+
+  private mask(text: string, isPiece: (piece: string) => boolean): string {
     let result = text;
     this.ordered ??= [...this.literals].sort((a, b) => b.length - a.length);
     for (const literal of this.ordered) {
       result = result.split(literal).join(REDACTED);
     }
-    result = this.removePieces(result);
+    if (this.pieces.size + this.quotedPieces.size > 0) {
+      result = this.removePieces(result, isPiece);
+    }
     for (const [pattern, replacement] of PATTERNS) {
       result = result.replace(pattern, replacement);
     }
@@ -130,19 +160,16 @@ export class Redactor {
   }
 
   /** Every stretch of the text that is a run of pieces of secrets, each as one mark. */
-  private removePieces(text: string): string {
-    if (this.pieces.size === 0) {
-      return text;
-    }
+  private removePieces(text: string, isPiece: (piece: string) => boolean): string {
     let result = "";
     let copied = 0;
     for (let at = 0; at + PIECE_CHARS <= text.length; ) {
-      if (!this.pieces.has(text.slice(at, at + PIECE_CHARS))) {
+      if (!isPiece(text.slice(at, at + PIECE_CHARS))) {
         at += 1;
         continue;
       }
       let end = at + PIECE_CHARS;
-      while (end < text.length && this.pieces.has(text.slice(end + 1 - PIECE_CHARS, end + 1))) {
+      while (end < text.length && isPiece(text.slice(end + 1 - PIECE_CHARS, end + 1))) {
         end += 1;
       }
       result += `${text.slice(copied, at)}${REDACTED}`;

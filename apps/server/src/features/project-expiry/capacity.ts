@@ -67,11 +67,14 @@ export function saveCapacityGate(
   return capacityGateState(deps);
 }
 
-/** Why an ephemeral project would be held back now, or null. A figure nobody could read never counts. */
-export function capacityRefusal(deps: AppDeps): string | null {
+/**
+ * Why an ephemeral project would be held back now, or null. A figure nobody could read never counts. `always` is for
+ * what a program makes by itself, one after the other: it is held to these limits where nobody turned them on too.
+ */
+export function capacityRefusal(deps: AppDeps, { always = false } = {}): string | null {
   const settings = readCapacityGate(deps);
   const reading = freshReading(deps);
-  if (!settings.enabled || reading === null) {
+  if ((!settings.enabled && !always) || reading === null) {
     return null;
   }
   const figures: { what: string; value: number | null; limit: number }[] = [
@@ -123,8 +126,8 @@ function capacityExceeded(deps: AppDeps, reason: string): AppError {
 }
 
 /** Before something of an ephemeral project comes to this server. */
-export function assertCapacityForNewEphemeral(deps: AppDeps): void {
-  const reason = capacityRefusal(deps);
+export function assertCapacityForNewEphemeral(deps: AppDeps, held: { always?: boolean } = {}): void {
+  const reason = capacityRefusal(deps, held);
   if (reason !== null) {
     throw capacityExceeded(deps, reason);
   }
@@ -140,7 +143,8 @@ export function assertCapacityForNewProject(deps: AppDeps): void {
   }
 }
 
-function isEphemeral(deps: Pick<AppDeps, "db">, projectName: string): boolean {
+/** Whether a project has a date to go. A node knows it of those that its panel tells it of. */
+export function isEphemeral(deps: Pick<AppDeps, "db">, projectName: string): boolean {
   const told = getSetting(deps.db, EPHEMERAL_SETTING);
   return (
     findProject(deps.db, projectName)?.expiresAt != null ||

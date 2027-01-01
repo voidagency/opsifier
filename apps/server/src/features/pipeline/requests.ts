@@ -21,7 +21,7 @@ import { findNodeService } from "../nodes/directory";
 import { nodesOf } from "../nodes/manager";
 import { findNode } from "../nodes/repo";
 import { emitEvent } from "../notifications/service";
-import { getAddressState } from "../opsifier-address/service";
+import { getPanelDomainSettings } from "../server/settings";
 import { findCheckedStatus } from "../service-tabs/checked-deploys/repo";
 import type { ServiceTarget } from "../services/service";
 import type { PipelineAct } from "./calls";
@@ -76,19 +76,19 @@ const SAID: Record<PipelineStopReason, string> = {
 };
 
 /** They wait for somebody to look, who has to hear of it. */
-async function tellPeople(
+function tellPeople(
   deps: AppDeps,
   { projectName, serviceName }: ServiceTarget,
   { reason, at }: PipelineStop,
-): Promise<void> {
-  const { panelUrl } = await getAddressState(deps);
+): void {
+  const { url } = getPanelDomainSettings(deps);
   emitEvent(deps, {
     id: `pipeline-stop:${projectName}:${at}`,
     name: "pipelineStopped",
     title: `Delivery pipelines are stopped in ${projectName}`,
     body: [
       `${serviceName}: ${SAID[reason]}.`,
-      `They wait for an administrator to look, and to turn them on again: ${panelUrl ?? ""}/projects/${projectName}/settings`,
+      `They wait for an administrator to look, and to turn them on again: ${url ?? ""}/projects/${projectName}/settings`,
     ].join("\n"),
   });
 }
@@ -117,12 +117,7 @@ export function stopPipelines(
     }),
   );
   nodesOf(deps).changed();
-  void tellPeople(deps, { projectName, serviceName }, stop).catch((error: unknown) => {
-    deps.logger.warn(
-      { err: error, project: projectName },
-      "Could not tell anyone that pipelines are stopped",
-    );
-  });
+  tellPeople(deps, { projectName, serviceName }, stop);
 }
 
 /** Written before it is asked, so that nothing can be under way that this panel knows nothing of. */

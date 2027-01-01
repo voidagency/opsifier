@@ -13,7 +13,8 @@ import { AppError, badRequest, forbidden } from "../../core/errors";
 import { getSetting, putSetting } from "../system/repo";
 import {
   exchangeOauthCode,
-  fetchLogin,
+  fetchAccount,
+  type GithubAccount,
   GithubError,
   listBranches,
   listRepositories,
@@ -36,6 +37,12 @@ interface StoredToken {
   updatedAt: string;
   /** Left out of tokens saved before there was another way to get one. */
   method?: "token" | "oauth";
+  /** When GitHub ends it, null when it doesn't. Left out until GitHub has said. */
+  expiresAt?: string | null;
+  /** GitHub refused it when it was last asked. Left out as long as it didn't. */
+  refused?: true;
+  /** When GitHub last answered about it. Left out until it has. */
+  checkedAt?: string;
 }
 
 interface StoredOauthApp {
@@ -85,7 +92,8 @@ export function receiveGithubToken(deps: Storing, shared: ReturnType<typeof shar
   if (shared === null) {
     deleteSetting(deps.db, TOKEN_KEY);
   } else if (getGithubToken(deps) !== shared.token || readStored(deps)?.login !== shared.login) {
-    storeToken(deps, shared.token, shared.login, shared.method);
+    // Only the panel keeps an eye on its end, and tells of it.
+    storeToken(deps, shared.token, { login: shared.login }, shared.method);
   }
 }
 
@@ -101,6 +109,8 @@ export function getGithubStatus(deps: Pick<AppDeps, "db">): GithubStatus {
     login: stored?.login ?? null,
     updatedAt: stored?.updatedAt ?? null,
     method: stored === null ? null : (stored.method ?? "token"),
+    expiresAt: stored?.expiresAt ?? null,
+    refused: stored?.refused ?? false,
     oauthApp: app === null ? null : { clientId: app.clientId },
   };
 }
@@ -110,9 +120,9 @@ export async function saveGithubToken(
   deps: Pick<AppDeps, "db" | "secrets" | "now">,
   token: string,
 ): Promise<GithubStatus> {
-  let login: string;
+  let account: GithubAccount;
   try {
-    login = await fetchLogin(token);
+    account = await fetchAccount(token);
   } catch (error) {
     if (error instanceof GithubError && error.status === 0) {
       throw new AppError(502, "github_unreachable", error.message);
@@ -121,19 +131,44 @@ export async function saveGithubToken(
       token: "GitHub did not accept this token",
     });
   }
-  storeToken(deps, token, login, "token");
+  storeToken(deps, token, account, "token");
   return getGithubStatus(deps);
 }
 
-function storeToken(deps: Storing, token: string, login: string, method: "token" | "oauth"): void {
+function storeToken(
+  deps: Storing,
+  token: string,
+  { login, expiresAt }: Pick<GithubAccount, "login"> & Partial<GithubAccount>,
+  method: "token" | "oauth",
+): void {
   const updatedAt = new Date(deps.now());
   const stored: StoredToken = {
     sealed: deps.secrets.seal(token, TOKEN_CONTEXT),
     login,
     updatedAt: updatedAt.toISOString(),
     method,
+    ...(expiresAt === undefined ? {} : { expiresAt, checkedAt: updatedAt.toISOString() }),
   };
   putSetting(deps.db, TOKEN_KEY, stored, updatedAt);
+}
+
+/** When GitHub last answered about the token. Null for one it was never asked about, as an earlier version left it. */
+export function tokenCheckedAt(deps: { db: DbHandle }): string | null {
+  return readStored(deps)?.checkedAt ?? null;
+}
+
+/** Keeps what GitHub says of the end of this token, or that it refuses it, unless another took its place meanwhile. */
+export function noteTokenEnd(
+  deps: Storing,
+  token: string,
+  said: { expiresAt: string | null } | { refused: true },
+): void {
+  const stored = readStored(deps);
+  if (stored !== null && getGithubToken(deps) === token) {
+    const { refused: _, ...kept } = stored;
+    const now = new Date(deps.now());
+    putSetting(deps.db, TOKEN_KEY, { ...kept, ...said, checkedAt: now.toISOString() }, now);
+  }
 }
 
 /** Forgets the token. One granted through the OAuth app is also given back, as far as GitHub will allow. */
@@ -233,7 +268,7 @@ export async function completeOauthConnection(
       query.code,
       pending.redirectUri,
     );
-    storeToken(deps, token, await fetchLogin(token), "oauth");
+    storeToken(deps, token, await fetchAccount(token), "oauth");
   } catch (error) {
     deps.logger.warn({ err: error }, "A GitHub connection could not be completed");
     return { ok: false, reason: "exchange_failed" };

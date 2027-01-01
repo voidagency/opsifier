@@ -14,6 +14,7 @@ export {
   RETAINED_ACTIONS,
   type RecordInput,
   toActionEntry,
+  wasShutDown,
 } from "./engine";
 export { PANEL_ACTION_TYPES } from "./policy";
 export { type ActionSource, currentSource, runAs } from "./source";

@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { useForm } from "../../lib/forms";
 import { Button, Dialog, Field, FormBanner, Input, toast } from "../../ui";
 import { EphemeralFields, expiryRequestOf, noEphemeral } from "../project-expiry/EphemeralFields";
+import { ClosedNetworkSwitch } from "../sandboxes/network";
 import { projectsApi, projectsKey } from "./api";
 
 export function CreateProjectDialog({
@@ -15,10 +16,11 @@ export function CreateProjectDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const { t } = useTranslation("projects");
+  const { t } = useTranslation(["projects", "common"]);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [ephemeral, setEphemeral] = useState(noEphemeral);
+  const [closedNetwork, setClosedNetwork] = useState(false);
 
   const form = useForm({
     t,
@@ -38,7 +40,11 @@ export function CreateProjectDialog({
       };
     },
     onSubmit: async ({ name }) => {
-      await projectsApi.create({ name, expiry: expiryRequestOf(ephemeral) });
+      await projectsApi.create({
+        name,
+        expiry: expiryRequestOf(ephemeral),
+        closedNetwork: closedNetwork || undefined,
+      });
       await queryClient.invalidateQueries({ queryKey: projectsKey });
       onOpenChange(false);
       toast.success(t("create.created", { name }));
@@ -51,6 +57,7 @@ export function CreateProjectDialog({
     if (open) {
       form.reset({ name: "" });
       setEphemeral(noEphemeral);
+      setClosedNetwork(false);
     }
   }, [open]);
 
@@ -79,6 +86,7 @@ export function CreateProjectDialog({
           <Input {...form.field("name")} mono autoFocus autoComplete="off" spellCheck={false} />
         </Field>
         <EphemeralFields value={ephemeral} onChange={setEphemeral} />
+        <ClosedNetworkSwitch checked={closedNetwork} onChange={setClosedNetwork} />
       </div>
     </Dialog>
   );

@@ -13,12 +13,12 @@ export interface ProjectSync {
   result: StudioSync | null;
   /** The last update could not be asked for. */
   failed: boolean;
-  /** Asks GitHub again, rather than take an answer of the last seconds. */
+  /** Asks the repository's host again, rather than take an answer of the last seconds. */
   run: () => void;
 }
 
 /**
- * Opening a project brings its folder up to date with GitHub, once per visit, as a hosted builder
+ * Opening a project brings its folder up to date with its repository, once per visit, as a hosted builder
  * shows what was pushed meanwhile; and again whenever someone asks. The panel shares one update
  * between people opening the same project at once. When the project's agent server, which runs its
  * git, is still starting, the update is asked for again until it can run. A project without an agent

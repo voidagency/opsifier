@@ -124,6 +124,7 @@ export class SimulatedImages {
     signIn: async () => {
       this.signIns += 1;
       this.assertGithubAnswers();
+      return { login: "octocat", expiresAt: null };
     },
     createHook: async (_token, repository, target) => {
       this.changeHooks(null, repository);

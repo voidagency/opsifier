@@ -832,8 +832,8 @@ export function stackMentions(text: string): Mention[] {
   ]);
 }
 
-/** What each service of a file asks Docker for. Nothing, for a file that can't be read. */
-export function stackChildren(text: string): YamlRecord[] {
+/** What a file has under one of its first names, one by one. Nothing, for a file that can't be read. */
+function stackPart(text: string, part: "services" | "configs"): YamlRecord[] {
   const document = parseDocument(text, { merge: true });
   if (document.errors.length > 0) {
     return [];
@@ -844,9 +844,24 @@ export function stackChildren(text: string): YamlRecord[] {
   } catch {
     return [];
   }
-  const services = isRecord(root) ? root.services : undefined;
-  return isRecord(services) ? Object.values(services).filter(isRecord) : [];
+  const entries = isRecord(root) ? root[part] : undefined;
+  return isRecord(entries) ? Object.values(entries).filter(isRecord) : [];
 }
+
+/** What each service of a file asks Docker for. */
+export const stackChildren = (text: string): YamlRecord[] => stackPart(text, "services");
+
+/** The files that a file writes itself for its children, such as the configuration of a web server. */
+export const stackFiles = (text: string): string[] =>
+  stackPart(text, "configs").flatMap(({ content }) => (typeof content === "string" ? [content] : []));
+
+/** Whether a file's children keep something in volumes of Docker's, whether these have a name or not. */
+export const keepsVolumes = (text: string): boolean =>
+  stackChildren(text).some(({ volumes }) =>
+    asList(volumes).some((entry) =>
+      isRecord(entry) ? entry.type === undefined || entry.type === "volume" : bindSource(entry) === null,
+    ),
+  );
 
 /** The ports of the server that a file's children publish, each with the image it leads to. */
 export const stackPorts = (text: string): Array<{ image: string; port: number }> =>

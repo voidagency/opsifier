@@ -103,7 +103,12 @@ export function requestScheme(c: Context<AppEnv>, config: Pick<Config, "trustedP
 /** What an Action started by this request will say about where it came from. */
 function sourceOf(principal: Principal | null): ActionSource {
   if (principal?.kind === "token") {
-    return { origin: "api_key", actorEmail: principal.user.email, detail: principal.tokenName };
+    return {
+      origin: "api_key",
+      actorEmail: principal.user.email,
+      detail: principal.tokenName,
+      ...(principal.sandboxModels === null ? {} : { sandbox: true }),
+    };
   }
   return {
     origin: "session",

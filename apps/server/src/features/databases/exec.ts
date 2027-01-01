@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { AppDeps } from "../../core/context";
-import { DockerLogParser } from "../../core/docker/log-parser";
+import { DockerLogParser, MAX_PARTIAL_LINE_CHARS } from "../../core/docker/log-parser";
 
 /** What the panel runs inside a database's container. Secrets travel in `env` and `stdin` only. */
 export interface ExecPlan {
@@ -55,7 +55,8 @@ export async function runInDatabase(
   });
 
   const limit = options.maxOutputChars ?? MAX_OUTPUT_CHARS;
-  const parser = new DockerLogParser();
+  // An answer is often a single line: in two pieces, it would be read as none.
+  const parser = new DockerLogParser({ maxLineChars: Math.max(limit, MAX_PARTIAL_LINE_CHARS) });
   const lines: string[] = [];
   let length = 0;
   let cut = false;

@@ -222,6 +222,8 @@ async function startStubS3(
     failGet?: number;
     /** Answers GET of an object with these bytes instead of what was stored. */
     corruptGet?: Buffer;
+    /** Answers HEAD of an object with this status, which has no room for a reason. */
+    failHead?: number;
     /** Refuses PUT with any other storage class, as a provider that only sells these. */
     allowedStorageClasses?: readonly string[];
   } = {},
@@ -314,6 +316,10 @@ async function startStubS3(
       if (req.method === "PUT") {
         objects.set(key, body);
         send(200);
+        return;
+      }
+      if (req.method === "HEAD" && options.failHead !== undefined) {
+        send(options.failHead);
         return;
       }
       if (req.method === "GET" || req.method === "HEAD") {
@@ -416,6 +422,17 @@ describe("the check made before a destination is saved (REQ-236)", () => {
     await expect(backend.check()).rejects.toMatchObject({ kind: "denied" });
 
     expect(stub.objects.size).toBe(0);
+    await stub.close();
+  });
+
+  it.each([
+    [403, "denied", /refused the access key \(403\)\. It may have been removed/],
+    [418, "failed", /answered 418\.$/],
+  ])("says what a bare %i means", async (failHead, kind, message) => {
+    const stub = await startStubS3({ failHead });
+    const stat = new S3Backend(config(stub.url)).stat("a.txt");
+
+    await expect(stat).rejects.toMatchObject({ kind, message: expect.stringMatching(message) });
     await stub.close();
   });
 

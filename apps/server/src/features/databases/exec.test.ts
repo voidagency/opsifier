@@ -36,6 +36,18 @@ describe("a command run in a service's container", () => {
     });
   });
 
+  it("answers with a line whole, however long it is, when that much is kept", async () => {
+    const quarter = "0123456789".repeat(5_000);
+    const line = quarter.repeat(4);
+    const pieces = [quarter, quarter, quarter, quarter, "\nopsifier-ok\n"];
+    expect(await printing(pieces)({ maxOutputChars: 300_000 })).toEqual({
+      ok: true,
+      output: `${line}\nopsifier-ok`,
+      cut: false,
+    });
+    expect((await printing(pieces)({ maxOutputChars: 100 })).output).toBe(`${line.slice(0, 100)}...`);
+  });
+
   it("holds no more of what it prints than is kept, however much there is", async () => {
     const parse = vi.spyOn(DockerLogParser.prototype, "push");
     const run = printing(Array.from({ length: 5_000 }, () => "0123456789\n"));

@@ -4,10 +4,10 @@ export const en = {
   title: "Studio",
   lead: "Ask the agent for a change in plain words, and watch the project change.",
   empty:
-    "No project in the Studio yet. Add one from GitHub: the Studio copies it for the agent, makes its live preview and opens it.",
+    "No project in the Studio yet. Add one from its Git repository: the Studio copies it for the agent, makes its live preview and opens it.",
   emptyMember: "Once an administrator shares a project with you, it shows here.",
   emptyNoFolder:
-    "Set the projects folder in the Studio's settings, in the panel, to add projects from GitHub.",
+    "Set the projects folder in the Studio's settings, in the panel, to add projects from their Git repositories.",
   noConversation: "No conversation yet",
   untitled: "Untitled conversation",
   agentMissing: "Waiting for its own agent",
@@ -15,15 +15,28 @@ export const en = {
   panes: { label: "Show", chat: "Conversation", preview: "Preview", remarks: "Remarks" },
   add: {
     action: "Add a project",
-    title: "Add a GitHub project",
+    title: "Add a project",
     lead: "The Studio copies the repository, makes its live preview, and opens it. The agent then pushes its changes to the repository.",
     repository: "Repository",
-    repositoryHint: "Its address, such as https://github.com/owner/name, or owner/name.",
+    repositoryHint:
+      "Its address, on GitHub, Bitbucket, GitLab or a server of your own. A private one needs a Git key, in the Studio's settings, in the panel.",
+    repositoryHintShared: "Its address on GitHub, such as https://github.com/owner/name, or owner/name.",
     branch: "Branch",
     branchHint: "The repository's default branch when left empty.",
     submit: "Add",
+    looking: "Reading the repository… A large one can take a minute.",
+    runs: "What its preview runs",
+    atRoot: "the repository's root",
+    noServer:
+      "The Studio knows no development server there. Add it from the panel, in a browser: you can say there which command starts the site.",
+    ownBranch:
+      "Its changes go to {{branch}}, a branch of its own that you bring into {{from}} yourself, on {{host}}.",
+    direct: "Its changes go straight to {{branch}}.",
+    back: "Back",
     working: "Copying the repository and making its preview… This can take a minute.",
     done: "{{name}} is in the Studio. Its first start installs its dependencies.",
+    doneSite:
+      "{{name}} is in the Studio. Its preview shows {{site}}, which now reads its folders from the repository.",
   },
   conversation: {
     new: "New conversation",
@@ -175,35 +188,45 @@ export const en = {
     endMode: "Done",
     page: "Page shown: {{path}}",
   },
+  site: {
+    refresh: "Refresh the site",
+    refreshing: "The site looks at the project's files again…",
+    gone: "{{name}}, the site this project shows, is gone.",
+    stopped: "{{name}} is stopped: there is nothing to show until it is deployed.",
+    failing: "{{name}} does not stay up: its logs say why.",
+    tooLong: "The command that shows a change did not end in time. It may still be at work.",
+    commandFailed: "The command that shows a change failed, with code {{code}}.",
+  },
   sync: {
-    action: "Bring in the changes on GitHub",
-    current: "Up to date with GitHub ({{branch}}).",
+    action: "Bring in the changes on {{host}}",
+    merge: "Ask for its branch to be merged, on {{host}}",
+    current: "Up to date with {{host}} ({{branch}}).",
     updated: {
-      one: "{{count}} change brought in from GitHub ({{branch}}).",
-      other: "{{count}} changes brought in from GitHub ({{branch}}).",
+      one: "{{count}} change brought in from {{host}} ({{branch}}).",
+      other: "{{count}} changes brought in from {{host}} ({{branch}}).",
     },
     restarting: "The preview starts again to install the new packages.",
     blocked:
-      "GitHub has changes this folder does not, but files made here are in the way ({{files}}). The agent brings them together at its next request.",
+      "{{host}} has changes this folder does not, but files made here are in the way ({{files}}). The agent brings them together at its next request.",
     diverged:
-      "Changes made here are not on GitHub yet, and GitHub has others: the agent brings them together at its next request.",
-    deferred: "The agent is at work: GitHub's new changes come in at its next request.",
+      "Changes made here are not on {{host}} yet, and {{host}} has others: the agent brings them together at its next request.",
+    deferred: "The agent is at work: {{host}}'s new changes come in at its next request.",
     ahead: {
-      one: "{{count}} change made here is not on GitHub yet.",
-      other: "{{count}} changes made here are not on GitHub yet.",
+      one: "{{count}} change made here is not on {{host}} yet.",
+      other: "{{count}} changes made here are not on {{host}} yet.",
     },
-    failed: "The changes on GitHub could not be brought in. Try again in a moment.",
+    failed: "The changes on {{host}} could not be brought in. Try again in a moment.",
     reasons: {
-      detached: "The project's folder is on no branch: nothing was brought in from GitHub.",
+      detached: "The project's folder is on no branch: nothing was brought in from {{host}}.",
       busy: "The agent is at work in the project's folder: try again in a moment.",
       interrupted:
         "A git operation stopped halfway in the project's folder: the agent finishes it at its next request.",
-      no_branch: "The branch {{branch}} is not on GitHub.",
+      no_branch: "The branch {{branch}} is not on {{host}}.",
       no_access:
-        "GitHub refuses the Studio access to this repository: an administrator checks the Studio's access to GitHub.",
-      agent_starting: "The project's agent is starting: the changes on GitHub come in a moment.",
-      agent_unavailable: "The agent does not answer: the changes on GitHub were not brought in.",
-      failed: "The changes on GitHub could not be brought in. Try again in a moment.",
+        "{{host}} refuses the Studio access to this repository: an administrator checks the Studio's access to {{host}}.",
+      agent_starting: "The project's agent is starting: the changes on {{host}} come in a moment.",
+      agent_unavailable: "The agent does not answer: the changes on {{host}} were not brought in.",
+      failed: "The changes on {{host}} could not be brought in. Try again in a moment.",
     },
   },
   remarks: {
@@ -298,6 +321,10 @@ export const en = {
     action: "Delete the project",
     title: "Delete {{name}} from the Studio?",
     text: "Its conversations, its shares, its remarks, its client links, its agent and its preview are deleted. Its folder stays on the server, with any work not pushed.",
+    textInPlace:
+      "Its conversations, its shares, its remarks, its client links and its agent are deleted, with {{preview}}, the service whose place its preview took. The rest of {{project}} stays. The repository's folder stays on the server, with any work not pushed.",
+    textSite:
+      "Its conversations, its shares, its remarks, its client links, its agent and its preview are deleted. {{site}} stays, and gets its image's own folders back. The repository's folder stays on the server, with any work not pushed.",
     done: "{{name}} is being deleted",
   },
   service: "The preview's service",
@@ -307,10 +334,10 @@ export const fr: Shape<typeof en> = {
   title: "Studio",
   lead: "Demandez une modification à l'agent avec vos mots, et voyez le projet changer.",
   empty:
-    "Aucun projet dans le Studio pour l'instant. Ajoutez-en un depuis GitHub : le Studio le copie pour l'agent, crée son aperçu en direct et l'ouvre.",
+    "Aucun projet dans le Studio pour l'instant. Ajoutez-en un depuis son dépôt Git : le Studio le copie pour l'agent, crée son aperçu en direct et l'ouvre.",
   emptyMember: "Dès qu'un administrateur vous partage un projet, il apparaît ici.",
   emptyNoFolder:
-    "Réglez le dossier des projets dans les réglages du Studio, sur le panneau, pour ajouter des projets depuis GitHub.",
+    "Réglez le dossier des projets dans les réglages du Studio, sur le panneau, pour ajouter des projets depuis leur dépôt Git.",
   noConversation: "Pas encore de conversation",
   untitled: "Conversation sans titre",
   agentMissing: "Attend son propre agent",
@@ -318,15 +345,28 @@ export const fr: Shape<typeof en> = {
   panes: { label: "Afficher", chat: "Conversation", preview: "Aperçu", remarks: "Remarques" },
   add: {
     action: "Ajouter un projet",
-    title: "Ajouter un projet GitHub",
+    title: "Ajouter un projet",
     lead: "Le Studio copie le dépôt, crée son aperçu en direct et l'ouvre. L'agent pousse ensuite ses changements sur le dépôt.",
     repository: "Dépôt",
-    repositoryHint: "Son adresse, comme https://github.com/owner/name, ou owner/name.",
+    repositoryHint:
+      "Son adresse, sur GitHub, Bitbucket, GitLab ou un serveur à vous. Un dépôt privé demande une clé Git, dans les réglages du Studio, sur le panneau.",
+    repositoryHintShared: "Son adresse sur GitHub, comme https://github.com/owner/name, ou owner/name.",
     branch: "Branche",
     branchHint: "La branche par défaut du dépôt si vous la laissez vide.",
     submit: "Ajouter",
+    looking: "Lecture du dépôt… Une minute peut-être, s'il est gros.",
+    runs: "Ce que son aperçu fait tourner",
+    atRoot: "la racine du dépôt",
+    noServer:
+      "Le Studio n'y connaît aucun serveur de développement. Ajoutez-le depuis le panneau, dans un navigateur : vous y direz quelle commande démarre le site.",
+    ownBranch:
+      "Ses changements vont sur {{branch}}, une branche à lui que vous fusionnez vous-même dans {{from}}, sur {{host}}.",
+    direct: "Ses changements vont directement sur {{branch}}.",
+    back: "Retour",
     working: "Copie du dépôt et création de son aperçu… Cela peut prendre une minute.",
     done: "{{name}} est dans le Studio. Son premier démarrage installe ses dépendances.",
+    doneSite:
+      "{{name}} est dans le Studio. Son aperçu montre {{site}}, qui lit maintenant ses dossiers dans le dépôt.",
   },
   conversation: {
     new: "Nouvelle conversation",
@@ -480,36 +520,46 @@ export const fr: Shape<typeof en> = {
     endMode: "Terminer",
     page: "Page affichée : {{path}}",
   },
+  site: {
+    refresh: "Rafraîchir le site",
+    refreshing: "Le site regarde de nouveau les fichiers du projet…",
+    gone: "{{name}}, le site que ce projet montre, n'existe plus.",
+    stopped: "{{name}} est arrêté : il n'y a rien à montrer tant qu'il n'est pas déployé.",
+    failing: "{{name}} ne tient pas : ses journaux disent pourquoi.",
+    tooLong: "La commande qui montre un changement n'a pas fini à temps. Elle travaille peut-être encore.",
+    commandFailed: "La commande qui montre un changement a échoué, avec le code {{code}}.",
+  },
   sync: {
-    action: "Récupérer les changements de GitHub",
-    current: "À jour avec GitHub ({{branch}}).",
+    action: "Récupérer les changements de {{host}}",
+    merge: "Demander la fusion de sa branche, sur {{host}}",
+    current: "À jour avec {{host}} ({{branch}}).",
     updated: {
-      one: "{{count}} changement récupéré de GitHub ({{branch}}).",
-      other: "{{count}} changements récupérés de GitHub ({{branch}}).",
+      one: "{{count}} changement récupéré de {{host}} ({{branch}}).",
+      other: "{{count}} changements récupérés de {{host}} ({{branch}}).",
     },
     restarting: "L'aperçu redémarre pour installer les nouveaux paquets.",
     blocked:
-      "GitHub a des changements que ce dossier n'a pas, mais des fichiers faits ici sont sur leur chemin ({{files}}). L'agent les réunira à sa prochaine demande.",
+      "{{host}} a des changements que ce dossier n'a pas, mais des fichiers faits ici sont sur leur chemin ({{files}}). L'agent les réunira à sa prochaine demande.",
     diverged:
-      "Des changements faits ici ne sont pas encore sur GitHub, et GitHub en a d'autres : l'agent les réunira à sa prochaine demande.",
+      "Des changements faits ici ne sont pas encore sur {{host}}, et {{host}} en a d'autres : l'agent les réunira à sa prochaine demande.",
     deferred:
-      "L'agent est au travail : les nouveaux changements de GitHub arriveront à sa prochaine demande.",
+      "L'agent est au travail : les nouveaux changements de {{host}} arriveront à sa prochaine demande.",
     ahead: {
-      one: "{{count}} changement fait ici n'est pas encore sur GitHub.",
-      other: "{{count}} changements faits ici ne sont pas encore sur GitHub.",
+      one: "{{count}} changement fait ici n'est pas encore sur {{host}}.",
+      other: "{{count}} changements faits ici ne sont pas encore sur {{host}}.",
     },
-    failed: "Impossible de récupérer les changements de GitHub. Réessayez dans un instant.",
+    failed: "Impossible de récupérer les changements de {{host}}. Réessayez dans un instant.",
     reasons: {
-      detached: "Le dossier du projet n'est sur aucune branche : rien n'a été récupéré de GitHub.",
+      detached: "Le dossier du projet n'est sur aucune branche : rien n'a été récupéré de {{host}}.",
       busy: "L'agent travaille dans le dossier du projet : réessayez dans un instant.",
       interrupted:
         "Une opération git est restée en suspens dans le dossier du projet : l'agent la terminera à sa prochaine demande.",
-      no_branch: "La branche {{branch}} n'est pas sur GitHub.",
+      no_branch: "La branche {{branch}} n'est pas sur {{host}}.",
       no_access:
-        "GitHub refuse au Studio l'accès à ce dépôt : un administrateur vérifie les accès du Studio à GitHub.",
-      agent_starting: "L'agent du projet démarre : les changements de GitHub arrivent dans un instant.",
-      agent_unavailable: "L'agent ne répond pas : les changements de GitHub n'ont pas été récupérés.",
-      failed: "Impossible de récupérer les changements de GitHub. Réessayez dans un instant.",
+        "{{host}} refuse au Studio l'accès à ce dépôt : un administrateur vérifie les accès du Studio à {{host}}.",
+      agent_starting: "L'agent du projet démarre : les changements de {{host}} arrivent dans un instant.",
+      agent_unavailable: "L'agent ne répond pas : les changements de {{host}} n'ont pas été récupérés.",
+      failed: "Impossible de récupérer les changements de {{host}}. Réessayez dans un instant.",
     },
   },
   remarks: {
@@ -604,6 +654,10 @@ export const fr: Shape<typeof en> = {
     action: "Supprimer le projet",
     title: "Supprimer {{name}} du Studio ?",
     text: "Ses conversations, ses partages, ses remarques, ses liens client, son agent et son aperçu sont supprimés. Son dossier reste sur le serveur, avec le travail non poussé.",
+    textInPlace:
+      "Ses conversations, ses partages, ses remarques, ses liens client et son agent sont supprimés, avec {{preview}}, le service dont son aperçu a pris la place. Le reste de {{project}} ne bouge pas. Le dossier du dépôt reste sur le serveur, avec le travail non poussé.",
+    textSite:
+      "Ses conversations, ses partages, ses remarques, ses liens client, son agent et son aperçu sont supprimés. {{site}} reste, et retrouve les dossiers de son image. Le dossier du dépôt reste sur le serveur, avec le travail non poussé.",
     done: "{{name}} est en cours de suppression",
   },
   service: "Le service de l'aperçu",

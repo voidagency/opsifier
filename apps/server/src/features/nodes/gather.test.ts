@@ -110,8 +110,9 @@ describe("what was installed from templates", () => {
         node,
       });
       expect(made.status).toBe(201);
-      context.advance(1000);
-      engine.context.advance(1000);
+      // Each server's clock starts when it was made, and on a busy machine those two are seconds apart.
+      context.advance(60_000);
+      engine.context.advance(60_000);
       return made.body.id;
     };
     const ids = [

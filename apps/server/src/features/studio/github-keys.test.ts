@@ -9,8 +9,9 @@ import {
   TEST_ORIGIN,
   type TestContext,
 } from "../../testing/harness";
+import { parseTokenExpiry } from "../github/client";
 import { getSetting, putSetting } from "../system/repo";
-import { githubKeyFor, lastPageOf, parseTokenExpiry } from "./github-keys";
+import { keyFor, lastPageOf } from "./github-keys";
 
 const KEYS = "/api/v1/settings/studio/github-keys";
 const TOKEN = "github_pat_11AAAAAAA0examplelabs0token0kept0sealed";
@@ -21,6 +22,8 @@ let cookie: string;
 
 const api = <T = unknown>(path: string, method = "GET", body?: unknown, as = cookie) =>
   call<T>(context.app, path, { method, body, cookie: as, origin: TEST_ORIGIN });
+
+const onGithub = (path: string) => keyFor(context.deps, { host: "github.com", path })?.token ?? null;
 
 beforeEach(async () => {
   context = await createTestContext();
@@ -52,18 +55,18 @@ describe("the Studio's GitHub keys", () => {
   it("is chosen by the repository's owner, whatever its case", async () => {
     await api(KEYS, "POST", { owner: "examplelabs", token: TOKEN });
 
-    expect(githubKeyFor(context.deps, "ExampleLabs/sample-app")).toBe(TOKEN);
-    expect(githubKeyFor(context.deps, "sample-contributor/sample-studio")).toBeNull();
+    expect(onGithub("ExampleLabs/sample-app")).toBe(TOKEN);
+    expect(onGithub("sample-contributor/sample-studio")).toBeNull();
   });
 
   it("takes a new token, and goes", async () => {
     const { body: key } = await api<StudioGithubKey>(KEYS, "POST", { owner: "examplelabs", token: TOKEN });
 
     expect((await api(`${KEYS}/${key.id}`, "PUT", { token: OTHER })).status).toBe(200);
-    expect(githubKeyFor(context.deps, "examplelabs/sample-app")).toBe(OTHER);
+    expect(onGithub("examplelabs/sample-app")).toBe(OTHER);
 
     expect((await api(`${KEYS}/${key.id}`, "DELETE")).status).toBe(200);
-    expect(githubKeyFor(context.deps, "examplelabs/sample-app")).toBeNull();
+    expect(onGithub("examplelabs/sample-app")).toBeNull();
     expect((await api(`${KEYS}/${key.id}`, "DELETE")).status).toBe(404);
   });
 
@@ -103,6 +106,8 @@ describe("the Studio's GitHub keys", () => {
       expiresAt: "2027-02-14T10:00:00.000Z",
       repositories: 137,
       message: null,
+      repository: null,
+      write: null,
     });
     expect(String(fetched.mock.calls[1]?.[0])).toContain("/orgs/examplelabs/repos?type=private&per_page=1");
     const sent = new Headers(fetched.mock.calls[0]?.[1]?.headers);
@@ -151,7 +156,7 @@ describe("the Studio's GitHub keys", () => {
     const stored = getSetting(context.deps.db, "studio_github_keys") as unknown[];
     putSetting(context.deps.db, "studio_github_keys", [...stored, { broken: true }], new Date());
 
-    expect(githubKeyFor(context.deps, "examplelabs/site")).toBe(TOKEN);
+    expect(onGithub("examplelabs/site")).toBe(TOKEN);
     expect((await api(KEYS, "POST", { owner: "sample-contributor", token: OTHER })).status).toBe(201);
     const after = getSetting(context.deps.db, "studio_github_keys") as unknown[];
     expect(after).toHaveLength(3);

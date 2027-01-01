@@ -717,7 +717,9 @@ describe("upgrading the database", () => {
       const sql = after.db.$client;
       const count = (table: string) =>
         (sql.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;
-      expect(sql.prepare(read).all()).toEqual(rows.map((row) => ({ ...row, pipeline: 0 })));
+      expect(sql.prepare(read).all()).toEqual(
+        rows.map((row) => ({ ...row, pipeline: 0, sandbox_models: null })),
+      );
       const added = ["service_environments", "pipeline_projects", "pipeline_requests"];
       expect(added.map(count)).toEqual([0, 0, 0]);
       sql.exec(`
@@ -768,6 +770,198 @@ describe("upgrading the database", () => {
       expect(keys()).toEqual([{ key: "k", subject: "b1" }]);
       sql.exec("DELETE FROM projects");
       expect(keys()).toEqual([]);
+      expect(sql.pragma("foreign_key_check")).toEqual([]);
+    } finally {
+      after.close();
+    }
+  });
+
+  it("closes no network, and takes no project for a sandbox, until somebody says so", () => {
+    scratch = mkdtempSync(join(tmpdir(), "opsifier-migrations-"));
+    const file = join(scratch, "panel.db");
+    const before = openDatabase(file, migrationsBefore("0065_sandboxes"));
+    before.db.$client.exec(`
+      INSERT INTO users (id,email,password_hash,role,created_at,updated_at)
+        VALUES ('u1','ada@example.com','hash','admin',10,10);
+      INSERT INTO api_tokens (id,user_id,name,token_prefix,token_hash,level,projects,created_at,expires_at)
+        VALUES ('k1','u1','agent','opsifier_a','hash1','write',NULL,10,99999999999999);
+      INSERT INTO projects (name,created_at,updated_at,expires_at) VALUES ('shop',10,10,NULL),('demo',11,11,99);
+    `);
+    const all = (sql: typeof before.db.$client, table: string) =>
+      sql.prepare(`SELECT * FROM ${table} ORDER BY 1`).all() as object[];
+    const [projects, keys] = [all(before.db.$client, "projects"), all(before.db.$client, "api_tokens")];
+    before.close();
+
+    const after = openDatabase(file);
+    try {
+      const sql = after.db.$client;
+      expect(all(sql, "projects")).toEqual(
+        projects.map((row) => ({ ...row, closed_network: 0, sandbox: null })),
+      );
+      expect(all(sql, "api_tokens")).toEqual(keys.map((row) => ({ ...row, sandbox_models: null })));
+      expect([all(sql, "sandbox_models"), all(sql, "sandboxes")]).toEqual([[], []]);
+
+      const ask = sql.prepare(`
+        INSERT INTO sandboxes (id,project_name,model,token_id,made_by,request_key,created_at,expires_at)
+          VALUES (?,?,'shop','k1','u1',?,12,99)
+      `);
+      ask.run("s1", "shop-sandbox-1", "ticket-7");
+      expect(() => ask.run("s2", "shop-sandbox-2", "ticket-7")).toThrow(/UNIQUE/);
+      ask.run("s2", "shop-sandbox-2", null);
+      ask.run("s3", "shop-sandbox-3", null);
+      // What was asked for is remembered once its model is gone, which is no model any more.
+      sql.exec(`
+        INSERT INTO sandbox_models (project_name,memory_mb,cpus,changed_at) VALUES ('shop',512,1,12);
+        DELETE FROM projects WHERE name = 'shop';
+      `);
+      expect([all(sql, "sandbox_models").length, all(sql, "sandboxes").length]).toEqual([0, 3]);
+      expect(sql.pragma("foreign_key_check")).toEqual([]);
+    } finally {
+      after.close();
+    }
+  });
+
+  it("looks at no site elsewhere until somebody adds one, whose history goes with it", () => {
+    scratch = mkdtempSync(join(tmpdir(), "opsifier-migrations-"));
+    const file = join(scratch, "panel.db");
+    const before = openDatabase(file, migrationsBefore("0066_outside_sites"));
+    before.db.$client.exec("INSERT INTO projects (name,created_at,updated_at) VALUES ('shop',10,10)");
+    before.close();
+
+    const after = openDatabase(file);
+    try {
+      const sql = after.db.$client;
+      const all = (table: string) => sql.prepare(`SELECT * FROM ${table} ORDER BY 1`).all() as object[];
+      expect([all("outside_sites"), all("outside_readings")]).toEqual([[], []]);
+
+      const add = sql.prepare(`
+        INSERT INTO outside_sites (id,name,host,project_name,witness,expectations,notify,told,changed_at)
+          VALUES (?,?,'www.shop.example','shop','/','[]',1,'{}',12)
+      `);
+      add.run("s1", "Shop");
+      expect(() => add.run("s2", "Shop")).toThrow(/UNIQUE/);
+      sql.exec(`
+        INSERT INTO outside_readings (site_id,at,until,times,"trigger",verdict,findings)
+          VALUES ('s1',12,14,3,'schedule','held','[]');
+        DELETE FROM projects WHERE name = 'shop';
+      `);
+      expect(all("outside_sites")).toMatchObject([{ id: "s1", project_name: null }]);
+      expect(all("outside_readings")).toHaveLength(1);
+      sql.exec("DELETE FROM outside_sites WHERE id = 's1'");
+      expect(all("outside_readings")).toEqual([]);
+      expect(sql.pragma("foreign_key_check")).toEqual([]);
+    } finally {
+      after.close();
+    }
+  });
+
+  it("puts no version of a site elsewhere online until somebody writes how, each program with its own key", () => {
+    scratch = mkdtempSync(join(tmpdir(), "opsifier-migrations-"));
+    const file = join(scratch, "panel.db");
+    const before = openDatabase(file, migrationsBefore("0068_outside_deliveries"));
+    before.db.$client.exec(`
+      INSERT INTO outside_sites (id,name,host,witness,expectations,notify,told,changed_at)
+        VALUES ('s1','Shop','www.shop.example','/','[]',1,'{}',12), ('s2','News','news.example','/','[]',1,'{}',12);
+      INSERT INTO outside_readings (site_id,at,until,times,"trigger",verdict,findings)
+        VALUES ('s1',12,14,3,'schedule','held','[]');
+    `);
+    before.close();
+
+    const after = openDatabase(file);
+    try {
+      const sql = after.db.$client;
+      const all = (table: string) => sql.prepare(`SELECT * FROM ${table} ORDER BY 1`).all() as object[];
+      expect([all("outside_programs"), all("outside_deliveries")]).toEqual([[], []]);
+      expect([all("outside_sites").length, all("outside_readings").length]).toEqual([2, 1]);
+
+      const write = sql.prepare(`
+        INSERT INTO outside_programs
+            (site_id,steps,versions,step_minutes,settle_minutes,text,digest,key_hash,changed_by,changed_at)
+          VALUES (?,'{}','*',15,5,'#!/bin/sh','d',?,'a@example.com',12)
+      `);
+      write.run("s1", null);
+      write.run("s2", null);
+      expect(() => write.run("s1", null)).toThrow(/UNIQUE/);
+      const give = sql.prepare("UPDATE outside_programs SET key_hash = 'k' WHERE site_id = ?");
+      give.run("s1");
+      expect(() => give.run("s2")).toThrow(/UNIQUE/);
+      sql.exec(`
+        INSERT INTO outside_deliveries
+            (id,site_id,kind,version,status,params,held,worse,already,steps,asked_by,at)
+          VALUES ('a1','s1','deliver','1.3.1','running','{}','[]','[]','[]','[]','a@example.com',13);
+        DELETE FROM outside_sites WHERE id = 's1';
+      `);
+      expect(all("outside_programs")).toMatchObject([{ site_id: "s2" }]);
+      expect(all("outside_deliveries")).toEqual([]);
+      expect(sql.pragma("foreign_key_check")).toEqual([]);
+    } finally {
+      after.close();
+    }
+  });
+
+  it("counts nothing of the log of a site elsewhere until somebody asks, and lets go of it with the site", () => {
+    scratch = mkdtempSync(join(tmpdir(), "opsifier-migrations-"));
+    const file = join(scratch, "panel.db");
+    const before = openDatabase(file, migrationsBefore("0070_outside_log_counts"));
+    before.db.$client.exec(`
+      INSERT INTO outside_sites (id,name,host,witness,expectations,notify,told,changed_at)
+        VALUES ('s1','Shop','www.shop.example','/','[]',1,'{}',12), ('s2','News','news.example','/','[]',1,'{}',12);
+    `);
+    before.close();
+
+    const after = openDatabase(file);
+    try {
+      const sql = after.db.$client;
+      const counts = () => sql.prepare("SELECT id, site_id FROM outside_log_counts ORDER BY id").all();
+      expect(counts()).toEqual([]);
+      sql.exec(`
+        INSERT INTO outside_log_counts (id,site_id,status,params,asked,asked_by,at)
+          VALUES ('a1','s1','running','{}','{}','a@example.com',13), ('a2','s2','running','{}','{}','a@example.com',13);
+        DELETE FROM outside_sites WHERE id = 's1';
+      `);
+      expect(counts()).toEqual([{ id: "a2", site_id: "s2" }]);
+      expect(sql.pragma("foreign_key_check")).toEqual([]);
+    } finally {
+      after.close();
+    }
+  });
+
+  it("keeps no series until one is asked for, and lets go of its rows with it", () => {
+    scratch = mkdtempSync(join(tmpdir(), "opsifier-migrations-"));
+    const file = join(scratch, "panel.db");
+    const before = openDatabase(file, migrationsBefore("0069_series"));
+    before.db.$client.exec(`
+      INSERT INTO projects (name,created_at,updated_at) VALUES ('shop',10,10);
+      INSERT INTO actions (id,type,title,status,created_at) VALUES ('a1','deploy','Deploy web','succeeded',10);
+    `);
+    const all = (sql: typeof before.db.$client, table: string) =>
+      sql.prepare(`SELECT * FROM ${table}`).all() as object[];
+    const projects = all(before.db.$client, "projects");
+    const actions = all(before.db.$client, "actions");
+    before.close();
+
+    const after = openDatabase(file);
+    try {
+      const sql = after.db.$client;
+      const count = (table: string) => sql.prepare(`SELECT count(*) FROM ${table}`).pluck().get();
+      expect(all(sql, "projects")).toEqual(projects);
+      // Whatever was done before counts as what was done in projects that stay.
+      expect(all(sql, "actions")).toEqual(actions.map((row) => ({ ...row, ephemeral: 0 })));
+      expect([count("series"), count("series_rows")]).toEqual([0, 0]);
+
+      sql.exec(`
+        INSERT INTO series (id,recipe,state,asked_by,created_at) VALUES ('s1','{}','waiting','ada',12);
+        INSERT INTO series_rows (series_id,position,project_name,state) VALUES
+          ('s1',0,'shop','waiting'),('s1',1,'gone','waiting');
+      `);
+      const again =
+        "INSERT INTO series_rows (series_id,position,project_name,state) VALUES ('s1',0,'x','waiting')";
+      expect(() => sql.exec(again)).toThrow(/UNIQUE/);
+      // What was found in a project is still there once the project is not.
+      sql.exec("DELETE FROM projects");
+      expect(count("series_rows")).toBe(2);
+      sql.exec("DELETE FROM series");
+      expect(count("series_rows")).toBe(0);
       expect(sql.pragma("foreign_key_check")).toEqual([]);
     } finally {
       after.close();

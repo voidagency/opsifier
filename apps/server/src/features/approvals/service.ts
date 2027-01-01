@@ -15,6 +15,7 @@ import type { Context } from "hono";
 import { nanoid } from "nanoid";
 import {
   type Principal,
+  reachOfToken,
   requestMeta,
   requirePrincipal,
   requireSessionPrincipal,
@@ -28,7 +29,8 @@ import { type Access, accessOf, findUser } from "../access/rules";
 import { assertSameVersion } from "../nodes/exchange";
 import { findNodeByName } from "../nodes/repo";
 import { emitEvent } from "../notifications/service";
-import { getAddressState } from "../opsifier-address/service";
+import { callsAs, cameFrom, type SelfCall } from "../requests/self";
+import { getPanelDomainSettings } from "../server/settings";
 import { cleanText } from "../studio/remarks";
 import { AlreadySo, type Asked, catalogue } from "./catalogue";
 import {
@@ -62,47 +64,8 @@ const NO_HOLDS_MS = 24 * HOUR_MS;
 const MAX_ANSWER_LENGTH = 64 * 1024;
 
 type Caller = Context<AppEnv>;
-type Make = (method: string, path: string, body?: unknown) => Promise<ApprovalOutcome>;
 /** Whose rights a call is looked at with, and what they can read of the panel. */
 type Look = Pick<Asked, "read"> & { deps: AppDeps; access: Access };
-
-/** What the panel's own calls keep of the request they are made for: where it came from, and to what name. */
-const AS_IT_CAME = ["host", "user-agent", "x-forwarded-for", "x-forwarded-proto"];
-
-function readAnswer(text: string): unknown {
-  try {
-    return text === "" ? null : JSON.parse(text);
-  } catch {
-    return null;
-  }
-}
-
-/**
- * The panel calling itself, for somebody it has recognised: the call goes through every check that theirs
- * would, on this server and on a node, and ends up in the same places. They are looked up for each call: a
- * run of them can take a while.
- */
-function callsAs(app: ApiApp, c: Caller, who: () => Principal): Make {
-  return async (method, path, body) => {
-    const text = body === undefined ? undefined : JSON.stringify(body);
-    const headers = new Headers();
-    for (const name of AS_IT_CAME) {
-      const value = c.req.header(name);
-      if (value !== undefined) {
-        headers.set(name, value);
-      }
-    }
-    if (text !== undefined) {
-      headers.set("content-type", "application/json");
-      headers.set("content-length", String(Buffer.byteLength(text)));
-    }
-    const response = await app.fetch(new Request(new URL(path, c.req.url), { method, headers, body: text }), {
-      ...c.env,
-      onBehalfOf: who(),
-    });
-    return { status: response.status, answer: readAnswer(await response.text()) };
-  };
-}
 
 const failed = ({ status }: ApprovalOutcome) => status < 200 || status >= 400;
 
@@ -117,7 +80,7 @@ function errorOf({ status, answer }: ApprovalOutcome): AppError {
 }
 
 /** What the calls of one request are looked at with: each page is read once. */
-function lookAs(deps: AppDeps, who: () => Principal, make: Make): Look {
+function lookAs(deps: AppDeps, who: () => Principal, make: SelfCall): Look {
   const pages = new Map<string, Promise<ApprovalOutcome>>();
   return {
     deps,
@@ -232,8 +195,7 @@ function askerOf(deps: AppDeps, row: ApprovalRow): Principal | null {
     tokenName: token.name,
     user,
     level: token.level,
-    pipeline: token.pipeline,
-    projects: token.projects ?? null,
+    ...reachOfToken(deps.db, token, deps.now()),
   };
 }
 
@@ -336,13 +298,12 @@ export const getApproval = (deps: AppDeps, principal: Principal, id: string): Ap
 const whoAsks = (row: Pick<ApprovalRow, "tokenName">, email: string): string =>
   row.tokenName === null ? email : `The API key ${row.tokenName}`;
 
-async function tellPeople(deps: AppDeps, row: ApprovalRow, email: string): Promise<void> {
+function tellPeople(deps: AppDeps, row: ApprovalRow, email: string): void {
   const [first, ...others] = row.calls;
   if (first === undefined) {
     return;
   }
-  const { panelUrl } = await getAddressState(deps);
-  const page = `${panelUrl ?? ""}${APPROVALS_PAGE_PATH}/${row.id}`;
+  const page = `${getPanelDomainSettings(deps).url ?? ""}${APPROVALS_PAGE_PATH}/${row.id}`;
   emitEvent(deps, {
     id: `approval:${row.id}`,
     name: "approvalAsked",
@@ -385,7 +346,7 @@ export async function askForApproval(
   const { user } = principal;
   deps.rateLimiter.consume([{ key: `approvals:${user.id}`, rule: ASKING }]);
   const who = () => principal;
-  const calls = await prepareCalls(lookAs(deps, who, callsAs(app, c, who)), request.calls);
+  const calls = await prepareCalls(lookAs(deps, who, callsAs(app, cameFrom(c), who)), request.calls);
 
   const now = deps.now();
   const tokenId = principal.kind === "token" ? principal.tokenId : null;
@@ -426,12 +387,7 @@ export async function askForApproval(
           },
   });
   if (!wasJustSo && mayCall(deps, user.id)) {
-    void tellPeople(deps, row, user.email).catch((error: unknown) => {
-      deps.logger.warn(
-        { err: error, approval: row.id },
-        "Could not tell anyone about a request for approval",
-      );
-    });
+    tellPeople(deps, row, user.email);
   }
   return { approval: toApproval(deps, row, principal), isNew: true };
 }
@@ -474,7 +430,7 @@ function requireAnswerable(deps: AppDeps, c: Caller, id: string) {
  * One call, if it still says what the person read: names can be given to something else while a request
  * waits, and the calls before this one take their time.
  */
-async function makeCall(look: Look, call: ApprovalCall, make: Make): Promise<ApprovalOutcome> {
+async function makeCall(look: Look, call: ApprovalCall, make: SelfCall): Promise<ApprovalOutcome> {
   if (revisionOf([await prepareCall(look, call)]) !== revisionOf([call])) {
     throw conflict(
       "approval_outdated",
@@ -506,7 +462,7 @@ async function makeCalls(
   id: string,
   calls: ApprovalCall[],
   who: () => Principal,
-  make: Make,
+  make: SelfCall,
 ): Promise<void> {
   for (const [index, call] of calls.entries()) {
     let outcome: ApprovalOutcome;
@@ -546,7 +502,7 @@ export async function approve(
     }
     return { ...principal, user, askedBy };
   };
-  const make = callsAs(app, c, who);
+  const make = callsAs(app, cameFrom(c), who);
 
   const calls = await asTheyAreNow(lookAs(deps, who, make), row.calls);
   if (revisionOf(calls) !== revision) {

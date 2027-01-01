@@ -21,7 +21,9 @@
     "visitors_direct": "Envoyer les visiteurs de tous les sites de {{server}} droit vers lui",
     "visitors_panel": "Faire repasser les visiteurs de tous les sites de {{server}} par le serveur du panneau",
     "site_direct": "Envoyer les visiteurs de {{value}} droit vers {{server}}",
-    "site_panel": "Faire repasser les visiteurs de {{value}} par le serveur du panneau"
+    "site_panel": "Faire repasser les visiteurs de {{value}} par le serveur du panneau",
+    "outside_delivery": "Mettre {{value}} en ligne sur {{site}}",
+    "outside_return": "Ramener {{site}} à {{value}}, depuis {{from}}"
   },
   "effect": {
     "exemption_path": "Toute personne qui en a une adresse pourra l'ouvrir. Les autres adresses demandent toujours le mot de passe.",
@@ -32,7 +34,9 @@
     "visitors_direct": "Les visiteurs iront droit à ce serveur, sans passer par celui du panneau.",
     "visitors_panel": "Les visiteurs passeront de nouveau par le serveur du panneau, qui les fait suivre.",
     "site_direct": "Les visiteurs iront droit à ce serveur, sans passer par celui du panneau.",
-    "site_panel": "Les visiteurs passeront de nouveau par le serveur du panneau, qui les fait suivre."
+    "site_panel": "Les visiteurs passeront de nouveau par le serveur du panneau, qui les fait suivre.",
+    "outside_delivery": "La version est mise en ligne sur le serveur du site. Si le site se dégrade, la version d'avant revient toute seule.",
+    "outside_return": "Ce que le site a reçu depuis cette version peut être perdu, si le retour ramène aussi ses données."
   },
   "range_one": "Cette plage compte {{count, number}} adresse.",
   "range_other": "Cette plage compte {{count, number}} adresses.",

@@ -229,19 +229,49 @@
     "uncertain": {
       "interrupted": {
         "title": "A deployment did not finish",
-        "description": "Nobody can say for certain what this service is running. Backups, restores, renames, deletion and changes to its ports and domains are refused until a deployment succeeds."
+        "description": "Nobody can say for certain what this service is running. Backups, restores, renames and changes to its ports and domains are refused until a deployment succeeds. It can still be deleted."
       },
       "restore_failed": {
         "title": "The previous version could not be put back",
-        "description": "A deployment failed and bringing the previous version back failed too. Backups, restores, renames, deletion and changes to its ports and domains are refused until a deployment succeeds."
+        "description": "A deployment failed and bringing the previous version back failed too. Backups, restores, renames and changes to its ports and domains are refused until a deployment succeeds. It can still be deleted."
       }
     }
+  },
+  "ended": {
+    "again": "{{service}} keeps ending",
+    "againOne": "One of {{service}}'s containers keeps ending",
+    "down": "{{service}} ended {{when}}",
+    "downOne": "One of {{service}}'s containers ended {{when}}",
+    "over": "{{service}} ended {{when}}, and runs again",
+    "overOne": "One of {{service}}'s containers ended {{when}}, and runs again",
+    "held": "{{service}} can't start",
+    "heldOne": "One of {{service}}'s containers can't start",
+    "started": "{{service}} had trouble starting, and runs now",
+    "startedOne": "One of {{service}}'s containers had trouble starting, and runs now",
+    "justNow": "less than a minute ago",
+    "memoryLimit": "It was stopped for lack of memory: it may use {{limit}}. Give it more, or find out what takes it.",
+    "serverMemory": "The server ran out of memory, and Linux stopped it to make room. Free some, or give the services that take the most a limit.",
+    "unhealthy": "Its health check failed too many times in a row, so Docker stopped it. Its logs say what it was doing meanwhile.",
+    "noCommand": "{{command}} isn't in its image. Look at its start command.",
+    "noCommandUnnamed": "A command it runs, or a library that one needs, isn't in its image. Its logs often name it. Look at its start command too.",
+    "notExecutable": "{{command}} can't be run: that file isn't executable, or whoever the container runs as may not run it.",
+    "notExecutableUnnamed": "A command it runs can't be run: the file isn't executable, or whoever the container runs as may not run it. Its logs often name it.",
+    "processor": "It stopped on an instruction the processor refused. Its image may be made for a newer processor than this server's, or than the one its virtual machine shows.",
+    "finished": "Its program came to its end, without an error.",
+    "finishedAgain": "A service has to go on running: give it a start command that does.",
+    "finishedOnce": "A server that restarts stops its programs this way.",
+    "shortOfMemory": "Linux had stopped one of its programs for lack of memory since it started.",
+    "refused": "Docker could not start it: {{said}}",
+    "refusedUnsaid": "Docker could not start it, and doesn't say why.",
+    "error": "Its program ended with an error, code {{exitCode}}. Its logs say why.",
+    "errorUnsaid": "Its program ended with an error. Its logs say why.",
+    "open": "Open {{section}}"
   },
   "flags": {
     "pending": "Changes waiting",
     "pendingHint": "Saved settings the running version does not have yet. They arrive with the next deploy. Click to see them.",
     "silent": "Not answering",
-    "silentHint": "Its tasks are running, but nothing answers on the port of its domain. A started container does not prove the app works. The log of its last deployment may say why. This goes away once something answers there.",
+    "silentHint": "Its tasks are running, but nothing answers on the port of its domain. A started container does not prove the app works. The log of its last deployment may say why, and its Domains tab what it listens on. This goes away once something answers there.",
     "emulated": "Emulated",
     "emulatedHint": "Its image is made for {{madeFor}} and its server has an {{server}} processor, so it runs through an emulator, more slowly. An image made for {{server}} runs without one."
   },

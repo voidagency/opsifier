@@ -3,15 +3,17 @@ import type { AppDeps } from "../../core/context";
 import type { WorkContext } from "../nodes/work";
 import { privateNetworkOf } from "../private-network/network";
 import { reachOthers } from "../private-network/reach";
-import { carryData, deployCopied, planPart, writePart } from "./part";
+import { assertSandboxFit, carryData, deployCopied, lookForTrial, planPart, writePart } from "./part";
 import {
   askedAbout,
   askedData,
   askedDeployment,
+  askedFit,
   askedPlan,
   askedReach,
   askedServices,
   plannedPart,
+  triableServices,
   unreached,
 } from "./wire";
 
@@ -29,6 +31,21 @@ const nothing = z.object({});
 
 /** What a server can be asked to do of a copy, in this order. */
 export const operations = {
+  /** Whether a sandbox can be made of what the server has of the project, before there is any copy. */
+  fit: operation({
+    input: askedFit,
+    output: nothing,
+    run: async (deps, { project }) => {
+      await assertSandboxFit(deps, project);
+      return {};
+    },
+  }),
+  /** What the copy of each service would touch out of the copy, for whoever is to try something on it. */
+  trial: operation({
+    input: askedFit,
+    output: triableServices,
+    run: async (deps, { project }) => ({ services: await lookForTrial(deps, project) }),
+  }),
   plan: operation({ input: askedPlan, output: plannedPart, run: planPart }),
   write: operation({
     input: askedServices,

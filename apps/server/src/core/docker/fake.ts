@@ -13,6 +13,7 @@ import {
   assertVolumeName,
   type BuildCacheRecord,
   type ComposeContainerInfo,
+  type ContainerEnd,
   type ContainerInfo,
   type ContainerWrites,
   type ContainerWritesOptions,
@@ -139,6 +140,9 @@ interface FakeTask extends TaskInfo {
   mounts: NonNullable<SwarmServiceSpec["TaskTemplate"]["ContainerSpec"]["Mounts"]>;
   /** Set while the task is being replaced or removed. */
   stopping: boolean;
+  memoryLimitBytes: number | null;
+  /** Whether it ended for lack of memory. */
+  starved: boolean;
   /** What its container was given, from the service's spec when the task was made. */
   access: TaskAccess;
 }
@@ -395,6 +399,8 @@ export class FakeDriver implements DockerDriver {
 
   /** When this names a reason for a service's spec, its tasks fail with it, as Swarm would report. */
   taskFailure: ((spec: SwarmServiceSpec) => string | null) | null = null;
+  /** Whether a task that fails does for lack of memory. */
+  starves: (spec: SwarmServiceSpec) => boolean = () => false;
 
   /** Makes the next call to `operation` reject, to exercise failure paths. */
   failNext(operation: Operation, error: Error = new DockerDriverError(`${operation} failed`, 500)): void {
@@ -540,6 +546,7 @@ export class FakeDriver implements DockerDriver {
       scope: "swarm",
       attachable: options.attachable ?? false,
       labels: options.labels ?? {},
+      internal: options.internal ?? false,
       subnets: [options.addresses?.subnet ?? `10.0.${this.networks.size}.0/24`],
     };
     this.networks.set(options.name, network);
@@ -1288,6 +1295,9 @@ export class FakeDriver implements DockerDriver {
   readonly unboundedLogs = new Set<string>();
   /** A layer of the build cache to the one it is built on, which Docker keeps until the first is gone. */
   readonly builtOn = new Map<string, string>();
+  /** Public so that a test can say how much of an image others have too, by its ID. */
+  readonly sharedLayers = new Map<string, number>();
+
   disk: EngineDiskUsage = {
     imagesBytes: 0,
     containersBytes: 0,
@@ -1367,6 +1377,13 @@ export class FakeDriver implements DockerDriver {
   async listBuildCache(_options?: { signal?: AbortSignal }): Promise<BuildCacheRecord[]> {
     this.check("listBuildCache");
     return [...this.disk.buildCache];
+  }
+
+  async imageSizes(_options?: { signal?: AbortSignal }): Promise<Map<string, number>> {
+    this.check("imageSizes");
+    return new Map(
+      this.images.map(({ id, sizeBytes }) => [id, sizeBytes - (this.sharedLayers.get(id) ?? 0)]),
+    );
   }
 
   async listImages(): Promise<ImageInfo[]> {
@@ -1628,6 +1645,20 @@ export class FakeDriver implements DockerDriver {
       networks: new Map(joined.map((name) => [name, {}])),
     });
     return id;
+  }
+
+  async containerEnd(id: string): Promise<ContainerEnd | null> {
+    this.check("containerEnd");
+    const task = this.taskOf(id);
+    return task === undefined || task.state !== "failed"
+      ? null
+      : {
+          endedAt: task.updatedAt,
+          exitCode: Number(/\((\d+)\)/.exec(task.error ?? "")?.[1] ?? 0),
+          unhealthy: (task.error ?? "").includes("unhealthy container"),
+          outOfMemory: task.starved,
+          memoryLimitBytes: task.memoryLimitBytes,
+        };
   }
 
   async inspectPlainContainer(nameOrId: string): Promise<PlainContainerInfo | null> {
@@ -1926,6 +1957,8 @@ export class FakeDriver implements DockerDriver {
         createdAt: now,
         updatedAt: now,
         stopping: false,
+        memoryLimitBytes: service.spec.TaskTemplate.Resources?.Limits?.MemoryBytes || null,
+        starved: false,
         mounts: service.spec.TaskTemplate.ContainerSpec.Mounts ?? [],
         access: taskAccessOf(service.spec),
         ...(nanoCpus > 0 ? { cpuLimitCores: nanoCpus / 1e9 } : {}),
@@ -1944,6 +1977,7 @@ export class FakeDriver implements DockerDriver {
       state: "new",
       message: "created",
       error: null,
+      starved: false,
       createdAt: now,
       updatedAt: now,
     });
@@ -1986,6 +2020,7 @@ export class FakeDriver implements DockerDriver {
     if (failure !== null && failure !== undefined) {
       this.setState(task, "failed", failure);
       task.error = failure;
+      task.starved = this.starves(service.spec);
       if (failure.includes("exit")) {
         // Something ran to end like that.
         task.containerId = randomUUID().replaceAll("-", "");

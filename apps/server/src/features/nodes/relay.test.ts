@@ -683,6 +683,8 @@ describe("between the two machines", () => {
       dropped = request.signal;
       return new Promise(() => {});
     });
+    const failed = vi.spyOn(context.deps.logger, "error");
+    const noted = vi.spyOn(context.deps.logger, "debug");
     const outgoing = httpRequest(`${server.url}${FRONT}`, { headers: { authorization: `Bearer ${key}` } });
     outgoing.on("error", () => {});
     outgoing.end();
@@ -695,6 +697,13 @@ describe("between the two machines", () => {
       () => dropped?.aborted,
       (aborted) => aborted === true,
     );
+
+    // The server is as well as before: nothing of this is a failure to look into.
+    await until(
+      () => noted.mock.calls.some(([entry]) => (entry as { path?: string }).path === FRONT),
+      (isNoted) => isNoted,
+    );
+    expect(failed).not.toHaveBeenCalled();
   });
 
   it("answers for a node that goes while it is being asked", async () => {

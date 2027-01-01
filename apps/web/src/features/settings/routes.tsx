@@ -3,7 +3,10 @@ import { AttackWatchPage } from "../attack-watch/AttackWatchPage";
 import { DnsPage } from "../dns/DnsPage";
 import { ImageBuildingPage } from "../images/ImageBuildingPage";
 import { AddressPage } from "../opsifier-address/AddressPage";
+import { createOutsideSitesRoutes } from "../outside-sites/routes";
 import { PipelinePage } from "../pipeline/PipelinePage";
+import { SandboxesPage } from "../sandboxes/SandboxesPage";
+import { createSeriesRoutes } from "../series/routes";
 import { AboutPage } from "./AboutPage";
 import { ApiReferencePage } from "./server/ApiReferencePage";
 import { CertificatesPage } from "./server/CertificatesPage";
@@ -34,6 +37,7 @@ const pages: readonly SettingsPage[] = [
   { path: "server/monitoring", crumb: "settingsNav.monitoring", component: MonitoringPage },
   { path: "server/image-building", crumb: "settingsNav.imageBuilding", component: ImageBuildingPage },
   { path: "server/pipelines", crumb: "settingsNav.pipelines", component: PipelinePage },
+  { path: "server/sandboxes", crumb: "settingsNav.sandboxes", component: SandboxesPage },
   { path: "server/backup", crumb: "settingsNav.backup", component: ServerBackupPage },
   { path: "user/api", crumb: "settingsNav.api", component: ApiReferencePage },
   { path: "about", crumb: "settingsNav.about", component: AboutPage },
@@ -41,12 +45,16 @@ const pages: readonly SettingsPage[] = [
 
 /** The settings pages of this feature, for the router to mount under the settings layout. */
 export function createPlatformSettingsRoutes<TParent extends AnyRoute>(getParentRoute: () => TParent) {
-  return pages.map((page) =>
-    createRoute({
-      getParentRoute,
-      path: page.path,
-      staticData: { crumb: page.crumb },
-      component: page.component,
-    }),
-  );
+  return [
+    ...pages.map((page) =>
+      createRoute({
+        getParentRoute,
+        path: page.path,
+        staticData: { crumb: page.crumb },
+        component: page.component,
+      }),
+    ),
+    createOutsideSitesRoutes(getParentRoute),
+    createSeriesRoutes(getParentRoute),
+  ];
 }

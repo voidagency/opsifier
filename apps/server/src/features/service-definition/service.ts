@@ -1,4 +1,3 @@
-import { rmdir } from "node:fs/promises";
 import type { ServiceDetail } from "@opsifier/contract";
 import { saveDomainRequest } from "@opsifier/contract";
 import type { z } from "zod";
@@ -10,13 +9,13 @@ import { saveServiceSource } from "../service-tabs/source/service";
 import { addMount } from "../service-tabs/storage/service";
 import { sealEnv } from "../services/env-store";
 import { enqueueDeploy } from "../services/lifecycle";
-import { deleteServiceRow, saveServiceSpec } from "../services/repo";
+import { saveServiceSpec } from "../services/repo";
 import {
   createService,
+  discardService,
   getServiceDetail,
   requireService,
   type ServiceTarget,
-  serviceDir,
 } from "../services/service";
 
 type Definition = z.output<typeof import("@opsifier/contract").serviceDefinitionRequest>;
@@ -62,10 +61,7 @@ export async function createFromDefinition(
       await createDomain(deps, target, saveDomainRequest.parse(domain));
     }
   } catch (error) {
-    deleteServiceRow(deps.db, project, definition.name);
-    await deps.proxy.removeService(project, definition.name).catch(() => undefined);
-    // Only an empty folder can go, so one that a former service of this name left its volumes in stays.
-    await rmdir(serviceDir(deps, project, definition.name)).catch(() => undefined);
+    await discardService(deps, target);
     throw error;
   }
 

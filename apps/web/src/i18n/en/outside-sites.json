@@ -1,0 +1,198 @@
+{
+  "title": "Sites elsewhere",
+  "description": "Sites that run on somebody else's server. The panel looks at each of them from outside, as a visitor would, changes nothing there, and says what is not as you expect.",
+  "add": "Add a site",
+  "since": "Since {{when}}",
+  "changed": "This site was changed here after its last reading. What follows may still speak of what was expected before.",
+  "counts_one": "{{held}} as expected, {{broken}} not, {{count}} not measured",
+  "counts_other": "{{held}} as expected, {{broken}} not, {{count}} not measured",
+  "states": {
+    "broken": "Not as expected",
+    "unmeasured": "Not measurable",
+    "atWork": "Program at work",
+    "reading": "Being read",
+    "held": "As expected",
+    "never": "Never read"
+  },
+  "list": {
+    "site": "Site",
+    "found": "Found",
+    "about": "Linked to",
+    "broken": "Not as expected",
+    "busy": "Under way",
+    "edits": "Actions",
+    "due": "Any moment now",
+    "none": "No site is in this state."
+  },
+  "empty": {
+    "title": "No site elsewhere yet",
+    "description": "Say what you expect of a site that runs on another server: pages that open, addresses that stay closed, headers, a certificate, DNS records. The panel looks at it from outside and tells you when something is not so.",
+    "agreed": "Only add a site whose owner agrees."
+  },
+  "facts": {
+    "last": "Last reading",
+    "next": "Next reading",
+    "onDemand": "On demand",
+    "schedule": "Schedule",
+    "witness": "Witness page",
+    "notify": "Alerts",
+    "told": "On",
+    "untold": "Off",
+    "project": "Project",
+    "reference": "Reference"
+  },
+  "atWork": "The program on its server is at work.",
+  "read": {
+    "label": "Read now",
+    "one": "Read {{name}} now",
+    "already": "This site is being read. Wait until that is over.",
+    "done": "{{name}} was read",
+    "failed": "{{name}} could not be read"
+  },
+  "change": {
+    "label": "Change",
+    "one": "Change {{name}}"
+  },
+  "remove": {
+    "label": "Remove",
+    "one": "Remove {{name}}",
+    "title": "Remove {{name}}?",
+    "hint": "The panel stops looking at it, and all that was found of it goes too. The site itself is not touched.",
+    "program": "If a program there puts its versions online, its key is worth nothing any more. Take it away from that server, with its cron line.",
+    "done": "{{name}} was removed"
+  },
+  "unknown": {
+    "title": "Nothing is known of this site yet",
+    "description": "What is as expected and what is not will be here once it has been read."
+  },
+  "history": {
+    "title": "History",
+    "period": "From {{from}} to {{to}}",
+    "times_one": "{{count}} reading",
+    "times_other": "{{count}} readings",
+    "first": "First reading.",
+    "same": "No change of state: only what is expected, or a detail of what was seen, is different.",
+    "more": "Load more"
+  },
+  "form": {
+    "new": "New site",
+    "site": "The site",
+    "name": "Name",
+    "nameHint": "What people call it here.",
+    "host": "Address",
+    "hostHint": "The name visitors type, without https://. Only add a site whose owner agrees.",
+    "hostMoves": "At another address it is another site: its history starts again once this is saved.",
+    "project": "Project",
+    "projectHint": "The project of this panel it goes with.",
+    "noProject": "None",
+    "reference": "Reference",
+    "referenceHint": "A ticket, or anything else that says why it is looked at.",
+    "reading": "How it is read",
+    "witness": "Witness page",
+    "witnessHint": "An address that should always open. When it doesn't, nothing can be said of the others.",
+    "schedule": "Schedule",
+    "scheduleHint": "Five cron fields in the server's time, with fifteen minutes between two readings at least. Left blank, it is only read on demand.",
+    "notify": "Tell when something changes",
+    "notifyHint": "It goes to the notification channels that ask for sites elsewhere.",
+    "expected": "What is expected",
+    "expectedHint": "Each thing is looked at on its own. A row left blank is not kept.",
+    "removeRow": "Remove",
+    "save": "Save",
+    "added": "{{name}} was added",
+    "saved": "{{name}} was changed"
+  },
+  "blocks": {
+    "closed": {
+      "title": "Closed addresses",
+      "hint": "One on each line. A visitor should be refused there, asked to sign in, or find nothing."
+    },
+    "pages": {
+      "title": "Pages that answer",
+      "hint": "The status each should answer with, and texts that should be there or should not, one on each line.",
+      "add": "Add a page",
+      "row": "page {{number}}",
+      "remove": "Remove page {{number}}",
+      "path": "Address",
+      "status": "Status",
+      "contains": "Texts that should be there",
+      "lacks": "Texts that should not be there"
+    },
+    "redirects": {
+      "title": "Redirects",
+      "hint": "Where an address sends visitors: to another one of the site, or to a whole one that starts with https://.",
+      "add": "Add a redirect",
+      "row": "redirect {{number}}",
+      "remove": "Remove redirect {{number}}",
+      "path": "From",
+      "to": "To"
+    },
+    "headers": {
+      "title": "Headers",
+      "hint": "What comes with an answer without being shown. The same can be expected of several addresses, one on each line.",
+      "add": "Add a header",
+      "row": "header {{number}}",
+      "remove": "Remove header {{number}}",
+      "name": "Name",
+      "rule": "Rule",
+      "value": "Text",
+      "paths": "Addresses",
+      "plain": "Plain http"
+    },
+    "safety": {
+      "title": "Https and certificate",
+      "https": "Visitors are sent to https",
+      "httpsHint": "Whoever comes over plain http is sent to https, or finds nothing there.",
+      "certificate": "The certificate is valid",
+      "certificateHint": "Browsers accept it, and it doesn't end too soon.",
+      "days": "Days left, at least",
+      "daysHint": "From 1 to 90."
+    },
+    "records": {
+      "title": "DNS records",
+      "hint": "What the DNS says of a name, which can start with an underscore, such as _dmarc.shop.example.",
+      "add": "Add a record",
+      "row": "record {{number}}",
+      "remove": "Remove record {{number}}",
+      "type": "Type",
+      "name": "Name",
+      "rule": "Rule",
+      "value": "Text"
+    }
+  },
+  "rules": {
+    "present": "Is there",
+    "absent": "Is not there",
+    "contains": "Contains",
+    "lacks": "Doesn't contain",
+    "no_version": "No version"
+  },
+  "presets": {
+    "label": "Ready to use:",
+    "security": "Security headers",
+    "versions": "No version given away",
+    "records": "Mail and certificate records",
+    "isThere": "All of it is expected already.",
+    "needsHost": "Enter the address of the site first."
+  },
+  "errors": {
+    "host": "Enter the name alone, such as www.shop.example.",
+    "hostKept": "Versions of this site are put online from here. Add the other address as a site of its own.",
+    "name": "Give it a name, of 64 characters at most.",
+    "nameTaken": "Another site has this name.",
+    "project": "This project is no longer there.",
+    "reference": "Use 120 characters at most.",
+    "schedule": "Enter five cron fields that leave fifteen minutes at least between two readings, such as 0 7 * * *.",
+    "path": "Enter an address of the site as a browser asks for it. It starts with /.",
+    "to": "Enter an address that starts with /, or a whole one that starts with https://.",
+    "status": "From 200 to 599.",
+    "texts": "Give ten texts at most, of 200 characters each.",
+    "headerName": "Use letters, digits and dashes, such as x-frame-options.",
+    "recordName": "Enter a whole name, such as www.shop.example.",
+    "value": "Say what to look for, in 200 characters at most.",
+    "days": "Enter a whole number from 1 to 90.",
+    "twice": "This is expected twice.",
+    "line": "{{line}}: {{problem}}",
+    "none": "Expect one thing at least.",
+    "tooMany": "{{amount}} things are expected of this site, and {{max}} is the most."
+  }
+}

@@ -1,4 +1,4 @@
-import type { DnsName, DomainEntry, DomainTlsState } from "@opsifier/contract";
+import type { DnsName, DomainEntry, DomainTlsState, ExposedPorts } from "@opsifier/contract";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, Pencil, Plus, Star, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -26,11 +26,15 @@ import { PointDialog } from "../../../dns/PointDialog";
 import { AddressUse } from "../../../registry/projects/AddressUse";
 import { useOpenSite } from "../../../server-purpose/open-site";
 import { DomainProtectionLamp } from "../../../server-purpose/ProtectionIndicator";
-import { domainsQuery, serviceKey, useServiceParams } from "../../api";
+import { domainsQuery, serviceKey, serviceQuery, useServiceParams } from "../../api";
 import { useServiceNode } from "../../detail";
 import { basicAuthExceptionsQuery } from "../security/api";
-import { domainsApi, domainTlsQuery } from "./api";
-import { DomainDialog } from "./DomainDialog";
+import { domainsApi, domainTlsQuery, exposedPortsQuery } from "./api";
+import { DomainDialog, requestOf } from "./DomainDialog";
+import { PortLead } from "./PortLead";
+
+/** What a program listens on changes as it starts: asked again this often while the domains are on the screen. */
+const PORTS_REFRESH_MS = 15_000;
 
 type Pending =
   | { kind: "create" }
@@ -71,29 +75,36 @@ function CertificateState({ domain, tls }: { domain: DomainEntry; tls: DomainTls
 
 function DomainRow({
   domain,
+  service,
   node,
   tls,
   dns,
+  ports,
   exempt,
   registry,
   mayChange,
+  onUsePort,
   onEdit,
   onDelete,
   onMakePrimary,
   onPoint,
 }: {
   domain: DomainEntry;
+  service: string;
   /** The node that serves it, or null for the panel's own server. */
   node: string | null;
   tls: DomainTlsState | undefined;
   /** Where its name leads, when the panel holds its records. */
   dns: DnsName | undefined;
+  /** What the service can be reached on. Not known while it doesn't run as it should. */
+  ports: ExposedPorts | undefined;
   /** An exception of the service's basic auth names this domain. */
   exempt: boolean;
   /** It leads to an image registry: Docker is given its name alone, and there is no page to open. */
   registry: boolean;
   /** Whoever looks may change it, and not only see it. */
   mayChange: boolean;
+  onUsePort: (port: number) => Promise<void>;
   onEdit: () => void;
   onDelete: () => void;
   onMakePrimary: () => void;
@@ -152,6 +163,9 @@ function DomainRow({
             <MonoValue value={domain.redirectTo} truncate />
           </span>
         )}
+        {domain.redirectTo === null && (
+          <PortLead service={service} port={domain.port} known={ports} onUse={mayChange ? onUsePort : null} />
+        )}
         <DnsLead name={dns} onPoint={onPoint} />
       </span>
       <span className="col-span-full flex items-center justify-end gap-1 sm:col-span-1">
@@ -204,6 +218,22 @@ export function DomainsTab({
   // Every password for a registry goes where its addresses lead: they are for whoever gives its accesses out.
   const mayChange = !registry || role === "admin" || role === "maintainer";
   const { data, isPending, isError, error, refetch } = useQuery(domainsQuery(project, service));
+  // Only for an app: what else a box listens on is its own affair, and nobody's site. Between two versions, what
+  // listens says nothing of the one that stays.
+  const { data: settled = false } = useQuery({
+    ...serviceQuery(project, service),
+    staleTime: Number.POSITIVE_INFINITY,
+    select: ({ type, status, activeAction }) =>
+      type === "app" && status === "running" && activeAction === null,
+  });
+  const { data: ports } = useQuery({
+    ...exposedPortsQuery(project, service),
+    enabled: settled,
+    refetchInterval: PORTS_REFRESH_MS,
+  });
+  // One more name for a site leads where its main one does. The services of a stack each have a port of their own.
+  const sitePort =
+    composeServices === undefined ? data?.domains.find(({ primary }) => primary)?.port : undefined;
   // What the proxy really holds. A panel that can't say falls back to what the domain is set up to do.
   const { data: tls } = useQuery(domainTlsQuery);
   const tlsById = useMemo(
@@ -226,6 +256,23 @@ export function DomainsTab({
   const log = useFollowedAction();
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: serviceKey(project, service) });
+  // Done at once: where it leads now, nobody answers.
+  const leadTo = async ({ id, host, port: before }: DomainEntry, port: number) => {
+    try {
+      // The whole of it is sent, and somebody can have changed the rest of it since this page read it.
+      const { domains } = await queryClient.fetchQuery({ ...domainsQuery(project, service), staleTime: 0 });
+      const domain = domains.find((one) => one.id === id);
+      if (domain === undefined || domain.port !== before) {
+        toast.error(t("portLead.changed", { host }));
+        return;
+      }
+      await domainsApi.update(project, service, id, { ...requestOf(domain), port });
+      await refresh();
+      toast.success(t("updated"), t("portLead.used", { host: domain.host, port }));
+    } catch (failure) {
+      toast.error(errorMessage(failure, t));
+    }
+  };
   const close = () => setPending(null);
 
   if (isPending) {
@@ -270,12 +317,15 @@ export function DomainsTab({
               <DomainRow
                 key={domain.id}
                 domain={domain}
+                service={service}
                 node={node}
                 tls={tlsById.get(domain.id)}
                 dns={dnsOf(recordNameOf(domain))}
+                ports={settled ? ports : undefined}
                 exempt={exempt.has(domain.id)}
                 registry={registry}
                 mayChange={mayChange}
+                onUsePort={(port) => leadTo(domain, port)}
                 onEdit={() => setPending({ kind: "edit", domain })}
                 onDelete={() => setPending({ kind: "delete", domain })}
                 onMakePrimary={() => setPending({ kind: "primary", domain })}
@@ -296,6 +346,7 @@ export function DomainsTab({
         project={project}
         service={service}
         domain={pending?.kind === "edit" ? pending.domain : undefined}
+        startPort={sitePort}
         exempt={pending?.kind === "edit" && exempt.has(pending.domain.id)}
         composeServices={composeServices}
         registry={registry}

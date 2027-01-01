@@ -30,7 +30,7 @@ export const notificationEvents = z.strictObject({
   serviceDown: z.boolean().default(true),
   /** A node of this panel can't be reached, then answers again. */
   serverUnreachable: z.boolean().default(true),
-  /** A certificate in use is close to its end, which one that renews itself never is. */
+  /** A certificate in use, or a GitHub token of the panel, is close to its end. A certificate that renews itself never is. */
   certificateExpiring: z.boolean().default(true),
   /** An image that nobody started by hand could not be built, or its repository can no longer be read. */
   imageBuildFailed: z.boolean().default(true),
@@ -38,6 +38,8 @@ export const notificationEvents = z.strictObject({
   approvalAsked: z.boolean().default(true),
   /** The panel stopped the delivery pipelines of a project, which wait for somebody to look. */
   pipelineStopped: z.boolean().default(true),
+  /** A site that runs elsewhere is no longer as expected, or can't be read, then is as it should be again. */
+  outsideSite: z.boolean().default(true),
   diskUsage: z.strictObject({
     enabled: z.boolean(),
     minPercent: z.number().int().min(1, "At least 1").max(100, "At most 100"),
@@ -74,6 +76,7 @@ export const defaultNotificationEvents: NotificationEvents = {
   imageBuildFailed: true,
   approvalAsked: true,
   pipelineStopped: true,
+  outsideSite: true,
   diskUsage: { enabled: true, minPercent: 80, cron: "0 2 * * *" },
 };
 

@@ -202,6 +202,24 @@
       "copy-removal": "Anciennes versions retirées d'une copie",
       "copy-agree": "Départ de versions d'une copie accepté",
       "switch": "Copie mise à la place de son registre"
+    },
+    "sandbox": {
+      "settings": "Règles des bacs à sable",
+      "model": "Ce dont on fait des bacs à sable",
+      "keep": "Bac à sable gardé comme projet",
+      "end": "Suppression d'un bac à sable"
+    },
+    "outside": {
+      "read": "Lecture d'un site extérieur",
+      "save": "Site extérieur ajouté ou modifié",
+      "remove": "Site extérieur retiré",
+      "deliver": "Version d'un site extérieur mise en ligne",
+      "version": "Version d'un site extérieur demandée",
+      "program": "Programme d'un site extérieur modifié",
+      "count": "Journal d'accès d'un site extérieur compté"
+    },
+    "series": {
+      "run": "Série d'essais"
     }
   },
   "healthLabel": "Actions récentes par résultat",
@@ -275,7 +293,13 @@
     "check-before": "Regard sur les pages avant",
     "scripts": "Lancement des scripts qui suivent",
     "check-after": "Regard sur les pages après",
-    "undo": "Retour en arrière"
+    "undo": "Retour en arrière",
+    "outside-before": "Lecture du site tel qu'il est",
+    "outside-version": "Demande de la version qui tourne",
+    "outside-prepare": "Préparation",
+    "outside-deliver": "Mise en place de la version",
+    "outside-after": "Nouvelle lecture du site",
+    "outside-back": "Retour à la version d'avant"
   },
   "resume": "Déployer à nouveau",
   "resumed": "Déploiement lancé"

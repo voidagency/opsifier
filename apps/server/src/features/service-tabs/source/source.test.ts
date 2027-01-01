@@ -1642,6 +1642,19 @@ describe("a deployment from Git", () => {
     expect(calls("pack")).toHaveLength(0);
   });
 
+  it("asks for a builder again when the way to its registry was only cut for a moment", async () => {
+    await api(`${SOURCE}/build`, "PUT", { build: { type: "buildpacks" } });
+    context.docker.failNext(
+      "pullImage",
+      new DockerDriverError("pull image: net/http: TLS handshake timeout"),
+    );
+
+    const deployed = await deploy();
+
+    expect(deployed.status).toBe("succeeded");
+    expect(deployed.log).toContain("TLS handshake timeout. Its registry is asked again");
+  });
+
   it("runs Railpack in its two steps", async () => {
     await api(`${SOURCE}/build`, "PUT", { build: { type: "railpack" } });
 

@@ -25,8 +25,11 @@ const WEB = "/projects/shop/services/web";
 const OLD = "nginx:1.26";
 const NEW = "nginx:1.27";
 
-/** What goes by a secret made for it alone, a trigger's or an editor's: no key opens it, whatever it is for. */
-const HAS_ITS_OWN = /^\/api\/v1\/(deploy|ide)(\/|$)/;
+/**
+ * What goes by a secret made for it alone, be it a trigger's, an editor's, or that of a program on somebody else's
+ * server: no key opens it, whatever it is for.
+ */
+const HAS_ITS_OWN = /^\/api\/v1\/(deploy|ide|outside-programs)(\/|$)/;
 
 let context: TestContext;
 let panel: Callers;
@@ -180,6 +183,9 @@ describe("the key of a delivery pipeline", () => {
       ["PUT", "/projects/shop/pipeline", { on: false }],
       ["PUT", "/projects/shop/pipeline/services/web", { environment: "staging" }],
       ["PUT", "/projects/shop/pipeline/services/web", { environment: null }],
+      ["PUT", "/sandboxes/settings", { on: true }],
+      ["PUT", "/sandboxes/models/shop", {}],
+      ["DELETE", "/sandboxes/models/shop", undefined],
     ] as const;
     const said: Record<string, unknown[]> = {};
     for (const [name, send] of Object.entries(callers)) {

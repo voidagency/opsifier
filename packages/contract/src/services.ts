@@ -59,6 +59,44 @@ export const createServiceRequest = z.object({
 });
 export type CreateServiceRequest = z.infer<typeof createServiceRequest>;
 
+/**
+ * Why a program ended. It used all the memory it may (`memory_limit`), or the server had none left
+ * (`server_memory`). Its health check failed too often (`unhealthy`). Its start command isn't there (`no_command`),
+ * or can't be run (`not_executable`). It asked the processor for what it can't do (`processor`). It came to its end
+ * without an error (`finished`), as when its server restarts. Docker could not start it (`refused`), for what `said`
+ * tells. Anything else is `error`.
+ */
+export const endReason = z.enum([
+  "memory_limit",
+  "server_memory",
+  "unhealthy",
+  "no_command",
+  "not_executable",
+  "processor",
+  "finished",
+  "refused",
+  "error",
+]);
+export type EndReason = z.infer<typeof endReason>;
+
+export const lastEnd = z.object({
+  reason: endReason,
+  at: z.iso.datetime(),
+  /** Null when Docker doesn't say, or when nothing ever ran. */
+  exitCode: z.number().int().nullable(),
+  /** The memory it may use, for `memory_limit`. */
+  memoryLimitBytes: z.number().int().nullable(),
+  /** For any other reason, whether Linux had stopped one of its programs for lack of memory since it started. */
+  shortOfMemory: z.boolean(),
+  /** The command that isn't there or can't be run, when Docker names it. */
+  command: z.string().nullable(),
+  /** Docker's own words, when they say more than the exit code. */
+  said: z.string().nullable(),
+  /** Whether it ends again each time it is started. */
+  again: z.boolean(),
+});
+export type LastEnd = z.infer<typeof lastEnd>;
+
 /** GET /api/v1/projects/{project}/services/{service} */
 export const serviceDetail = serviceSummary.extend({
   /** Null until a source is saved: the service is still being set up. */
@@ -77,6 +115,12 @@ export const serviceDetail = serviceSummary.extend({
    * more slowly. Left out by a panel older than this.
    */
   emulated: z.object({ madeFor: z.string(), server: z.string() }).nullable().optional(),
+  /**
+   * How its program last ended by itself, or what keeps it from starting: for as long as it is down or keeps ending,
+   * and for a day when it lacked memory or failed its health check, unless its container is cleaned up before.
+   * Always null for a Compose stack. Left out by a panel older than this.
+   */
+  lastEnd: lastEnd.nullable().optional(),
 });
 export type ServiceDetail = z.infer<typeof serviceDetail>;
 

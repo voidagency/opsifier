@@ -63,7 +63,7 @@ Let the server build in the panel. If it already did, the next build makes the b
 On the **Images** page, choose **New image**. This takes an administrator.
 
 - **Project and name.** The members of the project see the image, and its operators build it.
-- **Code.** A repository on GitHub, or on another Git host by its address. For GitHub, the panel's account only needs to read. For a private repository elsewhere, the image's **Settings** make a deploy key once it exists.
+- **Code.** A repository on GitHub, or on another Git host by its address. For GitHub, the panel's account only needs to read, and you are told two weeks before its token ends. For a private repository elsewhere, the image's **Settings** make a deploy key once it exists.
 - **Recipe.** The Dockerfile, the folder it copies from and the stage to stop at. Its steps get the repository's files, without Git's own folder.
 - **Made for.** The processor of the servers that will run the image: Intel or AMD unless you say otherwise, whatever the server that builds it.
 - **Arguments** are for the `ARG` lines of the Dockerfile. Anyone who has the image can read them, so a password goes in a **secret**, added in the image's settings and read with `RUN --mount=type=secret`. [Whoever pushes a branch can read it](#who-pushes-decides-what-a-build-does).

@@ -18,7 +18,7 @@ import {
   MAX_GLOBAL_CONCURRENCY,
   RETAINED_ACTIONS,
 } from "./index";
-import { currentSource, runAs } from "./source";
+import { type ActionSource, currentSource, runAs } from "./source";
 
 const logger = pino({ level: "silent" });
 
@@ -671,6 +671,41 @@ describe("restarting the panel into another version", () => {
     expect(refused.code).toBe("panel_busy");
     expect(refused.message).toContain('"Deploy shop/web" is in progress');
     gate.resolve();
+  });
+
+  it("is not kept waiting by what a program does in a sandbox, unless somebody else asked for it too", async () => {
+    const program = { origin: "api_key" as const, sandbox: true };
+    const person = { origin: "session" as const, actorEmail: "somebody@example.com" };
+    const work = (source: ActionSource, serviceName: string, isShared = false) =>
+      runAs(source, () =>
+        engine.enqueue({
+          type: "service.restart",
+          title: "Restart",
+          projectName: "shop",
+          serviceName,
+          run: ({ signal }) =>
+            new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))),
+          join: isShared ? (waiting) => waiting : undefined,
+        }),
+      );
+    const running = work(program, "web");
+    const waiting = work(program, "web", true);
+    await settle();
+    expect(() => engine.assertCanEnqueue(update)).not.toThrow();
+
+    expect(work(person, "web", true).id).toBe(waiting.id);
+    expect(() => engine.assertCanEnqueue(update)).toThrow(/cannot restart while/);
+
+    engine.cancel(waiting.id);
+    const own = work(person, "db");
+    expect(() => engine.assertCanEnqueue(update)).toThrow(/cannot restart while/);
+    engine.cancel(own.id);
+    await settle();
+
+    const row = engine.enqueue({ ...update, run: () => {} });
+    await settle();
+    await until(() => statusOf(row.id)?.status === "succeeded");
+    expect(statusOf(running.id)?.status).toBe("cancelled");
   });
 
   it("is not kept waiting by work that can be done again", async () => {
@@ -1579,6 +1614,40 @@ describe("retention", () => {
     expect(statusOf("front-0")).toBeUndefined();
     expect(statusOf("front-1249")?.node).toBe("front");
     expect(statusOf(own[0] as string)).toBeDefined();
+  });
+
+  it("keeps as many of the projects that have a date to go, which push out none of the others", async () => {
+    engine.countApart((project) => project.startsWith("shop-try"));
+    const lasting = addFinished(RETAINED_ACTIONS);
+    const done = async (projectName: string) => {
+      const { id } = engine.enqueue({ type: "deploy", title: "t", projectName, run: async () => {} });
+      await until(() => statusOf(id)?.status === "succeeded");
+      return id;
+    };
+    const tried = [await done("shop-try-1"), await done("shop-try-2")];
+    expect(await engine.prune()).toBe(0);
+    expect([lasting[0], ...tried].map((id) => statusOf(id as string)?.status)).toEqual([
+      "succeeded",
+      "succeeded",
+      "succeeded",
+    ]);
+
+    // One more that lasts takes the place of the oldest of those that do.
+    await done("shop");
+    expect(await engine.prune()).toBe(1);
+    expect(statusOf(lasting[0] as string)).toBeUndefined();
+    expect(statusOf(tried[0] as string)).toBeDefined();
+  });
+
+  it("counts those of a node apart in the same way, each time it adds some", () => {
+    engine.countApart((project) => project.startsWith("shop-try"));
+    engine.mirror("front", { ...copyOf("lasting"), projectName: "shop" });
+    for (let index = 0; index < RETAINED_ACTIONS + 250; index += 1) {
+      engine.mirror("front", { ...copyOf(`tried-${index}`), projectName: "shop-try-1" });
+    }
+    expect(rowCount()).toBeLessThanOrEqual(1 + RETAINED_ACTIONS + 100);
+    expect(statusOf("lasting")).toBeDefined();
+    expect(statusOf("tried-0")).toBeUndefined();
   });
 
   it("copes with a row whose log file is already gone", async () => {

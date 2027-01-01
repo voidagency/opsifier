@@ -1,8 +1,13 @@
 import { isDeepStrictEqual } from "node:util";
 import {
+  cloneUrlOf,
+  GITHUB_HOST,
+  gitHostLabel,
   isStudioConversationId,
   type LinkStudioAppRequest,
+  mergeRequestUrl,
   outsideProvider,
+  repositoryLabel,
   type StudioAgent,
   type StudioAgentMode,
   type StudioApp,
@@ -16,7 +21,10 @@ import {
   type StudioModel,
   type StudioModels,
   type StudioOverview,
+  type StudioProjectRepository,
   type StudioSettings,
+  type StudioSetup,
+  studioSetup,
 } from "@opsifier/contract";
 import { eventTime } from "@opsifier/contract/studio-conversation";
 import type { AppDeps } from "../../core/context";
@@ -24,7 +32,7 @@ import { AppError, badRequest, conflict, notFound, serviceUnavailable } from "..
 import { findUserById } from "../access/repo";
 import { mainDomain } from "../service-tabs/domains/repo";
 import { listDomainRows, primaryUrl } from "../service-tabs/domains/service";
-import { findService, findServiceById, type ServiceRecord } from "../services/repo";
+import { findService, findServiceById, listServiceRecords, type ServiceRecord } from "../services/repo";
 import { requireService, type ServiceTarget, writeProxyConfig } from "../services/service";
 import { indexActiveActions, type LiveState, readLiveState, summarize } from "../services/status";
 import {
@@ -41,6 +49,7 @@ import {
   ensureOwnAgent,
   ownAgentOf,
   probeOwnAgent,
+  REFRESH_ALIAS,
   requireModel,
   requirePanelUrl,
   startOwnAgent,
@@ -60,6 +69,7 @@ import { conversationModel, toStudioModels } from "./models";
 import { PREVIEW_PORT } from "./preview";
 import * as repo from "./repo";
 import { readStudioSettings, writeStudioSettings } from "./settings";
+import { type KeptSite, publicSite, readSite } from "./site-kept";
 import { refuseRestoreWhileBusy } from "./version-script";
 import { holdForMessage, publicViewing, readPaused, readViewing, refuseWhilePaused } from "./viewing";
 
@@ -72,7 +82,12 @@ export function studioContext(
   agent: StudioAgent,
   target: ServiceTarget,
   workspaceDir: string,
-  own = false,
+  /** What the project's own agent server is told of its repository, null on the shared one. */
+  own: ProjectGit | null = null,
+  /** What its preview runs, when it is not the Studio's own Vite. */
+  setup: StudioSetup | null = null,
+  /** The site its preview shows, when it runs nothing itself. */
+  site: KeptSite | null = null,
 ): string {
   const port = mainDomain(listDomainRows(deps.db, target))?.port ?? PREVIEW_PORT;
   // The agent server reaches a service of its own project by the service's name.
@@ -88,12 +103,31 @@ export function studioContext(
     "another. Keep your final answer short, and plain: no technical jargon unless they ask for details.",
     "",
     `The project is your working directory, ${workspaceDir}. Its live preview is the service`,
-    `${target.projectName}/${target.serviceName}: its development server runs on these same files and shows each`,
-    "saved change at once, next to this conversation. Never start a development server yourself (no vite,",
-    "npm run dev, bun run dev or vite preview), and never look for a free port: it would fight the preview",
-    "over the same files.",
+    ...(site === null
+      ? [
+          `${target.projectName}/${target.serviceName}: its development server runs on these same files and shows each`,
+        ]
+      : siteRules(target, site)),
+    ...(site !== null
+      ? []
+      : setup === null
+        ? [
+            "saved change at once, next to this conversation. Never start a development server yourself (no vite,",
+            "npm run dev, bun run dev or vite preview), and never look for a free port: it would fight the preview",
+            "over the same files.",
+          ]
+        : [
+            `saved change at once, next to this conversation. It runs \`${setup.command}\` in ${
+              setup.directory === "" ? "that folder" : `its folder \`${setup.directory}\``
+            }, with Node ${setup.node},`,
+            "in a container of its own. Never start a development server yourself, by that command or another,",
+            "never build the site in that folder, and never look for a free port: it would fight the preview over",
+            "the same files. When you change something that server reads only as it starts, say so: an administrator",
+            "starts the preview again.",
+          ]),
     ...(inside === null ? [] : [`From your container, the preview answers at ${inside}.`]),
     ...(outside === null ? [] : [`The user sees it at ${outside}.`]),
+    ...copyRules(deps, agent, target, site),
     "When it does not answer, it is starting: the Studio starts it when the user opens the project. Wait",
     "twenty seconds and try again; if it still does not answer, ask the user to open the project in the",
     "Studio again. Never open the preview only to show it to the user: open it to check your own work.",
@@ -102,7 +136,7 @@ export function studioContext(
     "in the preview at a phone's width and at a desktop's, with screenshots when you can take them. When",
     "anything is off, fix it and look again, and answer only once it is right, saying what you checked.",
     "",
-    ...(own ? OWN_GIT_RULES : SHARED_GIT_RULES),
+    ...(own === null ? SHARED_GIT_RULES : ownGitRules(own)),
     "",
     "When a message holds a <selected_element> block, the user pointed at that element in the preview: it is",
     "the element to change. Find it in the code from its text, its classes and the React components it names.",
@@ -138,6 +172,50 @@ export function studioContext(
   ].join("\n");
 }
 
+/** For a project that shows a site which runs its own image: what of the project that site reads, and how it shows. */
+function siteRules(target: ServiceTarget, { project, service, folders, refresh }: KeptSite): string[] {
+  return [
+    `${target.projectName}/${target.serviceName}, a window on the site ${project}/${service}. That site runs an image of its own,`,
+    "and reads these folders of the project as you save them, each at its place there:",
+    ...folders.map(({ from, to }) => `- ${from === "" ? "the whole project" : `\`${from}\``}, at \`${to}\``),
+    "Nothing else of the project is on that site: what you change elsewhere, a package you add, or anything",
+    "that has to be built for the site to use it, shows there only once a person has its image built again.",
+    "Say so when it is the case. The site never writes in the project, and you never start a server yourself.",
+    ...(refresh === null
+      ? []
+      : [
+          `The site keeps what it made of those files. After a change, run \`git ${REFRESH_ALIAS}\`: the Studio then runs`,
+          `\`${refresh}\` in the site's container, and prints what it said. Look at the page after that.`,
+        ]),
+  ];
+}
+
+/** For a project that works in a copy of another one: what is next to it there, and that it is only a copy. */
+function copyRules(
+  deps: Pick<AppDeps, "db">,
+  agent: StudioAgent,
+  target: ServiceTarget,
+  site: KeptSite | null,
+): string[] {
+  const worked = site?.service ?? target.serviceName;
+  const original = findService(deps.db, target.projectName, worked)?.spec.copyOf.at(-1);
+  if (original === undefined) {
+    return [];
+  }
+  const own = new Set([target.serviceName, agent.service]);
+  const others = listServiceRecords(deps.db, target.projectName).filter(({ name }) => !own.has(name));
+  return [
+    `It all runs in ${target.projectName}, a copy of the project ${original.project}, made to work on.${
+      others.length === 0
+        ? ""
+        : ` Next to you, by their names: ${others.map(({ name }) => `\`${name}\``).join(", ")}.`
+    }`,
+    "A text you find nowhere in the project's files comes from the site's own contents, kept there: read them when",
+    "you need to. Change them only when the user asks for it, and say then that it is in the copy only: it reaches",
+    "neither the original nor the repository.",
+  ];
+}
+
 const SHARED_GIT_RULES = [
   "The folder is a copy of the project's Git repository. Before a change, run",
   "`GITHUB_TOKEN=$GITHUB_TOKEN git pull --rebase --autostash`. When a change works, look at `git status`,",
@@ -151,19 +229,47 @@ const SHARED_GIT_RULES = [
   "has, and never create another lockfile.",
 ];
 
-/** A project's own agent server has no token: the Studio passes its git to GitHub for this repository. */
-const OWN_GIT_RULES = [
-  "The folder is a copy of the project's Git repository, and the only one you can reach. Before a change,",
-  "run `git pull --rebase --autostash`. When a change works, look at `git status`, commit only the files",
-  "you meant to change, with a clear message, and run `git push`, unless the user asks for a branch, a",
-  "pull request or not to push yet. Never force push, and never rewrite commits that are pushed. The",
-  "Studio passes your pulls and pushes to GitHub for this repository: there is no token to use or to ask",
-  "for. Never change git's settings, its remotes or its credential settings, and never ask the user for a",
-  "token or a password. If GitHub refuses a pull or a push (403), tell the user that no GitHub key of the",
-  "Studio reaches this repository: an administrator adds one for its owner in the Studio's settings. Stop",
-  "there. Install packages with the package manager whose",
-  "lockfile the project has, and never create another lockfile.",
-];
+/** Where a project's repository is, and the only branch its agent may push to, when it has one of its own. */
+type ProjectGit = Pick<repo.StudioAppRow, "gitHost" | "pushesTo" | "madeFrom">;
+
+/** A project's own agent server has no token: the Studio passes its git on to its repository's host. */
+function ownGitRules({ gitHost, pushesTo, madeFrom }: ProjectGit): string[] {
+  const host = gitHostLabel(gitHost);
+  const reach = [
+    `Studio passes your pulls and pushes to ${host} for this repository: there is no token to use or to ask`,
+    "for. Never change git's settings, its remotes or its credential settings, and never ask the user for a",
+    `token or a password. If ${host} refuses a pull or a push (403), tell the user that no ${gitHost === GITHUB_HOST ? "GitHub " : ""}key of the`,
+    `Studio reaches this repository: an administrator adds one ${gitHost === GITHUB_HOST ? "for its owner " : ""}in the Studio's settings. Stop`,
+    "there. Install packages with the package manager whose",
+    "lockfile the project has, and never create another lockfile.",
+  ];
+  if (pushesTo === null) {
+    return [
+      "The folder is a copy of the project's Git repository, and the only one you can reach. Before a change,",
+      "run `git pull --rebase --autostash`. When a change works, look at `git status`, commit only the files",
+      "you meant to change, with a clear message, and run `git push`, unless the user asks for a branch, a",
+      "pull request or not to push yet. Never force push, and never rewrite commits that are pushed. The",
+      ...reach,
+    ];
+  }
+  return [
+    "The folder is a copy of the project's Git repository, and the only one you can reach. It is on the",
+    `branch \`${pushesTo}\`, made for this project${madeFrom === null ? "" : ` from \`${madeFrom}\``}: every change of yours goes there. Never switch to`,
+    "another branch: the Studio refuses a push to any other, and to a tag. Before a change, run",
+    "`git pull --rebase --autostash`: until the branch was pushed once, git answers that it has no tracking",
+    "information, and you go on. When a change works, look at `git status`, commit only the files you meant",
+    "to change, with a clear message, and run `git push`, unless the user asks not to push yet. Never force",
+    "push, and never rewrite commits that are pushed.",
+    ...(madeFrom === null
+      ? []
+      : [
+          `When the user wants what is new on \`${madeFrom}\`, run \`git fetch origin\`, then`,
+          `\`git merge origin/${madeFrom}\`, and settle what does not go together.`,
+        ]),
+    `People bring your branch into the others themselves, at ${host}: the user finds the link in the Studio. The`,
+    ...reach,
+  ];
+}
 
 /** One page of events at a time: a busy agent's backlog arrives over several polls. */
 const EVENT_PAGE_SIZE = 100;
@@ -215,6 +321,8 @@ function appView(
 ): StudioApp {
   const mode = agentModeOf(deps, readStudioSettings(deps), app);
   const last = repo.listConversations(deps.db, app.serviceId)[0];
+  const site = readSite(deps, app.site);
+  const shown = site === null ? undefined : findServiceById(deps.db, site.serviceId);
   const agent =
     mode === "own" && app.agentServiceId !== null ? findServiceById(deps.db, app.agentServiceId) : undefined;
   return {
@@ -228,6 +336,37 @@ function appView(
     lastConversation: last === undefined ? null : toConversation(last, mode),
     viewing: publicViewing(readViewing(app.viewing)),
     paused: readPaused(app.paused),
+    repository: repositoryView(app),
+    setup: readSetup(app.setup),
+    site: publicSite(site),
+    siteStatus: shown === undefined ? null : summarize(deps, shown, live, active).status,
+  };
+}
+
+/** What a project's preview runs, as it was kept. Null for the Studio's own Vite, and for a service linked by hand. */
+export function readSetup(kept: string | null): StudioSetup | null {
+  const setup = kept === null ? null : studioSetup.safeParse(JSON.parse(kept));
+  return setup?.success ? setup.data : null;
+}
+
+/** Where a project's agent sends its changes, once the panel stands between the two. */
+function repositoryView({
+  gitHost: host,
+  repository: path,
+  pushesTo,
+  madeFrom,
+}: repo.StudioAppRow): StudioProjectRepository | null {
+  if (path === null) {
+    return null;
+  }
+  const repository = { host, path };
+  return {
+    host,
+    label: repositoryLabel(repository),
+    url: cloneUrlOf(repository).replace(/\.git$/, ""),
+    pushesTo,
+    madeFrom,
+    mergeUrl: pushesTo === null ? null : mergeRequestUrl(repository, pushesTo, madeFrom),
   };
 }
 
@@ -625,7 +764,15 @@ async function startConversationOn(
       body: {
         agent_profile_id: profileId,
         agent_launch_additions: {
-          system_message_suffix_append: studioContext(deps, agent, target, app.workspaceDir, mode === "own"),
+          system_message_suffix_append: studioContext(
+            deps,
+            agent,
+            target,
+            app.workspaceDir,
+            mode === "own" ? app : null,
+            readSetup(app.setup),
+            readSite(deps, app.site),
+          ),
           ...(llmProfile === null ? {} : { llm_profile_ref: llmProfile }),
         },
         workspace: { working_dir: app.workspaceDir, kind: "LocalWorkspace" },

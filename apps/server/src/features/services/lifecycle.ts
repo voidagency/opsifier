@@ -67,8 +67,10 @@ import { imageNamesOf, neverTwoAtOnce, stoppingFirst } from "./compile/database-
 import { RESTART_POLICY } from "./compile/deploy";
 import type { MountFile } from "./compile/mounts";
 import { builtImageName, heldImageName } from "./compile/names";
+import { besideImagePhp } from "./compile/studio";
 import { type DeployRequest, deployRun, type ExactImage, joinDeployRun } from "./deploy-request";
 import { assertDeploySpace, buildDiskNeed, imageDiskNeed } from "./disk-check";
+import { describeEnding, endingOf, lastFallen } from "./endings";
 import { assertImageAllowed } from "./foreign-images";
 import { firstPortInUse, PortInUseError } from "./host-ports";
 import { type ImageIdentity, pinnedReference, resolveImage } from "./image-identity";
@@ -81,9 +83,9 @@ import {
   saveRuntimeUncertain,
   saveServiceSpec,
 } from "./repo";
-import { assertRuntimeCertain } from "./runtime-state";
 import {
   performRename,
+  requireProject,
   requireService,
   type ServiceTarget,
   serviceDir,
@@ -132,7 +134,10 @@ function setStopped(deps: AppDeps, target: ServiceTarget, stopped: boolean): App
   return spec;
 }
 
-export interface DeployOptions extends DeployRequest {}
+export interface DeployOptions extends DeployRequest {
+  /** It takes something away from what runs already: a server that is nearly full is no reason to refuse it. */
+  takesAway?: boolean;
+}
 
 /** What whoever runs a deployment as a part of its own work can add to it. */
 export interface DeployStep extends DeployOptions {
@@ -193,8 +198,17 @@ export async function prepareNetwork(
   ctx: ActionContext,
 ): Promise<void> {
   ctx.log(`Preparing the network of ${target.projectName}`);
-  if (isDatabaseRecord(requireService(deps, target))) {
-    await ensureProjectNetwork(deps.docker, target.projectName);
+  const project = requireProject(deps, target.projectName);
+  const record = requireService(deps, target);
+  if (project.closedNetwork) {
+    ctx.log("This network is closed: nothing on it reaches the outside.");
+    // One that came from another project may have some.
+    if (record.spec.ports.length > 0 || (record.spec.database?.exposedPort ?? 0) > 0) {
+      ctx.log("Its ports are not published on the server.");
+    }
+  }
+  if (isDatabaseRecord(record)) {
+    await ensureProjectNetwork(deps.docker, project);
   } else {
     await prepareRoutedNetworks(deps, target.projectName, ctx.log);
   }
@@ -378,6 +392,26 @@ async function keepCarried(
   }
 }
 
+/** The error of a version that didn't stay up, with why it ended when Docker's words don't say it. */
+async function withReason(
+  deps: AppDeps,
+  { projectName, serviceName }: ServiceTarget,
+  { log }: Pick<ActionContext, "log">,
+  error: unknown,
+  before: ReadonlySet<string> | undefined,
+): Promise<unknown> {
+  const tasks = await deps.docker
+    .listTasks({ service: qualifiedName(projectName, serviceName) })
+    .catch((): TaskInfo[] => []);
+  const last = lastFallen(tasks.filter(({ id }) => before?.has(id) !== true));
+  const ending = last === undefined ? null : describeEnding(await endingOf(deps, last));
+  if (ending === null) {
+    return error;
+  }
+  log(`${ending.why} ${ending.remedy}`);
+  return withOutcome(error, ending.why);
+}
+
 /** Leaves a failed deployment in a state that can be stated, and returns the error to report. */
 async function settleFailedDeployment(
   deps: AppDeps,
@@ -389,9 +423,12 @@ async function settleFailedDeployment(
     uncertainBefore: RuntimeUncertainty | null;
   },
 ): Promise<unknown> {
-  const { error, replaced, uncertainBefore } = failure;
+  const { replaced, uncertainBefore } = failure;
   const { projectName, serviceName } = target;
   const isCancelled = ctx.signal.aborted;
+  const error = isCancelled
+    ? failure.error
+    : await withReason(deps, target, ctx, failure.error, replaced?.taskIds);
   if (replaced === null) {
     saveRuntimeUncertain(deps.db, projectName, serviceName, uncertainBefore);
     // Nothing ran before it to put back: it stays, and Docker goes on trying. An exit code alone says little.
@@ -710,7 +747,7 @@ export async function runDeploy(
   }
 
   // From here on the deployment deals in this answer, whatever a tag comes to mean in the meantime.
-  const swarmSpec = withImage(plan.swarmSpec, pinned);
+  const swarmSpec = await besideImagePhp(deps, withImage(plan.swarmSpec, pinned));
   ctx.log(`${identity.ref} is ${identity.digest ?? identity.id}`);
   if (identity.revision !== null) {
     ctx.log(`OCI revision ${identity.revision}`);
@@ -851,6 +888,38 @@ function assertRunningImageAllowed(target: ServiceTarget, spec: SwarmServiceSpec
   }
 }
 
+/**
+ * Waits for a service to run what it ran before. When it doesn't stay up there is no version to put back, and
+ * Docker goes on trying: the log keeps what it printed last, and the error says why it ended.
+ */
+async function waitForItAgain(
+  deps: AppDeps,
+  target: ServiceTarget,
+  ctx: ActionContext,
+  desired: number,
+  previousTaskIds: ReadonlySet<string>,
+): Promise<void> {
+  try {
+    await waitForRollout({
+      docker: deps.docker,
+      timing: deps.rollout,
+      service: qualifiedName(target.projectName, target.serviceName),
+      desired,
+      previousTaskIds,
+      signal: ctx.signal,
+      log: ctx.log,
+    });
+  } catch (error) {
+    if (ctx.signal.aborted) {
+      throw error;
+    }
+    const told = await withReason(deps, target, ctx, error, previousTaskIds);
+    const itsOwn = await containersOf(deps, target, ({ id }) => !previousTaskIds.has(id));
+    await tellLastWords(deps, target, ctx, itsOwn, "it");
+    throw told;
+  }
+}
+
 export async function runStart(deps: AppDeps, target: ServiceTarget, ctx: ActionContext): Promise<void> {
   const record = requireService(deps, target);
   const name = qualifiedName(target.projectName, target.serviceName);
@@ -879,6 +948,7 @@ export async function runStart(deps: AppDeps, target: ServiceTarget, ctx: Action
     if (source?.type === "image") {
       plan = { ...plan, swarmSpec: await pullPinned(deps, target, ctx, source, plan.swarmSpec) };
     }
+    plan = { ...plan, swarmSpec: await besideImagePhp(deps, plan.swarmSpec) };
     await prepareNetwork(deps, target, ctx);
     await prepareRegistry(deps, target);
     await prepareMounts(deps, target, plan.compiled, ctx.log);
@@ -898,15 +968,7 @@ export async function runStart(deps: AppDeps, target: ServiceTarget, ctx: Action
   }
 
   await writeProxyConfig(deps, target, setStopped(deps, target, false));
-  await waitForRollout({
-    docker: deps.docker,
-    timing: deps.rollout,
-    service: name,
-    desired,
-    previousTaskIds: previous,
-    signal: ctx.signal,
-    log: ctx.log,
-  });
+  await waitForItAgain(deps, target, ctx, desired, previous);
   if (plan !== null) {
     recordApplied(deps, target, plan.effective);
   }
@@ -944,15 +1006,7 @@ async function runRestart(
     ? neverTwoAtOnce(again, imageNamesOf(record.spec))
     : stoppingFirst(again);
   await deps.docker.updateService(name, spec, { registryAuth: identityFor(deps, target, spec) });
-  await waitForRollout({
-    docker: deps.docker,
-    timing: deps.rollout,
-    service: name,
-    desired: currentReplicas(swarm.spec),
-    previousTaskIds: previous,
-    signal: ctx.signal,
-    log: ctx.log,
-  });
+  await waitForItAgain(deps, target, ctx, currentReplicas(swarm.spec), previous);
   ctx.log("Restarted");
   if (isDatabaseRecord(record)) {
     await logDatabaseAvailability(deps, target, ctx, "Restarted");
@@ -1127,7 +1181,9 @@ export function enqueueDeploy(
   options: DeployOptions = {},
 ): ActionRow {
   const record = requireService(deps, target);
-  assertCapacityAllows(deps, target.projectName);
+  if (options.takesAway !== true) {
+    assertCapacityAllows(deps, target.projectName);
+  }
   assertMayDeploy(deps, record);
   const { spec } = record;
   if (spec.compose !== null) {
@@ -1240,6 +1296,7 @@ export function enqueueStartAgain(
   });
 }
 
+/** Whatever it runs goes with it, so it doesn't matter that nobody could say what that is. */
 export function enqueueDestroy(
   deps: AppDeps,
   target: ServiceTarget,
@@ -1252,7 +1309,6 @@ export function enqueueDestroy(
       confirm: "Does not match the service's name",
     });
   }
-  assertRuntimeCertain(deps, target);
   return enqueue(deps, target, { type: "service.destroy", title: "Destroy" }, actorEmail, async (ctx) => {
     if (findService(deps.db, target.projectName, target.serviceName) === undefined) {
       ctx.log("This service is already gone.");

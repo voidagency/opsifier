@@ -14,6 +14,7 @@ import type { AppDeps, AppEnv, Feature } from "../../../core/context";
 import { errorResponse, jsonBody, jsonResponse } from "../../../core/openapi";
 import { requestAccess } from "../../access/guard";
 import { assertNoOtherRegistry, requireAddressRight } from "../../registry/projects/addresses";
+import { listeningPortsOf } from "../../services/listening";
 import type { ServiceRecord } from "../../services/repo";
 import { requireService } from "../../services/service";
 import {
@@ -112,7 +113,7 @@ const exposedPortsRoute = createRoute({
   tags,
   request: { params: servicePath },
   responses: {
-    200: jsonResponse(exposedPorts, "The ports the service's image declares."),
+    200: jsonResponse(exposedPorts, "The ports the service's image declares, and those it listens on now."),
     400: invalid,
     401: denied,
     404: missing,
@@ -200,8 +201,9 @@ export const feature: Feature = {
     });
 
     app.openapi(exposedPortsRoute, async (c) => {
-      const params = c.req.valid("param");
-      return c.json({ ports: await exposedPortsOf(deps, target(params)) }, 200);
+      const service = target(c.req.valid("param"));
+      const ports = await exposedPortsOf(deps, service);
+      return c.json({ ports, ...(await listeningPortsOf(deps, service)) }, 200);
     });
   },
 };

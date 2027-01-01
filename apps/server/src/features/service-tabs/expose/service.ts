@@ -7,6 +7,7 @@ import type { TaskInfo } from "../../../core/docker";
 import { conflict } from "../../../core/errors";
 import { rolloutDatabase } from "../../databases/rollout";
 import { publishedPort, requireDatabase } from "../../databases/service";
+import { assertMayPublish } from "../../projects/closed-network";
 import { qualifiedName } from "../../services/compile";
 import { firstPortInUse, PortInUseError } from "../../services/host-ports";
 import { type DeployOptions, runDeploy } from "../../services/lifecycle";
@@ -161,6 +162,7 @@ export async function saveExpose(
     assertRuntimeCertain(deps, target);
   }
   if (port !== 0) {
+    assertMayPublish(deps, target.projectName);
     const reserved = reservedPortOwner(deps, port);
     if (reserved !== null) {
       throw conflict("port_reserved", `Port ${port} is used by ${reserved}.`, {

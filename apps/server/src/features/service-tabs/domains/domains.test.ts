@@ -11,6 +11,7 @@ import {
   TEST_ORIGIN,
   type TestContext,
 } from "../../../testing/harness";
+import { scriptExec } from "../../databases/testing";
 import { feature } from "./routes";
 
 let context: TestContext;
@@ -824,14 +825,15 @@ describe("the exposed port suggestions", () => {
   it("are empty before a deploy and list the image's ports after one", async () => {
     await start();
     await createService();
-    expect((await api<ExposedPorts>("/domains/exposed-ports")).body).toEqual({ ports: [] });
+    const nothing = { ports: [], listening: null, justStarted: false };
+    expect((await api<ExposedPorts>("/domains/exposed-ports")).body).toEqual(nothing);
 
     await api("/source", "PUT", { image: "traefik/whoami:v1.10" });
-    expect((await api<ExposedPorts>("/domains/exposed-ports")).body).toEqual({ ports: [] });
+    expect((await api<ExposedPorts>("/domains/exposed-ports")).body).toEqual(nothing);
 
     const accepted = await api<ActionEntry>("/deploy", "POST");
     await waitForAction(accepted.body.id);
-    expect((await api<ExposedPorts>("/domains/exposed-ports")).body).toEqual({ ports: [80] });
+    expect((await api<ExposedPorts>("/domains/exposed-ports")).body.ports).toEqual([80]);
   });
 
   it("answers an empty list when Docker can't be asked", async () => {
@@ -843,6 +845,75 @@ describe("the exposed port suggestions", () => {
     const result = await api<ExposedPorts>("/domains/exposed-ports");
     expect(result.status).toBe(200);
     expect(result.body.ports).toEqual([]);
+  });
+
+  const socket = (local: string) => `   0: ${local} 00000000:0000 0A 00000000:00000000\n`;
+  const saysListening = (...sockets: string[]) =>
+    scriptExec(context, () => ({
+      exitCode: 0,
+      output: `  sl  local_address rem_address   st tx_queue\n${sockets.map(socket).join("")}`,
+    }));
+  const listening = async () => (await api<ExposedPorts>("/domains/exposed-ports")).body.listening;
+
+  it("say what the program that runs listens on, and how far that reaches", async () => {
+    await start();
+    await deployed();
+    const calls = saysListening(
+      // 9229 for itself, 8080 for everybody, 3000 on one address, 9000 on two, and Docker's own name server.
+      "0100007F:240D",
+      "00000000:1F90",
+      "1628000A:0BB8",
+      "1628000A:2328",
+      "1B29000A:2328",
+      "0B00007F:ADB7",
+    );
+
+    expect(await listening()).toEqual([
+      { port: 3000, reach: "one_address" },
+      { port: 8080, reach: "everywhere" },
+      { port: 9000, reach: "everywhere" },
+      { port: 9229, reach: "itself" },
+    ]);
+    expect(calls.map(({ options }) => options.command)).toEqual([["cat", "/proc/net/tcp", "/proc/net/tcp6"]]);
+  });
+
+  it("read it once for all who ask within a few seconds", async () => {
+    await start();
+    await deployed();
+    const calls = saysListening("00000000:1F90");
+
+    await Promise.all([listening(), listening()]);
+    await listening();
+    expect(calls).toHaveLength(1);
+
+    context.advance(5_000);
+    expect(await listening()).toEqual([{ port: 8080, reach: "everywhere" }]);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("say when it started too lately to have opened them all", async () => {
+    await start();
+    await deployed();
+    saysListening("00000000:24BC");
+    const justStarted = async () => (await api<ExposedPorts>("/domains/exposed-ports")).body.justStarted;
+
+    expect(await justStarted()).toBe(true);
+    context.advance(119_000);
+    expect(await justStarted()).toBe(true);
+    // The container started by the real clock, a while after this one stopped: a slow machine needs the margin.
+    context.advance(60_000);
+    expect(await justStarted()).toBe(false);
+  });
+
+  it("don't know what a stopped service listens on", async () => {
+    await start();
+    await deployed();
+    const calls = saysListening("00000000:1F90");
+    const { body } = await api<ActionEntry>("/stop", "POST");
+    await waitForAction(body.id);
+
+    expect(await listening()).toBeNull();
+    expect(calls).toHaveLength(0);
   });
 });
 

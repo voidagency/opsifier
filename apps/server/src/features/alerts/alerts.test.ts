@@ -1,9 +1,9 @@
-import type { Certificate } from "@opsifier/contract";
+import type { Certificate, RegistryCleanupState } from "@opsifier/contract";
 import { defaultNotificationEvents } from "@opsifier/contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PROXY_CONTAINER } from "../../bootstrap/proxy-container";
 import { PROXY_IMAGE, proxyContainerSpec } from "../../bootstrap/specs";
-import { backupConfigs } from "../../core/db/schema";
+import { backupConfigs, projects } from "../../core/db/schema";
 import type { ComposeContainerInfo, TaskInfo } from "../../core/docker";
 import type { LinkHealth } from "../../core/link/protocol";
 import { call, setupAdmin, type TestContext } from "../../testing/harness";
@@ -21,10 +21,13 @@ import * as certificates from "../certificates/service";
 import { type DatabaseTestContext, setupDatabaseTests } from "../databases/testing";
 import { insertChannel } from "../notifications/repo";
 import type { PanelEvent } from "../notifications/service";
+import { isOnFullServer } from "../sandboxes/disks";
 import * as disks from "../server/disk";
+import { saveDailyCleanup } from "../server/settings";
 import { writeServerBackup } from "../server-backup/service";
 import { markRestore } from "../server-backup/testing";
 import { AlertBook } from "./book";
+import { readHealth } from "./health";
 import * as repo from "./repo";
 import { watch } from "./service";
 import { duration } from "./telling";
@@ -134,6 +137,106 @@ describe("the services of the panel's own server", () => {
   const tasksAre = (read: () => TaskInfo[]) =>
     vi.spyOn(suite.context.docker, "listTasks").mockImplementation(async () => read());
 
+  it("says that it lacked memory, rather than what it exited with", async () => {
+    tasksAre(() => [task({ containerId: "c1", error: "task: non-zero exit (137)" })]);
+    vi.spyOn(suite.context.docker, "containerEnd").mockResolvedValue({
+      endedAt: null,
+      exitCode: 137,
+      unhealthy: false,
+      outOfMemory: true,
+      memoryLimitBytes: 256 * 1024 * 1024,
+    });
+    expect(await watcher.look(5)).toEqual(["shop/db is down"]);
+    expect(watcher.last?.body).toBe(
+      "None of its containers runs.\nIt was stopped for lack of memory: it may use 256 MB.",
+    );
+  });
+
+  it("goes on with Docker's words where the memory it had lacked may not be all there is to it", async () => {
+    tasksAre(() => [task({ containerId: "c1" })]);
+    vi.spyOn(suite.context.docker, "containerEnd").mockResolvedValue({
+      endedAt: null,
+      exitCode: 1,
+      unhealthy: false,
+      outOfMemory: true,
+      memoryLimitBytes: null,
+    });
+    await watcher.look(5);
+    expect(watcher.last?.body).toBe(
+      "None of its containers runs.\ntask: non-zero exit (1). Linux had stopped one of its programs for lack of memory since it started.",
+    );
+  });
+
+  it("gives no reason for one that is slow to start, after its server restarted", async () => {
+    const at = (minutes: number) => new Date(suite.context.deps.now() - minutes * MINUTE).toISOString();
+    const tasks = [
+      task({ state: "complete", error: null, createdAt: at(9_000), updatedAt: at(0) }),
+      task({ state: "starting", desiredState: "running", error: null, createdAt: at(0), updatedAt: at(0) }),
+    ];
+    tasksAre(() => tasks);
+    expect(await watcher.look(5)).toEqual(["shop/db is down"]);
+    expect(watcher.last?.body).toBe("None of its containers runs.");
+  });
+
+  it("doesn't wait for each container that Docker says nothing of", async () => {
+    const names = ["db", "one", "three", "two"];
+    for (const name of names.slice(1)) {
+      await suite.deployed({ engine: "redis", name });
+    }
+    const list = names.map((name) => task({ id: name, containerId: name, serviceName: `shop_${name}` }));
+    vi.spyOn(suite.context.docker, "listTasks").mockImplementation(async (filter) =>
+      list.filter(({ serviceName }) => filter?.service === undefined || serviceName === filter.service),
+    );
+    let asked = 0;
+    let most = 0;
+    vi.spyOn(suite.context.docker, "containerEnd").mockImplementation(async () => {
+      asked += 1;
+      most = Math.max(most, asked);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      asked -= 1;
+      return null;
+    });
+    const { services } = await readHealth(suite.context.deps);
+    expect(services?.map(({ name, state }) => [name, state])).toEqual(names.map((name) => [name, "down"]));
+    expect(most).toBe(names.length);
+  });
+
+  it.each(["Zq8-vault-value-41", String.raw`Kq7\\Zp4x`])(
+    "doesn't send the secrets that its logs hide: %s",
+    async (secret) => {
+      await suite.api("/projects/shop/services", "POST", { name: "web" });
+      const web = "/projects/shop/services/web";
+      await suite.api(`${web}/source`, "PUT", { image: "web:1" });
+      await suite.api(`${web}/environment`, "PUT", { env: `API_TOKEN=${secret}\n` });
+      expect((await suite.run(`${web}/deploy`)).status).toBe("succeeded");
+      const tasks = [
+        task({ ...running(), serviceName: "shop_db" }),
+        task({ serviceName: "shop_web", error: `no such mount: ${secret}` }),
+      ];
+      vi.spyOn(suite.context.docker, "listTasks").mockImplementation(async (filter) =>
+        tasks.filter(({ serviceName }) => filter?.service === undefined || serviceName === filter.service),
+      );
+      expect(await watcher.look(5)).toEqual(["shop/web is down"]);
+      expect(watcher.last?.body).toBe("None of its containers runs.\nno such mount: [redacted]");
+    },
+  );
+
+  it("says of a program that comes to its end that it did, though Docker sees no error in that", async () => {
+    const complete = () => task({ state: "complete", error: null });
+    tasksAre(() => [complete(), complete(), complete(), running()]);
+    expect(await watcher.look(4)).toEqual(["shop/db keeps restarting"]);
+    expect(watcher.last?.body).toBe(
+      "It starts, stops and starts again.\nIts program came to its end, without an error.",
+    );
+  });
+
+  it("goes by Docker's words when it doesn't say more of the container", async () => {
+    tasksAre(() => [task({ containerId: "c1", error: "task: non-zero exit (137)" })]);
+    vi.spyOn(suite.context.docker, "containerEnd").mockRejectedValue(new Error("gone"));
+    expect(await watcher.look(5)).toEqual(["shop/db is down"]);
+    expect(watcher.last?.body).toBe("None of its containers runs.\ntask: non-zero exit (137)");
+  });
+
   it("tells of one that has been down for three minutes, once, and of its return", async () => {
     expect(await watcher.look(5)).toEqual([]);
     tasksAre(() => [task()]);
@@ -163,6 +266,27 @@ describe("the services of the panel's own server", () => {
     tasksAre(() => tasks);
     await watcher.look(4);
     expect(watcher.last?.body).toBe("None of its containers runs.\nNo such image: shop/db:9");
+  });
+
+  it("gives no reason that is another place's, when what empties one has none", async () => {
+    const at = (minutes: number) => new Date(suite.context.deps.now() - minutes * MINUTE).toISOString();
+    const { docker } = suite.context;
+    const services = await docker.listServices();
+    vi.spyOn(docker, "listServices").mockResolvedValue(
+      services.map((one) =>
+        one.name === "shop_db"
+          ? { ...one, spec: { ...one.spec, Mode: { Replicated: { Replicas: 2 } } } }
+          : one,
+      ),
+    );
+    const tasks = [
+      task({ slot: 2, createdAt: at(1200), updatedAt: at(1200) }),
+      { ...running(), slot: 2, createdAt: at(1200) },
+      task({ state: "complete", error: null, createdAt: at(1), updatedAt: at(1) }),
+    ];
+    tasksAre(() => tasks);
+    await watcher.look(4);
+    expect(watcher.last?.body).toBe("1 of its 2 containers runs.");
   });
 
   it("says nothing of one that was away for a moment", async () => {
@@ -575,6 +699,8 @@ describe("the services of the panel's own server", () => {
   });
 
   describe("disks", () => {
+    /** Once a year, half a year from now: for a channel whose own look at the disks is not what a test is about. */
+    const NOT_SOON = `0 0 1 ${((new Date().getMonth() + 6) % 12) + 1} *`;
     const channel = (id: string, minPercent: number, cron = "0 2 * * *") =>
       insertChannel(suite.context.deps.db, {
         id,
@@ -587,7 +713,7 @@ describe("the services of the panel's own server", () => {
       } as Parameters<typeof insertChannel>[1]);
 
     it("are told of at once past 90 and 95 %, and again only after some room was made", async () => {
-      channel("ops", 80, "0 0 1 1 *");
+      channel("ops", 80, NOT_SOON);
       diskIs(89);
       expect(await watcher.look(3)).toEqual([]);
       diskIs(91);
@@ -607,14 +733,14 @@ describe("the services of the panel's own server", () => {
     });
 
     it("are told of each, though Docker's is of the same size as the panel's", async () => {
-      channel("ops", 80, "0 0 1 1 *");
+      channel("ops", 80, NOT_SOON);
       dockerDiskIs(96);
       expect(await watcher.look(3)).toEqual(["A disk of the panel's server is 96% full"]);
       expect(watcher.last?.body).toMatch(/ used on \/var\/lib\/docker\./);
     });
 
     it("are one when Docker's is the panel's, which goes on filling up between two readings", async () => {
-      channel("ops", 80, "0 0 1 1 *");
+      channel("ops", 80, NOT_SOON);
       diskIs(91);
       dockerDiskIs(91);
       expect(await watcher.look(3)).toEqual(["A disk of the panel's server is 91% full"]);
@@ -624,7 +750,7 @@ describe("the services of the panel's own server", () => {
     });
 
     it("are not told of again because one could not be measured for a while", async () => {
-      channel("ops", 80, "0 0 1 1 *");
+      channel("ops", 80, NOT_SOON);
       dockerDiskIs(96);
       expect(await watcher.look(3)).toEqual(["A disk of the panel's server is 96% full"]);
       dockerDiskIs(null);
@@ -634,7 +760,7 @@ describe("the services of the panel's own server", () => {
     });
 
     it("are told of from the level a channel asked for, when that is higher", async () => {
-      channel("quiet", 98, "0 0 1 1 *");
+      channel("quiet", 98, NOT_SOON);
       diskIs(96);
       expect(await watcher.look(3)).toEqual([]);
     });
@@ -674,6 +800,22 @@ describe("the services of the panel's own server", () => {
       expect(await eachDay(60, 81)).toEqual(["81"]);
     });
 
+    it("are told of again once room was made and they fill up, though another one is gone for good", async () => {
+      channel("ops", 80);
+      const nextDay = async () => {
+        suite.context.advance(DAY - MINUTE);
+        return watcher.look();
+      };
+      diskIs(82);
+      dockerDiskIs(88);
+      expect(await nextDay()).toEqual(["2 disks are over 80%"]);
+      dockerDiskIs(null);
+      diskIs(40);
+      expect(await nextDay()).toEqual([]);
+      diskIs(82);
+      expect(await nextDay()).toEqual(["Disk usage at 82% on the panel's server"]);
+    });
+
     it("are told of each on its own: one that is new to a channel, or on a server that was away", async () => {
       channel("ops", 80);
       const nextDay = async () => {
@@ -688,6 +830,191 @@ describe("the services of the panel's own server", () => {
       expect(await nextDay()).toEqual([]);
       dockerDiskIs(86);
       expect(await nextDay()).toEqual([]);
+    });
+
+    describe("say what a cleanup would give back", () => {
+      const GIB = 1024 ** 3;
+      const cleanup =
+        /The daily Docker cleanup is off, and would give back (.+): images and build cache that/;
+      /** An image that the panel built for a service that went, some of which another image has too. */
+      const leaves = (bytes: number, shared = 0) => {
+        const { docker } = suite.context;
+        docker.images.push({
+          id: "sha256:gone",
+          tags: ["opsifier/gone/web:latest"],
+          sizeBytes: bytes,
+          labels: {},
+          createdAt: null,
+        });
+        docker.sharedLayers.set("sha256:gone", shared);
+      };
+      const bothAre = (percent: number) => {
+        diskIs(percent);
+        dockerDiskIs(percent);
+      };
+
+      it("as long as nobody turned it on, counting what images share with none of them", async () => {
+        channel("ops", 80, NOT_SOON);
+        leaves(40 * GIB, 10 * GIB);
+        bothAre(91);
+        await watcher.look();
+        expect(watcher.last?.body).toMatch(
+          /^91\.0 GB of 100\.0 GB used on .+ backed up\.\nThe daily Docker cleanup is off, and would give back about 30 GB on the panel's server: images and build cache that nothing uses any more\. Turn it on under Settings, General\.$/,
+        );
+
+        saveDailyCleanup(suite.context.deps, true, undefined);
+        bothAre(96);
+        expect(await watcher.look()).toEqual(["A disk of the panel's server is 96% full"]);
+        expect(watcher.last?.body).not.toMatch(cleanup);
+      });
+
+      it("in the daily word too", async () => {
+        channel("ops", 80);
+        leaves(12 * GIB);
+        bothAre(82);
+        suite.context.advance(DAY);
+        await watcher.look();
+        expect(watcher.last?.body.split("\n")).toEqual([
+          expect.stringMatching(/^82\.0 GB of 100\.0 GB used on /),
+          expect.stringMatching(/ give back about 12 GB on the panel's server: images /),
+          "The next message is for 3 points more, or in a week.",
+        ]);
+      });
+
+      it("only of the disk that has the images, and when that is worth a visit", async () => {
+        channel("ops", 80, NOT_SOON);
+        leaves(40 * GIB);
+        diskIs(91);
+        dockerDiskIs(20);
+        await watcher.look();
+        expect(watcher.last?.body).toMatch(/^91\.0 GB/);
+        expect(watcher.last?.body).not.toMatch(cleanup);
+
+        dockerDiskIs(96);
+        await watcher.look(11);
+        expect(watcher.last?.body).toMatch(/ used on \/var\/lib\/docker\..+\n.+ about 40 GB /);
+      });
+
+      it("and nothing of it when that is too little", async () => {
+        channel("ops", 80, NOT_SOON);
+        leaves(GIB - 1);
+        bothAre(91);
+        expect(await watcher.look()).toHaveLength(1);
+        expect(watcher.last?.body).not.toMatch(cleanup);
+      });
+
+      it("nor when Docker can't say any more, which it is not asked each minute", async () => {
+        channel("ops", 80, NOT_SOON);
+        leaves(40 * GIB);
+        bothAre(91);
+        await watcher.look();
+        expect(watcher.last?.body).toMatch(/ about 40 GB /);
+
+        const measure = vi.spyOn(suite.context.docker, "imageSizes").mockRejectedValue(new Error("no"));
+        suite.context.advance(6 * 60 * MINUTE);
+        bothAre(96);
+        expect(await watcher.look()).toEqual(["A disk of the panel's server is 96% full"]);
+        expect(watcher.last?.body).not.toMatch(cleanup);
+        await watcher.look(29);
+        expect(measure).toHaveBeenCalledTimes(1);
+        await watcher.look();
+        expect(measure).toHaveBeenCalledTimes(2);
+      });
+
+      it("without what an image has that another name keeps here", async () => {
+        channel("ops", 80, NOT_SOON);
+        leaves(12 * GIB);
+        suite.context.docker.images.push({
+          id: "sha256:two",
+          tags: ["opsifier/gone/api:latest", "example/other:1"],
+          sizeBytes: 20 * GIB,
+          labels: {},
+          createdAt: null,
+        });
+        bothAre(91);
+        await watcher.look();
+        expect(watcher.last?.body).toMatch(/ about 12 GB /);
+      });
+
+      it("without counting it each minute, on a disk that has room or one that hardly changes", async () => {
+        channel("ops", 80, NOT_SOON);
+        const measure = vi.spyOn(suite.context.docker, "imageSizes");
+        bothAre(69);
+        await watcher.look(20);
+        expect(measure).not.toHaveBeenCalled();
+        for (let minute = 0; minute < 6 * 60; minute += 1) {
+          bothAre(minute % 2 === 0 ? 81 : 80);
+          await watcher.look();
+        }
+        expect(measure).toHaveBeenCalledTimes(1);
+        await watcher.look();
+        expect(measure).toHaveBeenCalledTimes(2);
+      });
+
+      it("as it is by then, on one that has filled up since it was counted", async () => {
+        channel("ops", 80, NOT_SOON);
+        bothAre(70);
+        await watcher.look();
+        leaves(21 * GIB);
+        for (let percent = 71; percent <= 91; percent += 1) {
+          bothAre(percent);
+          await watcher.look(10);
+        }
+        expect(watcher.told).toHaveLength(1);
+        expect(watcher.last?.body).toMatch(/ about 21 GB /);
+      });
+
+      it("and not what somebody has removed since, however empty the disk was in between", async () => {
+        channel("ops", 80, NOT_SOON);
+        leaves(40 * GIB);
+        bothAre(89);
+        await watcher.look(5);
+        suite.context.docker.images.splice(0);
+        bothAre(49);
+        await watcher.look();
+        bothAre(92);
+        expect(await watcher.look()).toEqual(["A disk of the panel's server is 92% full"]);
+        expect(watcher.last?.body).not.toMatch(cleanup);
+      });
+
+      it("even when Docker takes long to count, which nothing else waits for", async () => {
+        channel("ops", 80, NOT_SOON);
+        leaves(40 * GIB);
+        let answer = (_: Map<string, number>) => {};
+        const measure = vi.spyOn(suite.context.docker, "imageSizes").mockImplementation(
+          () =>
+            new Promise((resolve) => {
+              answer = resolve;
+            }),
+        );
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        bothAre(88);
+        let isOver = false;
+        const looking = watcher.look().finally(() => {
+          isOver = true;
+        });
+        await vi.advanceTimersByTimeAsync(4999);
+        expect(isOver).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        await looking;
+        await watcher.look(20);
+        expect(measure).toHaveBeenCalledTimes(1);
+
+        answer(new Map([["sha256:gone", 40 * GIB]]));
+        await vi.advanceTimersByTimeAsync(0);
+        bothAre(91);
+        await watcher.look();
+        expect(watcher.last?.body).toMatch(/ about 40 GB /);
+
+        // What it said before stands while it counts again.
+        suite.context.advance(6 * 60 * MINUTE);
+        bothAre(96);
+        const again = watcher.look();
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(await again).toEqual(["A disk of the panel's server is 96% full"]);
+        expect(measure).toHaveBeenCalledTimes(2);
+        expect(watcher.last?.body).toMatch(/ about 40 GB /);
+      });
     });
   });
 });
@@ -748,8 +1075,164 @@ describe("the other servers", () => {
     expect(await watcher.look(3)).toEqual(["The proxy of front is down"]);
   });
 
+  it("say what a cleanup would give back on each, where it is off", async () => {
+    insertChannel(panel.context.deps.db, {
+      id: "ops",
+      name: "ops",
+      type: "webhook",
+      config: { type: "webhook" },
+      events: {
+        ...defaultNotificationEvents,
+        diskUsage: { enabled: true, minPercent: 80, cron: "0 2 * * *" },
+      },
+      createdAt: new Date(panel.context.deps.now()),
+      updatedAt: new Date(panel.context.deps.now()),
+    } as Parameters<typeof insertChannel>[1]);
+    for (const [{ docker }, gigabytes] of [
+      [panel.context, 8],
+      [engine.context, 30],
+    ] as const) {
+      docker.images.push({
+        id: "sha256:gone",
+        tags: ["opsifier/gone/web:latest"],
+        sizeBytes: gigabytes * 1024 ** 3,
+        labels: {},
+        createdAt: null,
+      });
+    }
+    diskIs(85);
+    dockerDiskIs(85);
+    panel.context.advance(DAY);
+    expect(await watcher.look()).toEqual(["2 disks are over 80%"]);
+    expect(watcher.last?.body).toMatch(
+      / would give back about 8 GB on the panel's server, about 30 GB on front: images /,
+    );
+  });
+
   it("are believed about the services this panel knows there, and no other", async () => {
     says({ ...fine, services: [down("shop", "web"), down("shop", "made-up"), down("bank", "vault")] });
+    expect(await watcher.look(6)).toEqual(["shop/web is down"]);
+  });
+
+  it("say that the disk of a registry fills up, and what makes room on it", async () => {
+    insertChannel(panel.context.deps.db, {
+      id: "ops",
+      name: "ops",
+      type: "webhook",
+      config: { type: "webhook" },
+      events: {
+        ...defaultNotificationEvents,
+        diskUsage: { enabled: true, minPercent: 80, cron: "0 2 * * *" },
+      },
+      createdAt: new Date(panel.context.deps.now()),
+      updatedAt: new Date(panel.context.deps.now()),
+    } as Parameters<typeof insertChannel>[1]);
+    const images = (percent: number, cleanup: RegistryCleanupState = "off") => ({
+      path: "/data/projects/shop/images/volumes/images",
+      usedBytes: filled(percent).usedBytes,
+      totalBytes: filled(percent).totalBytes,
+      registry: { projectName: "shop", name: "images", cleanup },
+    });
+    says({ ...fine, disks: [images(82)] });
+    panel.context.advance(DAY);
+    expect(await watcher.look()).toEqual(["Disk usage at 82% on shop/images"]);
+    expect(watcher.last?.body.split("\n")).toEqual([
+      "82.0 GB of 100.0 GB used on /data/projects/shop/images/volumes/images",
+      "Nothing leaves shop/images until somebody writes rules for it, on its Clean-up tab.",
+      "The next message is for 3 points more, or in a week.",
+    ]);
+
+    says({ ...fine, disks: [images(91, "on")] });
+    expect(await watcher.look()).toEqual(["The disk of shop/images is 91% full"]);
+    expect(watcher.last?.body.split("\n")).toEqual([
+      "91.0 GB of 100.0 GB used on /data/projects/shop/images/volumes/images. Once it is full, no image can be sent there any more, by a build or by anyone.",
+      "Have the rules of shop/images keep fewer versions, on its Clean-up tab, or give it a larger disk.",
+    ]);
+
+    // Beside a disk of the server's own, each is told as what it is.
+    says({
+      ...fine,
+      disks: [{ path: "/data", ...filled(86) }, images(86)],
+    });
+    panel.context.advance(DAY);
+    expect(await watcher.look()).toEqual(["2 disks are over 80%"]);
+    expect(watcher.last?.body.split("\n")).toEqual([
+      "front: 86%, 86.0 GB of 100.0 GB used on /data",
+      "shop/images: 86%, 86.0 GB of 100.0 GB used on /data/projects/shop/images/volumes/images",
+      "Nothing leaves shop/images until somebody writes rules for it, on its Clean-up tab.",
+      "The next message is for 3 points more, or in a week.",
+    ]);
+
+    // Rules that nobody agreed to take nothing away, and neither do those that stopped by themselves.
+    for (const [percent, state, wayOut] of [
+      [90, "waiting", /^Nothing leaves shop\/images until somebody agrees to what its rules take away/],
+      [94, "stopped", /^The clean-up of shop\/images has stopped: nothing leaves it until somebody looks/],
+    ] as const) {
+      says({ ...fine, disks: [images(percent, state)] });
+      panel.context.advance(DAY);
+      await watcher.look();
+      expect(watcher.last?.body.split("\n").at(-2)).toMatch(wayOut);
+    }
+  });
+
+  it("aren't told of a disk again because it was silent at the time of a daily look", async () => {
+    insertChannel(panel.context.deps.db, {
+      id: "ops",
+      name: "ops",
+      type: "webhook",
+      config: { type: "webhook" },
+      events: {
+        ...defaultNotificationEvents,
+        diskUsage: { enabled: true, minPercent: 80, cron: "0 2 * * *" },
+      },
+      createdAt: new Date(panel.context.deps.now()),
+      updatedAt: new Date(panel.context.deps.now()),
+    } as Parameters<typeof insertChannel>[1]);
+    const own = (percent: number) => ({ path: "/data", ...filled(percent) });
+    const images = {
+      path: "/images",
+      ...filled(85),
+      registry: { projectName: "shop", name: "images", cleanup: "off" as const },
+    };
+    const daily = async (...disks: LinkHealth["disks"]) => {
+      says({ ...fine, disks });
+      panel.context.advance(DAY);
+      return watcher.look();
+    };
+    expect(await daily(own(10), images)).toEqual(["Disk usage at 85% on shop/images"]);
+    expect(await daily(own(10))).toEqual([]);
+    expect(await daily(own(10), images)).toEqual([]);
+    // Nor when another one fills up on that day.
+    expect(await daily(own(81))).toEqual(["Disk usage at 81% on front"]);
+    expect(await daily(own(81), images)).toEqual([]);
+
+    // Once it has been seen to have room again, it is news.
+    expect(await daily(own(10), { ...images, ...filled(40) })).toEqual([]);
+    expect(await daily(own(10), images)).toEqual(["Disk usage at 85% on shop/images"]);
+  });
+
+  it("have no sandbox go for a full disk that only a registry fills", async () => {
+    const { deps } = panel.context;
+    const images = {
+      path: "/images",
+      ...filled(99),
+      registry: { projectName: "shop", name: "images", cleanup: "off" as const },
+    };
+    says({ ...fine, disks: [{ path: "/data", ...filled(60) }, images] });
+    await watcher.look();
+    expect(isOnFullServer(deps, "shop")).toBe(false);
+    says({ ...fine, disks: [{ path: "/data", ...filled(99) }] });
+    await watcher.look();
+    expect(isOnFullServer(deps, "shop")).toBe(true);
+  });
+
+  it("say nothing of what runs in a sandbox, on any of them", async () => {
+    const { db } = panel.context.deps;
+    says({ ...fine, services: [down("shop", "web")] });
+    db.update(projects).set({ sandbox: "s1" }).run();
+    expect(await watcher.look(6)).toEqual([]);
+    // Kept by somebody, it is a project like any other.
+    db.update(projects).set({ sandbox: null }).run();
     expect(await watcher.look(6)).toEqual(["shop/web is down"]);
   });
 

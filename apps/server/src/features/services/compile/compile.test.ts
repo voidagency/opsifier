@@ -1,4 +1,4 @@
-import { deploySettings, parseEnvText, resourcesSpec } from "@opsifier/contract";
+import { type DeploySettings, deploySettings, parseEnvText, resourcesSpec } from "@opsifier/contract";
 import { describe, expect, it } from "vitest";
 import { BAD_GATEWAY_MIDDLEWARE, InvalidProxyInputError } from "../../../core/proxy";
 import { type AppServiceSpec, appServiceSpec } from "../spec";
@@ -418,6 +418,18 @@ describe("the deploy settings compiler", () => {
       Sysctls: { "net.ipv4.ip_unprivileged_port_start": "0" },
       Groups: ["999"],
     });
+  });
+
+  it("lets nothing on a closed network write its packets itself, unless it was given that by name", () => {
+    const dropped = (change: Partial<DeploySettings>, closedNetwork: boolean) =>
+      compileDeploy({ settings: settings(change), stopped: false, forceUpdate: 0, closedNetwork }).container
+        .CapabilityDrop;
+
+    expect(dropped({}, false)).toBeUndefined();
+    expect(dropped({}, true)).toEqual(["NET_RAW"]);
+    expect(dropped({ capDrop: ["MKNOD", "NET_RAW"] }, true)).toEqual(["MKNOD", "NET_RAW"]);
+    expect(dropped({ capAdd: ["SYS_PTRACE"] }, true)).toEqual(["NET_RAW"]);
+    expect(dropped({ capAdd: ["NET_RAW"] }, true)).toBeUndefined();
   });
 
   it("carries the force-update counter", () => {

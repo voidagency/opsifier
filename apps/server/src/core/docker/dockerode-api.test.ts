@@ -426,6 +426,29 @@ describe("the build cache", () => {
     expect(requests).toEqual(["GET /system/df?type=build-cache"]);
   });
 
+  it("measures what each image has alone, without having Docker measure its volumes", async () => {
+    const images = [
+      { Id: "sha256:one", Size: 900, SharedSize: 600 },
+      // Docker did not add this one up.
+      { Id: "sha256:two", Size: 500, SharedSize: -1 },
+      // It is not always one count that says both.
+      { Id: "sha256:three", Size: 500, SharedSize: 501 },
+    ];
+    const alone = new Map([
+      ["sha256:one", 300],
+      ["sha256:two", 500],
+      ["sha256:three", 0],
+    ]);
+    respond = (_request, response) => json(response, 200, { LayersSize: 1400, Images: images });
+    expect(await driver.imageSizes()).toEqual(alone);
+    expect(requests).toEqual(["GET /system/df?type=image"]);
+
+    respond = (_request, response) => json(response, 200, { ImageUsage: { TotalCount: 2, Items: images } });
+    expect(await driver.imageSizes()).toEqual(alone);
+    respond = (_request, response) => json(response, 200, { ImageUsage: { TotalCount: 0 } });
+    expect(await driver.imageSizes()).toEqual(new Map());
+  });
+
   it("says which layers went, as Docker keeps one that another is built on without an error", async () => {
     respond = (request, response) =>
       json(
@@ -1132,6 +1155,47 @@ describe("the proxy's plain container", () => {
       startedAt: null,
       exitCode: null,
     });
+  });
+
+  it("says how a container ended, once it did", async () => {
+    const endOf = (State: unknown, Memory = 0, Healthcheck?: unknown) => {
+      respond = (_request, response) =>
+        json(response, 200, { Id: "c1", State, Config: { Healthcheck }, HostConfig: { Memory } });
+      return driver.containerEnd("c1");
+    };
+
+    expect(
+      await endOf(
+        { Status: "exited", ExitCode: 137, OOMKilled: true, FinishedAt: "2026-12-31T17:00:00Z" },
+        64 * 1024 * 1024,
+      ),
+    ).toEqual({
+      endedAt: "2026-12-31T17:00:00Z",
+      exitCode: 137,
+      unhealthy: false,
+      outOfMemory: true,
+      memoryLimitBytes: 64 * 1024 * 1024,
+    });
+    // One whose command could not be started never ran, and has no limit here.
+    expect(
+      await endOf({ Status: "created", ExitCode: 127, OOMKilled: false, FinishedAt: "0001-01-01T00:00:00Z" }),
+    ).toEqual({ endedAt: null, exitCode: 127, unhealthy: false, outOfMemory: false, memoryLimitBytes: null });
+    expect(await endOf({ Status: "running", ExitCode: 0, FinishedAt: "2026-12-31T17:00:00Z" })).toBeNull();
+
+    // Docker says "unhealthy" of any container that had a check once it has ended, so what counts is how often it failed.
+    const checked = async (FailingStreak: number, Retries?: number) => {
+      const State = { Status: "exited", ExitCode: 0, Health: { Status: "unhealthy", FailingStreak } };
+      return (await endOf(State, 0, { Test: ["CMD", "check"], Retries }))?.unhealthy;
+    };
+    expect(await checked(0)).toBe(false);
+    expect(await checked(2)).toBe(false);
+    expect(await checked(3)).toBe(true);
+    expect(await checked(3, 0)).toBe(true);
+    expect(await checked(4, 5)).toBe(false);
+    expect(await checked(5, 5)).toBe(true);
+
+    respond = (_request, response) => json(response, 404, { message: "No such container: c1" });
+    expect(await driver.containerEnd("c1")).toBeNull();
   });
 
   it("knows a log that nothing stops from growing, as earlier versions left the proxy's", async () => {

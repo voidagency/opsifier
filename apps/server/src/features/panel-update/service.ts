@@ -16,7 +16,7 @@ import { PANEL_ROLLBACK_CONFIG, PANEL_SWARM_SERVICE, PANEL_UPDATE_CONFIG } from 
 import type { ActionContext, ActionRow } from "../../core/actions";
 import type { AppDeps } from "../../core/context";
 import { actions } from "../../core/db/schema";
-import type { ServiceInfo, SwarmServiceSpec } from "../../core/docker";
+import { pullPatiently, type ServiceInfo, type SwarmServiceSpec } from "../../core/docker";
 import { conflict, serviceUnavailable } from "../../core/errors";
 import {
   clearJournal,
@@ -401,7 +401,7 @@ export class PanelUpdates {
     }
 
     ctx.log(`Pulling ${release.image}`);
-    await docker.pullImage(release.image, { signal: ctx.signal });
+    await pullPatiently(docker, release.image, { signal: ctx.signal }, ctx.log);
     const delivered = await docker.inspectImage(release.image);
     if (delivered === null) {
       throw new Error(`${release.image} is not on the server after pulling it.`);

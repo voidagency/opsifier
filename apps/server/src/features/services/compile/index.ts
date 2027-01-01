@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { REGISTRY_TYPE } from "@opsifier/contract";
 import type { SwarmServiceSpec } from "../../../core/docker";
 import type { AppServiceSpec } from "../spec";
@@ -7,11 +8,12 @@ import { type CompiledDomains, compileDomains, type DomainInput } from "./domain
 import { compileEnv } from "./env";
 import { exceptionConditions, exemptDomainIds } from "./exceptions";
 import { compileMiddlewares } from "./middlewares";
-import { compileMounts, type MountFile, type MountVolume } from "./mounts";
+import { compileMounts, MANAGER_ONLY, type MountFile, type MountVolume } from "./mounts";
 import { appNetworks, builtImageName, idLabel, qualifiedName } from "./names";
 import { compilePorts } from "./ports";
 import { REGISTRY_START_MARK, registrySettingsMount, START_SETTINGS_LABEL } from "./registry";
 import { compileResources } from "./resources";
+import { compileStudioFolders } from "./studio";
 
 const DEFAULT_PORT = 80;
 
@@ -26,7 +28,7 @@ export interface CompileDomain extends DomainInput {
 }
 
 export interface CompileInput {
-  project: { name: string };
+  project: { name: string; closedNetwork?: boolean };
   service: { name: string; spec: AppServiceSpec; id?: string | null };
   /** The unsealed variables of the project and the service. Only a deploy needs them, so only it passes them. */
   env?: { project: string; service: string };
@@ -103,7 +105,7 @@ export function compileService(input: CompileInput): CompiledService {
     return { swarmSpec: null, proxyConfig, files: [], volumes: [] };
   }
 
-  const env = compileEnv({
+  const ownEnv = compileEnv({
     project: project.name,
     service: service.name,
     projectEnv: input.env?.project ?? "",
@@ -121,8 +123,14 @@ export function compileService(input: CompileInput): CompiledService {
     dataDir: input.dataDir,
     id: service.id,
   });
+  const folders = compileStudioFolders(spec.studio, {
+    env: ownEnv,
+    directory: join(input.dataDir, "projects", project.name, service.name),
+  });
+  const constraints = folders.mounts.length > 0 ? [MANAGER_ONLY] : mounts.constraints;
   const containerMounts = [
     ...mounts.mounts,
+    ...folders.mounts,
     ...(spec.registry === null ? [] : [registrySettingsMount(input.dataDir, project.name, service.name)]),
   ];
   const deploy = compileDeploy({
@@ -130,6 +138,7 @@ export function compileService(input: CompileInput): CompiledService {
     stopped: spec.stopped,
     forceUpdate: input.forceUpdate,
     oneAtATime: runsOneAtATime(spec),
+    closedNetwork: project.closedNetwork,
   });
 
   const swarmSpec: SwarmServiceSpec = {
@@ -143,13 +152,13 @@ export function compileService(input: CompileInput): CompiledService {
     TaskTemplate: {
       ContainerSpec: {
         Image: spec.source.type === "image" ? spec.source.image : builtImageName(project.name, service.name),
-        Env: env,
+        Env: folders.env,
         ...(spec.registry === null ? {} : { Labels: { [START_SETTINGS_LABEL]: REGISTRY_START_MARK } }),
         ...deploy.container,
         ...(containerMounts.length > 0 ? { Mounts: containerMounts } : {}),
       },
       Resources: compileResources(spec.resources),
-      Placement: mounts.constraints.length > 0 ? { Constraints: mounts.constraints } : {},
+      Placement: constraints.length > 0 ? { Constraints: constraints } : {},
       Networks: appNetworks(project.name, service.name, spec.copyOf),
       ...deploy.task,
     },
@@ -159,7 +168,7 @@ export function compileService(input: CompileInput): CompiledService {
     EndpointSpec: compilePorts(spec.ports),
   };
 
-  return { swarmSpec, proxyConfig, files: mounts.files, volumes: mounts.volumes };
+  return { swarmSpec, proxyConfig, files: [...mounts.files, ...folders.files], volumes: mounts.volumes };
 }
 
 export { internalUrl } from "./domains";

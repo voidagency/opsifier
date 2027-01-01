@@ -70,8 +70,9 @@ export function describeCaller(
         : {
             kind: "api_key",
             name: principal.tokenName,
-            level: principal.pipeline ? "write" : principal.level,
+            level: principal.pipeline || principal.sandboxModels !== null ? "write" : principal.level,
             ...(principal.pipeline ? { pipeline: true } : {}),
+            ...(principal.sandboxModels === null ? {} : { sandboxModels: principal.sandboxModels }),
             projects: principal.projects,
             expiresAt: expiresAt?.toISOString() ?? null,
           },

@@ -229,6 +229,52 @@ describe("general settings", () => {
     expect(screen.queryByText(/earlier settings/)).toBeNull();
   });
 
+  describe("a cleanup, before it runs", () => {
+    const GB = 1024 ** 3;
+    const item = (label: string, sizeBytes: number, freesBytes?: number) => ({
+      id: `image:${label}`,
+      type: "image",
+      label,
+      sizeBytes,
+      ...(freesBytes === undefined ? {} : { freesBytes }),
+    });
+    const openWith = async (items: unknown[]) => {
+      installFakeServer({
+        ...routes,
+        "GET /server/docker/cleanup/system": {
+          kind: "system",
+          items,
+          retained: [{ label: "opsifier/shop/web:latest", reason: "in-use" }],
+          foreignCount: 2,
+          reclaimableBytes: 9 * GB,
+        },
+      });
+      renderApp("/settings/server/general");
+      fireEvent.keyDown(await screen.findByRole("button", { name: "Docker" }), { key: "Enter" });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "System prune" }));
+      return within(await screen.findByRole("dialog"));
+    };
+
+    it("says about what the selection gives back, and what each thing does", async () => {
+      const dialog = await openWith([
+        item("example/site:1", 5 * GB, 3 * GB),
+        item("example/site:2", 4 * GB, 1 * GB),
+      ]);
+      expect(
+        await dialog.findByText(/^About 4\.0 GB to reclaim with what is selected\. Kept .+: 1\. .+: 2\.$/),
+      ).toBeTruthy();
+      expect(dialog.getByText("3.0 GB")).toBeTruthy();
+      fireEvent.click(dialog.getByRole("checkbox", { name: "example/site:1" }));
+      expect(await dialog.findByText(/^About 1\.0 GB to reclaim/)).toBeTruthy();
+    });
+
+    it("says no more than it knows when the server could not measure its images", async () => {
+      const dialog = await openWith([item("example/site:1", 5 * GB), item("example/site:2", 4 * GB, 1 * GB)]);
+      expect(await dialog.findByText(/^Up to 6\.0 GB to reclaim: what several images share/)).toBeTruthy();
+      expect(dialog.getByText("5.0 GB")).toBeTruthy();
+    });
+  });
+
   it("says what the daily cleanup does beside its switch", async () => {
     installFakeServer(routes);
     renderApp("/settings/server/general");

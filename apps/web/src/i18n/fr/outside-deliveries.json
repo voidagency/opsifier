@@ -1,0 +1,208 @@
+{
+  "title": "Versions",
+  "none": {
+    "text": "Rien n'est demandé au serveur de ce site : ni de mettre une version en ligne, ni de compter ce que dit son journal d'accès.",
+    "setUp": "Préparer son programme"
+  },
+  "facts": {
+    "program": "Programme",
+    "version": "Tourne",
+    "unknown": "Pas encore connue",
+    "at": "Relevée le {{when}}",
+    "versions": "Versions permises",
+    "any": "Toutes",
+    "seen": "Dernières nouvelles",
+    "never": "Jamais"
+  },
+  "standing": {
+    "ready": {
+      "state": "Prêt"
+    },
+    "no_key": {
+      "state": "Pas encore de clé",
+      "reason": "Le programme n'a pas encore de clé.",
+      "todo": "Faites sa clé sur la page du programme, puis posez les deux sur le serveur du site."
+    },
+    "never_seen": {
+      "state": "Pas encore de nouvelles",
+      "reason": "Le programme n'a jamais donné de nouvelles.",
+      "todo": "Posez-le sur le serveur du site, avec sa clé et sa ligne cron. Il demande une fois par minute."
+    },
+    "silent": {
+      "state": "Silencieux",
+      "reason": "Le programme ne donne plus de nouvelles depuis quelques minutes.",
+      "todo": "Le programme ne donne plus de nouvelles depuis quelques minutes. Regardez sa ligne cron, et si son serveur atteint ce panneau."
+    },
+    "other_program": {
+      "state": "Pas celui d'ici",
+      "reason": "Le programme du serveur du site n'est pas celui qui est écrit ici.",
+      "todo": "Le programme du serveur du site n'est pas celui qui est écrit ici. Allez le chercher à nouveau."
+    },
+    "two_servers": {
+      "state": "Deux serveurs demandent",
+      "reason": "Deux serveurs demandent avec la même clé.",
+      "todo": "Deux serveurs demandent avec la même clé, et un seul recevrait la version. À chacun son site et sa clé."
+    }
+  },
+  "ask": {
+    "label": "Demander laquelle tourne",
+    "done": "{{version}} tourne sur {{name}}",
+    "failed": "On ne sait pas quelle version de {{name}} tourne"
+  },
+  "deliver": {
+    "label": "Mettre une version en ligne",
+    "title": "Mettre une version de {{name}} en ligne",
+    "what": "Le site est lu avant et après. Si une chose qui était comme attendu ne l'est plus, la version d'avant revient d'elle-même.",
+    "version": "Version",
+    "versionHint": "Seules les versions comme {{versions}} y sont permises.",
+    "anyHint": "Une étiquette, un commit ou une date, comme le programme de là-bas la connaît.",
+    "note": "Note",
+    "noteHint": "Un ticket, ou tout ce qui dit pourquoi.",
+    "noPage": "Aucune page n'est attendue de ce site. Rien ne dirait s'il s'est dégradé : aucune de ses versions ne peut être mise en ligne.",
+    "noPageReason": "Aucune page n'est attendue de ce site.",
+    "expect": "Dire quelles pages doivent répondre",
+    "submit": "La mettre en ligne"
+  },
+  "status": {
+    "running": "Mise en ligne en cours",
+    "delivered": "Mise en ligne",
+    "undone": "N'est pas restée",
+    "stopped": "Rien n'a changé",
+    "stuck": "À vérifier"
+  },
+  "statusBack": {
+    "running": "Retour en cours",
+    "delivered": "Ramenée"
+  },
+  "worse": {
+    "running": "Pas encore comme avant",
+    "undone": "Ce qu'elle avait coûté",
+    "stuck": "Ce qui n'est plus comme avant"
+  },
+  "list": {
+    "label": "Ce qui a été mis en ligne",
+    "empty": "Aucune version n'a encore été mise en ligne d'ici.",
+    "by": "{{who}}, le {{when}}",
+    "more_one": "En voir {{count}} de plus",
+    "more_other": "En voir {{count}} de plus"
+  },
+  "stop": {
+    "label": "Arrêter",
+    "title": "Arrêter la mise en ligne de {{version}} ?",
+    "hint": "Tant que la mise en place n'a pas commencé, elle n'aura pas lieu : ce qui la précède va jusqu'au bout. Après, la version d'avant est ramenée.",
+    "backTitle": "Arrêter le retour à {{version}} ?",
+    "backHint": "Rien n'a encore changé : la version qui tourne reste en place.",
+    "late": "La version d'avant est en train de revenir, et un retour ne s'arrête pas."
+  },
+  "back": {
+    "label": "Ramener {{version}}",
+    "title": "Ramener {{version}} ?",
+    "hint": "{{name}} revient de {{from}} à {{version}}. Si le retour restaure des données, ce que le site a reçu depuis est perdu."
+  },
+  "page": {
+    "label": "Programme",
+    "title": "Programme de {{name}}",
+    "about": "Il tourne sur le serveur du site. Une fois par minute, il demande à ce panneau s'il y a quelque chose à faire. Il contient lui-même les commandes : le panneau ne répond que par le nom d'une étape, une version ou des jours, et n'entre jamais là-bas."
+  },
+  "steps": {
+    "title": "Mettre de nouvelles versions en ligne",
+    "about": "Des commandes pour sh. Elles tournent sur le serveur du site, dans le dossier du programme, et s'arrêtent à la première qui échoue. Ce qu'elles écrivent est gardé avec chaque mise en ligne : qu'elles n'écrivent aucun mot de passe. Laissez les quatre vides pour un programme qui ne fait que compter ce que dit le journal d'accès.",
+    "variables": "Ce que ces commandes trouvent",
+    "VERSION": "La version à mettre en place",
+    "PREVIOUS": "Celle qui tournait avant",
+    "SAVED": "La dernière ligne de « Avant de rien changer »",
+    "current": "Quelle version tourne",
+    "currentHint": "La dernière ligne écrite est la version, et rien d'autre. Demandez ce qui tourne vraiment.",
+    "prepare": "Avant de rien changer",
+    "prepareHint": "Une copie de la base, par exemple. Si cette étape échoue, rien n'est mis en ligne. Sa dernière ligne devient $SAVED.",
+    "deliver": "Mettre la version en place",
+    "deliverHint": "Elle ne finit qu'une fois la version vraiment en place.",
+    "back": "Ramener celle d'avant",
+    "backHint": "Vide, c'est l'étape précédente, avec la version d'avant.",
+    "FROM": "Quand commencent les jours à compter, comme 2026-12-31T00:00:00Z",
+    "UNTIL": "Quand ils finissent, écrit de la même façon",
+    "logs": "Afficher le journal d'accès",
+    "logsHint": "Elle peut en afficher plus que ces jours : le reste n'est pas compté. Les jours d'un fichier laissé de côté manqueront, ceux déjà compressés compris. Ce qu'elle écrit de ses propres erreurs est jeté."
+  },
+  "limits": {
+    "title": "Ce qu'il permet",
+    "versions": "Versions permises",
+    "versionsHint": "* vaut n'importe quoi, comme dans prod-1.*",
+    "stepMinutes": "Minutes par étape",
+    "stepMinutesHint": "De 1 à 60. Une étape qui n'est pas finie d'ici là a échoué.",
+    "settleMinutes": "Minutes pour redevenir comme avant",
+    "settleMinutesHint": "De 0 à 30. Le temps laissé au site pour redevenir comme avant, une fois la version en place."
+  },
+  "save": {
+    "label": "Enregistrer le programme",
+    "done": "Le programme de {{name}} est écrit",
+    "replace": "Celui de son serveur est à remplacer : « Le poser » dit comment."
+  },
+  "setup": {
+    "title": "Le poser",
+    "about": "Sur le serveur du site, avec le compte qui lancera ses étapes.",
+    "copy": "Copier {{what}}",
+    "key": "Faire sa clé",
+    "keyHint": "Elle dit à ce panneau quel programme demande, et n'ouvre rien d'autre.",
+    "keyMade": "Faite le {{when}} par {{who}}.",
+    "fetch": "Mettre la clé et le programme dans leur dossier",
+    "fetchHint": "Une commande après l'autre. La deuxième attend le fichier de clé : collez-le, puis faites Ctrl-D. Les deux premières sont aussi montrées avec la clé, et une fois suffit.",
+    "read": "Lire le programme avant de le lancer",
+    "readHint": "Tout ce qui pourra jamais être fait d'ici est dans ce fichier. Il ne prend la place du précédent qu'avec la seconde commande, une fois lu.",
+    "cron": "Le faire demander une fois par minute",
+    "cronHint": "Ajoutez cette ligne avec crontab -e.",
+    "other": "Le programme de là-bas n'est pas celui qui est écrit ici",
+    "otherHint": "On ne lui demande rien tant qu'il n'est pas remplacé. Lisez le nouveau plus bas, puis relancez là-bas la première et la troisième commande de l'étape 2, puis les deux de l'étape 3. Sa clé reste.",
+    "ready": "Pour l'essayer, demandez quelle version tourne : cela ne change rien.",
+    "waiting": "Cela change tout seul, environ une minute après la pose du programme.",
+    "readyToCount": "Pour l'essayer, comptez un jour sur la page du site : cela ne change rien.",
+    "toSite": "Aller à la page du site"
+  },
+  "key": {
+    "make": "Faire la clé",
+    "again": "Faire une autre clé",
+    "againTitle": "Faire une autre clé ?",
+    "againHint": "La clé qui est là-bas ne vaut plus rien. Le programme ne peut plus rien demander tant que la nouvelle n'est pas à sa place.",
+    "title": "Clé de {{name}}",
+    "once": "Voici tout le fichier de clé. Il n'est montré qu'une fois, et le panneau ne le garde pas.",
+    "former": "La clé d'avant ne vaut plus rien.",
+    "commands": "Sur le serveur du site, lancez ces deux commandes. La deuxième attend.",
+    "file": "Collez-y ce fichier, puis faites Ctrl-D.",
+    "copy": "Copier le fichier de clé",
+    "done": "Terminé"
+  },
+  "text": {
+    "title": "Le programme",
+    "copy": "Copier le programme",
+    "digest": "SHA-256",
+    "digestHint": "Sur son serveur, sha256sum program doit dire la même chose."
+  },
+  "remove": {
+    "label": "Retirer le programme",
+    "about": "Le panneau oublie le programme et sa clé. Ce qui a été mis en ligne et compté jusqu'ici reste sur la page du site.",
+    "title": "Retirer le programme de {{name}} ?",
+    "hint": "Plus rien n'est mis en ligne ni compté d'ici, et la clé ne vaut plus rien. Sur le serveur du site, retirez sa ligne cron et le programme, dans ~/{{folder}}.",
+    "done": "Le programme de {{name}} est retiré",
+    "doneHint": "Retirez de son serveur le programme et sa ligne cron."
+  },
+  "problems": {
+    "required": "Dites ce que fait cette étape.",
+    "long": "Utilisez {{max}} caractères au plus.",
+    "control": "Il y a là des caractères qui ne se tapent pas.",
+    "end": "Aucune ligne ne peut être {{end}} : elle marque la fin d'une étape dans le programme.",
+    "saved": "$SAVED est la dernière ligne de « Avant de rien changer », et cette étape est vide.",
+    "versions": "Écrivez-le comme une version de 100 caractères au plus, avec * pour n'importe quoi, comme prod-1.*",
+    "stepMinutes": "Entrez un nombre entier de 1 à 60.",
+    "settleMinutes": "Entrez un nombre entier de 0 à 30.",
+    "blank": "Entrez une version.",
+    "version": "Utilisez des lettres, des chiffres, des points, des tirets, des plus et des tirets bas, 100 au plus.",
+    "notAllowed": "Seules les versions comme {{versions}} y sont permises.",
+    "refused": "Le programme ne permet plus cette version.",
+    "note": "Utilisez 200 caractères au plus."
+  },
+  "log": {
+    "title": "Compter ce que dit le journal d'accès",
+    "about": "Des commandes qui affichent le journal d'accès du site. Le programme le lit sur place et envoie des nombres : aucune de ses lignes ne vient jamais dans ce panneau.",
+    "variables": "Ce que ces commandes trouvent"
+  }
+}

@@ -158,6 +158,8 @@ export type ApiKeyLevel = z.infer<typeof apiKeyLevel>;
 
 export const API_KEY_DEFAULT_DAYS = 90;
 export const API_KEY_MAX_DAYS = 365;
+/** How many projects one key can have copied into sandboxes. */
+export const MAX_KEY_MODELS = 32;
 
 /** An API key, without its secret. The secret exists only in the answer that created it. */
 export const apiKey = z.object({
@@ -171,6 +173,11 @@ export const apiKey = z.object({
    * Left out for every other key.
    */
   pipeline: z.boolean().optional(),
+  /**
+   * The projects it may have copied into a sandbox. Such a key does that, works in the copies it asked for, and
+   * reaches nothing else. Left out for every other key.
+   */
+  sandboxModels: z.array(z.string()).optional(),
   /** The only projects it reaches. Null means every project its owner reaches. */
   projects: z.array(z.string()).nullable(),
   createdAt: z.iso.datetime(),
@@ -193,6 +200,13 @@ export const createApiKeyRequest = z
     level: apiKeyLevel.default("read"),
     /** For a delivery pipeline. `level` then says nothing, and its projects have to be named. */
     pipeline: z.boolean().default(false),
+    /** For a program that works in sandboxes: what it may have copied. `level` and `projects` then say nothing. */
+    sandboxModels: z
+      .array(projectName)
+      .min(1, "Pick at least one project")
+      .max(MAX_KEY_MODELS)
+      .nullable()
+      .default(null),
     projects: z.array(projectName).min(1, "Pick at least one project").max(256).nullable().default(null),
     expiresInDays: z
       .number()
@@ -204,6 +218,10 @@ export const createApiKeyRequest = z
   .refine(({ pipeline, projects }) => !pipeline || projects !== null, {
     path: ["projects"],
     message: "Pick the projects this pipeline works on",
+  })
+  .refine(({ pipeline, projects, sandboxModels }) => sandboxModels === null || !(pipeline || projects), {
+    path: ["sandboxModels"],
+    message: "A key of sandboxes is for nothing else",
   });
 export type CreateApiKeyRequest = z.input<typeof createApiKeyRequest>;
 

@@ -5,6 +5,7 @@ import type { LinkNetwork, LinkNetworkState } from "../../core/link/protocol";
 import { runInDatabase as runInContainer } from "../databases/exec";
 import { SharedRun } from "../nodes/shared-run";
 import { ensureProjectNetwork } from "../projects/network";
+import { findProject } from "../projects/repo";
 import { helperImage } from "../server/disk";
 import { configFolder, type FindAddress, findAddress, metFolder, removeConfig, writeConfig } from "./config";
 import {
@@ -184,7 +185,8 @@ export class PrivateNetwork {
     const { exports, standIns, port } = network;
     const networks = new Map<string, NetworkInfo>();
     for (const project of new Set([...exports, ...standIns].map((entry) => entry.project))) {
-      networks.set(project, await ensureProjectNetwork(docker, project));
+      const owner = findProject(deps.db, project) ?? { name: project, closedNetwork: false };
+      networks.set(project, await ensureProjectNetwork(docker, owner));
     }
 
     const made = { image, port, folder: configFolder(deps), metFolder: metFolder(deps) };

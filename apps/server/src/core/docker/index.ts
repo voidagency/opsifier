@@ -15,6 +15,7 @@ export {
   type FakeExecResponder,
   type RegistryReply,
 } from "./fake";
+export * from "./pull";
 export * from "./rollout";
 export * from "./support";
 

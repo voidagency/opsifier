@@ -5,9 +5,9 @@ import type { AppDeps } from "../../core/context";
 import { publicationGrants as grants, publicationPulls as pulls } from "../../core/db/schema";
 import { registerBranchUse, sourceOf } from "../dependency-watch/service";
 import { emit } from "../events/outbox";
-import { getAddressState } from "../opsifier-address/service";
 import { documentOf } from "../project-profile/routes";
 import { type Driver, getRun, hash, policy, type Result } from "../scenarios/engine";
+import { getPanelDomainSettings } from "../server/settings";
 import { findDependencyRecords } from "../service-tabs/box-dependencies/repo";
 import { capture } from "./files";
 import { eligible, inWindow, mergeGreen, propose, transport } from "./hosts";
@@ -78,7 +78,7 @@ export const publish: Driver = async (d, r, step): Promise<Result> => {
     (!manifest.playwright || checks.evidence.playwright === true) &&
     (!manifest.critical || checks.evidence.critical === true);
   const profile = policy(d, project, r.input).profile;
-  const panel = (await getAddressState(d)).panelUrl;
+  const panel = getPanelDomainSettings(d).url;
   if (!panel) return refuse;
   const link = panel + "/api/v1/projects/" + project + "/executions/" + r.id + "/evidence";
   const description = [

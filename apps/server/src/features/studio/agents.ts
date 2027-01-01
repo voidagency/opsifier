@@ -1,9 +1,16 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import type { StudioAgent, StudioAgentMode, StudioSettings } from "@opsifier/contract";
+import {
+  cloneUrlOf,
+  type StudioAgent,
+  type StudioAgentMode,
+  type StudioRepository,
+  type StudioSettings,
+} from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
 import { DockerDriverError } from "../../core/docker";
 import { AppError, conflict, serviceUnavailable } from "../../core/errors";
 import { runInDatabase } from "../databases/exec";
+import { namesOnNodes } from "../nodes/directory";
 import { findProject } from "../projects/repo";
 import { getPanelDomainSettings } from "../server/settings";
 import { deleteDomain } from "../service-tabs/domains/changes";
@@ -13,7 +20,7 @@ import { qualifiedName } from "../services/compile";
 import { sealEnv } from "../services/env-store";
 import { enqueueDeploy, enqueueRestart, enqueueStart, enqueueStop } from "../services/lifecycle";
 import { findService, findServiceById, type ServiceRecord, saveServiceSpec } from "../services/repo";
-import { createService, requireService, type ServiceTarget } from "../services/service";
+import { createService, discardService, requireService, type ServiceTarget } from "../services/service";
 import { indexActiveActions } from "../services/status";
 import { callAgent } from "./agent";
 import { catchUpCopies } from "./conversation-copy";
@@ -26,7 +33,7 @@ import { readStudioSettings } from "./settings";
  * One agent server per project. Each Studio project then lives in an Opsifier project of its own,
  * `studio-<folder>`, with two services: its preview and its agent server. The project's network
  * keeps the agent away from every other service, its only folder of the server is its project's,
- * and it holds no GitHub token: its git goes through the panel, which adds the token for this one
+ * and it holds no key to a Git host: its git goes through the panel, which adds the key for this one
  * repository. The agent server named in the Studio's settings is the model: each project's is built
  * like it and starts with a copy of its settings and models, never its secrets.
  */
@@ -34,9 +41,6 @@ import { readStudioSettings } from "./settings";
 export const OWN_PREVIEW = "preview";
 export const OWN_AGENT = "agent";
 const PROJECT_PREFIX = "studio-";
-
-/** Whether a project's name is one the Studio gives the projects it makes. */
-export const isStudioProjectName = (project: string): boolean => project.startsWith(PROJECT_PREFIX);
 /** The longest Opsifier project name. */
 const MAX_PROJECT = 40;
 /** An agent server runs a browser for its screenshots, next to the model's client. */
@@ -149,24 +153,29 @@ export function requirePanelUrl(deps: AppDeps): string {
   if (url === null) {
     throw conflict(
       "studio_panel_address_unset",
-      "Give the panel an address of its own first, in Settings: each project's agent server reaches GitHub through it.",
+      "Give the panel an address of its own first, in Settings: each project's agent server reaches its repository through it.",
     );
   }
   return url.replace(/\/+$/, "");
 }
 
-/** A free name for a project's agent server in an Opsifier project the Studio did not make. */
-export function freeAgentName(deps: Pick<AppDeps, "db">, project: string): string {
+/** A free name for a service of the Studio's in an Opsifier project it did not make. */
+export function freeName(
+  deps: Pick<AppDeps, "db">,
+  project: string,
+  kind: typeof OWN_AGENT | typeof OWN_PREVIEW,
+): string {
+  const taken = new Set(namesOnNodes(deps.db, project));
   for (const name of [
-    OWN_AGENT,
-    "studio-agent",
-    ...Array.from({ length: 18 }, (_, index) => `studio-agent-${index + 2}`),
+    kind,
+    `studio-${kind}`,
+    ...Array.from({ length: 18 }, (_, index) => `studio-${kind}-${index + 2}`),
   ]) {
-    if (findService(deps.db, project, name) === undefined) {
+    if (!taken.has(name) && findService(deps.db, project, name) === undefined) {
       return name;
     }
   }
-  throw conflict("studio_agent_name_taken", `Every name for an agent server in ${project} is taken.`);
+  throw conflict("studio_agent_name_taken", `Every name for the Studio's ${kind} in ${project} is taken.`);
 }
 
 /** An Opsifier project's name for a Studio project, free on this server: `studio-<folder>`. */
@@ -199,14 +208,17 @@ export function gitTokenMatches(token: string, hash: string | null): boolean {
   return given.length === kept.length && timingSafeEqual(given, kept);
 }
 
-/** The addresses a copy of this repository may know its GitHub remote by. */
-export function remoteAddresses(slug: string, origin: string | null): string[] {
-  const known = [
-    `https://github.com/${slug}.git`,
-    `https://github.com/${slug}`,
-    `git@github.com:${slug}.git`,
-    `git@github.com:${slug}`,
-  ];
+/** The addresses a copy of this repository may know its remote by. */
+export function remoteAddresses(repository: StudioRepository, origin: string | null): string[] {
+  const { host } = repository;
+  const path = repository.path.replace(/\.git$/i, "");
+  // Over SSH a server of its own answers on a port of its own: it is not the one of its web address.
+  const ssh = `git@${host.replace(/:\d+$/, "")}:${path}`;
+  const known = [`https://${host}/${path}.git`, `https://${host}/${path}`, `${ssh}.git`, ssh];
+  const cloned = cloneUrlOf(repository);
+  if (!known.includes(cloned)) {
+    known.push(cloned);
+  }
   // An address with a user or a token in it is left out: it is never repeated anywhere.
   if (origin !== null && origin !== "" && !/^[a-z]+:\/\/[^/]*@/i.test(origin) && !known.includes(origin)) {
     known.push(origin);
@@ -215,16 +227,17 @@ export function remoteAddresses(slug: string, origin: string | null): string[] {
 }
 
 /**
- * The variables that send the agent server's git to the panel: its GitHub remote is read as the
- * panel's address for the project, where a credential helper gives the token the panel knows it by.
- * Helpers set anywhere else in the container or the repository are dropped first. Nothing here is
- * GitHub's: the token opens this one repository, through the panel, and nothing more.
+ * The variables that send the agent server's git to the panel: its remote is read as the panel's
+ * address for the project, where a credential helper gives the token the panel knows it by. Helpers
+ * set anywhere else in the container or the repository are dropped first. Nothing here is the Git
+ * host's: the token opens this one repository, through the panel, and nothing more.
  */
 export function ownAgentEnv(
   panelUrl: string,
   appId: string,
   addresses: readonly string[],
   token: string,
+  showsSite = false,
 ): string {
   const relay = `${panelUrl}${GIT_RELAY_PREFIX}/${appId}.git`;
   const entries: Array<[string, string]> = [
@@ -234,6 +247,9 @@ export function ownAgentEnv(
       `!f() { test "$1" = get && echo username=${RELAY_USER} && echo password=$${TOKEN_ENV}; }; f`,
     ],
     ...addresses.map((address): [string, string] => [`url.${relay}.insteadOf`, address]),
+    ...(showsSite
+      ? [[`alias.${REFRESH_ALIAS}`, refreshCommand(`${relay}/refresh`)] as [string, string]]
+      : []),
   ];
   return [
     `${TOKEN_ENV}=${token}`,
@@ -247,6 +263,25 @@ export function ownAgentEnv(
   ].join("\n");
 }
 
+/** What the agent of a project that shows a site types for its changes to show there. */
+export const REFRESH_ALIAS = "refresh-site";
+
+/** The request git would make, in a line of Python, which every agent server has. It trusts whom git trusts. */
+const askPanel = (url: string): string =>
+  [
+    "import base64,os,ssl,urllib.request as web",
+    `name="${RELAY_USER}:"+os.environ["${TOKEN_ENV}"]`,
+    "trust=ssl.create_default_context()",
+    // Newer Pythons refuse a server's own authority over what git, and older ones, let pass.
+    "trust.verify_flags&=~ssl.VERIFY_X509_STRICT",
+    'headers={"Authorization":"Basic "+base64.b64encode(name.encode()).decode(),"User-Agent":"git/opsifier-studio"}',
+    `print(web.urlopen(web.Request("${url}",b"",headers),timeout=300,context=trust).read().decode())`,
+  ].join(";");
+
+/** Asks the panel for it, with the token git goes by: a command of git's, so that the agent never handles that token. */
+const refreshCommand = (url: string): string =>
+  `!f() { said=\`python3 -c '${askPanel(url)}' 2>&1\` && printf '%s\\n' "$said" || { printf '%s\\n' "$said" | tail -n 1 | sed 's/^/The Studio did not answer: /'; return 1; }; }; f`;
+
 export interface OwnAgentOptions {
   project: string;
   /** The agent server's service name: `agent` in a project the Studio made, a free one elsewhere. */
@@ -259,7 +294,20 @@ export interface OwnAgentOptions {
   appId: string;
   addresses: readonly string[];
   token: string;
+  /** Whether its project shows a site, which the agent then has shown its changes. */
+  showsSite?: boolean;
   actorEmail: string | undefined;
+}
+
+/** Takes back services whose making failed, or that nobody is to use after all: none was deployed yet. */
+export async function discardServices(
+  deps: AppDeps,
+  project: string,
+  names: readonly string[],
+): Promise<void> {
+  for (const name of names) {
+    await discardService(deps, { projectName: project, serviceName: name });
+  }
 }
 
 /**
@@ -274,8 +322,13 @@ export async function createOwnAgent(deps: AppDeps, options: OwnAgentOptions): P
   const target = { projectName: options.project, serviceName: name };
   await createService(deps, options.project, { name, type: "app" }, options.actorEmail);
   // The panel talks to it from inside its container: nothing outside needs to reach it.
-  for (const row of listDomainRows(deps.db, target)) {
-    await deleteDomain(deps, target, row.id);
+  try {
+    for (const row of listDomainRows(deps.db, target)) {
+      await deleteDomain(deps, target, row.id);
+    }
+  } catch (error) {
+    await discardServices(deps, options.project, [name]);
+    throw error;
   }
   const fresh = requireService(deps, target);
   saveServiceSpec(
@@ -286,7 +339,10 @@ export async function createOwnAgent(deps: AppDeps, options: OwnAgentOptions): P
       ...fresh.spec,
       source: model.record.spec.source,
       build: { ...fresh.spec.build, config: model.record.spec.build.config },
-      sealedEnv: sealEnv(deps, ownAgentEnv(panel, options.appId, options.addresses, options.token)),
+      sealedEnv: sealEnv(
+        deps,
+        ownAgentEnv(panel, options.appId, options.addresses, options.token, options.showsSite),
+      ),
       deploy: { ...model.record.spec.deploy, replicas: 1 },
       resources: AGENT_RESOURCES,
       mounts: [

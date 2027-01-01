@@ -25,6 +25,7 @@ import {
   requireReadyProvider,
 } from "../backups/service";
 import { requireDatabase } from "../databases/service";
+import { isSandboxKey } from "../sandboxes/calls";
 import { requireService, type ServiceTarget } from "../services/service";
 import { performFilesImport } from "./files";
 import { assertUploadFits, receiveFile, type Upload } from "./receive";
@@ -282,7 +283,8 @@ export async function importUploadedFiles(
   const request: FilesImport = {
     ...query,
     stripTopFolder: query.stripTopFolder === "true",
-    safetyBackup: query.safetyBackup === "true",
+    // A backup outlives the project it is of, and nothing is to be left of a sandbox.
+    safetyBackup: query.safetyBackup === "true" && !isSandboxKey(requester.access.principal),
   };
   await assertFilesImportAllowed(deps, target, request, requester.access);
   await assertSafetyBackupPossible(deps, target, request);

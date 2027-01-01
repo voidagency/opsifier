@@ -51,6 +51,7 @@ import {
   Play,
   Plus,
   RotateCcw,
+  SlidersHorizontal,
   Sparkles,
   Square,
   Undo2,
@@ -105,7 +106,9 @@ import { GuestLinksDialog } from "./GuestLinksDialog";
 import { imageToDataUrl } from "./images";
 import { PreviewPane, type RemarkFocus } from "./PreviewPane";
 import { RemarksPanel } from "./RemarksPanel";
+import { SetupDialog } from "./SetupFields";
 import { ShareDialog } from "./ShareDialog";
+import { SiteDialog } from "./SiteFields";
 import { useConversation } from "./useConversation";
 
 /** What the file picker offers: images, and the files a message carries besides. */
@@ -201,6 +204,8 @@ export function WorkspacePage() {
     }
   };
   const showCurrent = () => void changeVersion(() => studioApi.currentVersion(project, service));
+  // How many times the agent finished working: what it changed is then to be seen on the preview.
+  const [answers, setAnswers] = useState(0);
   // A project on pause starts again only when someone resumes it.
   const [resuming, setResuming] = useState(false);
   const resume = async () => {
@@ -372,6 +377,7 @@ export function WorkspacePage() {
         resuming={resuming}
         restoreAsk={restoreAsk}
         onRestoreHandled={() => setRestoreAsk(null)}
+        onAnswered={() => setAnswers((count) => count + 1)}
       />
       {!chat.collapsed && <ChatResizer width={chat.width} workspace={workspace} onWidth={chat.setWidth} />}
       <PreviewPane
@@ -391,6 +397,7 @@ export function WorkspacePage() {
         onRestoreShown={() => setRestoreAsk(data.viewing)}
         onResume={() => void resume()}
         resuming={resuming}
+        answers={answers}
         remarks={(remarks.data?.remarks ?? []).filter(
           (remark) => remark.status !== "done" || remark.id === selectedRemark,
         )}
@@ -477,6 +484,7 @@ function ConversationPane({
   resuming,
   restoreAsk,
   onRestoreHandled,
+  onAnswered,
   className,
 }: {
   app: StudioAppDetail;
@@ -513,6 +521,8 @@ function ConversationPane({
   /** A version to bring back, asked from the preview: the conversation asks the agent for it. */
   restoreAsk: StudioVersion | null;
   onRestoreHandled: () => void;
+  /** The agent finished working: what it changed is to be seen on the preview. */
+  onAnswered: () => void;
   className?: string;
 }) {
   const { t, i18n } = useTranslation(["studio", "common"]);
@@ -525,9 +535,12 @@ function ConversationPane({
     enabled: conversationId !== null,
   });
   const wasBusy = useRef(busy);
+  const answered = useRef(onAnswered);
+  answered.current = onAnswered;
   useEffect(() => {
     if (wasBusy.current && !busy) {
       void versions.refetch();
+      answered.current();
     }
     wasBusy.current = busy;
   }, [busy, versions.refetch]);
@@ -556,6 +569,10 @@ function ConversationPane({
   // A conversation that ran on the shared agent server, in a project that has its own now: read only.
   const readOnly = app.conversations.find((one) => one.id === conversationId)?.readOnly === true;
   const [sharing, setSharing] = useState(false);
+  const [settingUp, setSettingUp] = useState(false);
+  // What an administrator can change of its preview: what it runs, or what the site it shows reads.
+  const settingsTitle =
+    app.setup !== null ? t("setupFields.title") : app.site !== null ? t("siteFields.title") : null;
   const newRemarks = remarks.filter((remark) => remark.status === "new").length;
   const models = useQuery({ ...studioModelsQuery, enabled: !readOnly });
   // The screenshot of the remark handed over goes with it, among the message's images.
@@ -847,6 +864,18 @@ function ConversationPane({
           <ArrowLeft aria-hidden="true" className="size-4" />
         </Link>
         <h1 className="min-w-0 flex-1 truncate font-medium">{name}</h1>
+        {admin && settingsTitle !== null && (
+          <Tooltip content={app.paused === null ? settingsTitle : t("pause.blocked")}>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={settingsTitle}
+              disabled={app.paused !== null}
+              icon={<SlidersHorizontal aria-hidden="true" className="size-4" />}
+              onClick={() => setSettingUp(true)}
+            />
+          </Tooltip>
+        )}
         {admin && (
           <Tooltip content={t("share.action")}>
             <Button
@@ -884,6 +913,12 @@ function ConversationPane({
         </TabsList>
       </Tabs>
 
+      {settingUp && app.setup !== null && (
+        <SetupDialog app={app} setup={app.setup} onClose={() => setSettingUp(false)} />
+      )}
+      {settingUp && app.site !== null && (
+        <SiteDialog app={app} site={app.site} onClose={() => setSettingUp(false)} />
+      )}
       {sharing && (
         <ShareDialog project={app.project} service={app.service} onClose={() => setSharing(false)} />
       )}

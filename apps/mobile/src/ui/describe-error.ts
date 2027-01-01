@@ -18,10 +18,12 @@ type KnownCode = (typeof KNOWN)[number];
 
 /** What the panel refused, in the web app's words. Null for a refusal nobody has words for yet. */
 function refusal(code: string, params: Vars | undefined, t: Translate): string | null {
-  if (!Object.hasOwn(refusals, code)) {
+  // One with several reasons names its own in `problem`: each has a sentence.
+  const known = [`${code}_${params?.problem}`, code].find((key) => Object.hasOwn(refusals, key));
+  if (known === undefined) {
     return null;
   }
-  const said = t(`refusals.${code as keyof typeof refusals}`, params);
+  const said = t(`refusals.${known as keyof typeof refusals}`, params);
   // An older panel may leave out what the sentence names: its own message is then the better one.
   return said.includes("{{") ? null : said;
 }

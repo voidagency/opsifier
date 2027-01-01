@@ -19,6 +19,7 @@ import { requireNode } from "../nodes/service";
 import { nodePortOf, readProject } from "../private-network/plan";
 import { isNetworked, mainPort } from "../private-network/repo";
 import { type Processor, processorName, processorOf } from "../processors/kinds";
+import { closedNetworkRefusal } from "../projects/closed-network";
 import { findService, listServiceRecords } from "../services/repo";
 import { requireProject } from "../services/service";
 import { siteRelaysOf } from "../site-relay/panel";
@@ -80,7 +81,7 @@ const invalid = (fields: Record<string, string>) =>
  * about where it is either.
  */
 export function chooseWay(deps: Pick<AppDeps, "db">, project: string, asked: AskedMove): Way {
-  requireProject(deps, project);
+  const { closedNetwork } = requireProject(deps, project);
   const idOf = (name: string): ServerId => (name === MAIN_NODE ? null : requireNode(deps, name).id);
   const { service = null, privateNetwork } = asked;
   const to = idOf(asked.to);
@@ -91,6 +92,12 @@ export function chooseWay(deps: Pick<AppDeps, "db">, project: string, asked: Ask
     }
     if (from === to) {
       throw invalid({ to: "The service is on this server already" });
+    }
+    if (closedNetwork) {
+      throw closedNetworkRefusal(
+        project,
+        "its services only reach each other on one server. Move the whole project instead.",
+      );
     }
     return { from, to, service, privateNetwork };
   }

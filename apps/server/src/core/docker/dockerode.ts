@@ -16,6 +16,7 @@ import {
   assertVolumeName,
   type BuildCacheRecord,
   type ComposeContainerInfo,
+  type ContainerEnd,
   type ContainerInfo,
   type ContainerWrites,
   type ContainerWritesOptions,
@@ -158,6 +159,7 @@ interface RawNetwork {
   Driver: string;
   Scope: string;
   Attachable?: boolean;
+  Internal?: boolean;
   Labels?: Record<string, string> | null;
   IPAM?: { Config?: Array<{ Subnet?: string }> | null } | null;
 }
@@ -227,8 +229,18 @@ const toBuildCacheRecords = (raw: RawDiskUsage): BuildCacheRecord[] =>
     lastUsedAt: record.LastUsedAt ?? null,
   }));
 
+interface RawImageUsage {
+  Id: string;
+  Size?: number;
+  /** -1 when the daemon did not add it up. */
+  SharedSize?: number;
+}
+
 interface RawDiskUsage {
   LayersSize?: number;
+  /** In both places as of Engine API 1.52, which does away with the first one day. */
+  Images?: RawImageUsage[] | null;
+  ImageUsage?: { Items?: RawImageUsage[] | null };
   Containers?: Array<{ SizeRw?: number }>;
   Volumes?: Array<{ UsageData?: { Size?: number } }>;
   BuildCache?: Array<{
@@ -247,15 +259,33 @@ interface RawContainerDetail {
   Id: string;
   Name?: string;
   RestartCount?: number;
-  State?: { Status?: string; ExitCode?: number; StartedAt?: string };
-  Config?: { Image?: string; Env?: string[] | null; Labels?: Record<string, string> | null };
+  State?: {
+    Status?: string;
+    ExitCode?: number;
+    StartedAt?: string;
+    FinishedAt?: string;
+    OOMKilled?: boolean;
+    /** Its `Status` says nothing of a container that ended: Docker has them all unhealthy then. */
+    Health?: { FailingStreak?: number } | null;
+  };
+  Config?: {
+    Image?: string;
+    Env?: string[] | null;
+    Labels?: Record<string, string> | null;
+    Healthcheck?: { Retries?: number } | null;
+  };
   HostConfig?: {
+    /** In bytes, and 0 without a limit. */
+    Memory?: number;
     Mounts?: Array<{ Type?: string; Source: string; Target: string }> | null;
     PortBindings?: Record<string, unknown> | null;
     LogConfig?: { Type?: string; Config?: Record<string, string> | null };
   };
   NetworkSettings?: { Networks?: Record<string, { NetworkID?: string; IPAddress?: string }> | null };
 }
+
+/** How often a health check that doesn't say may fail in a row, for Docker. */
+const HEALTH_RETRIES = 3;
 
 /** The host ports a container publishes over one protocol. */
 const publishedPorts = (raw: RawContainerDetail, protocol: "tcp" | "udp"): number[] =>
@@ -375,8 +405,8 @@ const foldersApart = (volumes: object | null | undefined): string[] => [
   ...new Set(Object.keys(volumes ?? {}).map((folder) => posix.resolve("/", folder))),
 ];
 
-/** Docker writes the zero time for a container that never started. */
-const startOf = (time = ""): string | null => (time === "" || time.startsWith("0001-") ? null : time);
+/** Docker writes the zero time for what has not happened to a container. */
+const timeOf = (time = ""): string | null => (time === "" || time.startsWith("0001-") ? null : time);
 
 const TAR_BLOCK = 512;
 /** Entries of a tar archive that say something of the next one, and are no file themselves. */
@@ -484,6 +514,7 @@ function toNetworkInfo(raw: RawNetwork): NetworkInfo {
     scope: raw.Scope,
     attachable: raw.Attachable === true,
     labels: raw.Labels ?? {},
+    internal: raw.Internal === true,
     subnets: (raw.IPAM?.Config ?? []).flatMap((config) => config.Subnet ?? []),
   };
 }
@@ -1385,6 +1416,24 @@ export class DockerodeDriver implements DockerDriver {
     return toBuildCacheRecords(raw);
   }
 
+  async imageSizes(options: { signal?: AbortSignal } = {}): Promise<Map<string, number>> {
+    const raw = (await this.call("measure the images", () =>
+      this.dial({
+        path: "/system/df?",
+        method: "GET",
+        statusCodes: { 200: true, 400: "bad parameter", 500: "server error" },
+        abortSignal: options.signal,
+        options: { type: "image" },
+      }),
+    )) as RawDiskUsage;
+    return new Map(
+      (raw.Images ?? raw.ImageUsage?.Items ?? []).map(({ Id, Size = 0, SharedSize = 0 }) => [
+        Id,
+        Math.max(0, Size - Math.max(0, SharedSize)),
+      ]),
+    );
+  }
+
   async listImages(): Promise<ImageInfo[]> {
     const images = await this.call("list images", () => this.docker.listImages({ all: false }));
     return images.map((image) => ({
@@ -1444,7 +1493,7 @@ export class DockerodeDriver implements DockerDriver {
       const isNameless = ({ Type, Name = "" }: (typeof Mounts)[number]) =>
         Type === "volume" && NAMELESS_VOLUME.test(Name);
       return {
-        startedAt: startOf(State?.StartedAt),
+        startedAt: timeOf(State?.StartedAt),
         paths,
         mounted: Mounts.filter((mount) => !isNameless(mount)).map(({ Destination }) => Destination),
         nameless: Mounts.filter(isNameless).map(({ Destination }) => Destination),
@@ -1669,6 +1718,23 @@ export class DockerodeDriver implements DockerDriver {
     return id;
   }
 
+  async containerEnd(id: string): Promise<ContainerEnd | null> {
+    assertContainerRef(id);
+    return this.orNull("inspect container", async () => {
+      const raw = (await this.docker.getContainer(id).inspect()) as unknown as RawContainerDetail;
+      const { Status, ExitCode, FinishedAt, OOMKilled, Health } = raw.State ?? {};
+      return Status !== "exited" && Status !== "dead" && Status !== "created"
+        ? null
+        : {
+            endedAt: timeOf(FinishedAt),
+            exitCode: ExitCode ?? 0,
+            unhealthy: (Health?.FailingStreak ?? 0) >= (raw.Config?.Healthcheck?.Retries || HEALTH_RETRIES),
+            outOfMemory: OOMKilled === true,
+            memoryLimitBytes: raw.HostConfig?.Memory || null,
+          };
+    });
+  }
+
   async inspectPlainContainer(nameOrId: string): Promise<PlainContainerInfo | null> {
     assertContainerRef(nameOrId);
     return this.orNull("inspect container", async () => {
@@ -1680,7 +1746,7 @@ export class DockerodeDriver implements DockerDriver {
         image: raw.Config?.Image ?? "",
         state: status,
         exitCode: status === "exited" || status === "dead" ? (raw.State?.ExitCode ?? null) : null,
-        startedAt: startOf(raw.State?.StartedAt),
+        startedAt: timeOf(raw.State?.StartedAt),
         restartCount: raw.RestartCount ?? 0,
         logsBounded:
           !UNBOUNDED_LOG_DRIVERS.has(raw.HostConfig?.LogConfig?.Type ?? "") ||

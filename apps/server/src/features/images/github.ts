@@ -1,18 +1,25 @@
 import type { ImageProblem } from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
-import { createHook, deleteHook, fetchLogin, GithubError, updateHook } from "../github/client";
+import {
+  createHook,
+  deleteHook,
+  fetchAccount,
+  type GithubAccount,
+  GithubError,
+  updateHook,
+} from "../github/client";
 import { getGithubToken } from "../github/service";
 
 /** What the panel asks of GitHub for its images. */
 export interface GithubHost {
   /** Fails when GitHub doesn't take the token. */
-  signIn(token: string): Promise<unknown>;
+  signIn(token: string): Promise<GithubAccount>;
   createHook: typeof createHook;
   updateHook: typeof updateHook;
   deleteHook: typeof deleteHook;
 }
 
-const real: GithubHost = { signIn: fetchLogin, createHook, updateHook, deleteHook };
+const real: GithubHost = { signIn: fetchAccount, createHook, updateHook, deleteHook };
 const simulated = new WeakMap<AppDeps, GithubHost>();
 
 /** Has this answer in place of GitHub, for a panel without Docker and for tests. */

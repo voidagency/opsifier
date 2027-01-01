@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { imageReference } from "@opsifier/contract";
 import type { ActionContext } from "../../../../core/actions";
 import type { AppDeps } from "../../../../core/context";
+import { pullPatiently } from "../../../../core/docker";
 import {
   assertImageAllowed,
   imageNotAllowed,
@@ -73,11 +74,8 @@ export async function pullBaseImages(
     }
     ctx.log(`Pulling base image ${image}`);
     try {
-      await deps.docker.pullImage(image, {
-        signal: ctx.signal,
-        platform,
-        onProgress: logPullProgress(ctx),
-      });
+      const options = { signal: ctx.signal, platform, onProgress: logPullProgress(ctx) };
+      await pullPatiently(deps.docker, image, options, ctx.log);
     } catch (error) {
       ctx.signal.throwIfAborted();
       throw new Error(`Could not pull ${image} from its registry, so nothing was built: ${describe(error)}`, {

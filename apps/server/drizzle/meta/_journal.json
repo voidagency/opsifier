@@ -456,6 +456,48 @@
       "when": 1798729200000,
       "tag": "0064_conversation_model",
       "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "6",
+      "when": 1798743600000,
+      "tag": "0065_sandboxes",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "6",
+      "when": 1798750800000,
+      "tag": "0066_outside_sites",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "6",
+      "when": 1798754400000,
+      "tag": "0067_studio_any_project",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "6",
+      "when": 1798758000000,
+      "tag": "0068_outside_deliveries",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "6",
+      "when": 1798765200000,
+      "tag": "0069_series",
+      "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "6",
+      "when": 1798772400000,
+      "tag": "0070_outside_log_counts",
+      "breakpoints": true
     }
   ]
 }

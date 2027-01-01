@@ -11,6 +11,8 @@ const asker = z.object({
   detail: z.string().optional(),
   /** With a session, but from the command line, where a program can ask as well as the person it is of. */
   commandLine: z.boolean().optional(),
+  /** By a program that works in sandboxes only: nothing it began holds anybody else up. */
+  sandbox: z.boolean().optional(),
 });
 
 /**

@@ -148,3 +148,7 @@ export const testLane = ({ config }: Pick<AppDeps, "config">): Lane => laneOf(co
  * suite runs, which can take half an hour, and still one at a time.
  */
 export const urgentLane = ({ config }: Pick<AppDeps, "config">): Lane => laneOf(`${config.dataDir} urgent`);
+
+/** For what programs check in their sandboxes: they can ask all day, and nobody else waits behind them. */
+export const sandboxLane = ({ config }: Pick<AppDeps, "config">): Lane =>
+  laneOf(`${config.dataDir} sandboxes`);

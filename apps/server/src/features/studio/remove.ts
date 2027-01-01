@@ -1,22 +1,23 @@
 import { rmdir } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { isStudioProjectName } from "@opsifier/contract";
 import type { ActionRow } from "../../core/actions/engine";
 import type { AppDeps } from "../../core/context";
 import { conflict } from "../../core/errors";
-import { findAction } from "../actions/repo";
 import { countImages } from "../images/repo";
 import { removeProjectNetwork } from "../projects/network";
 import { deleteProject } from "../projects/repo";
 import { enqueueDestroy } from "../services/lifecycle";
 import { findServiceById, listServiceRecords, type ServiceRecord } from "../services/repo";
-import { assertRuntimeCertain } from "../services/runtime-state";
 import type { ServiceTarget } from "../services/service";
 import { indexActiveActions } from "../services/status";
-import { isStudioProjectName, requireModel } from "./agents";
+import { requireModel } from "./agents";
 import { pauseShared } from "./isolate";
 import { isPanelMadePreview } from "./preview";
 import * as repo from "./repo";
 import { requireLinked, unlinkStudioApp } from "./service";
+import { finishReleasing, releaseSites, settled } from "./site";
+import { readSite } from "./site-kept";
 
 /** What taking a project out of the Studio deletes with it: only what the Studio made for it. */
 export interface StudioRemoval {
@@ -52,33 +53,14 @@ export function studioRemoval(
   return { agent, preview: made ? targetOf(preview) : null, project: own ? preview.projectName : null };
 }
 
-const POLL_MS = 500;
-
-/** Waits for Actions of other services to end, and says whether they all succeeded. */
-async function settled(
-  deps: Pick<AppDeps, "db">,
-  ids: readonly string[],
-  signal: AbortSignal,
-): Promise<boolean> {
-  for (;;) {
-    const states = ids.map((id) => findAction(deps.db, id)?.status);
-    if (states.every((status) => status !== "queued" && status !== "running")) {
-      return states.every((status) => status === "succeeded");
-    }
-    if (signal.aborted) {
-      return false;
-    }
-    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-  }
-}
-
 /**
  * Takes a project out of the Studio, with its conversations and shares, and deletes what the Studio
  * made for it: its own agent server, its preview, and the Opsifier project that held them. Each
  * service goes through its own destruction, which nothing else can run alongside. A preview that goes
  * never comes out from behind the Studio's sign-in: it leaves the Studio with its routes as they are,
- * which then let nobody in. Its folder stays, with any work not pushed yet: adding the same repository
- * again reuses it. Confirmed by the project's name, its folder's.
+ * which then let nobody in. A site of a copied project that it showed gets its image's own folders back.
+ * Its folder stays, with any work not pushed yet: adding the same repository again reuses it. Confirmed by
+ * the project's name, its folder's.
  */
 export async function removeStudioProject(
   deps: AppDeps,
@@ -97,11 +79,13 @@ export async function removeStudioProject(
   const going = [removal.agent, removal.preview].filter((one): one is ServiceTarget => one !== null);
   // Everything is checked before anything changes, so a refusal leaves the project as it was.
   const active = indexActiveActions(deps);
-  if (going.some((one) => active.has(`${one.projectName}/${one.serviceName}`))) {
+  const site = readSite(deps, app.site);
+  const touched = [
+    ...going,
+    ...(site === null ? [] : [{ projectName: site.project, serviceName: site.service }]),
+  ];
+  if (touched.some((one) => active.has(`${one.projectName}/${one.serviceName}`))) {
     throw conflict("studio_project_busy", "Work is still running on this project. Wait for it to finish.");
-  }
-  for (const one of going) {
-    assertRuntimeCertain(deps, one);
   }
 
   // On the shared agent server, its conversations would go on editing the folder out of sight.
@@ -119,6 +103,12 @@ export async function removeStudioProject(
     repo.deleteApp(deps.db, app.serviceId);
   }
 
+  const waiting: string[] = [];
+  const released = releaseSites(deps, {
+    last: app.site,
+    actorEmail,
+    notYet: (said) => waiting.push(said),
+  });
   const destroys = going.map((one) => enqueueDestroy(deps, one, one.serviceName, actorEmail).id);
   return deps.actions.enqueue({
     type: "studio.remove",
@@ -127,9 +117,13 @@ export async function removeStudioProject(
     actorEmail,
     run: async (ctx) => {
       ctx.log(`${name} is out of the Studio, with its conversations and shares`);
+      for (const said of waiting) {
+        ctx.log(said);
+      }
       if (!(await settled(deps, destroys, ctx.signal))) {
         throw new Error("A service of the project could not be deleted: see its own Action.");
       }
+      await finishReleasing(deps, released, ctx.signal, ctx.log);
       const project = removal.project;
       const isEmpty = (name: string) =>
         listServiceRecords(deps.db, name).length === 0 && countImages(deps.db, name) === 0;

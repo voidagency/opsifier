@@ -89,6 +89,19 @@ export function expiryFlag(context: CommandContext): SetProjectExpiryRequest | u
   return { expiresAt: dateFrom(context, value), deleteVolumes };
 }
 
+export const closedOption: Record<string, OptionSpec> = {
+  "closed-network": { type: "boolean", description: "flag.closedNetwork" },
+};
+
+/** What --closed-network and --open-network say of a project about to be made. Neither, a copy is as its original is. */
+export function networkFlag(context: CommandContext): { closedNetwork?: boolean } {
+  const [closed, open] = [context.flags["closed-network"] === true, context.flags["open-network"] === true];
+  if (closed && open) {
+    throw usage(context.t("usage.networkBothWays"));
+  }
+  return closed || open ? { closedNetwork: closed } : {};
+}
+
 /** When a project goes and what goes with it, or that it stays. */
 export function expiryText({ t }: CommandContext, { name, expiry }: ProjectSummary): string {
   if (expiry === null) {
@@ -155,12 +168,14 @@ async function duplicate(context: CommandContext): Promise<CommandResult> {
   const source = argument(context, 0, "<project>");
   const name = oneArgument(context, 1, "<new name>");
   const expiry = expiryFlag(context);
+  const network = networkFlag(context);
   await warnOlderPanel(context, source);
   const action = await context.api.duplicateProject(source, {
     name,
     data: flags["no-data"] === true ? "none" : "copy",
     deploy: flags["no-deploy"] !== true,
     ...(expiry === undefined ? {} : { expiry }),
+    ...network,
   });
   return started(context, action, "duplicate.queued", name, { source });
 }
@@ -241,10 +256,13 @@ export const EPHEMERAL_COMMANDS: readonly Command[] = [
     name: "duplicate",
     group: "everyday",
     args: "<project> <new name> [--no-data] [--no-deploy] [--expires 7d [--delete-volumes]] [--wait]",
+    more: ["duplicate <project> <new name> (--closed-network | --open-network)"],
     options: {
       "no-data": { type: "boolean", description: "flag.noData" },
       "no-deploy": { type: "boolean", description: "flag.noDeploy" },
       ...expiryOptions,
+      ...closedOption,
+      "open-network": { type: "boolean", description: "flag.openNetwork" },
       ...waitOption,
     },
     run: duplicate,

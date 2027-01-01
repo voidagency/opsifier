@@ -89,3 +89,19 @@ export function activeProjectActions(
     )
     .all();
 }
+
+/** What programs began in a project on this server and is not over, whether it runs or waits for its turn. */
+export function activeWorkOfPrograms(db: DbHandle, project: string): { id: string; type: string }[] {
+  return db
+    .select({ id: actions.id, type: actions.type })
+    .from(actions)
+    .where(
+      and(
+        eq(actions.projectName, project),
+        isNull(actions.node),
+        inArray(actions.status, ["queued", "running"]),
+        inArray(actions.origin, ["api_key", "trigger", "webhook"]),
+      ),
+    )
+    .all();
+}

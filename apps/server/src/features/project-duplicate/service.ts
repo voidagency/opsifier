@@ -1,4 +1,9 @@
-import type { DuplicateDataMode, DuplicateProjectFields, ProjectSummary } from "@opsifier/contract";
+import type {
+  DuplicateDataMode,
+  DuplicateProjectFields,
+  ProjectSummary,
+  SandboxLimits,
+} from "@opsifier/contract";
 import { duplicateActionType } from "@opsifier/contract";
 import type { ActionContext, ActionRow } from "../../core/actions";
 import type { AppDeps } from "../../core/context";
@@ -20,12 +25,13 @@ import { findOpenMove } from "../project-move/repo";
 import { deleteProject, findProject, updateProjectEnv } from "../projects/repo";
 import { createProject } from "../projects/service";
 import { openToCopy, openToSource } from "../registry/projects/copied-project";
+import { modelUnfit } from "../sandboxes/fit";
 import { networkNames } from "../services/compile/names";
 import { countServices } from "../services/repo";
 import { assertNameFits, requireProject } from "../services/service";
 import { copyMemberships, namesOnNode } from "./repo";
 import { here, type Side, there } from "./sides";
-import type { PlannedService } from "./wire";
+import type { AskedPlan, PlannedService, Triable } from "./wire";
 
 export const copyTiming = {
   /** How long a server has to say what it would copy, while somebody waits for the answer. */
@@ -42,11 +48,23 @@ interface Part {
   asked: boolean;
 }
 
+/** What makes a sandbox of a copy: which one it is, and what each of its services is held to. */
+export interface SandboxCopy {
+  id: string;
+  limits: SandboxLimits;
+}
+
+/** Sandboxes are made one after the other: several at once would weigh on all that the server runs. */
+const SANDBOX_LANE = "sandboxes";
+
 interface DuplicatePlan {
   source: string;
   copy: string;
   data: DuplicateDataMode;
   deploy: boolean;
+  /** Whether the network of the copy leads nowhere. */
+  closed: boolean;
+  sandbox: SandboxCopy | null;
   parts: Part[];
   /** What the project has on nodes, in words, when none of it comes along. */
   leftOut: string[];
@@ -113,12 +131,7 @@ function answeredFor(
 async function planParts(
   deps: AppDeps,
   sides: readonly Side[],
-  {
-    source,
-    copy,
-    data,
-    ephemeral,
-  }: { source: string; copy: string; data: DuplicateDataMode; ephemeral: boolean },
+  { source, copy, ...asked }: { source: string; copy: string } & Omit<AskedPlan, "project" | "copy">,
   asker: AbortSignal,
 ): Promise<Part[]> {
   const parts = await Promise.all(
@@ -128,7 +141,7 @@ async function planParts(
       await side.tell();
       const limit = AbortSignal.timeout(copyTiming.planMs);
       const { services } = await side
-        .run("plan", { project: source, copy, data, ephemeral }, quietly(AbortSignal.any([asker, limit])))
+        .run("plan", { project: source, copy, ...asked }, quietly(AbortSignal.any([asker, limit])))
         .catch((error: unknown) => {
           // It is there, and never comes to an answer.
           throw node !== null && limit.aborted && !asker.aborted ? unreachable(node.name) : error;
@@ -158,12 +171,41 @@ async function planParts(
   return parts.filter(({ services }) => services.length > 0);
 }
 
+/** A service of a project, and the server that runs it, in a word. */
+export interface TriableThere extends Triable {
+  server: string;
+}
+
+/**
+ * Asks each server of a project what the copies of its services would touch that is not theirs: it alone sees all that
+ * these are given. Read only.
+ */
+export async function askForTrial(
+  deps: AppDeps,
+  project: string,
+  asker: AbortSignal,
+): Promise<TriableThere[]> {
+  const told = await Promise.all(
+    sidesOf(deps, project, false).map(async ({ node, label, run }) => {
+      const limit = AbortSignal.timeout(copyTiming.planMs);
+      const { services } = await run("trial", { project }, quietly(AbortSignal.any([asker, limit]))).catch(
+        (error: unknown) => {
+          throw node !== null && limit.aborted && !asker.aborted ? unreachable(node.name) : error;
+        },
+      );
+      return services.map((service) => ({ ...service, server: label }));
+    }),
+  );
+  return told.flat();
+}
+
 /**
  * Makes a new project with the source's settings and services, then copies their data and deploys them in an
  * Action. Each service goes on the server its original is on, which does its own part. Everything that can be
  * refused is refused before the project is made. A source that reaches the server can only be copied by someone
  * allowed to give a service that access. What is open to the source in a registry of the panel is opened to
- * the copy, which could not run without. `asker` lets go when nobody waits for the answer any more.
+ * the copy, which could not run without. `asker` lets go when nobody waits for the answer any more. `sandbox`
+ * makes one of the copy, of a project an administrator said that programs may have copied.
  */
 export async function duplicateProject(
   deps: AppDeps,
@@ -172,8 +214,9 @@ export async function duplicateProject(
   access: Access | null,
   actorEmail: string | undefined,
   asker: AbortSignal = new AbortController().signal,
+  sandbox: SandboxCopy | null = null,
 ): Promise<ActionRow> {
-  requireProject(deps, sourceName);
+  const { closedNetwork = requireProject(deps, sourceName).closedNetwork } = request;
   // Said first: every other check would only find the same name in use.
   if (findProject(deps.db, request.name) !== undefined) {
     throw conflict("project_exists", "A project with this name already exists.", {
@@ -185,11 +228,16 @@ export async function duplicateProject(
     throw projectMoving(sourceName);
   }
   const sides = sidesOf(deps, sourceName, access === null);
+  if (sandbox !== null && sides.length !== 1) {
+    throw modelUnfit(sourceName, { problem: sides.length === 0 ? "empty" : "several_servers" });
+  }
   const asked = {
     source: sourceName,
     copy: request.name,
     data: request.data,
     ephemeral: request.expiry !== undefined,
+    onlyWithRoom: sandbox !== null || request.onlyWithRoom === true,
+    sandbox: sandbox !== null,
   };
   const parts = await planParts(deps, sides, asked, asker);
   const services = parts.flatMap((part) => part.services);
@@ -206,6 +254,7 @@ export async function duplicateProject(
     sourceName,
     access,
     sides.map(({ node }) => node?.id ?? null),
+    { agreed: sandbox !== null },
   );
 
   const plan: DuplicatePlan = {
@@ -213,6 +262,8 @@ export async function duplicateProject(
     copy: request.name,
     data: request.data,
     deploy: request.deploy,
+    closed: closedNetwork,
+    sandbox,
     parts,
     leftOut:
       access === null
@@ -223,13 +274,14 @@ export async function duplicateProject(
     opened: [],
   };
 
-  deps.actions.assertCanEnqueue({ type: duplicateActionType, projectName: request.name });
+  const lane = sandbox === null ? undefined : SANDBOX_LANE;
+  deps.actions.assertCanEnqueue({ type: duplicateActionType, projectName: request.name, lane });
   const created: ProjectSummary = await createProject(
     deps,
-    { name: request.name, expiry: request.expiry },
+    { name: request.name, expiry: request.expiry, closedNetwork },
     actorEmail,
     // Each server with a part of it was asked. For an empty project, none was.
-    { roomChecked: sides.length > 0 },
+    { roomChecked: sides.length > 0, sandbox: sandbox?.id },
   );
   try {
     startCopy(deps, plan);
@@ -247,6 +299,7 @@ export async function duplicateProject(
       title: `Duplicate ${sourceName} as ${created.name}`,
       projectName: created.name,
       actorEmail,
+      lane,
       run: (ctx) => runDuplicate(deps, plan, ctx),
     });
     giveBackWhenOver(deps, plan, row.id);
@@ -259,14 +312,14 @@ export async function duplicateProject(
 }
 
 /** Gives the copy its variables and its people, and takes the names of what will be made on other servers. */
-function startCopy(deps: AppDeps, { source: sourceName, copy, parts }: DuplicatePlan): void {
+function startCopy(deps: AppDeps, { source: sourceName, copy, closed, parts }: DuplicatePlan): void {
   const source = requireProject(deps, sourceName);
   const now = new Date(deps.now());
   deps.db.transaction((tx) => {
     updateProjectEnv(tx, copy, source.sealedEnv, source.sealedRetired, now);
     copyMemberships(tx, sourceName, copy, now);
-    // Services that call each other from one server to another go on doing so in the copy.
-    if (parts.length > 1 && isNetworked(tx, sourceName)) {
+    // Services that call each other from one server to another go on doing so in the copy, unless it is closed.
+    if (parts.length > 1 && !closed && isNetworked(tx, sourceName)) {
       setNetworked(tx, copy, true, now);
     }
     for (const { side, services } of parts) {
@@ -279,11 +332,12 @@ function startCopy(deps: AppDeps, { source: sourceName, copy, parts }: Duplicate
   });
 }
 
-const writingOf = ({ source, copy }: DuplicatePlan, { services }: Part, unattended: boolean) => ({
+const writingOf = ({ source, copy, sandbox }: DuplicatePlan, { services }: Part, unattended: boolean) => ({
   project: source,
   copy,
   services: services.map(({ name }) => name),
   unattended,
+  sandbox: sandbox?.limits ?? null,
 });
 
 /** Gives back the names taken for what a node was to have, but for those it has. */
@@ -450,10 +504,14 @@ function leftDown(
  * until all of it is in, wherever that is.
  */
 async function runDuplicate(deps: AppDeps, plan: DuplicatePlan, ctx: ActionContext): Promise<void> {
-  const { source, copy, parts } = plan;
+  const { source, copy, closed, parts } = plan;
   const nodes = parts.filter(({ side }) => side.node !== null);
   const where = nodes.length === 0 ? "" : `, on ${parts.map(({ side }) => side.label).join(" and ")}`;
   ctx.log(`Copying ${source} into ${copy}${where}`);
+  if (closed) {
+    const apart = parts.length > 1 ? ", nor what the copy has on another server" : "";
+    ctx.log(`The network of ${copy} is closed: nothing in it reaches the outside${apart}`);
+  }
   // Databases first, wherever they are, since what connects to them comes after.
   const steps = parts
     .flatMap(({ side, services }) => services.map((service) => ({ side, service })))

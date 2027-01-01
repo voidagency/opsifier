@@ -17,6 +17,8 @@ export type Requirement =
   | { kind: "admin"; session: boolean }
   /** The server itself: its shell, its disk and a reboot. A right of its own, never reachable with a key. */
   | { kind: "host" }
+  /** The sandboxes: an administrator, or a key made for them, whose routes keep to those it asked for. */
+  | { kind: "sandboxes" }
   /** Inside one project. Out of reach looks the same as missing. */
   | { kind: "project"; project: string; level: ProjectLevel; session: boolean }
   /**
@@ -236,9 +238,9 @@ function registryRequirement(
 }
 
 /**
- * A Studio project's conversations and the files attached to them, its preview and its versions, bringing its folder up to date with GitHub, resuming it
- * after a pause, its links for clients and their remarks are open to the accounts it is shared with. Linking it, putting it on pause, taking it out and
- * sharing it are administration.
+ * A Studio project's conversations and the files attached to them, its preview and its versions, bringing its folder up to date with GitHub, having its
+ * changes shown on its site, resuming it after a pause, its links for clients and their remarks are open to the accounts it is shared with. Linking it,
+ * saying what its preview runs or shows, putting it on pause, taking it out and sharing it are administration.
  */
 function studioRequirement(method: string, project: string, rest: readonly string[]): Requirement {
   const [, service, , section] = rest;
@@ -254,6 +256,7 @@ function studioRequirement(method: string, project: string, rest: readonly strin
     section === "versions" ||
     section === "preview" ||
     section === "sync" ||
+    section === "refresh" ||
     section === "resume" ||
     section === "links" ||
     section === "remarks"
@@ -282,7 +285,14 @@ const SERVER_SECTIONS = new Set([
 ]);
 
 /** What a key can ask a person for, instead of only being refused it. */
-export type Askable = "exemption" | "exemption-removal" | "proxy-restart" | "direct-server" | "direct-site";
+export type Askable =
+  | "exemption"
+  | "exemption-removal"
+  | "proxy-restart"
+  | "direct-server"
+  | "direct-site"
+  | "outside-delivery"
+  | "outside-return";
 
 export interface AskableCall {
   kind: Askable;
@@ -322,6 +332,10 @@ export function askable(method: string, path: string): AskableCall | null {
       return call("direct-server", second);
     case "PUT direct-visitors/4":
       return third === "names" ? call("direct-site", second, fourth) : null;
+    case "POST outside-sites/3":
+      return third === "deliveries" ? call("outside-delivery", second) : null;
+    case "POST outside-sites/5":
+      return third === "deliveries" && segments[4] === "back" ? call("outside-return", second, fourth) : null;
     default:
       return null;
   }
@@ -403,6 +417,20 @@ export function requirementFor(method: string, path: string): Requirement {
     case "pipeline":
       // Whether pipelines act at all is for whoever holds one to know. The handler keeps to the caller's projects.
       return (second === undefined || second === "projects") && isSafeMethod(method) ? OPEN : SERVER_ADMIN;
+    case "sandboxes":
+      // What programs may have copied, and how many times over, is said by an administrator and by no program.
+      return second === "settings" || second === "models" ? SERVER_ADMIN : { kind: "sandboxes" };
+    case "outside-sites":
+      // Which servers of somebody else's the panel knocks on is said by an administrator, and by no key. So is
+      // what puts a version online there, which holds commands, and each version that is. Counting changes nothing.
+      return (isSafeMethod(method) && rest[0] !== "program") ||
+        rest[0] === "readings" ||
+        rest[0] === "log-counts"
+        ? ADMIN
+        : SERVER_ADMIN;
+    case "outside-programs":
+      // The program on the server of such a site asks what there is to do, with a key made for it alone.
+      return OWN_CREDENTIAL;
     case "me":
       return SESSION;
     case "actions":

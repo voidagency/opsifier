@@ -91,6 +91,14 @@ const destinations: readonly Destination[] = [
     keywords: ["tls", "https", "acme"],
   },
   {
+    key: "outsideSites",
+    label: "settingsNav.outsideSites",
+    to: "/settings/outside-sites",
+    group: "server",
+    pictogram: "test",
+    keywords: ["external", "watch", "expect", "surveillance", "version"],
+  },
+  {
     key: "attacks",
     label: "settingsNav.attacks",
     to: "/settings/server/attacks",

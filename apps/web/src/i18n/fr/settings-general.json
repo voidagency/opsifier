@@ -95,7 +95,9 @@
     "nothing": "Rien à retirer.",
     "remove_one": "Retirer {{count}} élément",
     "remove_other": "Retirer {{count}} éléments",
-    "summary": "Jusqu'à {{size}} à récupérer : ce que plusieurs images partagent est compté pour chacune. Conservés car utilisés ou encore nécessaires : {{retained}}. Étrangers au panneau, laissés intacts : {{foreign}}.",
+    "about": "Environ {{size}} à récupérer avec ce qui est coché.",
+    "upTo": "Jusqu'à {{size}} à récupérer : ce que plusieurs images partagent est compté pour chacune.",
+    "kept": "Conservés car utilisés ou encore nécessaires : {{retained}}. Étrangers au panneau, laissés intacts : {{foreign}}.",
     "images": {
       "menu": "Nettoyer les images",
       "title": "Nettoyer les images",

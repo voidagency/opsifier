@@ -1,62 +1,80 @@
 import { posix } from "node:path";
-import type { AddStudioProjectRequest, StudioAgent, StudioAppDetail } from "@opsifier/contract";
+import {
+  cloneUrlOf,
+  type LookAtRepositoryRequest,
+  parseRepositoryAddress,
+  repositoryLabel,
+  type StudioAgent,
+  type StudioAppDetail,
+  type StudioLook,
+  type StudioRepository,
+  type StudioSetup,
+} from "@opsifier/contract";
+import type { z } from "zod";
 import type { AppDeps } from "../../core/context";
-import { DockerDriverError } from "../../core/docker";
-import { AppError, badRequest, conflict, serviceUnavailable } from "../../core/errors";
+import { AppError, badRequest, conflict } from "../../core/errors";
 import { requireToGiveHostAccess } from "../access/guard";
 import type { Access } from "../access/rules";
-import { runInDatabase } from "../databases/exec";
 import { getPanelDomainSettings } from "../server/settings";
 import { createFromDefinition } from "../service-definition/service";
-import { qualifiedName } from "../services/compile";
 import { findService } from "../services/repo";
-import { requireService } from "../services/service";
-import { OWN_PREVIEW, requireModel, requirePanelUrl } from "./agents";
-import { GITHUB_SECRET, scriptPrelude } from "./git-scripts";
-import { githubKeyFor, hasGithubKeyFor } from "./github-keys";
-import { createOwnProject, deployOwnProject, inspectFolder, requireNoCredentials } from "./own-project";
-import { inspectorEnv, PREVIEW_RESOURCES, previewDockerfile } from "./preview";
+import { requireService, type ServiceTarget } from "../services/service";
+import { type Model, requireModel, requirePanelUrl } from "./agents";
+import { serversOf } from "./dev-servers";
+import { inspectFolder, requireNoCredentials } from "./folder";
+import { isOnGithub } from "./git-hosts";
+import {
+  createBesideSite,
+  createInPlace,
+  createOwnProject,
+  deployOwnProject,
+  type OwnProject,
+  type OwnProjectOptions,
+  takenOver,
+} from "./own-project";
+import { listPlaces, type PlaceRecord, requireOwnData, requirePlace } from "./places";
+import { inspectorEnv, PREVIEW_RESOURCES, previewDockerfile, withPreviewEnv } from "./preview";
 import * as repo from "./repo";
-import { getStudioApp, linkStudioApp } from "./service";
+import {
+  cloneInAgent,
+  dropCopy,
+  lookInAgent,
+  notItsOwnBranch,
+  type RepositoryCopy,
+  requireReachable,
+} from "./repository-copy";
+import { getStudioApp, linkStudioApp, requireAgent, rewriteRoutes } from "./service";
 import { readStudioSettings } from "./settings";
+import { layFolders, releaseSites, requireSite, shownAt } from "./site";
 
-/** Copying a large repository takes a while. */
-const CLONE_TIMEOUT_MS = 300_000;
-const CLONE_PREFIX = "opsifier-studio-clone ";
+type AddProject = z.output<typeof import("@opsifier/contract").addStudioProjectRequest>;
+
 /** A service's default address is `<project>-<service>.<base>`, and a DNS label holds 63 characters. */
 const MAX_LABEL = 63;
 const PREVIEW_SUFFIX = "-preview";
 
-export interface GithubRepository {
-  owner: string;
-  name: string;
-  /** owner/name */
-  slug: string;
-  /** The plain https address the agent clones and pushes with. */
-  url: string;
-}
+const REPOSITORY_PROBLEMS = {
+  invalid:
+    "Give the address of a Git repository, such as https://github.com/owner/name or https://git.example.com/team/site, or owner/name for one on GitHub.",
+  insecure: "Give the repository's https:// address: over http, its host would be sent the token in clear.",
+  credentials:
+    "Leave the user and the password out of the address: the Studio's keys, in its settings, are where a token goes.",
+} as const;
 
-const REPOSITORY =
-  /^(?:https?:\/\/(?:www\.)?github\.com\/|git@github\.com:|github\.com\/)?([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\/([A-Za-z0-9._-]{1,100}?)(?:\.git)?\/?$/;
-
-/** A GitHub repository from its address, its SSH address, or owner/name. */
-export function parseRepository(input: string): GithubRepository {
-  const match = REPOSITORY.exec(input.trim());
-  const owner = match?.[1];
-  const name = match?.[2];
-  if (owner === undefined || name === undefined || name === "." || name === "..") {
-    throw badRequest(
-      "studio_repository_invalid",
-      "Give a GitHub repository: its address, such as https://github.com/owner/name, or owner/name.",
-      { repository: "A GitHub repository, such as https://github.com/owner/name" },
-    );
+/** A repository from its address, its SSH address, or owner/name for one on GitHub. */
+export function parseRepository(input: string): StudioRepository {
+  const parsed = parseRepositoryAddress(input);
+  if ("problem" in parsed) {
+    const message = REPOSITORY_PROBLEMS[parsed.problem];
+    throw badRequest("studio_repository_invalid", message, { repository: message });
   }
-  return { owner, name, slug: `${owner}/${name}`, url: `https://github.com/${owner}/${name}.git` };
+  return parsed;
 }
 
 /** The project's folder name, from the repository's: lowercase letters, digits and dashes. */
-export function folderName(repository: GithubRepository): string {
-  const name = repository.name
+export function folderName(repository: StudioRepository): string {
+  const name = (repository.path.split("/").at(-1) ?? "")
+    .replace(/\.git$/i, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
@@ -92,192 +110,161 @@ export function projectsHostDir(deps: AppDeps, agent: StudioAgent & { projectsDi
 }
 
 /**
- * Copies the repository into the projects folder, with the credential helper of `scriptPrelude`. A
- * folder that already holds a copy of the same repository is kept, so that adding a project again goes
- * on from where it stopped.
+ * The branch a new project pushes to, and to no other, or null for one that works on the repository's own.
+ * Left out, a project on GitHub works as they always have, on the branch that was copied; on any other
+ * host it gets a branch of its own, since a push there can be what puts a site online.
  */
-export const CLONE_SCRIPT = `${scriptPrelude(CLONE_PREFIX)}target = request["dir"]
-reused = False
-if os.path.exists(target):
-    origin = ""
-    if os.path.isdir(os.path.join(target, ".git")):
-        origin = subprocess.run(["git", "-C", target, "remote", "get-url", "origin"], capture_output=True, text=True).stdout.strip()
-    if origin.removesuffix("/").removesuffix(".git").lower() != request["url"].removesuffix(".git").lower():
-        done({"ok": False, "code": "exists"})
-    reused = True
-else:
-    os.makedirs(os.path.dirname(target), exist_ok=True)
-    command = ["git", "-c", "credential.helper=", "-c", "credential.https://github.com.helper=" + helper, "clone", "--quiet"]
-    if request.get("branch"):
-        command += ["--branch", request["branch"]]
-    try:
-        cloned = subprocess.run(command + ["--", request["url"], target], env=env, capture_output=True, text=True, timeout=280)
-    except subprocess.TimeoutExpired:
-        done({"ok": False, "code": "failed", "message": "The copy took longer than 280 seconds."})
-    if cloned.returncode != 0:
-        said = cloned.stderr.lower()
-        if "remote branch" in said and "not found" in said:
-            done({"ok": False, "code": "branch", "message": clean(cloned.stderr)})
-        if any(sign in said for sign in ("403", "404", "not found", "authentication failed", "could not read username", "access to repository not granted")):
-            done({"ok": False, "code": "no_access", "token": bool(token), "message": clean(cloned.stderr)})
-        done({"ok": False, "code": "failed", "message": clean(cloned.stderr)})
-subprocess.run(["git", "-C", target, "config", "credential.https://github.com.helper", helper], capture_output=True)
-branch = subprocess.run(["git", "-C", target, "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True).stdout.strip()
-packages = {}
-try:
-    with open(os.path.join(target, "package.json")) as handle:
-        manifest = json.load(handle)
-    for field in ("dependencies", "devDependencies"):
-        if isinstance(manifest.get(field), dict):
-            packages.update(manifest[field])
-except Exception:
-    manifest = None
-done({"ok": True, "reused": reused, "uid": os.getuid(), "gid": os.getgid(), "branch": branch, "manifest": manifest is not None, "vite": "vite" in packages})
-`;
-
-export type CloneResult =
-  | {
-      ok: true;
-      reused: boolean;
-      uid: number;
-      gid: number;
-      branch: string;
-      manifest: boolean;
-      vite: boolean;
-    }
-  | { ok: false; code: "refused" | "unreachable" | "exists" | "branch" | "failed"; message?: string }
-  | { ok: false; code: "no_access"; token: boolean; message?: string };
-
-/** The script's verdict, from its output. Null when it printed none. */
-export function readCloneResult(output: string): CloneResult | null {
-  const line = output
-    .split("\n")
-    .reverse()
-    .find((one) => one.startsWith(CLONE_PREFIX));
-  if (line === undefined) {
-    return null;
+function branchToPushTo(
+  { pushTo, branch }: Pick<AddProject, "pushTo" | "branch">,
+  repository: StudioRepository,
+  folder: string,
+): string | null {
+  if (pushTo === undefined) {
+    return isOnGithub(repository) ? null : `studio/${folder}`;
   }
-  try {
-    return JSON.parse(line.slice(CLONE_PREFIX.length)) as CloneResult;
-  } catch {
-    return null;
+  if (pushTo !== null && pushTo === branch) {
+    throw notItsOwnBranch();
+  }
+  return pushTo;
+}
+
+/** What only a project with an agent server of its own can have, since the panel stands between the two. */
+function refuseOnSharedAgent(
+  repository: StudioRepository,
+  { pushTo, setup, inPlaceOf, site }: Partial<Pick<AddProject, "pushTo" | "setup" | "inPlaceOf" | "site">>,
+): void {
+  const why = !isOnGithub(repository)
+    ? "a repository elsewhere than on GitHub is reached through the panel, by a project's own agent server."
+    : (pushTo ?? null) !== null
+      ? "only then does the panel keep an agent to a branch of its own."
+      : (setup ?? null) !== null
+        ? "next to the projects of the shared agent server, a preview runs Vite only."
+        : (inPlaceOf ?? site ?? null) !== null
+          ? "only an agent server of the project's own works in a copy of a site."
+          : null;
+  if (why !== null) {
+    throw conflict(
+      "studio_agent_per_project_off",
+      `Turn on « One agent per project » in the Studio's settings first: ${why}`,
+    );
   }
 }
 
-/** Why GitHub kept a repository out of the copy, and what lets it in, as things stand on this server. */
-function unreachableMessage(
-  deps: Pick<AppDeps, "db">,
-  slug: string,
-  tried: { own: boolean; keyRefused: boolean; token: boolean },
-): string {
-  const owner = slug.split("/", 1)[0];
-  if (tried.keyRefused) {
-    return `Neither the Studio's GitHub key for ${owner} nor the agent server's token reaches ${slug}. Give the key's token access to the repository on GitHub, with Contents in read and write, or check its address.`;
+/** The folders and the copies that projects are being added in: two at once would take each other's services. */
+const adding = new Set<string>();
+
+/** One project at a time in a folder, and in a copy. */
+async function alone<T>(places: readonly string[], work: () => Promise<T>): Promise<T> {
+  if (places.some((one) => adding.has(one))) {
+    throw conflict(
+      "studio_project_adding",
+      "Another project is being added there: wait until it is, then try again.",
+    );
   }
-  if (!tried.own) {
-    // The keys serve projects with an agent server of their own: one for this owner is not used here.
-    const unused = hasGithubKeyFor(deps, slug)
-      ? ` The Studio's GitHub key for ${owner} serves projects with an agent server of their own only.`
-      : "";
-    return tried.token
-      ? `The agent server's GitHub token does not reach ${slug}. Give that token access to the repository, with Contents in read and write, or check its address.${unused}`
-      : `GitHub did not let the agent server read ${slug}, and the agent server has no ${GITHUB_SECRET} secret. Give it one with Contents in read and write on the repository.${unused}`;
+  for (const one of places) {
+    adding.add(one);
   }
-  return tried.token
-    ? `The agent server's GitHub token does not reach ${slug}. Add a GitHub key for ${owner} in the Studio's settings, or give that token access to the repository, with Contents in read and write.`
-    : `GitHub did not let the agent server read ${slug}, and the Studio has no GitHub key for ${owner}. Add one in the Studio's settings, with Contents in read and write on the repository.`;
+  try {
+    return await work();
+  } finally {
+    for (const one of places) {
+      adding.delete(one);
+    }
+  }
 }
 
-async function cloneInAgent(
-  deps: AppDeps,
-  agent: StudioAgent,
-  repository: GithubRepository,
-  dir: string,
-  branch: string | undefined,
-  own: boolean,
-  keyRefused = false,
-): Promise<Extract<CloneResult, { ok: true }>> {
-  // The Studio's key for the repository's owner goes on standard input, never on a command line. It
-  // serves projects with an agent server of their own only: on the shared one, the agents push with
-  // the agent server's token, and the key would sit in the container they all run in.
-  const key = own && !keyRefused ? githubKeyFor(deps, repository.slug) : null;
-  const input = JSON.stringify({
-    agentUrl: agent.url,
-    keyFile: agent.keyFile,
-    secret: GITHUB_SECRET,
-    url: repository.url,
-    dir,
-    ...(key === null ? {} : { token: key }),
-    ...(branch === undefined ? {} : { branch }),
-  });
-  let outcome: Awaited<ReturnType<typeof runInDatabase>>;
-  try {
-    outcome = await runInDatabase(
-      deps,
-      qualifiedName(agent.project, agent.service),
-      { command: ["python3", "-c", CLONE_SCRIPT], stdin: input },
-      { timeoutMs: CLONE_TIMEOUT_MS },
-    );
-  } catch (error) {
-    if (error instanceof DockerDriverError) {
-      throw conflict(
-        "studio_agent_not_running",
-        `The agent server's service ${agent.project}/${agent.service} is not running.`,
-      );
-    }
-    throw error;
+/** A repository as whoever adds it reads it. */
+const viewOf = (repository: StudioRepository) => ({
+  host: repository.host,
+  label: repositoryLabel(repository),
+  url: cloneUrlOf(repository).replace(/\.git$/, ""),
+});
+
+/**
+ * What a repository has that a preview can run, looked at before the project is added: whoever adds it
+ * then chooses, and nothing is kept of the look.
+ */
+export async function lookAtRepository(deps: AppDeps, request: LookAtRepositoryRequest): Promise<StudioLook> {
+  const settings = readStudioSettings(deps);
+  const agent = requireAgent(deps);
+  const asked = parseRepository(request.repository);
+  const own = settings.agentPerProject;
+  if (!own) {
+    refuseOnSharedAgent(asked, {});
   }
-  const result = readCloneResult(outcome.output);
-  if (result === null) {
-    throw serviceUnavailable(
-      "studio_agent_unavailable",
-      "The agent server's container did not run the copy.",
-    );
-  }
-  if (result.ok) {
-    return result;
-  }
-  if (key !== null && result.code === "no_access") {
-    // A key narrower than the agent server's token must not keep the owner's other repositories out.
-    return cloneInAgent(deps, agent, repository, dir, branch, own, true);
-  }
-  switch (result.code) {
-    case "exists":
-      throw conflict(
-        "studio_project_exists",
-        `The projects folder already holds ${posix.basename(dir)}, which is not a copy of ${repository.slug}.`,
-      );
-    case "no_access":
-      throw new AppError(
-        422,
-        "studio_repository_unreachable",
-        unreachableMessage(deps, repository.slug, { own, keyRefused, token: result.token }),
-      );
-    case "branch":
-      throw new AppError(422, "studio_branch_missing", `${repository.slug} has no branch by that name.`);
-    case "refused":
-      throw serviceUnavailable("studio_agent_refused", "The agent server refused the panel's key.");
-    case "unreachable":
-      throw serviceUnavailable("studio_agent_unavailable", "The agent server could not be reached.");
-    default:
-      throw new AppError(
-        502,
-        "studio_clone_failed",
-        `The copy of ${repository.slug} failed${result.message ? `: ${result.message}` : "."}`,
-      );
-  }
+  const repository = isOnGithub(asked) ? asked : await requireReachable(deps, asked);
+  const facts = await lookInAgent(deps, agent, repository, { branch: request.branch }, own);
+  const name = folderName(repository);
+  return {
+    repository: viewOf(repository),
+    branch: facts.branch,
+    name,
+    servers: serversOf(facts, name),
+    places: own ? await listPlaces(deps) : [],
+  };
 }
 
 /**
- * Adds a GitHub project to the Studio: copies it into the projects folder from inside the agent
- * server's container, makes its preview next to the agent server, and links the two. When each
- * project has an agent server of its own, the preview and that agent server go in an Opsifier
- * project of their own instead. The preview's first deployment installs the project's dependencies;
- * the Studio starts it again when it is opened.
+ * The development server of a project that was added without a word on what its preview runs, and that is
+ * no Vite project at the root of its repository: the only one there is, or a refusal that says what to
+ * choose between. Nothing is guessed when there are several.
+ */
+async function onlyServer(
+  deps: AppDeps,
+  agent: StudioAgent,
+  repository: StudioRepository,
+  {
+    workspaceDir,
+    own,
+    name,
+    asked,
+    asOthers,
+  }: { workspaceDir: string; own: boolean; name: string; asked: null | undefined; asOthers: boolean },
+): Promise<StudioSetup> {
+  const label = repositoryLabel(repository);
+  if (!own || (asked === null && !asOthers)) {
+    throw new AppError(
+      422,
+      "studio_project_unsupported",
+      `${label} does not use Vite at its root, which is what the Studio's previews run by themselves.${
+        own
+          ? ""
+          : " Turn on « One agent per project » in the Studio's settings to have one run something else."
+      }`,
+    );
+  }
+  const facts = await lookInAgent(deps, agent, repository, { dir: workspaceDir }, own);
+  const found = serversOf(facts, name, { asOthers }).flatMap(({ framework, setup }) =>
+    framework === null || setup === null || (asked === null && setup.directory !== "")
+      ? []
+      : [{ framework, setup }],
+  );
+  const [only] = found;
+  if (only !== undefined && found.length === 1) {
+    return only.setup;
+  }
+  throw new AppError(
+    422,
+    "studio_setup_needed",
+    only === undefined
+      ? `No development server the Studio knows was found in ${label}: say in \`setup\` which command starts it, and in which folder.`
+      : `${label} has several: ${found.map(({ framework, setup }) => `${framework} in ${setup.directory || "its root"}`).join(", ")}. Say in \`setup\` which one the preview runs.`,
+  );
+}
+
+/**
+ * Adds a project to the Studio from its Git repository: copies it into the projects folder from inside
+ * the agent server's container, makes its preview next to the agent server, and links the two. When each
+ * project has an agent server of its own, the preview and that agent server go in an Opsifier project of
+ * their own instead: only there does the panel stand between the agent and the repository, so only there
+ * can it be on another host than GitHub, or keep the agent to a branch of its own. They can also go in a
+ * project that was made as a copy of another one: the preview then takes the place of one of its services, or
+ * shows a site of it that keeps its own image. The preview's first deployment installs the project's
+ * dependencies; the Studio starts it again when it is opened.
  */
 export async function addStudioProject(
   deps: AppDeps,
-  request: AddStudioProjectRequest,
+  request: AddProject,
   access: Access,
   actorEmail: string | undefined,
   isAdmin: boolean,
@@ -294,12 +281,16 @@ export async function addStudioProject(
       "Set the Studio's projects folder first, in its settings: where projects go in the agent server's container.",
     );
   }
-  const repository = parseRepository(request.repository);
-  const folder = folderName(repository);
-  const service = previewName(agent.project, folder);
+  const asked = parseRepository(request.repository);
   const own = settings.agentPerProject;
+  if (!own) {
+    refuseOnSharedAgent(asked, request);
+  }
   // Its preview works in a folder of the server. Nothing is copied there for who may not give it one.
   requireToGiveHostAccess(deps, access);
+  const folder = request.name ?? folderName(asked);
+  const pushesTo = branchToPushTo(request, asked, folder);
+  const service = previewName(agent.project, folder);
   if (!own && findService(deps.db, agent.project, service) !== undefined) {
     throw conflict(
       "studio_project_exists",
@@ -309,63 +300,211 @@ export async function addStudioProject(
   const hostDir = posix.join(projectsHostDir(deps, { ...agent, projectsDir }), folder);
   const workspaceDir = posix.join(projectsDir, folder);
   if (repo.listLinkedApps(deps.db).some((app) => app.workspaceDir === workspaceDir)) {
-    throw conflict("studio_project_exists", `The Studio has a project on ${workspaceDir} already.`);
+    throw conflict(
+      "studio_project_exists",
+      `The Studio has a project on ${workspaceDir} already: give this one another name.`,
+      { name: "Another project has this name" },
+    );
   }
-  // Checked before anything is copied: what each project's own agent server needs.
   const model = own ? requireModel(deps, settings) : null;
   if (own) {
     requirePanelUrl(deps);
   }
+  const copied = (request.inPlaceOf ?? request.site)?.project;
+  return alone([workspaceDir, ...(copied === undefined ? [] : [copied])], () =>
+    addThere(deps, {
+      request,
+      asked,
+      agent,
+      own,
+      model,
+      folder,
+      pushesTo,
+      service,
+      hostDir,
+      workspaceDir,
+      access,
+      actorEmail,
+      isAdmin,
+    }),
+  );
+}
 
-  const copy = await cloneInAgent(deps, agent, repository, workspaceDir, request.branch, own);
-  // No package.json, or no Vite in it: there is no development server the preview knows how to run.
-  if (!copy.vite) {
-    throw new AppError(
-      422,
-      "studio_project_unsupported",
-      `${repository.slug} does not use Vite, the only development server the Studio's previews run for now.`,
-    );
+interface Addition {
+  request: AddProject;
+  asked: StudioRepository;
+  agent: StudioAgent;
+  own: boolean;
+  /** What its own agent server is made like, when it gets one. */
+  model: Model | null;
+  folder: string;
+  pushesTo: string | null;
+  /** Its preview's name next to the shared agent server. */
+  service: string;
+  hostDir: string;
+  workspaceDir: string;
+  access: Access;
+  actorEmail: string | undefined;
+  isAdmin: boolean;
+}
+
+/** The services of a copied project that it works in, once they can be: neither for a project of its own. */
+async function choosePlaces(
+  deps: AppDeps,
+  { inPlaceOf, site, env }: AddProject,
+): Promise<{ place: PlaceRecord | null; shown: PlaceRecord | null }> {
+  const place = inPlaceOf === null ? null : requirePlace(deps, inPlaceOf, "inPlaceOf");
+  const shown = site === null ? null : requirePlace(deps, site, "site");
+  if (place !== null) {
+    await requireOwnData(deps, { ...place, spec: takenOver(deps, place, env) }, "env");
   }
+  if (shown !== null) {
+    await requireOwnData(deps, shown, "site");
+  }
+  return { place, shown };
+}
+
+async function addThere(deps: AppDeps, addition: Addition): Promise<StudioAppDetail> {
+  const { request, asked, agent, own, pushesTo, workspaceDir, actorEmail } = addition;
+  // Before anything is copied.
+  await choosePlaces(deps, request);
+
+  const repository = isOnGithub(asked) ? asked : await requireReachable(deps, asked);
+  const copy = await cloneInAgent(
+    deps,
+    agent,
+    repository,
+    workspaceDir,
+    { branch: request.branch, pushesTo, folder: request.setup?.directory },
+    own,
+  );
+  let added: { target: ServiceTarget; where: string };
+  try {
+    added = await addCopied(deps, addition, repository, copy);
+  } catch (error) {
+    // On the shared agent server, a service made by hand can still show the one that the Studio's can't. Somebody
+    // may have linked one to this copy meanwhile as well: it is theirs then.
+    const isTaken = repo.listLinkedApps(deps.db).some((app) => app.workspaceDir === workspaceDir);
+    if (own && !copy.reused && !isTaken) {
+      await dropCopy(deps, agent, workspaceDir);
+    }
+    throw error;
+  }
+  const { target, where } = added;
+  if (!own) {
+    await linkStudioApp(deps, target, { workspaceDir });
+  }
+  deps.actions.record({
+    type: "studio.add-project",
+    title: `Add ${repositoryLabel(repository)} to the Studio${where}${pushesTo === null ? "" : `, on the branch ${pushesTo}`}`,
+    ...target,
+    actorEmail,
+  });
+  return getStudioApp(deps, target);
+}
+
+/** Makes the services of a project whose repository was copied. Those it made are gone when it is refused. */
+async function addCopied(
+  deps: AppDeps,
+  addition: Addition,
+  repository: StudioRepository,
+  copy: RepositoryCopy,
+): Promise<{ target: ServiceTarget; where: string }> {
+  const { request, agent, own, model, folder, pushesTo, service, hostDir, workspaceDir } = addition;
+  const { access, actorEmail, isAdmin } = addition;
+  const { site } = request;
+  const inPlace = request.inPlaceOf !== null;
+  const label = repositoryLabel(repository);
+  if (request.setup && copy.folder === false) {
+    const said = `${label} has no folder ${request.setup.directory} on ${copy.branch}.`;
+    throw new AppError(422, "studio_setup_folder_missing", said, { "setup.directory": said });
+  }
+  const setup =
+    request.setup ??
+    (site !== null || (copy.vite && !inPlace)
+      ? null
+      : await onlyServer(deps, agent, repository, {
+          workspaceDir,
+          own,
+          name: folder,
+          asked: copy.vite ? null : request.setup,
+          asOthers: inPlace,
+        }));
 
   if (model !== null) {
+    const report = await inspectFolder(
+      deps,
+      model,
+      workspaceDir,
+      "",
+      site?.folders.map(({ from }) => from),
+    );
     // A copy reused as it was may carry a credential in its git settings, which its agent would read.
-    requireNoCredentials(await inspectFolder(deps, model, workspaceDir), workspaceDir);
-    const created = await createOwnProject(deps, {
+    requireNoCredentials(report, workspaceDir);
+    // As they are now: the copy can take minutes, and nobody waited for it.
+    const { place, shown } = await choosePlaces(deps, request);
+    const options: OwnProjectOptions = {
       model,
       folder,
       hostDir,
       workspaceDir,
-      slug: repository.slug,
-      origin: repository.url,
-      preview: { kind: "vite", uid: copy.uid, gid: copy.gid },
+      repository,
+      origin: cloneUrlOf(repository),
+      preview: { uid: copy.uid, gid: copy.gid, setup, env: request.env },
       access,
       actorEmail,
       isAdmin,
-    });
-    const ownTarget = { projectName: created.project, serviceName: OWN_PREVIEW };
-    await linkStudioApp(deps, ownTarget, { workspaceDir });
-    repo.setAppAgent(
-      deps.db,
-      created.preview.id,
-      {
-        agentServiceId: created.agent.id,
-        repository: created.repository,
-        gitTokenHash: created.gitTokenHash,
-      },
-      new Date(deps.now()),
-    );
-    // Linked first, so that the preview never answers without the Studio's sign-in.
-    deployOwnProject(deps, created, actorEmail);
-    deps.actions.record({
-      type: "studio.add-project",
-      title: `Add ${repository.slug} to the Studio, with an agent server of its own`,
-      ...ownTarget,
-      actorEmail,
-    });
-    return getStudioApp(deps, ownTarget);
+    };
+    let where = ", with an agent server of its own";
+    let created: OwnProject;
+    if (site !== null && shown !== null) {
+      requireSite(deps, site, shown, report);
+      const looksAt = { target: await shownAt(deps, site, shown), host: site.host };
+      created = await createBesideSite(deps, options, shown.projectName, looksAt);
+      where = `, on the site ${shown.projectName}/${shown.name}`;
+    } else if (place !== null && setup !== null) {
+      const preview = { ...options.preview, setup };
+      created = await createInPlace(deps, { ...options, preview }, place);
+      where = `, in place of ${place.projectName}/${place.name}`;
+    } else {
+      created = await createOwnProject(deps, options);
+    }
+    const ownTarget = { projectName: created.project, serviceName: created.preview.name };
+    try {
+      await linkStudioApp(deps, ownTarget, { workspaceDir });
+      repo.setAppAgent(
+        deps.db,
+        created.preview.id,
+        {
+          agentServiceId: created.agent.id,
+          gitHost: repository.host,
+          repository: repository.path,
+          gitTokenHash: created.gitTokenHash,
+          pushesTo,
+          madeFrom: pushesTo === null || copy.madeFrom === pushesTo ? null : (copy.madeFrom ?? null),
+          setup: created.setup === null ? null : JSON.stringify(created.setup),
+          site: shown === null ? null : JSON.stringify({ ...site, serviceId: shown.id }),
+        },
+        new Date(deps.now()),
+      );
+      // Linked first, so that the preview never answers without the Studio's sign-in. What was there before is
+      // the first to be deployed: when that is refused, nothing is under way.
+      if (site !== null && shown !== null) {
+        const { folders, php } = site;
+        layFolders(deps, shown, { app: created.preview.id, hostDir, folders, php }, actorEmail);
+      }
+      deployOwnProject(deps, created, actorEmail);
+    } catch (error) {
+      repo.deleteApp(deps.db, created.preview.id);
+      // A site that sleeps was given the project's folders without being deployed.
+      releaseSites(deps, { actorEmail });
+      await created.undo();
+      await rewriteRoutes(deps, ownTarget);
+      throw error;
+    }
+    return { target: ownTarget, where };
   }
 
-  const target = { projectName: agent.project, serviceName: service };
   const panel = getPanelDomainSettings(deps).url;
   await createFromDefinition(
     deps,
@@ -373,7 +512,7 @@ export async function addStudioProject(
     {
       name: service,
       source: { type: "dockerfile", dockerfile: previewDockerfile(copy) },
-      env: inspectorEnv(panel),
+      env: withPreviewEnv(request.env, inspectorEnv(panel)),
       domains: [],
       mounts: [{ type: "bind", hostPath: hostDir, mountPath: "/app", acknowledgeRisk: false }],
       resources: PREVIEW_RESOURCES,
@@ -383,12 +522,5 @@ export async function addStudioProject(
     actorEmail,
     isAdmin,
   );
-  await linkStudioApp(deps, target, { workspaceDir });
-  deps.actions.record({
-    type: "studio.add-project",
-    title: `Add ${repository.slug} to the Studio`,
-    ...target,
-    actorEmail,
-  });
-  return getStudioApp(deps, target);
+  return { target: { projectName: agent.project, serviceName: service }, where: "" };
 }

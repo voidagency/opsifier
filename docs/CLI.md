@@ -92,7 +92,7 @@ A panel can have services declared [in production](PIPELINES.md#what-is-in-produ
 
 ### Ask a person
 
-A program that only has a key can ask for some of what takes a person: letting a path, an address or a method through a server's password, or no longer, restarting a server's proxy, and which way the visitors of a node take. It names exactly what it wants done. You read it on the panel, in the panel's own words, and approve or refuse it there, on your phone if you like. The panel then does it once, as you.
+A program that only has a key can ask for some of what takes a person: letting a path, an address or a method through a server's password, or no longer, restarting a server's proxy, which way the visitors of a node take, and putting a version of a [site elsewhere](#sites-elsewhere) online, or the one before back. It names exactly what it wants done. You read it on the panel, in the panel's own words, and approve or refuse it there, on your phone if you like. The panel then does it once, as you.
 
 ```sh
 opsifier exemptions                                     # what is open without a server's password
@@ -190,6 +190,9 @@ opsifier open
 | Run a saved script                     | `opsifier run shop/web migrate`                                         |
 | Backups, and take one now              | `opsifier backups shop/db`, `opsifier backups run shop/db`              |
 | Copy a project for a few days          | `opsifier duplicate shop shop-try --expires 3d --delete-volumes --wait` |
+| Copies made for a program              | `opsifier sandboxes`, `opsifier sandbox start shop-demo --wait`         |
+| Sites that run elsewhere               | `opsifier outside`, `opsifier outside check Shop --wait`                |
+| The same checks on several projects    | `opsifier series run recipe.yml --wait`                                 |
 | What a box contains                    | `opsifier box shop/site --text`                                         |
 | A box's packages: newer, vulnerable    | `opsifier deps check shop/site`                                         |
 | A box's repository and its changes     | `opsifier git shop/site`                                                |
@@ -206,7 +209,7 @@ A deployment, a restart and anything else slow is an Action on the panel: the co
 
 ### Follow an action to its end
 
-`--wait` keeps a command that starts something running until that has ended: `deploy`, `restart`, `start`, `stop`, `rollback`, `push`, `create --deploy`, `config ... --deploy`, `backups run`, `duplicate`, `move`, `import`, `box process restart`, and what changes a box with `--deploy`. At a terminal it prints the action's output as it comes, then how long it took; for a script it prints the finished action as JSON.
+`--wait` keeps a command that starts something running until that has ended: `deploy`, `restart`, `start`, `stop`, `rollback`, `push`, `create --deploy`, `config ... --deploy`, `backups run`, `duplicate`, `sandbox start`, `sandbox end`, `move`, `import`, `box process restart`, and what changes a box with `--deploy`. At a terminal it prints the action's output as it comes, then how long it took; for a script it prints the finished action as JSON.
 
 Work that is only worth something once it has ended is followed without asking: `deploy --check`, `builds start`, `run`, `scan run`, `tests pages`, `tests run`, `deps check`, `deps update`, and what `opsifier git` does in a box. `--detach` starts it and returns at once.
 
@@ -385,6 +388,40 @@ Duplicating takes an administrator, as creating a project does, or their key whe
 `--expires` gives a new project a date to go: `12h`, `7d` or `2w` from now, or a date with its time such as `2026-12-31T18:00`, on this machine's clock, between fifteen minutes and a year ahead. When it comes, the panel removes the project with its services by itself. Their volumes are kept, unless `--delete-volumes` says that they go too, and backups always are. Say so for a copy made to try something: volumes that stay take room on the disk, and another copy of the same name is refused while they are there. A project that is already there gets its date with `opsifier expiry set`, which says what goes and waits for `--yes`. A date takes an administrator, as removing the project does.
 
 `opsifier capacity` shows the load past which the server takes no more of them: above 80% of its memory, processor or disk unless changed, no project with a date is created, and no service of one is deployed. Projects that stay always are. `opsifier capacity set --memory 85` moves a limit, `on` and `off` turn the whole check on and off, and all of it takes an administrator [signed in as a person](#sign-in-as-a-person). Each server has its own limits: `--node edge` shows or changes those of a node, which holds nothing back until you turn it on there with `opsifier capacity on --node edge`. Once something is [in production](PIPELINES.md#what-is-in-production) on the panel, or pipelines may act on it, these limits are changed on its pages only.
+
+`--closed-network`, with `duplicate` and with `create`, gives the new project [a network that leads nowhere](SANDBOXES.md#what-a-closed-network-lets-through): nothing that runs in it sends mail, calls an outside service or reaches the server's own network, and its sites still answer. It is how to try something in a copy that must not write to anybody. The copy of a project with a closed network has one as well, unless you give `--open-network`. It can't be changed afterwards.
+
+### Work in a copy made for a program
+
+```sh
+opsifier sandboxes                                             # whether any is made, what can be copied, and those there are
+opsifier sandbox start shop-demo --hours 4 --wait              # a copy of shop-demo on a closed network, gone in four hours
+opsifier sandbox shop-demo-sandbox-1                           # how it stands, its services, and when it goes
+opsifier sandbox end shop-demo-sandbox-1 --yes --wait          # gone now, with all it holds
+```
+
+A [sandbox](SANDBOXES.md) is a copy of a project made for a program to try something in. An administrator chooses in the panel's pages what can be copied, how many there are at once and for how long, and no command line changes that. The program has a key made for this, in `OPSIFIER_API_KEY`, and `opsifier whoami` says so. With it, `services`, `status`, `logs`, `restart`, `run`, `import files` and `tests pages` take a sandbox as they take any project. Whatever else a command asks for is refused with `sandbox_key`, and other projects don't exist for it.
+
+`sandbox start` takes the name of the project to copy, and answers with that of the copy, which every other command calls it by. Without `--hours`, it lasts as long as the panel says. With `--wait`, it ends once the copy runs, and with exit code 1 when it couldn't be made: what there was of it is then removed, and the reason is on standard error. `--request-key` names the request, so that sending it again after a cut connection finds the same sandbox rather than making another.
+
+With that key, `import files` takes no safety backup of what it writes over, since nothing is to be left of a sandbox. It still wants `--confirm`, with the name of the volume.
+
+### Run the same checks on several projects
+
+```sh
+opsifier series run recipe.yml --wait                          # each project of the recipe in turn, on a copy that goes afterwards
+opsifier series run recipe.yml --only shop,blog --wait         # two of them, as for a first try
+opsifier series                                                # those there were, the newest first
+opsifier series "Contact form" --markdown                      # the table of one, for a ticket; --csv for a spreadsheet
+opsifier series stop "Contact form"                            # what it found is kept
+opsifier series resume "Contact form" --wait                   # what it had not reached, or could not check
+opsifier series recipe "Contact form" > recipe.yml             # the recipe it ran, to change it
+opsifier series delete "Contact form" --yes                    # the panel forgets it
+```
+
+A [series](SERIES.md) takes a recipe, a file in YAML or JSON that says which projects, what to check and what to change, and gives one table for all of them. What is wrong with the recipe is said before anything is copied, with the line of the file it is on, and with exit code 2.
+
+A series is called by its name, the newest when several have the same one, or by its id. With `--wait`, the command says what each project is at, prints the table, and ends with exit code 0 only when every project passed: 1 when one failed or could not be checked. Interrupting it stops the waiting and not the series. `--markdown` and `--csv` print the table alone, in the language of the terminal. It all takes an administrator, or their key when it is not narrowed to some projects.
 
 ## Boxes
 
@@ -647,6 +684,45 @@ The report is an archive. Unpack it, then open `report/html/index.html`, or run 
 
 The first run prepares the browser on the server, which takes up to a few minutes: it downloads about 300 MB and needs 2 GB of free disk, once for each version of Playwright. One run goes at a time on a server, and the next ones wait. So does a deployment of the service that is being tested, and `opsifier cancel <id>` stops the tests. Testing takes an operator of the project, and running its own tests an administrator when the service has access to the server.
 
+## Sites elsewhere
+
+```sh
+opsifier outside                          # the sites elsewhere, and how each was found last
+opsifier outside show Shop                # what is expected, and what was found, what is wrong first
+opsifier outside check Shop --wait        # reads it now
+opsifier outside history Shop --limit 5   # what changed, and when
+opsifier outside save site.json           # adds it, or replaces the one of the same name
+opsifier outside remove Shop --yes        # looks at it no more
+```
+
+A [site elsewhere](OUTSIDE-SITES.md) is one that runs on somebody else's server, which the panel only looks at. Name it by its name or its id. Reading what was found and asking for a reading take an administrator's key, or an administrator. `save` and `remove` take an administrator [signed in as a person](#sign-in-as-a-person) with `opsifier login --web`: no key can.
+
+`save` takes the file as it is, [the whole site](OUTSIDE-SITES.md#add-a-site), and says whether it added or replaced it. `check` returns once the reading is queued. With `--wait`, it prints what was found and ends with exit code 1 when something is not as expected, or could not be measured.
+
+```sh
+opsifier outside deliver Shop 1.4.0 --wait            # puts a version online, and the one before back if it costs anything
+opsifier outside deliveries Shop                      # what was put online, and how each went
+opsifier outside back Shop --yes --wait               # brings the version before back
+opsifier outside version Shop --wait                  # asks which version runs, and changes nothing
+opsifier outside program Shop --text                  # what puts them there, and how to install it
+opsifier outside program save Shop program.json       # says how, step by step
+opsifier outside program key Shop                     # makes its key, shown once
+opsifier outside program remove Shop --yes            # puts nothing more online, and counts nothing
+```
+
+Its [new versions](OUTSIDE-DELIVERIES.md) are put there by a program on its own server, which a person writes from here, reads, and installs there. All of this takes an administrator signed in as a person, but for `deliveries`, which a key can read. With a key, `deliver` and `back` [ask a person](#ask-a-person): give a `--reason`. When the command has a key, `--person` does it as whoever signed in instead. `deliver --wait` ends with exit code 1 when the version did not stay. `opsifier cancel <id>` stops one that is under way, which has the version before brought back when it was being put there already: that takes a person as well, and is not something a key can ask for.
+
+`program key` prints the key file and nothing else, for you to send it where it goes. `program --source` prints the program itself.
+
+```sh
+opsifier outside count Shop --day 2026-12-31 --wait      # the answers of that day, by code, and what was not found
+opsifier outside count Shop --from 2026-12-25 --until 2026-12-31 --tz Europe/Paris --path "/contact,/shop/*" --wait
+opsifier outside counts Shop                             # what was counted lately
+opsifier outside counts Shop --csv                       # the last numbers, one a line, for a spreadsheet
+```
+
+The same program can [count what the access log says](OUTSIDE-LOGS.md) of some days, when it has a step that prints it. No line of the log leaves that server, and nothing changes there, so an administrator's key is enough. Days are those of UTC without `--tz`. `--agent Googlebot` counts only what calls itself so, and `--except <from>/<until>` leaves a moment out. With `--wait`, it ends with exit code 1 when nothing could be counted, and says why.
+
 ## Bring data in
 
 ```sh
@@ -688,7 +764,7 @@ When a service takes files from several servers, name the one you mean after the
 
 ## Output for scripts and agents
 
-When standard output is not a terminal, every command prints JSON: exactly what the API answered, so a script written against the API works unchanged, and `opsifier projects | jq .` does what you expect. At a terminal it prints tables, and `--json` or `--text` choose one or the other. With `--node`, a list keeps the API's shape and has only what is on that server. Following logs as JSON prints one log line per line. Some answers are long, a box's above all, since it holds its whole Dockerfile: `--text` says the same in a few lines.
+When standard output is not a terminal, every command prints JSON: exactly what the API answered, so a script written against the API works unchanged, and `opsifier projects | jq .` does what you expect. At a terminal it prints tables, and `--json` or `--text` choose one or the other. With `--node`, a list keeps the API's shape and has only what is on that server. Following logs as JSON prints one log line per line. Some answers are long, a box's above all, since it holds its whole Dockerfile: `--text` says the same in a few lines. Times are in UTC in JSON, and in your computer's own time zone in text, by the table of zones that came with Node: an old Node can be an hour off in a country that has changed its rules since.
 
 What a command says on the way, such as a warning or the progress of a wait, goes to standard error.
 
@@ -737,6 +813,10 @@ opsifier dns undo shop.example.com --yes
 opsifier db password shop/db --yes             # prints a secret
 opsifier scripts remove shop/web migrate --yes
 opsifier expiry set shop 7d --yes              # the project is removed on that date
+opsifier sandbox end shop-demo-sandbox-1 --yes # with all it holds
+opsifier outside remove Shop --yes             # what was found of it goes too
+opsifier outside back Shop --yes               # what the site was given since may be lost
+opsifier outside program remove Shop --yes
 opsifier import sql shop/db dump.sql --confirm shop        # the database's exact name
 opsifier import files shop/web photos.zip --confirm uploads  # the volume's exact name
 opsifier files copy shop/web --confirm uploads  # the volume's exact name

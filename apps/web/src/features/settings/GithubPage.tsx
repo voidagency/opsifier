@@ -1,13 +1,42 @@
-import { saveGithubTokenRequest } from "@opsifier/contract";
+import { type GithubStatus, saveGithubTokenRequest } from "@opsifier/contract";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api } from "../../lib/api";
+import { formatDateTime } from "../../lib/format";
 import { errorMessage, useForm } from "../../lib/forms";
 import { Button, Field, FormBanner, PasswordInput, Skeleton, toast } from "../../ui";
 import { githubStatusQuery } from "../services/tabs/source/api";
 import { GithubOauthSection } from "./GithubOauthSection";
 
 const TOKEN_PAGE = "https://github.com/settings/tokens/new?scopes=repo,admin:repo_hook&description=Opsifier";
+/** The panel tells of a token this long before its end. */
+const SOON_MS = 14 * 24 * 60 * 60_000;
+
+/** Whose account the panel uses, and until when: GitHub ends most tokens on the day chosen when they were made. */
+function Connected({ status: { login, method, expiresAt, refused } }: { status: GithubStatus }) {
+  const { t, i18n } = useTranslation("github");
+  const connected = t(method === "oauth" ? "connectedOauth" : "connected", { login });
+  const remedy = t(method === "oauth" ? "connectAgain" : "replaceIt");
+  if (refused) {
+    return <FormBanner title={t("refused", { login })}>{remedy}</FormBanner>;
+  }
+  if (expiresAt === null) {
+    return <FormBanner tone="success">{connected}</FormBanner>;
+  }
+  const left = Date.parse(expiresAt) - Date.now();
+  const date = formatDateTime(expiresAt, i18n.language);
+  return left <= 0 ? (
+    <FormBanner title={t("ended", { login, date })}>{remedy}</FormBanner>
+  ) : left <= SOON_MS ? (
+    <FormBanner tone="warning" title={connected}>
+      {t("ends", { date })} {remedy}
+    </FormBanner>
+  ) : (
+    <FormBanner tone="success" title={connected}>
+      {t("ends", { date })}
+    </FormBanner>
+  );
+}
 
 /** The token that opens private repositories and adds webhooks. It is checked before being stored. */
 export function GithubPage() {
@@ -55,11 +84,7 @@ export function GithubPage() {
         ) : (
           <form onSubmit={form.handleSubmit} noValidate className="grid max-w-[650px] gap-4">
             {form.banner && <FormBanner>{form.banner}</FormBanner>}
-            {status.configured && (
-              <FormBanner tone="success">
-                {t(status.method === "oauth" ? "connectedOauth" : "connected", { login: status.login })}
-              </FormBanner>
-            )}
+            {status.configured && <Connected status={status} />}
             <Field
               label={t("token")}
               hint={

@@ -7,6 +7,7 @@ import { agentModeOf, awakeOwnAgent, ownAgentOf, probeOwnAgent, startOwnAgent } 
 import * as repo from "./repo";
 import { requireAgent, requireLinked } from "./service";
 import { readStudioSettings } from "./settings";
+import { refreshUnasked } from "./site";
 import {
   atWork,
   MAX_VERSIONS,
@@ -214,6 +215,7 @@ export async function viewStudioVersion(
     const stored: StoredViewing = { ...shown, since, by: actorEmail ?? null, branch: answer.branch };
     repo.setViewing(deps.db, app.serviceId, JSON.stringify(stored));
     record(deps, target, actorEmail, `Show the version of ${shown.at} of`, answer.stashed === true);
+    await refreshUnasked(deps, target, app);
     return publicViewing(stored) as StudioViewing;
   } finally {
     release();
@@ -249,6 +251,7 @@ export async function showCurrentVersion(
     }
     repo.setViewing(deps.db, app.serviceId, null);
     record(deps, target, actorEmail, "Show the current version of", answer.stashed === true);
+    await refreshUnasked(deps, target, app);
     return { viewing: null };
   } finally {
     release();

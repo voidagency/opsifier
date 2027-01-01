@@ -1,4 +1,11 @@
-import type { ServiceStatus, StudioAppDetail, StudioRemark, StudioViewing } from "@opsifier/contract";
+import {
+  GITHUB_HOST,
+  gitHostLabel,
+  type ServiceStatus,
+  type StudioAppDetail,
+  type StudioRemark,
+  type StudioViewing,
+} from "@opsifier/contract";
 import {
   type Device,
   readSelected,
@@ -9,8 +16,11 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import {
+  BrushCleaning,
+  CircleAlert,
   ExternalLink,
   GitBranch,
+  GitPullRequestArrow,
   History,
   Link2,
   LoaderCircle,
@@ -35,13 +45,14 @@ import { errorMessage } from "../../lib/forms";
 import { Button, buttonClass, Lamp, Tooltip, toast } from "../../ui";
 import { useCurrentUser } from "../auth/session";
 import { studioApi, studioAppQuery } from "./api";
+import { SiteNotice, useSiteRefresh } from "./SiteNotice";
 import { type ProjectSync, useProjectSync } from "./useProjectSync";
 
 type LampState = "running" | "stopped" | "progress" | "failed" | "unknown";
-/** What opening the project found on GitHub, when it is worth saying. */
-function syncNotice(sync: ProjectSync, t: TFunction): string | null {
+/** What opening the project found at its repository's host, when it is worth saying. */
+function syncNotice(sync: ProjectSync, host: string, t: TFunction): string | null {
   if (sync.failed) {
-    return t("preview.sync.failed");
+    return t("preview.sync.failed", { host });
   }
   const result = sync.result;
   switch (result?.state) {
@@ -49,23 +60,23 @@ function syncNotice(sync: ProjectSync, t: TFunction): string | null {
     case "current":
       return null;
     case "updated": {
-      const brought = t("preview.sync.updated", { count: result.pulled, branch: result.branch });
+      const brought = t("preview.sync.updated", { count: result.pulled, branch: result.branch, host });
       return result.previewRestarted ? `${brought} ${t("preview.sync.restarting")}` : brought;
     }
     case "blocked":
-      return t("preview.sync.blocked", { count: result.behind, files: result.blocking.join(", ") });
+      return t("preview.sync.blocked", { count: result.behind, files: result.blocking.join(", "), host });
     case "diverged":
-      return t("preview.sync.diverged", { count: result.behind });
+      return t("preview.sync.diverged", { count: result.behind, host });
     case "ahead":
-      return t("preview.sync.ahead", { count: result.ahead });
+      return t("preview.sync.ahead", { count: result.ahead, host });
     case "deferred":
-      return t("preview.sync.deferred", { count: result.behind });
+      return t("preview.sync.deferred", { count: result.behind, host });
     case "unavailable":
       // A folder that is no copy of a repository, or a project that waits for its own agent server,
       // has nothing to bring in yet: nothing to say.
       return result.reason === null || result.reason === "not_a_copy" || result.reason === "no_agent"
         ? null
-        : t(`preview.sync.reasons.${result.reason}`, { branch: result.branch ?? "" });
+        : t(`preview.sync.reasons.${result.reason}`, { branch: result.branch ?? "", host });
   }
 }
 
@@ -104,6 +115,10 @@ function originOf(url: string | null): string | null {
     return null;
   }
 }
+
+/** Whether a browser leaves the preview out of a page of the panel's: it shows no plain http in one of https. */
+export const isLeftOut = (previewUrl: string | null, page: Pick<Location, "protocol">): boolean =>
+  page.protocol === "https:" && previewUrl !== null && previewUrl.startsWith("http:");
 
 /** A page's path alone, without its query or fragment: a remark's pin is on the page whatever they say. */
 function pageOf(path: string): string {
@@ -177,6 +192,7 @@ export function PreviewPane({
   onRestoreShown,
   onResume,
   resuming = false,
+  answers = 0,
   className,
 }: {
   app: StudioAppDetail;
@@ -208,10 +224,13 @@ export function PreviewPane({
   /** Starts a project on pause again: its preview, and its own agent server. */
   onResume?: () => void;
   resuming?: boolean;
+  /** How many times the agent finished working since the page is open: its changes are then to be seen. */
+  answers?: number;
   className?: string;
 }) {
   const { t, i18n } = useTranslation(["studio", "common"]);
   const me = useCurrentUser()?.email ?? null;
+  const host = gitHostLabel(app.repository?.host ?? GITHUB_HOST);
   const status = app.previewStatus;
   const origin = originOf(app.previewUrl);
   const [device, setDevice] = useState<Device>("desktop");
@@ -257,9 +276,9 @@ export function PreviewPane({
     }, RESTART_CHECK_MS);
     return () => clearTimeout(later);
   }, [sync.result]);
-  // An earlier version is not on a branch, so nothing is brought from GitHub while it is shown: the
+  // An earlier version is not on a branch, so nothing is brought from its host while it is shown: the
   // preview asks again once the current one is back.
-  const notice = viewing === null ? syncNotice(sync, t) : null;
+  const notice = viewing === null ? syncNotice(sync, host, t) : null;
   const viewingSha = viewing?.sha ?? null;
   const shownVersion = useRef(viewingSha);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per version shown
@@ -276,6 +295,20 @@ export function PreviewPane({
     }
     return () => clearTimeout(later);
   }, [viewingSha]);
+
+  // A site that keeps its own image shows a change once its caches are empty: its page is loaded again then.
+  const site = useSiteRefresh(app, () => reload());
+  const seenAnswers = useRef(answers);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once each time the agent finished
+  useEffect(() => {
+    if (seenAnswers.current === answers) {
+      return;
+    }
+    seenAnswers.current = answers;
+    if (app.site !== null && paused === null) {
+      void site.run();
+    }
+  }, [answers]);
 
   const start = async () => {
     onStartRequested();
@@ -595,6 +628,27 @@ export function PreviewPane({
                 <RotateCw aria-hidden="true" className="size-4" />
               </Button>
             </Tooltip>
+            {app.site !== null && (
+              <Tooltip content={t(site.refreshing ? "site.refreshing" : "site.refreshHint")}>
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={t("site.refresh")}
+                  aria-busy={site.refreshing}
+                  disabled={site.refreshing}
+                  onClick={() => void site.run()}
+                >
+                  {site.refreshing ? (
+                    <LoaderCircle
+                      aria-hidden="true"
+                      className="size-4 animate-spin motion-reduce:animate-none"
+                    />
+                  ) : (
+                    <BrushCleaning aria-hidden="true" className="size-4" />
+                  )}
+                </Button>
+              </Tooltip>
+            )}
             <Tooltip content={t("preview.open")}>
               <a
                 href={origin === null ? undefined : `${origin}${path}`}
@@ -614,19 +668,19 @@ export function PreviewPane({
               paused !== null
                 ? t("pause.blocked")
                 : viewing !== null
-                  ? t("versions.noSync")
+                  ? t("versions.noSync", { host })
                   : sync.syncing
-                    ? t("preview.sync.running")
+                    ? t("preview.sync.running", { host })
                     : sync.result?.state === "current"
-                      ? t("preview.sync.current", { branch: sync.result.branch })
-                      : t("preview.sync.action")
+                      ? t("preview.sync.current", { branch: sync.result.branch, host })
+                      : t("preview.sync.action", { host })
             }
           >
             <Button
               size="icon-sm"
               variant="ghost"
               className="ml-auto"
-              aria-label={t("preview.sync.action")}
+              aria-label={t("preview.sync.action", { host })}
               aria-busy={sync.syncing}
               disabled={sync.syncing || viewing !== null || paused !== null}
               onClick={sync.run}
@@ -637,6 +691,19 @@ export function PreviewPane({
                 <GitBranch aria-hidden="true" className="size-4" />
               )}
             </Button>
+          </Tooltip>
+        )}
+        {app.repository?.mergeUrl && (
+          <Tooltip content={t("preview.merge", { branch: app.repository.pushesTo ?? "", host })}>
+            <a
+              href={app.repository.mergeUrl}
+              target="_blank"
+              rel="noreferrer"
+              className={buttonClass("ghost", "icon-sm")}
+              aria-label={t("preview.merge", { branch: app.repository.pushesTo ?? "", host })}
+            >
+              <GitPullRequestArrow aria-hidden="true" className="size-4" />
+            </a>
           </Tooltip>
         )}
         <Button
@@ -703,6 +770,18 @@ export function PreviewPane({
             <X aria-hidden="true" className="size-3.5" />
           </button>
         </div>
+      )}
+      {app.site !== null && paused === null && (
+        <SiteNotice app={app} failure={site.failure} onDismiss={site.dismiss} />
+      )}
+      {showFrame && isLeftOut(app.previewUrl, window.location) && (
+        <p
+          role="status"
+          className="flex items-start gap-2 border-b border-accent/40 bg-accent/10 px-3 py-1.5 text-xs"
+        >
+          <CircleAlert aria-hidden="true" className="mt-px size-3.5 shrink-0 text-accent" />
+          <span className="min-w-0 flex-1">{t("preview.leftOut")}</span>
+        </p>
       )}
       {inspecting && (
         <p className="border-b bg-wash px-3 py-1.5 text-xs text-muted">{t("preview.inspecting")}</p>

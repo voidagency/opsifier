@@ -28,6 +28,11 @@ import type {
   MaintenanceEvent,
   NodeProblem,
   NodeSystem,
+  OutsideDelivery,
+  OutsideExpectation,
+  OutsideLogCount,
+  OutsideProgram,
+  OutsideReading,
   PackageFinding,
   PanelProfile,
   PipelineStop,
@@ -35,6 +40,8 @@ import type {
   PublicationGrant,
   PullRecord,
   ScenarioRun,
+  SeriesFinding,
+  SeriesRecipe,
   ServiceSummary,
   SiteTestSettings,
   StudioModel,
@@ -51,7 +58,13 @@ import type {
   VulnerabilitySeverity,
   WatchSurveyTarget,
 } from "@opsifier/contract";
-import { dnsAccountKinds } from "@opsifier/contract";
+import {
+  dnsAccountKinds,
+  GITHUB_HOST,
+  seriesDoings,
+  seriesRowStates,
+  seriesStates,
+} from "@opsifier/contract";
 import { sql } from "drizzle-orm";
 import {
   blob,
@@ -199,6 +212,11 @@ export const apiTokens = sqliteTable(
      * that a version that knows nothing of pipelines lets it change nothing.
      */
     pipeline: integer("pipeline", { mode: "boolean" }).notNull().default(false),
+    /**
+     * What a program may have copied into a sandbox, when that is all its key is for. Its `level` is `read` and its
+     * `projects` are none, so that a version that knows nothing of sandboxes gives it nothing.
+     */
+    sandboxModels: text("sandbox_models", { mode: "json" }).$type<string[] | null>(),
     createdAt: millis("created_at").notNull(),
     lastUsedAt: millis("last_used_at"),
     expiresAt: millis("expires_at"),
@@ -321,6 +339,10 @@ export const projects = sqliteTable("projects", {
   expiryBlocked: text("expiry_blocked"),
   /** Whether its services reach each other by their names from one server to another. */
   privateNetwork: integer("private_network", { mode: "boolean" }).notNull().default(false),
+  /** Whether its networks lead nowhere out of the server. Decided when it is made, and never changed. */
+  closedNetwork: integer("closed_network", { mode: "boolean" }).notNull().default(false),
+  /** Which of the `sandboxes` it is. Null for any other project, one made later under the same name included. */
+  sandbox: text("sandbox"),
   createdAt: millis("created_at").notNull(),
   updatedAt: millis("updated_at").notNull(),
 });
@@ -452,6 +474,8 @@ export const actions = sqliteTable(
     serviceName: text("service_name"),
     /** The node it ran on, by name. Null for this server: only what a node did is copied here. */
     node: text("node"),
+    /** Whether its project had a date to go. These are counted apart when the oldest are forgotten. */
+    ephemeral: integer("ephemeral", { mode: "boolean" }).notNull().default(false),
     actorEmail: text("actor_email"),
     /** How this came to be started. Null on rows from before it was recorded. */
     origin: text("origin", { enum: ["session", "api_key", "trigger", "webhook", "system"] }),
@@ -1191,7 +1215,9 @@ export const studioApps = sqliteTable("studio_apps", {
    * Opsifier project, next to its preview. Null on the shared agent server.
    */
   agentServiceId: text("agent_service_id").references(() => services.id, { onDelete: "set null" }),
-  /** The GitHub repository, owner/name, that the project's own agent reaches through the panel. */
+  /** The Git host of the repository, with its port when it has one of its own. */
+  gitHost: text("git_host").notNull().default(GITHUB_HOST),
+  /** The repository, by its path there, that the project's own agent reaches through the panel. */
   repository: text("repository"),
   /** The hash of the credential the project's own agent pulls and pushes through the panel with. */
   gitTokenHash: text("git_token_hash"),
@@ -1207,6 +1233,17 @@ export const studioApps = sqliteTable("studio_apps", {
    * nothing wakes them, until someone resumes it. Null while it is not.
    */
   paused: text("paused"),
+  /**
+   * The only branch the project's own agent may push to, made for it. Null for a project whose agent
+   * works on the repository's own branches, which the panel then leaves to it.
+   */
+  pushesTo: text("pushes_to"),
+  /** The branch that one was made from, which its changes are meant for in the end. */
+  madeFrom: text("made_from"),
+  /** What its preview runs, in JSON. Null for the Studio's own Vite, and for a service linked by hand. */
+  setup: text("setup"),
+  /** The site its preview shows, in JSON, when that one runs its own image in a copied project. */
+  site: text("site"),
   createdAt: millis("created_at").notNull(),
   updatedAt: millis("updated_at").notNull(),
 });
@@ -1792,6 +1829,84 @@ export interface ServiceEndpoint {
 }
 
 /** Which node holds a service that isn't on this server, with what was last known of it. */
+/** The projects that may be copied into sandboxes, as an administrator said, and what their copies are held to. */
+export const sandboxModels = sqliteTable("sandbox_models", {
+  projectName: text("project_name")
+    .primaryKey()
+    .references(() => projects.name, { onDelete: "cascade" }),
+  /** For each service with no limit of its own. */
+  memoryMb: integer("memory_mb").notNull(),
+  cpus: real("cpus").notNull(),
+  changedBy: text("changed_by"),
+  changedAt: millis("changed_at").notNull(),
+});
+
+/**
+ * Every sandbox there is, and for a while those there were. The project it is points here, and not the other way:
+ * one made later under the same name is nobody's sandbox.
+ */
+export const sandboxes = sqliteTable(
+  "sandboxes",
+  {
+    id: text("id").primaryKey(),
+    projectName: text("project_name").notNull(),
+    model: text("model").notNull(),
+    /** The key that asked for it, whose own it is. Null when a person did. */
+    tokenId: text("token_id"),
+    /** What to call whoever asked: the name of the key, or an account. */
+    madeBy: text("made_by").notNull(),
+    requestKey: text("request_key"),
+    actionId: text("action_id"),
+    /** Why it could not be made. */
+    error: text("error"),
+    createdAt: millis("created_at").notNull(),
+    expiresAt: millis("expires_at").notNull(),
+    /** When the last of it was gone. It counts among those there are until then. */
+    endedAt: millis("ended_at"),
+  },
+  (table) => [uniqueIndex("sandboxes_request_idx").on(table.tokenId, table.requestKey)],
+);
+
+/** The same checks on several projects, one after the other, asked for once. */
+export const series = sqliteTable("series", {
+  id: text("id").primaryKey(),
+  recipe: text("recipe", { mode: "json" }).$type<SeriesRecipe>().notNull(),
+  state: text("state", { enum: seriesStates }).notNull(),
+  /** What to call whoever asked: an account, or the name of an API key. */
+  askedBy: text("asked_by").notNull(),
+  /** The Action that runs it, or ran it last. */
+  actionId: text("action_id"),
+  createdAt: millis("created_at").notNull(),
+  finishedAt: millis("finished_at"),
+});
+
+/** What came of a series on each of its projects. They are kept by name: the table outlives them. */
+export const seriesRows = sqliteTable(
+  "series_rows",
+  {
+    seriesId: text("series_id")
+      .notNull()
+      .references(() => series.id, { onDelete: "cascade" }),
+    /** Its place in the recipe, which is the order they are taken in. */
+    position: integer("position").notNull(),
+    projectName: text("project_name").notNull(),
+    state: text("state", { enum: seriesRowStates }).notNull(),
+    doing: text("doing", { enum: seriesDoings }),
+    /** The project that is its copy, as long as there is one. */
+    copyName: text("copy_name"),
+    /** When that copy was made: a project made later under the same name is somebody's. */
+    copySince: millis("copy_since"),
+    /** When the series has it go. A copy that goes at another time is one that somebody chose to keep. */
+    copyUntil: millis("copy_until"),
+    before: text("before", { mode: "json" }).$type<SeriesFinding[]>(),
+    after: text("after", { mode: "json" }).$type<SeriesFinding[]>(),
+    error: text("error"),
+    startedAt: millis("started_at"),
+    finishedAt: millis("finished_at"),
+  },
+  (table) => [primaryKey({ columns: [table.seriesId, table.position] })],
+);
+
 /**
  * What a service is for, as an administrator said of it, whichever server it runs on. It is known by its own id,
  * which goes with it to a new name, another project or another server, and is never given to another: one that
@@ -2422,4 +2537,143 @@ export const imageTroubles = sqliteTable(
     lookedAt: millis("looked_at").notNull(),
   },
   (table) => [primaryKey({ columns: [table.kind, table.subject] })],
+);
+
+/** What a person is told of a site somebody else runs, so that nobody hears the same thing twice. */
+export interface OutsideTold {
+  /** What was said not to be as expected, by its key, and how: a certificate is worth a word again as it ends. */
+  broken: Record<string, string>;
+  /** How many readings in a row found nothing out. */
+  blind: number;
+}
+
+/** A site that runs elsewhere, which the panel looks at as a visitor does, and what is expected of it. */
+export const outsideSites = sqliteTable(
+  "outside_sites",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    host: text("host").notNull(),
+    projectName: text("project_name").references(() => projects.name, { onDelete: "set null" }),
+    reference: text("reference"),
+    witness: text("witness").notNull(),
+    expectations: text("expectations", { mode: "json" }).$type<OutsideExpectation[]>().notNull(),
+    /** Null when it is only read on demand. */
+    schedule: text("schedule"),
+    notify: integer("notify", { mode: "boolean" }).notNull(),
+    nextAt: millis("next_at"),
+    told: text("told", { mode: "json" }).$type<OutsideTold>().notNull(),
+    changedBy: text("changed_by"),
+    changedAt: millis("changed_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("outside_sites_name_idx").on(table.name),
+    index("outside_sites_next_idx").on(table.nextAt),
+  ],
+);
+
+/** What was found of one, for as long as it stayed the same: readings that agree are one row. */
+export const outsideReadings = sqliteTable(
+  "outside_readings",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    siteId: text("site_id")
+      .notNull()
+      .references(() => outsideSites.id, { onDelete: "cascade" }),
+    /** The first of them, and the last. */
+    at: millis("at").notNull(),
+    until: millis("until").notNull(),
+    times: integer("times").notNull(),
+    trigger: text("trigger", { enum: ["schedule", "asked"] }).notNull(),
+    askedBy: text("asked_by"),
+    verdict: text("verdict", { enum: ["held", "broken", "unmeasured"] }).notNull(),
+    findings: text("findings", { mode: "json" }).$type<OutsideReading["findings"]>().notNull(),
+  },
+  (table) => [index("outside_readings_site_idx").on(table.siteId, table.id)],
+);
+
+/** What puts new versions of a site elsewhere online: the program on its own server, and what was heard of it. */
+export const outsidePrograms = sqliteTable(
+  "outside_programs",
+  {
+    siteId: text("site_id")
+      .primaryKey()
+      .references(() => outsideSites.id, { onDelete: "cascade" }),
+    steps: text("steps", { mode: "json" }).$type<OutsideProgram["steps"]>().notNull(),
+    versions: text("versions").notNull(),
+    stepMinutes: integer("step_minutes").notNull(),
+    settleMinutes: integer("settle_minutes").notNull(),
+    /** As it was written then. The one over there has to be the same, to the letter. */
+    text: text("text").notNull(),
+    digest: text("digest").notNull(),
+    keyHash: text("key_hash"),
+    keyMadeAt: millis("key_made_at"),
+    keyMadeBy: text("key_made_by"),
+    seenAt: millis("seen_at"),
+    seenDigest: text("seen_digest"),
+    /** When it was last seen to ask from two servers. */
+    seenTwiceAt: millis("seen_twice_at"),
+    /** What its first step said last. */
+    version: text("version"),
+    versionAt: millis("version_at"),
+    changedBy: text("changed_by").notNull(),
+    changedAt: millis("changed_at").notNull(),
+  },
+  (table) => [uniqueIndex("outside_programs_key_idx").on(table.keyHash)],
+);
+
+/** One new version of a site elsewhere, or the way back from one. */
+export const outsideDeliveries = sqliteTable(
+  "outside_deliveries",
+  {
+    /** That of its Action. */
+    id: text("id").primaryKey(),
+    siteId: text("site_id")
+      .notNull()
+      .references(() => outsideSites.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["deliver", "back"] }).notNull(),
+    version: text("version").notNull(),
+    previous: text("previous"),
+    /** The last line of what came before it, for whoever goes back. */
+    saved: text("saved"),
+    status: text("status", { enum: ["running", "delivered", "undone", "stopped", "stuck"] }).notNull(),
+    reason: text("reason").$type<OutsideDelivery["reason"]>(),
+    trouble: text("trouble").$type<OutsideDelivery["trouble"]>(),
+    params: text("params", { mode: "json" }).$type<OutsideDelivery["params"]>().notNull(),
+    /** What was as expected before, by its key: what the site is held against afterwards. */
+    held: text("held", { mode: "json" }).$type<string[]>().notNull(),
+    worse: text("worse", { mode: "json" }).$type<OutsideDelivery["worse"]>().notNull(),
+    already: text("already", { mode: "json" }).$type<OutsideDelivery["already"]>().notNull(),
+    steps: text("steps", { mode: "json" }).$type<OutsideDelivery["steps"]>().notNull(),
+    note: text("note"),
+    askedBy: text("asked_by").notNull(),
+    at: millis("at").notNull(),
+    endedAt: millis("ended_at"),
+  },
+  (table) => [index("outside_deliveries_site_idx").on(table.siteId, table.at)],
+);
+
+/** What the access log of a site elsewhere said of some days, in numbers. The log itself never comes here. */
+export const outsideLogCounts = sqliteTable(
+  "outside_log_counts",
+  {
+    /** That of its Action. */
+    id: text("id").primaryKey(),
+    siteId: text("site_id")
+      .notNull()
+      .references(() => outsideSites.id, { onDelete: "cascade" }),
+    status: text("status", { enum: ["running", "counted", "failed"] }).notNull(),
+    reason: text("reason").$type<OutsideLogCount["reason"]>(),
+    params: text("params", { mode: "json" }).$type<OutsideLogCount["params"]>().notNull(),
+    /** The days, and what was counted of them. */
+    asked: text("asked", { mode: "json" })
+      .$type<Pick<OutsideLogCount, "from" | "until" | "dates" | "timeZone" | "except" | "agent" | "paths">>()
+      .notNull(),
+    note: text("note"),
+    askedBy: text("asked_by").notNull(),
+    at: millis("at").notNull(),
+    endedAt: millis("ended_at"),
+    numbers: text("numbers", { mode: "json" }).$type<OutsideLogCount["numbers"]>(),
+  },
+  (table) => [index("outside_log_counts_site_idx").on(table.siteId, table.at)],
 );

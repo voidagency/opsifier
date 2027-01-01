@@ -32,7 +32,9 @@ import {
   type TestContext,
 } from "../../testing/harness";
 import { saveAddress } from "../opsifier-address/repo";
+import { insertCheckedDeploy } from "../service-tabs/checked-deploys/repo";
 import { testImageName } from "../service-tabs/site-tests/image";
+import { insertTestRun } from "../service-tabs/site-tests/repo";
 import { putSetting, SERVICE_DOMAIN_KEY } from "../system/repo";
 import { SERVER_IP_KEY } from "../system/service";
 import { finishInterruptedReboots, REBOOT_SCRIPT } from "./host";
@@ -754,6 +756,29 @@ describe("docker cleanups", () => {
     expect(preview.body.reclaimableBytes).toBe(1024 * 1024);
   });
 
+  it("says what each thing gives back by itself, without what an image shares with others", async () => {
+    context.docker.images.push(
+      image("sha256:a", ["opsifier/shop/one:latest"]),
+      // Somebody else's name keeps this one here.
+      image("sha256:b", ["opsifier/shop/two:latest", "example/other:1"]),
+    );
+    context.docker.sharedLayers.set("sha256:a", 256 * 1024);
+    const read = async () => {
+      const { body } = await api<CleanupPreview>("GET", "/api/v1/server/docker/cleanup/system");
+      return body.items.map(({ id, sizeBytes, freesBytes }) => [id, sizeBytes, freesBytes]);
+    };
+    expect(await read()).toEqual([
+      ["image:sha256:a", 1024 * 1024, 768 * 1024],
+      ["image:sha256:b", 1024 * 1024, 0],
+    ]);
+
+    vi.spyOn(context.docker, "imageSizes").mockRejectedValue(new Error("no"));
+    expect(await read()).toEqual([
+      ["image:sha256:a", 1024 * 1024, undefined],
+      ["image:sha256:b", 1024 * 1024, 0],
+    ]);
+  });
+
   it("keeps the newest test browser while some service has its pages checked after deployments", async () => {
     await createService();
     const settings = (afterDeploy: boolean) =>
@@ -775,6 +800,53 @@ describe("docker cleanups", () => {
     await settings(false);
     expect((await preview()).retained).toEqual([]);
     expect((await preview()).items).toHaveLength(3);
+  });
+
+  it("keeps the browsers this server used in the last month", async () => {
+    await createService();
+    const target = { projectName: "shop", serviceName: "web" };
+    const daysAgo = (days: number) => new Date(context.deps.now() - days * 24 * 60 * 60_000);
+    const testedWith = (playwright: string, startedAt: Date) =>
+      insertTestRun(context.deps.db, {
+        ...target,
+        id: `run-${startedAt.getTime()}`,
+        kind: "suite",
+        status: "passed",
+        counts: { passed: 1, failed: 0, flaky: 0, skipped: 0 },
+        address: "http://shop_web",
+        playwright,
+        findings: { kind: "suite", tests: [] } as never,
+        startedAt,
+        durationMs: 1,
+      });
+    const deployedAndChecked = (startedAt: Date) =>
+      insertCheckedDeploy(context.deps.db, {
+        ...target,
+        id: `deploy-${startedAt.getTime()}`,
+        status: "kept",
+        record: {} as never,
+        startedAt,
+      });
+    for (const version of ["1.60.0", "1.66.0", "1.9.0"]) {
+      context.docker.images.push(
+        image(`sha256:${version}`, [testImageName(version)], { "opsifier.tests": version }),
+      );
+    }
+    const going = async () => {
+      const preview = await api<CleanupPreview>("GET", "/api/v1/server/docker/cleanup/images");
+      return preview.body.items.map(({ label }) => label);
+    };
+
+    testedWith("1.60.0", daysAgo(31));
+    deployedAndChecked(daysAgo(31));
+    expect(await going()).toEqual(["1.60.0", "1.66.0", "1.9.0"].map(testImageName));
+
+    testedWith("1.60.0", daysAgo(29));
+    expect(await going()).toEqual(["1.66.0", "1.9.0"].map(testImageName));
+
+    // A deployment opens pages with the newest there is.
+    deployedAndChecked(daysAgo(29));
+    expect(await going()).toEqual([testImageName("1.9.0")]);
   });
 
   it("removes only what was selected and is still eligible", async () => {
@@ -994,7 +1066,7 @@ describe("docker cleanups", () => {
     const finished = await waitForAction(run.body.id);
     const { body } = await api<ActionEntry & { log: string }>("GET", `/api/v1/actions/${finished.id}`);
 
-    expect(body.log).toContain("expected to free 2.1 MB");
+    expect(body.log).toContain("Done: 2 of 2 items removed.");
     expect(body.log).toContain("Docker reports 524.3 KB given back");
   });
 

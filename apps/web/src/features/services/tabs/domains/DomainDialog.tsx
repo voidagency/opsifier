@@ -36,6 +36,7 @@ import {
 import { AddressUse } from "../../../registry/projects/AddressUse";
 import { useServiceNode } from "../../detail";
 import { domainsApi, domainTlsQuery, exposedPortsQuery } from "./api";
+import { reachablePorts } from "./PortLead";
 
 interface DomainFormValues {
   https: boolean;
@@ -134,6 +135,9 @@ const toRequest = (values: DomainFormValues): SaveDomainRequest => ({
   redirectTo: values.redirectTo,
 });
 
+/** A domain as it is, to send again with one thing changed. */
+export const requestOf = (domain: DomainEntry): SaveDomainRequest => toRequest(valuesFrom(domain));
+
 function PortSuggestions({
   project,
   service,
@@ -145,7 +149,13 @@ function PortSuggestions({
 }) {
   const { t } = useTranslation("service-domains");
   const { data, isPending, isError } = useQuery(exposedPortsQuery(project, service));
-  const ports = data?.ports ?? [];
+  const listening = data === undefined ? [] : reachablePorts(data);
+  // Whatever answers now comes before what the image only declares.
+  const declared = data?.ports ?? [];
+  // What it has opened so far may not be its site.
+  const ports = [
+    ...new Set(data?.justStarted === true ? [...declared, ...listening] : [...listening, ...declared]),
+  ];
 
   return (
     <DropdownMenu>
@@ -162,8 +172,11 @@ function PortSuggestions({
           <DropdownMenuItem disabled>{t("dialog.noSuggestions")}</DropdownMenuItem>
         ) : (
           ports.map((port) => (
-            <DropdownMenuItem key={port} onSelect={() => onSelect(port)} className="font-mono">
-              {port}
+            <DropdownMenuItem key={port} onSelect={() => onSelect(port)}>
+              <span className="font-mono">{port}</span>
+              {listening.includes(port) && (
+                <span className="text-xs text-muted">{t("dialog.portListens")}</span>
+              )}
             </DropdownMenuItem>
           ))
         )}
@@ -179,6 +192,8 @@ export interface DomainDialogProps {
   service: string;
   /** The domain being edited, or undefined to create one. */
   domain?: DomainEntry;
+  /** Where a new domain leads to begin with, when the site has one already. */
+  startPort?: number;
   onSaved: () => Promise<unknown>;
   /** Given the Action that sends the name of a new domain here, when that was asked for along with it. */
   onPointed: (actionId: string) => void;
@@ -196,6 +211,7 @@ function DomainForm({
   project,
   service,
   domain,
+  startPort = Number(blank.port),
   onOpenChange,
   onSaved,
   onPointed,
@@ -209,7 +225,9 @@ function DomainForm({
   const { data: overview } = useQuery(domainTlsQuery);
   const node = useServiceNode(project, service);
   const initialValues =
-    domain !== undefined ? valuesFrom(domain) : registry ? { ...blank, port: String(REGISTRY_PORT) } : blank;
+    domain !== undefined
+      ? valuesFrom(domain)
+      : { ...blank, port: String(registry ? REGISTRY_PORT : startPort) };
   // Its destination isn't on the screen while a domain sends its visitors on: it stays what it was.
   const asked = (values: DomainFormValues): DomainFormValues =>
     values.redirectTo === null ? values : { ...values, ...destinationOf(initialValues) };

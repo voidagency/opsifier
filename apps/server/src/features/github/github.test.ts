@@ -82,8 +82,29 @@ describe("the GitHub token", () => {
       login: null,
       updatedAt: null,
       method: null,
+      expiresAt: null,
+      refused: false,
       oauthApp: null,
     });
+  });
+
+  it("is kept with the day GitHub ends it, for one that has an end", async () => {
+    const until = (header?: string) =>
+      stubGithub(
+        () =>
+          new Response(JSON.stringify({ login: "octocat" }), {
+            headers: header === undefined ? {} : { "GitHub-Authentication-Token-Expiration": header },
+          }),
+      );
+    until("2030-05-01 08:30:00 +0200");
+    const saved = await api<GithubStatus>("/settings/github", "PUT", { token: TOKEN });
+    expect(saved.body.expiresAt).toBe("2030-05-01T06:30:00.000Z");
+    expect((await api<GithubStatus>("/settings/github")).body).toEqual(saved.body);
+
+    until();
+    expect(
+      (await api<GithubStatus>("/settings/github", "PUT", { token: `${TOKEN}9` })).body.expiresAt,
+    ).toBeNull();
   });
 
   it("is checked with GitHub, then stored sealed and never shown", async () => {

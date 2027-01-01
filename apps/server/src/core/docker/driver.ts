@@ -117,6 +117,11 @@ export interface DockerDriver {
   /** Only the build cache, which the daemon can answer without measuring anything else. */
   listBuildCache(options?: { signal?: AbortSignal }): Promise<BuildCacheRecord[]>;
   listImages(): Promise<ImageInfo[]>;
+  /**
+   * What each image has on the disk that no other has, by its ID. Slow: the daemon adds up every layer to answer.
+   * One that keeps its images in containerd counts their compressed layers with each, even the shared ones.
+   */
+  imageSizes(options?: { signal?: AbortSignal }): Promise<Map<string, number>>;
   /** Measuring each container's size is what makes this slow. Leave it out when nobody needs it. */
   listContainers(options?: { size?: boolean }): Promise<ContainerInfo[]>;
   /**
@@ -149,6 +154,8 @@ export interface DockerDriver {
   createPlainContainer(spec: PlainContainerSpec): Promise<string>;
   /** Null when no container has that name or id. */
   inspectPlainContainer(nameOrId: string): Promise<PlainContainerInfo | null>;
+  /** How a container that no longer runs ended. Null once Docker has removed it, or while it runs. */
+  containerEnd(id: string): Promise<ContainerEnd | null>;
   startContainer(nameOrId: string): Promise<void>;
   /** Stopping a container that is not running is not an error. */
   stopContainer(nameOrId: string, options?: { timeoutSeconds?: number }): Promise<void>;
@@ -236,6 +243,8 @@ export interface NetworkInfo {
   scope: string;
   attachable: boolean;
   labels: Record<string, string>;
+  /** Whether it leads nowhere else, as asked when it was made. */
+  internal?: boolean;
   /** The address ranges Docker allocated for it, as CIDRs. */
   subnets?: string[];
 }
@@ -272,7 +281,15 @@ export interface SwarmServiceSpec {
         Source?: string;
         Target: string;
         ReadOnly?: boolean;
-        VolumeOptions?: { Labels?: Record<string, string> };
+        VolumeOptions?: {
+          Labels?: Record<string, string>;
+          /** Leaves an empty volume empty, rather than with the files the image has there. */
+          NoCopy?: boolean;
+          /** A folder of the volume. Docker looks for it without following a link out of the volume. */
+          Subpath?: string;
+          /** What makes the volume on the server that lacks it. */
+          DriverConfig?: { Name: string; Options?: Record<string, string> };
+        };
       }>;
       [key: string]: unknown;
     };
@@ -689,6 +706,18 @@ export interface NetworkEndpoint {
   aliases?: readonly string[];
   /** An address of its own choosing, for one the others have to find without asking. */
   address?: string;
+}
+
+export interface ContainerEnd {
+  /** Null for one that never started. */
+  endedAt: string | null;
+  exitCode: number;
+  /** Whether its health check failed as often in a row as it may. Docker has it stop for that, and it can end well. */
+  unhealthy: boolean;
+  /** Whether Linux stopped a program in it for lack of memory since it started: its main one, or one it did without. */
+  outOfMemory: boolean;
+  /** Null when it may use all the server has. */
+  memoryLimitBytes: number | null;
 }
 
 export interface PlainContainerInfo {

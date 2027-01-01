@@ -147,6 +147,11 @@ export function insertRestore(db: DbHandle, row: NewRestoreRow): RestoreRow {
   return db.insert(backupRestores).values(row).returning().get();
 }
 
+/** Forgets all that was ever put back in a project. For one whose name is given again, to somebody else. */
+export function forgetRestores(db: DbHandle, project: string): void {
+  db.delete(backupRestores).where(eq(backupRestores.projectName, project)).run();
+}
+
 export function updateRestore(
   db: DbHandle,
   id: string,

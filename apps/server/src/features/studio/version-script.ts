@@ -18,6 +18,8 @@ const VERSIONS_PREFIX = "opsifier-studio-versions ";
 const VERSIONS_TIMEOUT_MS = 90_000;
 /** The versions listed at most, the newest first. */
 export const MAX_VERSIONS = 50;
+/** In a folder's `.git`, the branch to go back to for as long as an earlier version is shown. */
+export const VERSION_MARKER = "opsifier-studio-version";
 /** Room for that many versions with their lines escaped, past an exec's usual limit. */
 const VERSIONS_OUTPUT_CHARS = 256 * 1024;
 
@@ -38,7 +40,7 @@ def done(result):
 target = request["dir"]
 action = request.get("action")
 GENERATED = ("src/routeTree.gen.ts",)
-MARKER = "opsifier-studio-version"
+MARKER = "${VERSION_MARKER}"
 SAFE = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "maintenance.auto=false", "-c", "gc.auto=0", "-c", "advice.detachedHead=false", "-c", "log.showSignature=false", "-c", "core.pager=cat", "-c", "submodule.recurse=false"]
 IDENTITY = ["-c", "user.name=Opsifier Studio", "-c", "user.email=studio@opsifier.invalid"]
 # Only what git needs from the container: none of the agent server's keys or tokens.

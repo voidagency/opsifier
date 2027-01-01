@@ -215,6 +215,16 @@ describe("creating a service", () => {
     expect((await createService("web", "missing")).status).toBe(404);
   });
 
+  it("leaves nothing of a service that could not be made, and its name free", async () => {
+    vi.spyOn(context.deps.proxy, "writeService").mockRejectedValueOnce(new Error("No space left on device"));
+
+    expect((await createService()).status).toBe(500);
+
+    expect(findService(context.deps.db, "shop", "web")).toBeUndefined();
+    expect(existsSync(join(context.deps.config.dataDir, "projects/shop/web"))).toBe(false);
+    expect((await createService()).status).toBe(201);
+  });
+
   it("lists the new service with its project", async () => {
     await createService();
     const { body } = await api<ProjectList>("/projects");
@@ -558,14 +568,25 @@ describe("deploying", () => {
   it("marks the deployment failed when the image cannot be pulled, and logs why", async () => {
     await createService();
     await api(`${SERVICE}/source`, "PUT", { image: IMAGE });
-    context.docker.failNext("pullImage", new DockerDriverError("pull image: no such host"));
+    context.docker.failNext("pullImage", new DockerDriverError("pull image: pull access denied"));
 
     const deployed = await run(`${SERVICE}/deploy`);
 
     expect(deployed.status).toBe("failed");
-    expect(deployed.error).toContain("no such host");
-    expect(deployed.log).toContain("no such host");
+    expect(deployed.error).toContain("pull access denied");
+    expect(deployed.log).toContain("pull access denied");
     expect(await swarm()).toBeNull();
+  });
+
+  it("deploys all the same when the way to the registry was only cut for a moment", async () => {
+    await createService();
+    await api(`${SERVICE}/source`, "PUT", { image: IMAGE });
+    context.docker.failNext("pullImage", new DockerDriverError("pull image: dial tcp: no route to host"));
+
+    const deployed = await run(`${SERVICE}/deploy`);
+
+    expect(deployed.status).toBe("succeeded");
+    expect(deployed.log).toContain("no route to host. Its registry is asked again");
   });
 
   it("does not report success until the new tasks are running", async () => {

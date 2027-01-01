@@ -1051,7 +1051,8 @@ function isolatedServerSpec(
           mount.Target === dataPath ? { ...mount, Source: volume } : mount,
         ),
       },
-      // No network and no published port: nothing can reach it, and it reaches nothing.
+      // No network of a project and no published port: nothing that knows of it can reach it. Docker puts whatever
+      // has none on a network of its own, which leads out. What runs here is the engine alone, on what it is given.
       Networks: [],
     },
     EndpointSpec: { Mode: "dnsrr" },

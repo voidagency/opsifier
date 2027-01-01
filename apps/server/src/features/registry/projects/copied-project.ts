@@ -57,13 +57,15 @@ async function assertCanOpen(deps: AppDeps, { id, project, service, node }: Know
  * deploys its images already, so the copy gets the same, as a share of its own that is taken back by itself. A
  * new right takes somebody signed in, though, and never a key. In production, whom the registry is open to is for
  * people to say, so no program at all. Whatever would leave a service of the copy without its image is refused
- * here, before anything is made. `servers` are those whose services are copied.
+ * here, before anything is made. `servers` are those whose services are copied. `agreed` when somebody said
+ * beforehand that programs may have this very project copied: that is the word of a person.
  */
 export async function openToSource(
   deps: AppDeps,
   project: string,
   access: Access | null,
   servers: readonly ServerId[],
+  { agreed = false }: { agreed?: boolean } = {},
 ): Promise<OpenToSource[]> {
   const row = findProject(deps.db, project);
   const open: OpenToSource[] = [];
@@ -73,7 +75,7 @@ export async function openToSource(
       continue;
     }
     const needed = await neededFrom(deps, project, registry, share.images, servers);
-    if (access?.principal.kind !== "session") {
+    if (!agreed && access?.principal.kind !== "session") {
       if (needed !== undefined) {
         throw conflict(
           "copy_needs_person",
@@ -85,10 +87,11 @@ export async function openToSource(
       continue;
     }
     const itself = { projectName: registry.project, serviceName: registry.service };
-    if (needed !== undefined) {
-      assertProgramMayChange(deps, itself);
-    } else if (!mayChangeNow(deps, itself)) {
+    if (needed === undefined && !mayChangeNow(deps, itself)) {
       continue;
+    }
+    if (needed !== undefined && !agreed) {
+      assertProgramMayChange(deps, itself);
     }
     try {
       await assertCanOpen(deps, registry);

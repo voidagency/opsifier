@@ -169,7 +169,9 @@ export default function StudioScreen() {
           </Card>
         )}
       />
-      {open?.kind === "add" ? <AddProjectSheet onClose={() => setOpen(null)} /> : null}
+      {open?.kind === "add" ? (
+        <AddProjectSheet own={studio.data?.agentPerProject === true} onClose={() => setOpen(null)} />
+      ) : null}
       {open?.kind === "members" ? (
         <MembersSheet target={targetOf(open.app)} onClose={() => setOpen(null)} />
       ) : null}

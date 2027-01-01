@@ -1,5 +1,6 @@
 import { DOCKER_HUB } from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
+import { CUT_OFF } from "../../core/docker";
 import { AppError } from "../../core/errors";
 import type { WorkContext } from "../nodes/work";
 import { builderOf } from "./builder";
@@ -13,9 +14,6 @@ import type { BuildOrder, CheckOrder, PreparedBuilder } from "./wire";
  * What a server needs to build anything at all: room on its disk, a way to the registries and its builder. It is looked at before a build, when one ends in a way that may come from the server, and
  * again for as long as something is missing.
  */
-
-const CUT_OFF =
-  /dial tcp|i\/o timeout|no such host|connection (?:refused|reset|timed out)|network is unreachable|tls handshake timeout|failed to do request|could not resolve host|temporary failure in name resolution|EAI_AGAIN|ENOTFOUND/i;
 
 const cutOff = (host: string): AppError =>
   failure("server_cut_off", `This server can't reach ${host}.`, { host });

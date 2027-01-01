@@ -3,8 +3,13 @@ import { approvalsEn, approvalsFr } from "./messages-approvals";
 import { checkedEn, checkedFr } from "./messages-checked";
 import { dnsEn, dnsFr } from "./messages-dns";
 import { imagesEn, imagesFr } from "./messages-images";
+import { outsideEn, outsideFr } from "./messages-outside";
+import { outsideDeliveriesEn, outsideDeliveriesFr } from "./messages-outside-deliveries";
+import { outsideLogsEn, outsideLogsFr } from "./messages-outside-logs";
 import { pipelineEn, pipelineFr } from "./messages-pipeline";
+import { sandboxesEn, sandboxesFr } from "./messages-sandboxes";
 import { securityEn, securityFr } from "./messages-security";
+import { seriesEn, seriesFr } from "./messages-series";
 import { serversEn, serversFr } from "./messages-servers";
 import { testsEn, testsFr } from "./messages-tests";
 import { workspaceEn, workspaceFr } from "./messages-workspace";
@@ -19,6 +24,11 @@ const en = {
   ...approvalsEn,
   ...checkedEn,
   ...pipelineEn,
+  ...sandboxesEn,
+  ...outsideEn,
+  ...outsideDeliveriesEn,
+  ...outsideLogsEn,
+  ...seriesEn,
   "help.title":
     "opsifier: the command line for an Opsifier panel. Every command is a call to the panel's API.",
   "help.usage": "Usage: opsifier <command> [arguments] [options]",
@@ -121,6 +131,7 @@ const en = {
   "whoami.keyLine": "{name}, {level}, expires {expires}",
   "whoami.keyLineNever": "{name}, {level}, no expiry",
   "whoami.pipeline": "delivery pipeline",
+  "whoami.sandboxes": "sandboxes of {models}",
   "whoami.session": "a browser session",
   "whoami.everyProject": "every project",
   "whoami.noProject": "no project yet",
@@ -553,6 +564,11 @@ const fr: Record<MessageKey, string> = {
   ...approvalsFr,
   ...checkedFr,
   ...pipelineFr,
+  ...sandboxesFr,
+  ...outsideFr,
+  ...outsideDeliveriesFr,
+  ...outsideLogsFr,
+  ...seriesFr,
   "help.title":
     "opsifier : la ligne de commande d'un panneau Opsifier. Chaque commande est un appel à l'API du panneau.",
   "help.usage": "Utilisation : opsifier <commande> [arguments] [options]",
@@ -655,6 +671,7 @@ const fr: Record<MessageKey, string> = {
   "whoami.keyLine": "{name}, {level}, expire le {expires}",
   "whoami.keyLineNever": "{name}, {level}, sans expiration",
   "whoami.pipeline": "chaîne de livraison",
+  "whoami.sandboxes": "bacs à sable de {models}",
   "whoami.session": "une session de navigateur",
   "whoami.everyProject": "tous les projets",
   "whoami.noProject": "aucun projet pour l'instant",

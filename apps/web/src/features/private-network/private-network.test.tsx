@@ -73,7 +73,9 @@ describe("the private network of a project", () => {
     installFakeServer(routes);
     renderApp("/projects/shop/settings");
 
-    const row = (await screen.findByText("shop_db:5432")).closest("tr") as HTMLElement;
+    // The first page of this file also loads the whole panel.
+    const address = await screen.findByText("shop_db:5432", undefined, { timeout: 5_000 });
+    const row = address.closest("tr") as HTMLElement;
     expect(within(row).getByText("edge")).toBeTruthy();
     expect(within(row).getByText("Lyon, edge")).toBeTruthy();
     expect(within(row).getByRole("button", { name: "Copy the private address of db" })).toBeTruthy();

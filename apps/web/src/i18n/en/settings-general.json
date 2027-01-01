@@ -95,7 +95,9 @@
     "nothing": "Nothing to remove.",
     "remove_one": "Remove {{count}} item",
     "remove_other": "Remove {{count}} items",
-    "summary": "Up to {{size}} to reclaim: what several images share is counted for each. Kept because in use or still needed: {{retained}}. Not the panel's, left alone: {{foreign}}.",
+    "about": "About {{size}} to reclaim with what is selected.",
+    "upTo": "Up to {{size}} to reclaim: what several images share is counted for each.",
+    "kept": "Kept because in use or still needed: {{retained}}. Not the panel's, left alone: {{foreign}}.",
     "images": {
       "menu": "Clean images",
       "title": "Clean images",

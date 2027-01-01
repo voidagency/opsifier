@@ -24,6 +24,7 @@ import { assertCapacityForNewProject } from "../project-expiry/capacity";
 import { saveExpiry } from "../project-expiry/repo";
 import { expiryOf, parseExpiry } from "../project-expiry/view";
 import { movingOf, movingOn } from "../project-move/repo";
+import { sandboxOf } from "../sandboxes/repo";
 import { listDomainRows } from "../service-tabs/domains/service";
 import { toPublicSource } from "../service-tabs/source/public";
 import { envNames, openEnv, sealEnv, sealRetired, valuesGone } from "../services/env-store";
@@ -60,6 +61,8 @@ function toSummary(deps: AppDeps, project: ProjectRow, live: LiveState): Project
     createdAt: project.createdAt.toISOString(),
     expiry: expiryOf(project, deps.now()),
     moving: movingOf(deps.db, project.name),
+    ...(project.closedNetwork ? { closedNetwork: true } : {}),
+    ...sandboxOf(deps.db, project),
     services: services.sort((one, other) => (one.name < other.name ? -1 : 1)),
   };
 }
@@ -67,6 +70,23 @@ function toSummary(deps: AppDeps, project: ProjectRow, live: LiveState): Project
 export async function listProjectSummaries(deps: AppDeps): Promise<ProjectList> {
   const live = await readLiveState(deps);
   return { projects: listProjects(deps.db).map((project) => toSummary(deps, project, live)) };
+}
+
+/** Those of these projects that are there, by name. */
+export async function readSummaries(
+  deps: AppDeps,
+  names: readonly string[],
+): Promise<Map<string, ProjectSummary>> {
+  if (names.length === 0) {
+    return new Map();
+  }
+  const live = await readLiveState(deps);
+  return new Map(
+    names.flatMap((name) => {
+      const project = findProject(deps.db, name);
+      return project === undefined ? [] : [[name, toSummary(deps, project, live)] as const];
+    }),
+  );
 }
 
 export async function getProjectSummary(deps: AppDeps, name: string): Promise<ProjectSummary> {
@@ -88,8 +108,11 @@ export async function createProject(
   deps: AppDeps,
   request: CreateProjectRequest,
   actorEmail: string | undefined,
-  /** Whether each server it is about to have services on was asked about its room already. */
-  { roomChecked = false }: { roomChecked?: boolean } = {},
+  /**
+   * Whether each server it is about to have services on was asked about its room already, and which sandbox it is,
+   * for one that is.
+   */
+  { roomChecked = false, sandbox = null }: { roomChecked?: boolean; sandbox?: string | null } = {},
 ): Promise<ProjectSummary> {
   // The route's schema refuses it already; the Studio and others call this directly.
   if (isReservedProjectName(request.name)) {
@@ -109,9 +132,10 @@ export async function createProject(
     assertCapacityForNewProject(deps);
   }
 
+  const { name, closedNetwork = false } = request;
   try {
-    await ensureProjectNetwork(deps.docker, request.name);
-    const proxyNetwork = await ensureProxyNetwork(deps.docker, request.name);
+    await ensureProjectNetwork(deps.docker, { name, closedNetwork });
+    const proxyNetwork = await ensureProxyNetwork(deps.docker, { name, closedNetwork });
     await joinProxyToNetworks(deps.docker, [proxyNetwork], (line) => deps.logger.info(line)).catch(
       (error: unknown) => {
         // The next deploy tries again. A proxy hiccup should not stand in the way of a project.
@@ -127,7 +151,7 @@ export async function createProject(
 
   let project: ProjectRow;
   try {
-    project = insertProject(deps.db, request.name, new Date(deps.now()));
+    project = insertProject(deps.db, name, new Date(deps.now()), { closedNetwork, sandbox });
   } catch (error) {
     if (isConstraintViolation(error)) {
       throw nameTaken();

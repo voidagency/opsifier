@@ -368,6 +368,8 @@ describe("the readings", () => {
       if (command === "git" && args.includes("ls-remote")) {
         now += 1;
         most = Math.max(most, now);
+        // Held until the others that may run with it have begun, however busy the machine is.
+        await vi.waitUntil(() => most >= 3, { timeout: 5000, interval: 5 }).catch(() => undefined);
         await new Promise((resolve) => setTimeout(resolve, 20));
         now -= 1;
       }

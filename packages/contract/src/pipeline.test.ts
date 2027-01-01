@@ -131,12 +131,14 @@ describe("what is asked of delivery pipelines", () => {
       name: "courier",
       level: "read",
       pipeline: true,
+      sandboxModels: null,
       projects: ["shop"],
       expiresInDays: 90,
     });
     expect(createApiKeyRequest.parse({ name: "agent", level: "write" })).toMatchObject({
       level: "write",
       pipeline: false,
+      sandboxModels: null,
       projects: null,
     });
   });

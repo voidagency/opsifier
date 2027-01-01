@@ -36,6 +36,7 @@ import { space, usePalette } from "../../ui/theme";
 import { serviceTone } from "../../ui/tones";
 import { MoveSheet } from "../move/MoveSheet";
 import { useServers } from "../nodes/servers";
+import { endedText, isOver } from "./ended";
 import { serviceKey, useServiceTarget } from "./keys";
 import { RemoveService, RenameService } from "./Manage";
 import { Notes } from "./Notes";
@@ -221,6 +222,12 @@ export default function ServiceScreen() {
 
       {data.runtimeUncertain === null ? null : (
         <Banner tone="bad" text={t(`service.uncertain.${data.runtimeUncertain}`)} />
+      )}
+      {data.lastEnd == null || data.activeAction !== null ? null : (
+        <Banner
+          tone={isOver(data.lastEnd, data) ? "busy" : "bad"}
+          text={endedText(t, language, data.lastEnd, data)}
+        />
       )}
       {pages.some((page) => page.key === "maintenance") ? (
         <InMaintenance

@@ -24,7 +24,7 @@ export interface DatabaseSecrets {
 }
 
 export interface CompileDatabaseInput {
-  project: { name: string };
+  project: { name: string; closedNetwork?: boolean };
   service: { name: string; spec: AppServiceSpec & { database: StoredDatabase }; id?: string | null };
   /** The unsealed variables of the project and the service. */
   env?: { project: string; service: string };
@@ -73,6 +73,7 @@ export function compileDatabaseService(input: CompileDatabaseInput): CompiledSer
     settings: databaseDeploySettings(),
     stopped: spec.stopped,
     forceUpdate,
+    closedNetwork: project.closedNetwork,
   });
   const startCommand = spec.deploy.command ?? runtime.startCommand;
 

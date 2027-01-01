@@ -92,6 +92,8 @@ export const startTestRunRequest = z.discriminatedUnion("kind", [
     kind: z.literal("pages"),
     /** Instead of the pages the service's settings name. */
     paths: testPaths.optional(),
+    /** Whether the site was deployed a moment ago: it is then given the time to start before its pages are judged. */
+    justDeployed: z.boolean().optional(),
   }),
   z.strictObject({
     kind: z.literal("suite"),

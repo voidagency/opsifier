@@ -28,6 +28,7 @@ import {
   type TestContext,
 } from "../../testing/harness";
 import * as notifications from "../notifications/service";
+import { savePanelDomain } from "../server/settings";
 import * as repo from "./repo";
 
 const ALLOWLIST = "/api/v1/server-purpose/allowlist";
@@ -695,6 +696,8 @@ describe("who answers", () => {
 describe("how much is asked", () => {
   it("gives the same request back while it waits, and calls people once", async () => {
     const told = vi.spyOn(notifications, "emitEvent");
+    // Where people sign in, which is not the address the panel gave itself.
+    await savePanelDomain(context.deps, { customDomain: "panel.example.com", serveOnIp: true }, undefined);
     const { body: asked } = await ask();
     const again = await ask([open()], key, "Asked again after a while");
 
@@ -707,7 +710,7 @@ describe("how much is asked", () => {
       name: "approvalAsked",
       title:
         "The API key robot asks for an approval: Open /files/* on shop/web without the server's password",
-      body: expect.stringContaining(`/approvals/${asked.id}`),
+      body: expect.stringContaining(` https://panel.example.com/approvals/${asked.id}`),
     });
     // The reason is read on the page: a program could put a link to a false panel in it.
     expect(told.mock.calls[0]?.[1].body).not.toContain("pictures");

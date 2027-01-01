@@ -148,9 +148,12 @@ function Workspace({
   });
   // The versions the agent saved are read again once it has answered.
   const wasBusy = useRef(busy);
+  // And what it changed is then to be seen on the preview.
+  const [answers, setAnswers] = useState(0);
   useEffect(() => {
     if (wasBusy.current && !busy) {
       refresh(studioKeys.versions(target)).catch(() => undefined);
+      setAnswers((count) => count + 1);
     }
     wasBusy.current = busy;
   }, [busy, refresh, target]);
@@ -474,6 +477,7 @@ function Workspace({
               onStart={() => {
                 studio.start().catch(() => undefined);
               }}
+              answers={answers}
               resuming={studio.resuming}
               onResume={resume}
               onSelected={onSelected}

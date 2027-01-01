@@ -3,7 +3,7 @@ import type { MountRisk, MountSpec } from "@opsifier/contract";
 import type { SwarmServiceSpec } from "../../../core/docker";
 import { idLabel, qualifiedName } from "./names";
 
-type ContainerMount = NonNullable<SwarmServiceSpec["TaskTemplate"]["ContainerSpec"]["Mounts"]>[number];
+export type ContainerMount = NonNullable<SwarmServiceSpec["TaskTemplate"]["ContainerSpec"]["Mounts"]>[number];
 
 /** A file the deployer writes to disk before the rollout, for a `file` mount to bind. */
 export interface MountFile {
@@ -38,7 +38,8 @@ export interface MountsInput {
   id?: string | null;
 }
 
-const MANAGER_ONLY = "node.role==manager";
+/** For a task that uses files of this server. */
+export const MANAGER_ONLY = "node.role==manager";
 
 /** On most distributions one of these is a link to the other. */
 export const DOCKER_SOCKET_PATHS = ["/var/run/docker.sock", "/run/docker.sock"] as const;

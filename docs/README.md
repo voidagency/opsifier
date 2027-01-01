@@ -11,6 +11,11 @@ Opsifier is an open-source, self-hosted control panel that deploys apps and data
 - [Keep your own container images](REGISTRY.md): a registry on your server, who can download and send images, rules for the old versions, a copy on another server that can take its place, and a disk of its own for them.
 - [Build images for other servers](IMAGES.md): images made from your Git repositories, their names and versions, and the registries they go to.
 - [Let a program deliver to staging](PIPELINES.md): a key that builds and deploys where you said it may, and can never touch what is in production.
+- [Let a program try things in a copy](SANDBOXES.md): a copy of a project on a closed network, which goes by itself with all it holds, and a key that opens nothing else.
+- [Keep an eye on a site that runs elsewhere](OUTSIDE-SITES.md): say what to expect of it, and be told when that changes, without touching it.
+- [Put new versions online on somebody else's server](OUTSIDE-DELIVERIES.md): a program there asks this panel once a minute, and a version that costs the site anything does not stay.
+- [Count what the access log of a site elsewhere says](OUTSIDE-LOGS.md): the errors of a day, the pages that were not found, what a robot was answered, in numbers that are made on its own server.
+- [Run the same checks on several projects](SERIES.md): one recipe, on copies that leave nothing behind, and one table of what holds in each project, before a change and after it.
 - [Domains and HTTPS](DOMAINS.md): default addresses, your own domains, where their DNS leads, certificates, paths, wildcards and destinations outside the panel.
 - [See who attacks your sites](ATTACK_WATCH.md): what CrowdSec would block on a server, whom it would block by mistake, and what it doesn't see.
 - [Back up databases and whole servers](BACKUPS.md): destinations, schedules, retention, downloads, restores, rebuilding a server from its backup, and bringing in databases and files made elsewhere.

@@ -41,7 +41,11 @@ const cleanAbsolutePath = z
   .max(MAX_PATH_CHARS, "This is too long")
   .refine(isCleanAbsolutePath, "Use an absolute path such as /data, with no . or .. in it");
 
-const containerPath = cleanAbsolutePath.refine(isContainerMountable, "Docker can't mount over this path");
+/** Where something is mounted in a container. */
+export const containerPath = cleanAbsolutePath.refine(
+  isContainerMountable,
+  "Docker can't mount over this path",
+);
 
 export const bindMountSpec = z.object({
   type: z.literal("bind"),

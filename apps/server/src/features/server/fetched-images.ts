@@ -20,7 +20,7 @@ const MAX_REPOSITORIES = 1024;
 /** What the panel names itself, which no registry has. */
 const OWN_IMAGE_PREFIX = "opsifier/";
 
-/** An image nothing needs any more, and that can be fetched again. */
+/** An image nothing needs any more, and that can be fetched again for as long as its registry has it. */
 export interface LeftBehind {
   label: string;
   /** The names to take away. Those of a repository the panel never used stay, and the image with them. */

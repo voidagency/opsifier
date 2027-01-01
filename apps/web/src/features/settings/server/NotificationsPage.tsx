@@ -326,6 +326,7 @@ function ChannelDialog({
               "serviceDown",
               "serverUnreachable",
               "certificateExpiring",
+              "outsideSite",
               "deploy",
               "backup",
               "dockerCleanup",
@@ -370,7 +371,7 @@ function ChannelDialog({
                   error={form.errors.minPercent}
                   hint={t("events.minPercentHint")}
                 >
-                  <Input {...form.field("minPercent")} mono inputMode="numeric" className="w-24" />
+                  <Input {...form.field("minPercent")} mono inputMode="numeric" className="max-w-24" />
                 </Field>
                 <Field label={t("events.cron")} error={form.errors.cron} hint={t("events.cronHint")}>
                   <Input {...form.field("cron")} mono />

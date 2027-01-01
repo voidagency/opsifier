@@ -10,6 +10,7 @@ import {
   projectPipeline,
   projectRole,
   quietHours,
+  registryCleanupState,
   registryCopyProblem,
   serviceSummary,
 } from "@opsifier/contract";
@@ -106,6 +107,8 @@ const linkProject = z.object({
   members: z.array(z.object({ user: z.string(), role: projectRole })),
   /** Services of this project that live elsewhere: their names are taken here too. */
   taken: z.array(z.string()),
+  /** Whether its networks lead nowhere out of the server. Left out for one whose networks do. */
+  closedNetwork: z.boolean().optional(),
 });
 export type LinkProject = z.infer<typeof linkProject>;
 
@@ -480,7 +483,22 @@ export const linkHealth = z.object({
     .array(z.object({ id: linkId, domain: text(255), notAfter: z.iso.datetime(), imported: z.boolean() }))
     .transform((certificates) => certificates.slice(0, MAX_LINK_CERTIFICATES)),
   disks: z
-    .array(z.object({ path: text(255), usedBytes: z.number(), totalBytes: z.number() }))
+    .array(
+      z.object({
+        path: text(255),
+        usedBytes: z.number(),
+        totalBytes: z.number(),
+        /** The registry that has this disk to itself, and what becomes of its old versions. */
+        registry: z
+          .object({ projectName: linkName, name: linkName, cleanup: registryCleanupState })
+          .optional(),
+        /**
+         * What the daily Docker cleanup would give back on it. Only on one that fills up, while that cleanup is
+         * off, and once it was counted.
+         */
+        cleanupBytes: z.number().min(0).optional(),
+      }),
+    )
     .transform((disks) => disks.slice(0, MAX_LINK_DISKS)),
   /** Scheduled backups that should have run long ago, and that something stands in the way of. */
   lateBackups: z
@@ -567,6 +585,11 @@ export const expiryRemoval = z.object({
   /** When the project was made. What an earlier one of the same name left is not this one's. */
   since: z.number().int(),
   deleteVolumes: z.boolean(),
+  /**
+   * Of one that the panel made for a while: what a program does there is stopped rather than waited for, and what was
+   * printed goes too. A panel from before there were any doesn't say.
+   */
+  passing: z.boolean().default(false),
 });
 export type ExpiryRemoval = z.infer<typeof expiryRemoval>;
 

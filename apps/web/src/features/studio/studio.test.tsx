@@ -37,6 +37,10 @@ const app = (overrides: Partial<StudioApp> = {}): StudioApp => ({
   lastConversation: conversation,
   viewing: null,
   paused: null,
+  repository: null,
+  setup: null,
+  site: null,
+  siteStatus: null,
   ...overrides,
 });
 
@@ -293,7 +297,7 @@ describe("the Studio's list", () => {
     fireEvent.change(await screen.findByLabelText("Repository"), { target: { value: "x/y" } });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
 
-    expect(await screen.findByText(/did not let the Studio read this repository/)).toBeTruthy();
+    expect(await screen.findByText(/The Studio could not read this repository/)).toBeTruthy();
   });
 
   it("asks for the projects folder before projects can be added", async () => {
@@ -2158,7 +2162,9 @@ describe("the Studio's settings", () => {
     const on = { ...settings, enabled: true, agentPerProject: true };
     const key = {
       id: "k1",
+      host: "github.com",
       owner: "examplelabs",
+      username: null,
       createdAt: "2026-11-16T20:00:00Z",
       updatedAt: "2026-11-16T20:00:00Z",
       login: null,
@@ -2191,8 +2197,12 @@ describe("the Studio's settings", () => {
         server.calls.find((call) => call.method === "POST" && call.path === "/settings/studio/github-keys")
           ?.body,
       ).toEqual({
+        host: "github.com",
         owner: "examplelabs",
+        username: null,
         token: "github_pat_11AAAAAAA0examplelabs0token",
+        // GitHub says itself when a token ends.
+        expiresAt: null,
       }),
     );
     expect(await screen.findByText("examplelabs")).toBeTruthy();
@@ -2224,7 +2234,7 @@ describe("the Studio's settings", () => {
       default: false,
     };
 
-    /** Fills the dialog as someone adding Hamza's gateway would. */
+    /** Fills the dialog as someone adding a gateway would. */
     const fillGateway = (dialog: HTMLElement) => {
       fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "qwen-35b" } });
       fireEvent.change(within(dialog).getByLabelText("Model"), {

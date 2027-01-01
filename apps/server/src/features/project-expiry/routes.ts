@@ -15,7 +15,7 @@ import {
   capacityGateState as readCapacityGateState,
   saveCapacityGate,
 } from "./capacity";
-import { clearProjectExpiry, setProjectExpiry, sweepExpiries } from "./service";
+import { clearProjectExpiry, setProjectExpiry, sweepNow } from "./service";
 
 const tags = ["Projects"];
 const PATH = "/api/v1/projects/{project}/expiry";
@@ -94,18 +94,11 @@ const actorEmailOf = (principal: ReturnType<typeof requirePrincipal>) =>
 const timers = new WeakMap<AppDeps, NodeJS.Timeout[]>();
 
 function startLoops(deps: AppDeps): void {
-  let sweeping = false;
   const sweep = async () => {
-    if (sweeping) {
-      return;
-    }
-    sweeping = true;
     try {
-      await sweepExpiries(deps);
+      await sweepNow(deps);
     } catch (error) {
       deps.logger.warn({ err: error }, "Could not go through the ephemeral projects");
-    } finally {
-      sweeping = false;
     }
   };
   const sample = async () => {

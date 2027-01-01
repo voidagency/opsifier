@@ -1,6 +1,8 @@
+import { isDeepStrictEqual } from "node:util";
 import { toYaml } from "../../core/yaml";
 import { DOCKERFILE_FRONTEND } from "../service-tabs/source/build/builders";
 import { composeChildAddress, projectNetworkName, projectProxyNetworkName } from "../services/compile";
+import { RAW_PACKETS } from "../services/compile/deploy";
 import { type CopiedFrom, idLabel } from "../services/compile/names";
 import { pullsItsImage } from "./images";
 import { childAddresses } from "./network-names";
@@ -11,6 +13,10 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 /** How the generated override refers to the project's networks. Not names a stack would pick by accident. */
 const PROJECT_NETWORK_KEY = "opsifier_project_network";
 const PROXY_NETWORK_KEY = "opsifier_proxy_network";
+/** And to the one each child starts on, in a project whose network is closed. */
+const START_NETWORK_KEY = "opsifier_start_network";
+
+const PANEL_KEYS: ReadonlySet<string> = new Set([PROJECT_NETWORK_KEY, PROXY_NETWORK_KEY, START_NETWORK_KEY]);
 
 export interface OverrideChild {
   name: string;
@@ -49,6 +55,11 @@ export interface OverrideInput {
   /** The stacks this one is a copy of, whose children's addresses its own children answer to as well. */
   copyOf?: readonly CopiedFrom[];
   children: readonly OverrideChild[];
+  /**
+   * In a project whose network is closed: every network the stack has of its own, by its name in the file, which
+   * are then closed too, and no child writes its packets itself. Null in any other project.
+   */
+  closes?: readonly string[] | null;
 }
 
 /**
@@ -63,6 +74,25 @@ const buildArgs = (project: string) => ({
 });
 
 /**
+ * A network of a stack that leads nowhere. An overlay, whatever the file says: the server has an address on every
+ * bridge it makes, closed or not, and a child would reach through it whatever listens on the server.
+ */
+const CLOSED_NETWORK = { driver: "overlay", attachable: true, internal: true };
+
+/** Has Docker give the server no address on a bridge, which nothing on it can then reach the server by. */
+const NO_ADDRESS = { "com.docker.network.bridge.inhibit_ipv4": "true" };
+
+/**
+ * What a child of such a stack starts on. Docker asks for the network a container was made on, by its name, as it
+ * joins each of the others, in no order: an overlay that nothing on this server uses yet isn't found, and a child
+ * with several then starts, or doesn't, by chance. A bridge is always found. This one leads nowhere either.
+ */
+const START_NETWORK = { driver: "bridge", internal: true, enable_ipv6: false, driver_opts: NO_ADDRESS };
+
+/** Before any network of the file: Compose makes a child on the first one, by this. */
+const FIRST = 1_000_000;
+
+/**
  * Marks every child as the panel's, and puts it on the project's networks: the one other services
  * reach it on, and the one domains reach it on. Nothing the file says about the workload is changed,
  * except that an image the stack does not build is pulled again rather than taken from the store, unless
@@ -70,7 +100,7 @@ const buildArgs = (project: string) => ({
  * namespace the panel gives, and a log nobody set a limit to gets one.
  */
 export function renderComposeOverride(input: OverrideInput): string {
-  const { project, service, id, qualified, copyOf = [], children } = input;
+  const { project, service, id, qualified, copyOf = [], children, closes = null } = input;
   const services: Record<string, unknown> = {};
   for (const child of children) {
     services[child.name] = {
@@ -83,12 +113,14 @@ export function renderComposeOverride(input: OverrideInput): string {
       ...(child.pullAlways === true ? { pull_policy: child.isHere === true ? "never" : "always" } : {}),
       ...(child.builds === true ? { build: { pull: true, args: buildArgs(project) } } : {}),
       ...(child.limitLog === true ? { logging: LIMITED_LOG } : {}),
+      ...(closes === null ? {} : { cap_drop: [RAW_PACKETS] }),
       ...(child.networkMode === null
         ? {
             networks: {
               ...(child.declaresNetworks ? {} : { default: {} }),
               [PROJECT_NETWORK_KEY]: { aliases: childAddresses(qualified, child.name, copyOf) },
               [PROXY_NETWORK_KEY]: { aliases: [composeChildAddress(qualified, child.name)] },
+              ...(closes === null ? {} : { [START_NETWORK_KEY]: { priority: FIRST } }),
             },
           }
         : {}),
@@ -98,10 +130,65 @@ export function renderComposeOverride(input: OverrideInput): string {
     services,
     networks: {
       default: {},
+      ...Object.fromEntries((closes ?? []).map((name) => [name, CLOSED_NETWORK])),
+      ...(closes === null ? {} : { [START_NETWORK_KEY]: START_NETWORK }),
       [PROJECT_NETWORK_KEY]: { name: projectNetworkName(project), external: true },
       [PROXY_NETWORK_KEY]: { name: projectProxyNetworkName(project), external: true },
     },
   });
+}
+
+/**
+ * The networks a stack has of its own, by their names in the file: all it declares, whoever is on them, and the
+ * one its children are on when they name none.
+ */
+export const ownNetworks = (file: Record<string, unknown>): string[] => [
+  ...new Set([
+    "default",
+    ...Object.keys(isRecord(file.networks) ? file.networks : {}).filter((key) => !PANEL_KEYS.has(key)),
+  ]),
+];
+
+/** What a child asks for that a closed network can't give it, in words. Null when none does. */
+export function asksOut(config: Record<string, unknown>): string | null {
+  for (const [name, child] of Object.entries(isRecord(config.services) ? config.services : {})) {
+    if (!isRecord(child)) {
+      continue;
+    }
+    if (child.network_mode === "host") {
+      return `${name} asks for the network of the server itself, in its network_mode.`;
+    }
+    if (Array.isArray(child.ports) && child.ports.length > 0) {
+      return `${name} publishes a port on the server. Take its ports out of the file: its sites answer on their domains, through the proxy.`;
+    }
+  }
+  return null;
+}
+
+/** Whether nothing was added to the network children start on, by a file that names it too. */
+function startsClosed(network: unknown): boolean {
+  if (!isRecord(network)) {
+    return false;
+  }
+  const { driver, internal, enable_ipv6, driver_opts, ipam, external } = network;
+  return (
+    driver === START_NETWORK.driver &&
+    internal === true &&
+    enable_ipv6 !== true &&
+    external !== true &&
+    isDeepStrictEqual(driver_opts, NO_ADDRESS) &&
+    (!isRecord(ipam) || Object.keys(ipam).length === 0)
+  );
+}
+
+/** The networks a stack is about to have that lead somewhere, as Compose resolved it for the last time. */
+export function leadingOut(config: Record<string, unknown>): string[] {
+  const networks = isRecord(config.networks) ? config.networks : {};
+  const own = ownNetworks(config).filter((name) => {
+    const network = networks[name];
+    return !(isRecord(network) && network.internal === true && network.driver === "overlay");
+  });
+  return startsClosed(networks[START_NETWORK_KEY]) ? own : [...own, START_NETWORK_KEY];
 }
 
 /**

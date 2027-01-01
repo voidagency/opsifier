@@ -27,8 +27,13 @@ export function listLinkedApps(db: DbHandle): LinkedApp[] {
       serviceId: studioApps.serviceId,
       workspaceDir: studioApps.workspaceDir,
       agentServiceId: studioApps.agentServiceId,
+      gitHost: studioApps.gitHost,
       repository: studioApps.repository,
       gitTokenHash: studioApps.gitTokenHash,
+      pushesTo: studioApps.pushesTo,
+      madeFrom: studioApps.madeFrom,
+      setup: studioApps.setup,
+      site: studioApps.site,
       remarkCounter: studioApps.remarkCounter,
       viewing: studioApps.viewing,
       paused: studioApps.paused,
@@ -58,7 +63,8 @@ export function saveApp(db: DbHandle, serviceId: string, workspaceDir: string, n
 export function setAppAgent(
   db: DbHandle,
   serviceId: string,
-  agent: Pick<StudioAppRow, "agentServiceId" | "repository" | "gitTokenHash">,
+  agent: Pick<StudioAppRow, "agentServiceId" | "gitHost" | "repository" | "gitTokenHash"> &
+    Partial<Pick<StudioAppRow, "pushesTo" | "madeFrom" | "setup" | "site">>,
   now: Date,
 ): void {
   db.update(studioApps)
@@ -102,6 +108,16 @@ export function setViewing(db: DbHandle, serviceId: string, viewing: string | nu
 /** When the project was put on pause and by whom, in JSON, or null once it is resumed. */
 export function setPaused(db: DbHandle, serviceId: string, paused: string | null): void {
   db.update(studioApps).set({ paused }).where(eq(studioApps.serviceId, serviceId)).run();
+}
+
+/** What the project's preview runs, in JSON. */
+export function setSetup(db: DbHandle, serviceId: string, setup: string | null, now: Date): void {
+  db.update(studioApps).set({ setup, updatedAt: now }).where(eq(studioApps.serviceId, serviceId)).run();
+}
+
+/** The site the project's preview shows, in JSON. */
+export function setSite(db: DbHandle, serviceId: string, site: string, now: Date): void {
+  db.update(studioApps).set({ site, updatedAt: now }).where(eq(studioApps.serviceId, serviceId)).run();
 }
 
 /** The conversations go with it: the agent server keeps their content. */

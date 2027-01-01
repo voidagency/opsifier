@@ -3,7 +3,7 @@ import type { SessionKind, SessionUser, UserRole } from "@opsifier/contract";
 import { and, desc, eq, gt, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { type Db, type DbHandle, isStorageFailure } from "../db";
-import { apiTokens, sessions, users } from "../db/schema";
+import { apiTokens, projects, sandboxes, sessions, users } from "../db/schema";
 import { unauthorized } from "../errors";
 import type { LinkActor } from "../link";
 
@@ -51,6 +51,11 @@ export type Principal =
       level: "read" | "write";
       /** A delivery pipeline's: it makes the few calls such a program needs, whatever its level says. */
       pipeline: boolean;
+      /**
+       * What it may have copied into a sandbox, when that is all it is for. Null for any other key. Its `projects`
+       * are then the sandboxes it has at this moment, and are not written on it.
+       */
+      sandboxModels: string[] | null;
       projects: string[] | null;
     };
 
@@ -280,22 +285,26 @@ export interface NewApiToken {
   expiresAt?: Date | null;
   level?: "read" | "write";
   pipeline?: boolean;
+  sandboxModels?: string[] | null;
   projects?: string[] | null;
 }
 
 /** The plain token exists only in the return value: it cannot be read back later. */
 export function createApiToken(db: DbHandle, input: NewApiToken): { token: string; row: ApiTokenRow } {
   const token = `${API_TOKEN_PREFIX}${randomToken()}`;
+  const sandboxModels = input.sandboxModels ?? null;
   const row: ApiTokenRow = {
     id: nanoid(),
     userId: input.userId,
     name: input.name,
     tokenHash: hashToken(token),
     tokenPrefix: token.slice(0, API_TOKEN_PREFIX.length + 6),
-    // To a version of the panel that knows nothing of pipelines, theirs is a key that only reads.
-    level: input.pipeline === true ? "read" : (input.level ?? "write"),
+    // To a version of the panel that knows nothing of pipelines, theirs is a key that only reads. One that knows
+    // nothing of sandboxes finds that theirs reads no project at all.
+    level: input.pipeline === true || sandboxModels !== null ? "read" : (input.level ?? "write"),
     pipeline: input.pipeline === true,
-    projects: input.projects ?? null,
+    sandboxModels,
+    projects: sandboxModels !== null ? [] : (input.projects ?? null),
     createdAt: new Date(input.now),
     lastUsedAt: null,
     expiresAt: input.expiresAt ?? null,
@@ -303,6 +312,35 @@ export function createApiToken(db: DbHandle, input: NewApiToken): { token: strin
   db.insert(apiTokens).values(row).run();
   return { token, row };
 }
+
+/**
+ * The sandboxes a key asked for that are still there, by the names of the projects they are. One whose time has come
+ * is on its way out, and one that has no date any more is somebody's to keep: neither is the key's.
+ */
+const sandboxesOf = (db: DbHandle, tokenId: string, now: number): string[] =>
+  db
+    .select({ name: projects.name })
+    .from(projects)
+    .innerJoin(sandboxes, eq(projects.sandbox, sandboxes.id))
+    .where(
+      and(eq(sandboxes.tokenId, tokenId), isNull(sandboxes.endedAt), gt(projects.expiresAt, new Date(now))),
+    )
+    .all()
+    .map(({ name }) => name);
+
+/** What a key is for, as every request with it is judged. */
+export const reachOfToken = (
+  db: DbHandle,
+  row: ApiTokenRow,
+  now: number,
+): Pick<Extract<Principal, { kind: "token" }>, "pipeline" | "sandboxModels" | "projects"> => {
+  const sandboxModels = row.sandboxModels ?? null;
+  return {
+    pipeline: row.pipeline,
+    sandboxModels,
+    projects: sandboxModels === null ? (row.projects ?? null) : sandboxesOf(db, row.id, now),
+  };
+};
 
 export function findTokenPrincipal(db: Db, token: string, now: number): Principal | null {
   if (!API_TOKEN_PATTERN.test(token)) {
@@ -344,8 +382,7 @@ export function findTokenPrincipal(db: Db, token: string, now: number): Principa
     tokenName: row.token.name,
     user: row.user,
     level: row.token.level,
-    pipeline: row.token.pipeline,
-    projects: row.token.projects ?? null,
+    ...reachOfToken(db, row.token, now),
   };
 }
 
@@ -370,6 +407,7 @@ export function toLinkActor(principal: Principal | null): LinkActor {
         name: principal.tokenName,
         level: principal.level,
         ...(principal.pipeline ? { pipeline: true } : {}),
+        ...(principal.sandboxModels === null ? {} : { sandbox: true }),
         projects: principal.projects,
       };
 }
@@ -409,6 +447,8 @@ export function findLinkPrincipal(db: DbHandle, actor: LinkActor | null): Princi
         user,
         level: actor.level,
         pipeline: actor.pipeline === true,
+        // Which projects it may have copied is for the panel to know: nothing is copied from here.
+        sandboxModels: actor.sandbox === true ? [] : null,
         projects: actor.projects,
       };
 }

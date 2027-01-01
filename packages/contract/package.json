@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./profile-files": "./src/profile-files.ts",
+    "./series-file": "./src/series-file.ts",
     "./studio-conversation": "./src/studio-conversation/index.ts"
   },
   "scripts": {

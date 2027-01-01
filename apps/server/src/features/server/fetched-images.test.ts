@@ -1,8 +1,10 @@
 import type { ActionEntry, CleanupPreview } from "@opsifier/contract";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ContainerInfo, ImageInfo } from "../../core/docker";
 import { call, createTestContext, setupAdmin, TEST_ORIGIN, type TestContext } from "../../testing/harness";
 import { type UpdateJournal, writeJournal } from "../panel-update/journal";
+import { getSetting } from "../system/repo";
+import { createDailyCleanupRunner } from "./runtime";
 
 let context: TestContext;
 let cookie: string;
@@ -183,6 +185,32 @@ describe("the images a cleanup finds among those that were fetched", () => {
     await run("DELETE", "/projects/shop/services/web", { confirm: "web" });
     expect(await labels()).toEqual(["example/site:3"]);
   });
+
+  it.each([
+    ["before the panel started", 0],
+    ["since it started", 60 * 60_000],
+  ])(
+    "are still known once a service deployed %s fetches from another registry, though nobody ever looked at the disk",
+    async (_, later) => {
+      const runner = createDailyCleanupRunner(context.deps);
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      if (later > 0) {
+        runner.start();
+      }
+      await service("example/site:3");
+      if (later === 0) {
+        runner.start();
+      }
+      await vi.advanceTimersByTimeAsync(later);
+      const noted = () => getSetting(context.deps.db, "fetched_repositories");
+      await expect.poll(noted).toEqual(expect.arrayContaining(["example/site"]));
+      runner.stop();
+      vi.useRealTimers();
+      await service("registry.example.com:5000/team/site:3");
+      image("old", ["example/site:3"]);
+      expect(await labels()).toEqual(["example/site:3"]);
+    },
+  );
 
   it("go at once with the stopped containers that held them, in the cleanup that takes both", async () => {
     await service("example/site:3");

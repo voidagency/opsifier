@@ -18,6 +18,7 @@ import {
   toast,
 } from "../../ui";
 import { useServerName } from "../nodes/servers";
+import { projectQuery } from "../projects/api";
 import { privateNetworkApi, projectNetworkQuery } from "./api";
 import { isServerSettling, NetworkLinks } from "./state";
 
@@ -65,11 +66,12 @@ function Addresses({ endpoints }: { endpoints: readonly PrivateEndpoint[] }) {
 
 /** Whether the services of a project reach each other from one server to another, and at which address. */
 export function ProjectNetwork({ project }: { project: string }) {
-  const { t } = useTranslation(["private-network", "common"]);
+  const { t } = useTranslation(["private-network", "sandboxes", "common"]);
   const queryClient = useQueryClient();
   const nameOf = useServerName();
   const [pending, setPending] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const { data: own } = useQuery(projectQuery(project));
   const { data, error, refetch } = useQuery({
     ...projectNetworkQuery(project),
     refetchInterval: ({ state }) =>
@@ -81,6 +83,9 @@ export function ProjectNetwork({ project }: { project: string }) {
     queryClient.setQueryData(projectNetworkQuery(project).queryKey, state);
   };
 
+  if (own?.closedNetwork === true) {
+    return <p className="max-w-[60ch] text-sm text-muted">{t("sandboxes:network.none")}</p>;
+  }
   if (data === undefined) {
     return error === null ? (
       <Skeleton className="h-24" />

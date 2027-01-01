@@ -153,7 +153,8 @@ function parseCommandArgs(command: Command, args: string[], t: Translate) {
 
 /**
  * The panel answered every call: what it was asked to do ran, and failed there, or the tests it ran did, or the
- * version it put in place did not stay, or a build made no image. Or something failed on this machine, such as a
+ * version it put in place did not stay, or a build made no image, or no sandbox could be made, or a site elsewhere
+ * was not seen to be as expected, or its log could not be counted, or a series found something wrong. Or something failed on this machine, such as a
  * file that can't be read: asking the panel again would change nothing.
  */
 const FAILED_THERE = new Set([
@@ -161,6 +162,10 @@ const FAILED_THERE = new Set([
   "tests_failed",
   "checked_deploy_not_kept",
   "image_not_built",
+  "sandbox_not_made",
+  "outside_not_held",
+  "outside_not_counted",
+  "series_not_passed",
   "internal_error",
 ]);
 
@@ -220,7 +225,7 @@ function report(
   }
   const lines = [`${t("error.prefix")} ${error.message}`];
   for (const [field, message] of Object.entries(error.fields ?? {})) {
-    lines.push(`  ${field}: ${message}`);
+    lines.push(`  ${field}: ${message.replaceAll("\n", "\n    ")}`);
   }
   const hint = ownHint ?? hintFor(error, locale);
   if (hint !== undefined) {

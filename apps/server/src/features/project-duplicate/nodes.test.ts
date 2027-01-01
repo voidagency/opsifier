@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
@@ -8,7 +8,7 @@ import {
   type ProjectSummary,
 } from "@opsifier/contract";
 import { eq } from "drizzle-orm";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { actions } from "../../core/db/schema";
 import { apiErrorOf, call, TEST_EMAIL } from "../../testing/harness";
 import { impersonate, until } from "../../testing/nodes";
@@ -24,6 +24,7 @@ import { findProject, insertProject } from "../projects/repo";
 import { listDomainRows } from "../service-tabs/domains/service";
 import { findService, insertService, listServiceRecords, saveServiceSpec } from "../services/repo";
 import { appServiceSpec } from "../services/spec";
+import * as copying from "./copy";
 import { operationPath } from "./link";
 import { writePart } from "./part";
 import { copyTiming, duplicateProject } from "./service";
@@ -32,6 +33,7 @@ const shop = useShop();
 const timing = { ...copyTiming };
 
 afterEach(() => {
+  vi.restoreAllMocks();
   Object.assign(copyTiming, timing);
 });
 
@@ -341,7 +343,13 @@ describe("copying a project that runs on a node", () => {
         writing = true;
         out.enqueue(line({ t: "beat" }));
         await gate;
-        await writePart(south, { project: "shop", copy: "stage", services: ["docs"], unattended: false });
+        await writePart(south, {
+          project: "shop",
+          copy: "stage",
+          services: ["docs"],
+          unattended: false,
+          sandbox: null,
+        });
         out.enqueue(line({ t: "done", value: {} }));
         out.close();
       }),
@@ -370,7 +378,13 @@ describe("copying a project that runs on a node", () => {
     const south = shop.servers.on("south").deps;
     answering("south", "write", () =>
       streaming(async (out) => {
-        await writePart(south, { project: "shop", copy: "stage", services: ["docs"], unattended: false });
+        await writePart(south, {
+          project: "shop",
+          copy: "stage",
+          services: ["docs"],
+          unattended: false,
+          sandbox: null,
+        });
         out.close();
       }),
     );
@@ -409,7 +423,13 @@ describe("copying a project that runs on a node", () => {
       expect([...namesOnNodes(shop.panelDb(), "stage")]).toEqual(["docs"]);
       hangs = false;
       if (isMade) {
-        const asked = { project: "shop", copy: "stage", services: ["docs"], unattended: false };
+        const asked = {
+          project: "shop",
+          copy: "stage",
+          services: ["docs"],
+          unattended: false,
+          sandbox: null,
+        };
         await writePart(shop.servers.on("south").deps, asked);
       }
       shop.servers.context.advance(10 * 60_000);
@@ -578,9 +598,22 @@ describe("copying a project that runs on a node", () => {
     await shop.servers.deploy("web");
     mkdirSync(volumeOn("south", "shop", "web", "volumes", "uploads"), { recursive: true });
     const left = volumeOn("south", "stage", "web", "volumes", "uploads", "old.txt");
-    mkdirSync(dirname(left), { recursive: true });
-    writeFileSync(left, "old");
+    const leave = () => {
+      mkdirSync(dirname(left), { recursive: true });
+      writeFileSync(left, "old");
+    };
+    // What an earlier project left under that name is seen there before there is any copy.
+    leave();
+    const refused = await ask({ name: "stage" });
+    expect([refused.status, apiErrorOf(refused).code]).toEqual([409, "name_holds_kept_data"]);
+    expect(findProject(shop.servers.on("main").deps.db, "stage")).toBeUndefined();
+    rmSync(left);
 
+    const { copyVolume } = copying;
+    vi.spyOn(copying, "copyVolume").mockImplementationOnce((...asked) => {
+      leave();
+      return copyVolume(...asked);
+    });
     const action = await duplicated({ name: "stage" });
 
     expect(action.status).toBe("failed");

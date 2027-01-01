@@ -10,7 +10,7 @@ description: Work with an Opsifier panel (a self-hosted control panel for apps a
 ## Start here
 
 ```sh
-opsifier --version                 # boxes, deps, git, duplicate, expiry, scan and import need 0.29.0 or later, tests 0.31.0, the security watch 0.32.0, exemptions and approvals 0.51.0, pipelines and builds 0.52.0
+opsifier --version                 # boxes, deps, git, duplicate, expiry, scan and import need 0.29.0 or later, tests 0.31.0, the security watch 0.32.0, exemptions and approvals 0.51.0, pipelines and builds 0.52.0, sandboxes, series and sites elsewhere 0.55.0
 opsifier whoami --text             # which panel, whose key, what it reaches
 opsifier status --text             # everything at a glance, problems first
 opsifier duplicate --help          # every form and option of one command, for the version installed
@@ -18,7 +18,7 @@ opsifier duplicate --help          # every form and option of one command, for t
 
 - **Output.** Not at a terminal, you get JSON: the API's own answer, long for a box. Add `--text` to read, keep JSON to compute.
 - **Exit codes.** 0 done, 1 failed, 2 wrong use or a confirmation missing, 3 no key, or a person is needed, 4 forbidden, 5 not found or out of reach, 6 conflict with the present state, 7 panel unreachable. The error is on standard error, as `{"error": {"code", "message", "hint"}}`. Read the hint: it names the next command.
-- **Slow work** is an action of the panel. Add `--wait` to `deploy`, `restart`, `duplicate`, `move`, `import` and the like: without it, the command returns while the work goes on. `deploy --check`, `builds start`, `run`, `scan run`, `tests`, `deps` and `git` wait by themselves. Read one again with `opsifier action <id> --text`, which has its output (`--lines 50` for its end only), and what is going on with `opsifier actions --text`.
+- **Slow work** is an action of the panel. Add `--wait` to `deploy`, `restart`, `duplicate`, `sandbox start`, `move`, `import` and the like: without it, the command returns while the work goes on. `deploy --check`, `builds start`, `run`, `scan run`, `tests`, `deps` and `git` wait by themselves. Read one again with `opsifier action <id> --text`, which has its output (`--lines 50` for its end only), and what is going on with `opsifier actions --text`.
 - **A command is missing?** `opsifier api list <word>` searches the whole API, `opsifier api describe <METHOD> <path>` gives the exact body, then `opsifier api <METHOD> <path> -d '<json>'`. Don't guess a path or a field.
 
 ## Key or person
@@ -60,6 +60,11 @@ A secret is never yours to type: for `opsifier login` with a key, and for `opsif
 | Go back to the version before | `opsifier releases shop/web --text`, `opsifier rollback shop/web --confirm web --wait` |
 | Undo the last checked deployment, databases included | `opsifier rollback shop/web --with-databases --text` says what goes back, then the same with `--confirm web --wait` |
 | Copy a project, with its data, for three days | `opsifier duplicate shop shop-try --expires 3d --delete-volumes --wait --text` |
+| Have a copy made to work in, with a key made for it | `opsifier sandboxes --text`, `opsifier sandbox start shop-demo --wait --text` |
+| Look at a site that runs elsewhere | `opsifier outside --text`, `opsifier outside show Shop --text`, `opsifier outside check Shop --wait --text` (exit 1 when something is wrong or could not be measured). Adding or removing one takes a person |
+| Put a version online on somebody else's server | `opsifier outside deliveries Shop --text` says whether its program is ready, then `opsifier outside deliver Shop 1.4.0 --reason "Ticket 7" --wait` asks a person for it (exit 1 when the version did not stay, and the one before is back) |
+| Count the errors or the pages not found of a day, on a site that runs elsewhere | `opsifier outside count Shop --day 2026-12-31 --wait --text`, with `--path "/contact,/shop/*"` for some addresses and `--tz` for the time zone. It gives numbers and never a line of the log. Say what it says of a log that doesn't go back far enough |
+| Run the same checks on several projects, on copies, for one table | `opsifier series run recipe.yml --wait --text`, `opsifier series "Contact form" --markdown` |
 | Make an empty project that goes by itself | `opsifier create trial --expires 12h` |
 | Make a box and its database | `opsifier create trial/site --box drupal --with-database mariadb --deploy --wait --text` |
 | See what a box has, or could have | `opsifier box trial/site --text`, `opsifier box available --text` |
@@ -96,6 +101,22 @@ opsifier tests pages shop-try/site --path /,/contact --text  # the pages the upd
 ```
 
 Each service is copied on the server it runs on (0.52.0): an earlier panel copies only what is on its own server, and says in the action's log what it left out. `capacity_exceeded` and `node_capacity_exceeded` mean that a server is too full for a copy with a date to go: say so and stop there.
+
+**Work in a sandbox**, when your key is one for sandboxes (`opsifier whoami --text` says so).
+
+```sh
+opsifier sandboxes --text                                    # what you may have copied, and how many there can be
+opsifier sandbox start shop-demo --hours 4 --request-key ticket-12 --wait --text
+opsifier scripts shop-demo-sandbox-1/web --text              # the commands you can run there: they were saved in the project
+opsifier import files shop-demo-sandbox-1/web change.tar.gz --volume code --confirm code --wait --text
+opsifier run shop-demo-sandbox-1/web unit-tests --text
+opsifier restart shop-demo-sandbox-1/web --wait --text
+opsifier tests pages shop-demo-sandbox-1/web --path /,/contact --text
+opsifier logs shop-demo-sandbox-1/web --since 10m --level error --text
+opsifier sandbox end shop-demo-sandbox-1 --yes --wait --text # as soon as you are done: the next one may be waiting
+```
+
+Nothing there reaches the Internet, so what you send has to hold the packages it needs. No command gives a file back: keep your change where you made it. `sandbox_key` means that such a key never makes that call, and `sandbox_limit` that there are as many as the panel holds: say so, with the time its message gives, and don't look for another way.
 
 **Bring a repository into a box, and send work back.**
 

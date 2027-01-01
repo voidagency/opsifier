@@ -85,17 +85,25 @@ function pagesOf(tests: readonly TestEntry[]): FoundPage[] {
 /** What these say of a problem already holds its detail. */
 const SAID_WITH_DETAIL: ReadonlySet<PageProblem["code"]> = new Set(["timeout", "slow-load", "wide-page"]);
 
-function problemText({ t }: CommandContext, { problem, screens }: SeenProblem, page: FoundPage): string {
-  const { code, detail, status, url, count } = problem;
-  const [screen] = screens;
-  const only = page.screens > 1 && screens.length === 1 && (screen === "desktop" || screen === "phone");
+export function pageProblemText(
+  { t }: CommandContext,
+  { code, detail, status, url, count }: PageProblem,
+  only?: "desktop" | "phone",
+): string {
   return [
     t(`tests.problem.${code}`, { detail: detail ?? "", status: status ?? "" }),
-    ...(only ? [t(`tests.only.${screen}`)] : []),
+    ...(only === undefined ? [] : [t(`tests.only.${only}`)]),
     ...(count > 1 ? [t("tests.times", { count })] : []),
     ...(detail === null || SAID_WITH_DETAIL.has(code) ? [] : [detail]),
     ...(url === null ? [] : [url]),
   ].join(" · ");
+}
+
+function problemText(context: CommandContext, { problem, screens }: SeenProblem, page: FoundPage): string {
+  const [screen] = screens;
+  const isOnlyThere =
+    page.screens > 1 && screens.length === 1 && (screen === "desktop" || screen === "phone");
+  return pageProblemText(context, problem, isOnlyThere ? screen : undefined);
 }
 
 type PageState = "failed" | "warning" | "passed";

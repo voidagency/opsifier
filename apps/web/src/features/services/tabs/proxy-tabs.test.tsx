@@ -470,6 +470,48 @@ describe("the domains tab", () => {
     expect((screen.getByLabelText("Port") as HTMLInputElement).value).toBe("9000");
   });
 
+  it("puts what listens now before what the image declares, and leaves out what only the app reaches", async () => {
+    installFakeServer(
+      base({
+        [DOMAINS]: { domains: [] },
+        [PORTS]: {
+          ports: [80],
+          listening: [
+            { port: 3000, reach: "everywhere" },
+            { port: 9229, reach: "itself" },
+          ],
+        },
+      }),
+    );
+    renderApp("/projects/shop/app/web/domains");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Add domain" }));
+    await screen.findByLabelText("Hostname");
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Choose" }), { button: 0 });
+
+    await screen.findByRole("menuitem", { name: /3000/ });
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "3000listens now",
+      "80",
+    ]);
+  });
+
+  it("starts one more domain from the port of the main one", async () => {
+    installFakeServer(
+      base({
+        [DOMAINS]: {
+          domains: [domain({ id: "d2", primary: false, port: 9000 }), domain({ port: 3000 })],
+        },
+        [PORTS]: { ports: [] },
+      }),
+    );
+    renderApp("/projects/shop/app/web/domains");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Add domain" }));
+    await screen.findByLabelText("Hostname");
+    expect((screen.getByLabelText("Port") as HTMLInputElement).value).toBe("3000");
+  });
+
   it("edits a domain with its current values", async () => {
     const existing = domain({
       path: "/api",

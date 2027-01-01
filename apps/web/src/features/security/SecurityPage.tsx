@@ -1,4 +1,5 @@
 import {
+  csvText,
   DEFAULT_WATCH_RETENTION_DAYS,
   type ProjectWatch,
   readingsOf,
@@ -16,6 +17,7 @@ import { Link } from "@tanstack/react-router";
 import { Download, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { downloadCsv } from "../../lib/download";
 import { formatDateTime } from "../../lib/format";
 import { errorMessage, useForm } from "../../lib/forms";
 import {
@@ -297,12 +299,6 @@ function ProjectsTable({ overview }: { overview: SecurityOverview }) {
   );
 }
 
-/** A cell a spreadsheet must not take for a formula: what people write here is kept as text. */
-function csvCell(value: string): string {
-  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
-  return `"${safe.replaceAll('"', '""')}"`;
-}
-
 const CSV_COLUMNS = [
   "project",
   "service",
@@ -321,37 +317,23 @@ const CSV_COLUMNS = [
 ] as const;
 
 export function exceptionsCsv(exceptions: readonly WatchException[]): string {
-  const rows = exceptions.map((exception) =>
-    [
-      exception.projectName,
-      exception.serviceName,
-      exception.source,
-      exception.advisory,
-      exception.packageName,
-      exception.installedVersion,
-      exception.location,
-      exception.kind,
-      exception.reason,
-      exception.author ?? "",
-      exception.createdAt,
-      exception.endsAt,
-      exception.endedAt ?? "",
-      String(exception.active),
-    ]
-      .map(csvCell)
-      .join(","),
-  );
-  return `${[CSV_COLUMNS.join(","), ...rows].join("\r\n")}\r\n`;
-}
-
-function download(name: string, text: string): void {
-  // The mark at the start tells spreadsheets the file is UTF-8.
-  const url = URL.createObjectURL(new Blob([`﻿${text}`], { type: "text/csv;charset=utf-8" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  const rows = exceptions.map((exception) => [
+    exception.projectName,
+    exception.serviceName,
+    exception.source,
+    exception.advisory,
+    exception.packageName,
+    exception.installedVersion,
+    exception.location,
+    exception.kind,
+    exception.reason,
+    exception.author ?? "",
+    exception.createdAt,
+    exception.endsAt,
+    exception.endedAt ?? "",
+    String(exception.active),
+  ]);
+  return csvText(CSV_COLUMNS, rows);
 }
 
 function ExceptionsSection() {
@@ -401,7 +383,7 @@ function ExceptionsSection() {
             icon={<Download aria-hidden="true" className="size-3.5" />}
             disabledReason={items.length === 0 ? t("page.exportNothing") : undefined}
             onClick={() =>
-              download(`exceptions-${new Date().toISOString().slice(0, 10)}.csv`, exceptionsCsv(items))
+              downloadCsv(`exceptions-${new Date().toISOString().slice(0, 10)}.csv`, exceptionsCsv(items))
             }
           >
             {t("page.export")}
@@ -543,7 +525,7 @@ function SettingsSection({ settings }: { settings: WatchSettings }) {
             hint={t("page.settings.retentionHint", { days: DEFAULT_WATCH_RETENTION_DAYS })}
             error={form.errors.retentionDays}
           >
-            <Input {...form.field("retentionDays")} mono inputMode="numeric" className="w-28" />
+            <Input {...form.field("retentionDays")} mono inputMode="numeric" className="max-w-28" />
           </Field>
         </div>
         <div>

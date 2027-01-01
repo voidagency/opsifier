@@ -3,6 +3,7 @@ import {
   actionEntry,
   addStudioGithubKeyRequest,
   addStudioProjectRequest,
+  checkStudioGithubKeyQuery,
   checkStudioModelRequest,
   createdStudioGuestLink,
   createStudioGuestLinkRequest,
@@ -12,9 +13,12 @@ import {
   deleteStudioGuestLinkQuery,
   destroyRequest,
   linkStudioAppRequest,
+  lookAtRepositoryRequest,
   openStudioPreviewRequest,
   replaceStudioGithubKeyRequest,
   saveStudioModelRequest,
+  saveStudioSetupRequest,
+  saveStudioSiteRequest,
   servicePath,
   setStudioMembersRequest,
   studioAppDetail,
@@ -33,6 +37,7 @@ import {
   studioGuestLinkPath,
   studioIsolateAll,
   studioIsolated,
+  studioLook,
   studioMembers,
   studioMessageRequest,
   studioModelCheck,
@@ -44,6 +49,7 @@ import {
   studioOverview,
   studioPreviewOpening,
   studioPreviewStart,
+  studioRefresh,
   studioRemark,
   studioRemarkList,
   studioRemarkPath,
@@ -85,7 +91,7 @@ import {
 } from "./model-settings";
 import { pauseStudioProject, resumeStudioProject } from "./pause";
 import { refreshPreviewDockerfiles } from "./preview";
-import { addStudioProject } from "./projects";
+import { addStudioProject, lookAtRepository } from "./projects";
 import { isRelayPath, relayGit } from "./relay";
 import {
   createGuestLink,
@@ -118,6 +124,7 @@ import {
   stopStudioConversation,
   unlinkStudioApp,
 } from "./service";
+import { saveStudioSetup } from "./setup";
 import {
   mayOpenPreview,
   PREVIEW_COOKIE,
@@ -129,6 +136,14 @@ import {
   SIGNIN_RETURN_PATH,
   safeReturnPath,
 } from "./signin";
+import {
+  finishReleasingLater,
+  refreshOnceDeployed,
+  refreshStudioSite,
+  releaseSites,
+  saveStudioSite,
+  startReleasingSites,
+} from "./site";
 import { syncBeforeStart, syncStudioProject } from "./sync";
 import { startFollowingTurns } from "./turns";
 import { listStudioVersions, showCurrentVersion, viewStudioVersion } from "./versions";
@@ -183,7 +198,8 @@ const githubKeysRoute = createRoute({
   method: "get",
   path: GITHUB_KEYS,
   tags,
-  description: "The Studio's GitHub keys, one per account or organization, without their tokens.",
+  description:
+    "The Studio's keys to the Git hosts, GitHub's and any other's: each opens an account, a group or one repository. Their tokens are never sent back.",
   responses: { 200: jsonResponse(studioGithubKeyList, "The keys."), 401: denied, 403: refused },
 });
 
@@ -192,7 +208,7 @@ const addGithubKeyRoute = createRoute({
   path: GITHUB_KEYS,
   tags,
   description:
-    "Adds a GitHub token for every repository of one account or organization. The panel uses it to copy a project whose repository that owner holds, and to pass its agent's git on to GitHub. It is sealed and never sent back.",
+    "Adds a token for the repositories of one account or group, or for one repository, at GitHub or any other Git host. The panel uses it to copy a project whose repository it opens, the one that opens the least when several do, and to pass its agent's git on to the host. It is sealed and never sent back.",
   request: { body: jsonBody(addStudioGithubKeyRequest) },
   responses: {
     201: jsonResponse(studioGithubKey, "The key."),
@@ -207,7 +223,7 @@ const replaceGithubKeyRoute = createRoute({
   method: "put",
   path: `${GITHUB_KEYS}/{key}`,
   tags,
-  description: "Gives a key a new token, for the same owner.",
+  description: "Gives a key a new token, that opens the same repositories.",
   request: { params: keyPath, body: jsonBody(replaceStudioGithubKeyRequest) },
   responses: {
     200: jsonResponse(studioGithubKey, "The key."),
@@ -223,7 +239,7 @@ const removeGithubKeyRoute = createRoute({
   path: `${GITHUB_KEYS}/{key}`,
   tags,
   description:
-    "Removes a key. The owner's repositories fall back on the agent server's GITHUB_TOKEN secret, when it reaches them.",
+    "Removes a key. Repositories on GitHub fall back on the agent server's GITHUB_TOKEN secret, when it reaches them.",
   request: { params: keyPath },
   responses: {
     200: jsonResponse(deletedStudioGithubKey, "Removed."),
@@ -239,14 +255,15 @@ const checkGithubKeyRoute = createRoute({
   path: `${GITHUB_KEYS}/{key}/check`,
   tags,
   description:
-    "Asks GitHub about the key's token: whose it is, when it expires, and how many private repositories of the owner it reads.",
-  request: { params: keyPath },
+    "Asks the key's host about its token. GitHub says whose it is, when it expires, and how many private repositories of the owner it reads. Any other host only answers for a repository, the one named or one the panel knows the key opens: whether the token reads it, and whether it may send it changes. Nothing is written.",
+  request: { params: keyPath, query: checkStudioGithubKeyQuery },
   responses: {
-    200: jsonResponse(studioGithubKeyCheck, "What GitHub said."),
+    200: jsonResponse(studioGithubKeyCheck, "What the host said."),
     400: invalid,
     401: denied,
     403: refused,
     404: missing,
+    409: errorResponse("This host says nothing of a token alone, and no repository is named or known."),
   },
 });
 
@@ -368,15 +385,40 @@ const overviewRoute = createRoute({
   },
 });
 
+const lookRoute = createRoute({
+  method: "post",
+  path: "/api/v1/studio/projects/look",
+  tags,
+  description:
+    "What a Git repository holds that a Studio preview can run, before it is added: the development servers found in " +
+    "its `package.json` files, each with its folder, what it is made with and the settings to add the project with, " +
+    "the most likely first. It is read with the same key as when it is added, from a copy that is thrown away at once.",
+  request: { body: jsonBody(lookAtRepositoryRequest) },
+  responses: {
+    200: jsonResponse(studioLook, "The repository, and the servers found in it."),
+    400: invalid,
+    401: denied,
+    403: refused,
+    409: blocked,
+    422: errorResponse(
+      "The repository's host did not let the Studio read it or send it changes, or it has no such branch.",
+    ),
+    502: errorResponse("It could not be read."),
+    503: errorResponse("The agent server could not be reached."),
+  },
+});
+
 const addProjectRoute = createRoute({
   method: "post",
   path: "/api/v1/studio/projects",
   tags,
   description:
-    "Adds a GitHub project to the Studio: copies it into the projects folder from inside the agent server's container, " +
-    "with the Studio's GitHub key for the repository's owner when each project has an agent server of its own, or else " +
-    "the agent server's GITHUB_TOKEN secret, makes its preview, links the two, and starts the preview's first " +
-    "deployment. No token is written, printed or sent back.",
+    "Adds a project to the Studio from its Git repository: copies it into the projects folder from inside the agent " +
+    "server's container, with the Studio's key for the repository when each project has an agent server of its own, or " +
+    "else, for GitHub, the agent server's GITHUB_TOKEN secret, makes its preview, links the two, and starts the " +
+    "preview's first deployment. With `pushTo`, the project works on a branch of its own, and the panel passes on no " +
+    "push to any other: a repository that goes online at each push is safe from it. Its preview runs Vite at the " +
+    "repository's root, or the development server that `setup` says. No token is written, printed or sent back.",
   request: { body: jsonBody(addStudioProjectRequest) },
   responses: {
     201: jsonResponse(studioAppDetail, "The project, linked to the Studio."),
@@ -385,7 +427,7 @@ const addProjectRoute = createRoute({
     403: errorResponse("A folder of the server takes an administrator."),
     409: blocked,
     422: errorResponse(
-      "GitHub did not let the agent server read the repository, it has no such branch, or it is not a Vite project.",
+      "The repository's host did not let the Studio read it or send it changes, it has no such branch or folder, or `setup` is needed to say what its preview runs.",
     ),
     502: errorResponse("The copy failed."),
     503: errorResponse("The agent server could not be reached."),
@@ -420,6 +462,70 @@ const setMembersRoute = createRoute({
     401: denied,
     403: refused,
     404: missing,
+  },
+});
+
+const setupRoute = createRoute({
+  method: "put",
+  path: `${APP}/setup`,
+  tags,
+  description:
+    "Changes what the project's preview runs: the folder, the version of Node, what installs the packages, the command, its port and the name the site is asked by. " +
+    "Only for a preview the Studio made, of a project with an agent server of its own. The project's own variables stay, and the preview is deployed again at once.",
+  request: { params: servicePath, body: jsonBody(saveStudioSetupRequest) },
+  responses: {
+    200: jsonResponse(studioAppDetail, "The project, whose preview is being deployed."),
+    400: invalid,
+    401: denied,
+    403: refused,
+    404: missing,
+    409: errorResponse(
+      "The project is on pause or on the shared agent server, its preview was not made by the Studio or was changed by hand, or that port is taken.",
+    ),
+    422: errorResponse("The project's folder has no such folder."),
+    503: errorResponse("The agent server could not be reached."),
+  },
+});
+
+const siteRoute = createRoute({
+  method: "put",
+  path: `${APP}/site`,
+  tags,
+  description:
+    "Changes what a project's site reads from it, for a project that shows a site of a copied project: the folders and where they go there, " +
+    "the service of the copy it is seen through, the name it is asked by, and the line that makes a change show. " +
+    "The site is deployed again at once when it runs, and takes it at its next deployment when it does not.",
+  request: { params: servicePath, body: jsonBody(saveStudioSiteRequest) },
+  responses: {
+    200: jsonResponse(studioAppDetail, "The project, whose site is being deployed."),
+    400: invalid,
+    401: denied,
+    403: refused,
+    404: missing,
+    409: errorResponse(
+      "The project shows no site or is on pause, its site is gone, or it keeps files of its own where a folder would go.",
+    ),
+    422: errorResponse("The project's folder has no such folder."),
+    503: errorResponse("The agent server could not be reached."),
+  },
+});
+
+const refreshRoute = createRoute({
+  method: "post",
+  path: `${APP}/refresh`,
+  tags,
+  description:
+    "Has the project's changes show on its site, for a project that shows a site of a copied project: runs the line it was given for that " +
+    "in the site's container, such as the one that clears its caches, and says what it printed. The site first starts again when one of the " +
+    "project's folders was taken away and made again since it started.",
+  request: { params: servicePath },
+  responses: {
+    200: jsonResponse(studioRefresh, "How the line ended, and the end of what it printed."),
+    400: invalid,
+    401: denied,
+    403: refused,
+    404: missing,
+    409: errorResponse("The project shows no site, or its site does not run or is gone."),
   },
 });
 
@@ -940,7 +1046,12 @@ export const feature: Feature = {
       );
     }
     sweepers.get(deps)?.();
-    const stops = [startIdleAgentSweeper(deps), startFollowingTurns(deps)];
+    const stops = [
+      startIdleAgentSweeper(deps),
+      startFollowingTurns(deps),
+      startReleasingSites(deps),
+      deps.actions.onFinished((action) => refreshOnceDeployed(deps, action)),
+    ];
     sweepers.set(deps, () => {
       for (const stop of stops) {
         stop();
@@ -1087,12 +1198,7 @@ export const feature: Feature = {
     );
     app.openapi(replaceGithubKeyRoute, (c) =>
       c.json(
-        replaceGithubKey(
-          deps,
-          c.req.valid("param").key,
-          c.req.valid("json").token,
-          actorOf(requirePrincipal(c)),
-        ),
+        replaceGithubKey(deps, c.req.valid("param").key, c.req.valid("json"), actorOf(requirePrincipal(c))),
         200,
       ),
     );
@@ -1100,7 +1206,7 @@ export const feature: Feature = {
       c.json(removeGithubKey(deps, c.req.valid("param").key, actorOf(requirePrincipal(c))), 200),
     );
     app.openapi(checkGithubKeyRoute, async (c) =>
-      c.json(await checkGithubKey(deps, c.req.valid("param").key), 200),
+      c.json(await checkGithubKey(deps, c.req.valid("param").key, c.req.valid("query").repository), 200),
     );
 
     app.openapi(modelSettingsRoute, async (c) => c.json(await listStudioModelSettings(deps), 200));
@@ -1157,6 +1263,36 @@ export const feature: Feature = {
         ),
         200,
       ),
+    );
+
+    app.openapi(setupRoute, async (c) =>
+      c.json(
+        await saveStudioSetup(
+          deps,
+          target(c.req.valid("param")),
+          c.req.valid("json").setup,
+          requestAccess(deps, c),
+          actorOf(requirePrincipal(c)),
+        ),
+        200,
+      ),
+    );
+
+    app.openapi(siteRoute, async (c) =>
+      c.json(
+        await saveStudioSite(
+          deps,
+          target(c.req.valid("param")),
+          c.req.valid("json").site,
+          requestAccess(deps, c),
+          actorOf(requirePrincipal(c)),
+        ),
+        200,
+      ),
+    );
+
+    app.openapi(refreshRoute, async (c) =>
+      c.json(await refreshStudioSite(deps, target(c.req.valid("param")), actorOf(requirePrincipal(c))), 200),
     );
 
     app.openapi(isolateRoute, async (c) => {
@@ -1226,6 +1362,8 @@ export const feature: Feature = {
 
     app.openapi(appRoute, async (c) => c.json(await getStudioApp(deps, target(c.req.valid("param"))), 200));
 
+    app.openapi(lookRoute, async (c) => c.json(await lookAtRepository(deps, c.req.valid("json")), 200));
+
     app.openapi(addProjectRoute, async (c) => {
       const principal = requirePrincipal(c);
       const added = await addStudioProject(
@@ -1266,13 +1404,16 @@ export const feature: Feature = {
 
     app.openapi(unlinkRoute, async (c) => {
       const params = c.req.valid("param");
+      const actorEmail = actorOf(requirePrincipal(c));
+      const last = requireLinked(deps, target(params)).app.site;
       await unlinkStudioApp(deps, target(params));
       deps.actions.record({
         type: "studio.unlink",
         title: `Take ${params.project}/${params.service} out of the Studio`,
         ...target(params),
-        actorEmail: actorOf(requirePrincipal(c)),
+        actorEmail,
       });
+      finishReleasingLater(deps, releaseSites(deps, { last, actorEmail }));
       return c.json({ project: params.project, service: params.service }, 200);
     });
 

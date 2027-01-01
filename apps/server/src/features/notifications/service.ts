@@ -22,6 +22,7 @@ import type { AppDeps } from "../../core/context";
 import { badRequest, notFound } from "../../core/errors";
 import { assertOwner } from "../access/service";
 import { panelUpdates } from "../panel-update/service";
+import { isPassing } from "../projects/passing";
 import { isBeingRestored } from "../server-backup/service";
 import { getSetting, putSetting } from "../system/repo";
 import { eventsOf } from "./channel-events";
@@ -898,7 +899,10 @@ async function checkForUpdate(deps: AppDeps): Promise<void> {
 export function startNotifications(deps: AppDeps): void {
   const tell = (row: ActionRow) => {
     // Bringing a whole server back deploys everything it has. Its end says what did not come back.
-    const event = row.node === null && isBeingRestored(deps) ? null : describeAction(row);
+    const isSilent =
+      (row.node === null && isBeingRestored(deps)) ||
+      (row.projectName !== null && isPassing(deps.db, row.projectName));
+    const event = isSilent ? null : describeAction(row);
     if (event !== null) {
       emitEvent(deps, event);
     }

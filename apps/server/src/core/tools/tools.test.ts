@@ -282,6 +282,26 @@ describe("Redactor", () => {
     expect(redactor.apply("postgres://u:p%40ss%2Fword@db/app")).not.toContain("p%40ss");
   });
 
+  it("also knows a secret as a program writes it between quotes", () => {
+    const redactor = new Redactor().addSecret('p"s\\sw');
+    expect(redactor.apply('{"password":"p\\"s\\\\sw"}')).toBe(`{"password":"${REDACTED}"}`);
+    expect(redactor.apply('say p"s\\sw')).toBe(`say ${REDACTED}`);
+    const long = new Redactor().addSecret('Zq8-"vault"-value-41');
+    expect(long.applyQuoted('half of it: \\"vault\\"-value')).toBe(`half of it: ${REDACTED}`);
+    expect(long.applyQuoted('the other: Zq8-"vau')).toBe(`the other: ${REDACTED}`);
+  });
+
+  it("leaves a log what any line of JSON has in common with a secret in JSON", () => {
+    const secret = JSON.stringify({ type: "service_account", client_email: "mailer@acme.example" });
+    const redactor = new Redactor().addSecret(secret);
+    const body = JSON.stringify({ type: "charge.failed", name: "Jean" });
+    const line = JSON.stringify({ msg: "answered", body });
+    expect(redactor.apply(line)).toBe(line);
+    expect(redactor.apply(JSON.stringify({ key: secret }))).toBe(`{"key":"${REDACTED}"}`);
+    // Four characters are no secret, and six with the backslashes of a quoted text are none either.
+    expect(new Redactor().addSecret('"on"').apply('{\\"mode\\":\\"on\\"}')).toBe('{\\"mode\\":\\"on\\"}');
+  });
+
   describe("given a variable", () => {
     it("hides what is named like a credential, however short or plain", () => {
       expect(new Redactor().addVariable("DB_PASSWORD", "hunter").apply("x hunter")).toBe(`x ${REDACTED}`);

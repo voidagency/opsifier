@@ -16,6 +16,7 @@ import { conflict } from "../../../core/errors";
 import { Redactor } from "../../../core/tools/redact";
 import { boxWorkspaceDir } from "../../box/service";
 import { runInWorkspace } from "../../box/workspace-run";
+import { closedNetworkRefusal, hasClosedNetwork } from "../../projects/closed-network";
 import { envNames, openEnv } from "../../services/env-store";
 import type { ServiceRecord } from "../../services/repo";
 import { requireProject, type ServiceTarget } from "../../services/service";
@@ -288,6 +289,9 @@ export async function runSuite(
     );
   }
   const { sent } = run;
+  if (run.pinnedConfig && hasClosedNetwork(deps.db, target.projectName)) {
+    throw closedNetworkRefusal(target.projectName, "a suite that opens a public address can't run in it.");
+  }
   const { network, baseUrl, env } = run.pinnedConfig
     ? { network: ["--network=bridge"], baseUrl: run.env.BASE_URL ?? "", env: {} }
     : await surroundings(deps, target, site, run.address, container, folder);

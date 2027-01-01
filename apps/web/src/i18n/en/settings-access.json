@@ -82,7 +82,8 @@
     "levels": {
       "read": "Read",
       "write": "Write",
-      "pipeline": "Delivery pipeline"
+      "pipeline": "Delivery pipeline",
+      "sandbox": "Sandboxes"
     },
     "expires": "Expires",
     "expiresHint": "Days until it stops working, {{max}} at most.",
@@ -111,7 +112,10 @@
     "nameHint": "A name to tell this key apart.",
     "secretHint": "Copy it now. It isn't shown again.",
     "pipelineHint": "For a program that builds images and deploys to staging. It can do nothing else, and never touches what is in production.",
-    "scopeHintPipeline": "Pick the projects this pipeline works on."
+    "scopeHintPipeline": "Pick the projects this pipeline works on.",
+    "sandboxHint": "For a program that tries things in copies of a project. It has copies made, works in them, and reaches nothing else.",
+    "scopeHintSandbox": "Pick the projects this key may have copied.",
+    "noModel": "No project can be copied yet. Choose one in Settings, Sandboxes."
   },
   "invitations": {
     "invite": "Invite",

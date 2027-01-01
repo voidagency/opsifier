@@ -136,7 +136,7 @@ export function AcceptRiskDialog({
             type="date"
             min={dayFromNow(1)}
             max={dayFromNow(MAX_EXCEPTION_DAYS)}
-            className="w-48"
+            className="max-w-48"
           />
         </Field>
       </div>

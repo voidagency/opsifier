@@ -182,10 +182,12 @@ export class S3Backend implements StorageBackend {
           : status >= 500 || status === 503
             ? "unreachable"
             : "failed";
-    return new StorageError(
-      kind,
-      detail === "" ? `The storage server answered ${status}.` : `The storage server said: ${detail}`,
-    );
+    // Some of its answers have no room for a reason.
+    const bare =
+      kind === "denied"
+        ? `The storage server refused the access key (${status}). It may have been removed, or may no longer use this bucket.`
+        : `The storage server answered ${status}.`;
+    return new StorageError(kind, detail === "" ? bare : `The storage server said: ${detail}`);
   }
 
   private isRetryable(error: unknown): boolean {

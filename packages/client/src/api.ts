@@ -27,6 +27,7 @@ import type {
   CreateInvitationsRequest,
   CreateProjectRequest,
   CreateRegistryRequest,
+  CreateSandboxRequest,
   CreateServiceRequest,
   CreateWatchExceptionRequest,
   DatabaseCredentials,
@@ -71,6 +72,15 @@ import type {
   ManagedNode,
   ManagedNodeList,
   MoveProjectRequest,
+  OutsideDeliveryList,
+  OutsideDeliveryRequest,
+  OutsideLogCountList,
+  OutsideLogRequest,
+  OutsideProgram,
+  OutsideProgramKey,
+  OutsideReadingPage,
+  OutsideSite,
+  OutsideSiteList,
   PanelProfile,
   PanelUser,
   PipelineProjectList,
@@ -99,8 +109,12 @@ import type {
   ReviewRequest,
   ReviewRow,
   RollbackRequest,
+  Sandbox,
+  SandboxList,
   SaveDomainRequest,
   SaveFileSourceRequest,
+  SaveOutsideProgramRequest,
+  SaveOutsideSiteRequest,
   SaveSourceRequest,
   ScenarioArchive,
   ScenarioInput,
@@ -109,6 +123,9 @@ import type {
   ScriptRun,
   ScriptRunDetail,
   SecurityOverview,
+  SeriesDetail,
+  SeriesList,
+  SeriesRecipe,
   ServiceDefinitionRequest,
   ServiceDetail,
   ServiceEnvironment,
@@ -195,6 +212,33 @@ export const ROUTES = {
   pipeline: { method: "GET", path: "/api/v1/pipeline" },
   pipelineProjects: { method: "GET", path: "/api/v1/pipeline/projects" },
   projectPipeline: { method: "GET", path: "/api/v1/projects/{project}/pipeline" },
+  sandboxes: { method: "GET", path: "/api/v1/sandboxes" },
+  makeSandbox: { method: "POST", path: "/api/v1/sandboxes" },
+  sandbox: { method: "GET", path: "/api/v1/sandboxes/{sandbox}" },
+  endSandbox: { method: "DELETE", path: "/api/v1/sandboxes/{sandbox}" },
+  outsideSites: { method: "GET", path: "/api/v1/outside-sites" },
+  addOutsideSite: { method: "POST", path: "/api/v1/outside-sites" },
+  outsideSite: { method: "GET", path: "/api/v1/outside-sites/{site}" },
+  changeOutsideSite: { method: "PUT", path: "/api/v1/outside-sites/{site}" },
+  removeOutsideSite: { method: "DELETE", path: "/api/v1/outside-sites/{site}" },
+  outsideReadings: { method: "GET", path: "/api/v1/outside-sites/{site}/readings" },
+  askOutsideReading: { method: "POST", path: "/api/v1/outside-sites/{site}/readings" },
+  outsideProgram: { method: "GET", path: "/api/v1/outside-sites/{site}/program" },
+  saveOutsideProgram: { method: "PUT", path: "/api/v1/outside-sites/{site}/program" },
+  removeOutsideProgram: { method: "DELETE", path: "/api/v1/outside-sites/{site}/program" },
+  makeOutsideKey: { method: "POST", path: "/api/v1/outside-sites/{site}/program/key" },
+  askOutsideVersion: { method: "POST", path: "/api/v1/outside-sites/{site}/program/version" },
+  outsideDeliveries: { method: "GET", path: "/api/v1/outside-sites/{site}/deliveries" },
+  deliverOutside: { method: "POST", path: "/api/v1/outside-sites/{site}/deliveries" },
+  returnOutside: { method: "POST", path: "/api/v1/outside-sites/{site}/deliveries/{delivery}/back" },
+  outsideLogCounts: { method: "GET", path: "/api/v1/outside-sites/{site}/log-counts" },
+  countOutsideLog: { method: "POST", path: "/api/v1/outside-sites/{site}/log-counts" },
+  allSeries: { method: "GET", path: "/api/v1/series" },
+  startSeries: { method: "POST", path: "/api/v1/series" },
+  series: { method: "GET", path: "/api/v1/series/{series}" },
+  stopSeries: { method: "POST", path: "/api/v1/series/{series}/stop" },
+  resumeSeries: { method: "POST", path: "/api/v1/series/{series}/resume" },
+  forgetSeries: { method: "DELETE", path: "/api/v1/series/{series}" },
   defineService: { method: "POST", path: "/api/v1/projects/{project}/services/definition" },
   deleteProject: { method: "DELETE", path: "/api/v1/projects/{project}" },
   duplicateProject: { method: "POST", path: "/api/v1/projects/{project}/duplicate" },
@@ -371,12 +415,15 @@ export function panelApi(client: PanelClient) {
     /** The panel's own version, for whoever may call it at all. */
     systemInfo: () => call<SystemInfo>(ROUTES.systemInfo, {}, { timeoutMs: 10_000 }),
     projects: () => call<ProjectList>(ROUTES.projects),
-    /** With `expiry`, an ephemeral project: the panel removes it and its services on that date. */
-    createProject: (name: string, expiry?: CreateProjectRequest["expiry"]) =>
+    /**
+     * With `expiry`, an ephemeral project: the panel removes it and its services on that date. With `closedNetwork`,
+     * what runs in it never reaches the outside.
+     */
+    createProject: (name: string, more: Omit<CreateProjectRequest, "name"> = {}) =>
       call<ProjectSummary>(
         ROUTES.createProject,
         {},
-        { body: (expiry === undefined ? { name } : { name, expiry }) satisfies CreateProjectRequest },
+        { body: { name, ...more } satisfies CreateProjectRequest },
       ),
     project: (project: string) => call<ProjectSummary>(ROUTES.project, { project }),
     /** The servers this panel manages beside its own, among those the caller has a part in. */
@@ -465,6 +512,61 @@ export function panelApi(client: PanelClient) {
       projects: (query: PipelineProjectsQuery = {}) =>
         call<PipelineProjectList>(ROUTES.pipelineProjects, {}, { query }),
       project: (project: string) => call<ProjectPipeline>(ROUTES.projectPipeline, { project }),
+    },
+    /** Copies of a project made for a program to try something in. What may be copied is chosen in the panel. */
+    sandboxes: {
+      list: () => call<SandboxList>(ROUTES.sandboxes),
+      make: (request: CreateSandboxRequest) => call<Sandbox>(ROUTES.makeSandbox, {}, { body: request }),
+      read: (sandbox: string, signal?: AbortSignal) => call<Sandbox>(ROUTES.sandbox, { sandbox }, { signal }),
+      end: (sandbox: string) => call<Sandbox>(ROUTES.endSandbox, { sandbox }),
+    },
+    /** Sites that run elsewhere, which the panel looks at as a visitor does. Only a person says which. */
+    outsideSites: {
+      list: () => call<OutsideSiteList>(ROUTES.outsideSites),
+      add: (site: SaveOutsideSiteRequest) => call<OutsideSite>(ROUTES.addOutsideSite, {}, { body: site }),
+      read: (site: string) => call<OutsideSite>(ROUTES.outsideSite, { site }),
+      /** Replaces all of it. */
+      change: (site: string, changes: SaveOutsideSiteRequest) =>
+        call<OutsideSite>(ROUTES.changeOutsideSite, { site }, { body: changes }),
+      remove: (site: string) => call<unknown>(ROUTES.removeOutsideSite, { site }),
+      readings: (site: string, query: { limit?: number; before?: number } = {}) =>
+        call<OutsideReadingPage>(ROUTES.outsideReadings, { site }, { query }),
+      /** The answer is the Action that is reading it. */
+      ask: (site: string) => call<ActionEntry>(ROUTES.askOutsideReading, { site }),
+    },
+    /** New versions of those sites, put online by a program on their own server. Only a person asks for one. */
+    outsideDeliveries: {
+      list: (site: string, query: { limit?: number } = {}) =>
+        call<OutsideDeliveryList>(ROUTES.outsideDeliveries, { site }, { query }),
+      deliver: (site: string, body: OutsideDeliveryRequest) =>
+        call<ActionEntry>(ROUTES.deliverOutside, { site }, { body }),
+      goBack: (site: string, delivery: string) => call<ActionEntry>(ROUTES.returnOutside, { site, delivery }),
+      program: (site: string) => call<OutsideProgram>(ROUTES.outsideProgram, { site }),
+      saveProgram: (site: string, body: SaveOutsideProgramRequest) =>
+        call<OutsideProgram>(ROUTES.saveOutsideProgram, { site }, { body }),
+      removeProgram: (site: string) => call<unknown>(ROUTES.removeOutsideProgram, { site }),
+      /** Shown once. The key before it is worth nothing any more. */
+      makeKey: (site: string) => call<OutsideProgramKey>(ROUTES.makeOutsideKey, { site }),
+      /** Changes nothing: it is how the program is tried. */
+      askVersion: (site: string) => call<ActionEntry>(ROUTES.askOutsideVersion, { site }),
+    },
+    /** What the access logs of those sites say, in numbers. They are read where they are, and nothing changes there. */
+    outsideLogs: {
+      list: (site: string, query: { limit?: number } = {}) =>
+        call<OutsideLogCountList>(ROUTES.outsideLogCounts, { site }, { query }),
+      /** The answer is the Action that is counting. */
+      ask: (site: string, body: OutsideLogRequest) =>
+        call<ActionEntry>(ROUTES.countOutsideLog, { site }, { body }),
+    },
+    /** The same checks on several projects. For administrators. */
+    series: {
+      list: () => call<SeriesList>(ROUTES.allSeries),
+      start: (recipe: SeriesRecipe) => call<SeriesDetail>(ROUTES.startSeries, {}, { body: recipe }),
+      read: (series: string, signal?: AbortSignal) =>
+        call<SeriesDetail>(ROUTES.series, { series }, { signal }),
+      stop: (series: string) => call<SeriesDetail>(ROUTES.stopSeries, { series }, { body: {} }),
+      resume: (series: string) => call<SeriesDetail>(ROUTES.resumeSeries, { series }, { body: {} }),
+      forget: (series: string) => call<void>(ROUTES.forgetSeries, { series }),
     },
     /** The projects a registry is open to. Only a person opens it to one, signed in to the panel. */
     registryShares: (target: ServiceRef) => call<RegistryShares>(ROUTES.registryShares, target),

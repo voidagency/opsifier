@@ -50,10 +50,11 @@ const request = (more: Partial<Approval> = {}): Approval => ({
 describe.each(languages)("what a program asks for, in %s", (language) => {
   const t = speak(language);
 
+  // Everything that one of them may be said with.
+  const values = { value: "203.0.113.0/24", path: "/hook", open: "yes", site: "Shop", from: "1.4.0" };
+
   it.each(approvalActions)("has words for %s", (action) => {
-    const [group] = groupsOf(t, [
-      callOf({ action, values: { value: "203.0.113.0/24", path: "/hook", open: "yes" } }),
-    ]);
+    const [group] = groupsOf(t, [callOf({ action, values })]);
     const said = [group?.effect, ...(group?.warnings ?? []), group?.places[0]?.changes[0]?.title].join(" ");
     // Neither a sentence nobody wrote, which shows as its key, nor a blank left in one.
     expect(said).not.toMatch(/approvals\.|\{\{|undefined|null/);

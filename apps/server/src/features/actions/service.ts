@@ -73,6 +73,9 @@ export async function getActionDetail(deps: AppDeps, id: string, access: Access)
   return { ...toActionEntry(deps.actions.current(row)), ...(await deps.actions.readLog(row)) };
 }
 
+/** Stopping one of these has something else done in its place, which only a person may ask for. */
+const STOPPED_BY_PEOPLE: ReadonlySet<string> = new Set(["outside.deliver"]);
+
 /** The action, for a caller who may stop it. */
 export function requireStoppableAction(deps: Pick<AppDeps, "db">, id: string, access: Access): ActionRow {
   const row = findAction(deps.db, id);
@@ -87,6 +90,9 @@ export function requireStoppableAction(deps: Pick<AppDeps, "db">, id: string, ac
     if (role === null || !meetsLevel(role, "operator")) {
       throw forbidden("forbidden", "You don't have access to this.");
     }
+  }
+  if (STOPPED_BY_PEOPLE.has(row.type) && access.principal.kind !== "session") {
+    throw forbidden("session_required", "This can only be done from a signed-in browser session.");
   }
   return row;
 }

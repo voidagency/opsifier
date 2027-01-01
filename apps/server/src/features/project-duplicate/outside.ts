@@ -52,8 +52,15 @@ const SPEAKS_OF_A_DATABASE = new RegExp(
   `(?:^|[^a-z])(?:db(?![a-z])|dbname|database|initial catalog|service_name|sid(?![a-z])|psql|pg_|${STORES})`,
   "i",
 );
-/** What sends the mail is often written next to the database, and called a host as well. */
-const SENDS_MAIL = /^(?:smtp|mail)\d*[.-]/i;
+/** The name of what sends the mail: of a service that does nothing else, or with `smtp` in it. */
+const SENDS_MAIL =
+  /(?:^|[.-])smtp\d*[.-]|(?:^|\.)(?:brevo|mailgun|mailjet|mailtrap|mandrillapp|postmarkapp|sendgrid|sendinblue|smtp2go|sparkpostmail)\.[a-z]+$/i;
+/** `mail.example.com` can be the machine that holds everything. What is written around it says which it is here. */
+const MAY_SEND_MAIL = /^mail\d*[.-]/i;
+const MAIL_OR_DATABASE = new RegExp(`(mail|smtp)|${SPEAKS_OF_A_DATABASE.source}`, "gi");
+/** Where databases are rented, each is called as its owner likes. */
+const RENTS_DATABASES =
+  /^(?!(?:email|inbound)-smtp\.).*\.(?:amazonaws\.com(?:\.cn)?|aivencloud\.com|neon\.tech|psdb\.cloud|upstash\.io)$/i;
 /** `10.0.0.5:3306`, whatever is around it. */
 const HOST_AND_PORT =
   /(?<![\w.-])((?:\d{1,3}\.){3}\d{1,3}|(?:[a-z0-9_-]+\.)+[a-z][a-z0-9-]*)[:,]\s?(\d{4,5})(?!\d)/gi;
@@ -67,8 +74,8 @@ const SETTINGS = [
   /(?<!\S)--?([a-z][\w.-]{0,60})\s{1,9}([^\s"'-][^\s"']*)/gi,
 ];
 /** `ORDERS_HOST` and `ORDERS_PORT`, or `HOST` and `PORT`. */
-const PLACE_OF = /_?(?:host(?:name)?|server|addr(?:ess)?|ip|endpoint)$/i;
-const PORT_OF = /_?port$/i;
+export const PLACE_OF = /_?(?:host(?:name)?|server|addr(?:ess)?|ip|endpoint)$/i;
+export const PORT_OF = /_?port$/i;
 
 const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 const IPV6 = /^\[[0-9a-f:.]+\]$/i;
@@ -120,6 +127,87 @@ function hostsByName(key: string, value: string): string[] {
   return plainHosts(value).filter((host) => isHost || !NAME_OF_A_FILE.test(host));
 }
 
+/** Where a text gives something a value, and how it is written there. */
+interface Written {
+  index: number;
+  written: string;
+  value: string;
+}
+
+/** Where the bracket around a place of a text is, going one way until `limit`. Null when there is none that close. */
+function bracketAround(text: string, from: number, limit: number, step: 1 | -1): number | null {
+  const [enters, leaves] = step === 1 ? ["([{", ")]}"] : [")]}", "([{"];
+  let depth = 0;
+  for (let at = from; at !== limit; at += step) {
+    if (enters.includes(text.charAt(at))) {
+      depth += 1;
+    } else if (leaves.includes(text.charAt(at))) {
+      if (depth === 0) {
+        return at;
+      }
+      depth -= 1;
+    }
+  }
+  return null;
+}
+
+/**
+ * What is written together with this stretch of a text: between the same brackets or, without any, on the lines next to
+ * it that start as far in, up to an empty one, to the name of a section or to where another item of a list starts. A
+ * command can go on from one to the next.
+ */
+function writtenWith(text: string, from: number, to: number): string {
+  const [start, end] = [Math.max(0, from - NEAR), Math.min(text.length, to + NEAR)];
+  const opens = bracketAround(text, from - 1, start - 1, -1);
+  if (opens !== null) {
+    return text.slice(opens + 1, bracketAround(text, to, end, 1) ?? end);
+  }
+  const lineAt = text.lastIndexOf("\n", from - 1) + 1;
+  const indent = (line: string) => /^[\t ]*(?:- +)*/.exec(line)?.[0].length ?? 0;
+  const own = text.slice(Math.max(start, lineAt), from) + (text.slice(from, end).split("\n", 1)[0] ?? "");
+  const isNext = (line: string) =>
+    /\\\s*$/.test(line) || (/^\s*[^\s[]/.test(line) && indent(line) >= indent(own));
+  const startsItem = (line: string) => /^[\t ]*- /.test(line) && line.indexOf("-") < indent(own);
+  const lines = [own];
+  for (const line of text.slice(start, lineAt).split("\n").slice(0, -1).reverse()) {
+    if (startsItem(lines[0] ?? "") || !isNext(line)) {
+      break;
+    }
+    lines.unshift(line);
+  }
+  for (const line of text.slice(to, end).split("\n").slice(1)) {
+    if (startsItem(line) || !isNext(line)) {
+      break;
+    }
+    lines.push(line);
+  }
+  return lines.join("\n");
+}
+
+/**
+ * What sends the mail is often written next to the database, and called a host as well. Its name says it, except to a
+ * program that opens databases. When the name alone can't, what it is written with does: a database is known by a
+ * single word there, since it can have a user or a name that speaks of mail. Then the last word before it, or the
+ * first after.
+ */
+function isForMail(text: string, { index, written, value }: Written): boolean {
+  const name = bareHost(value);
+  if (SPEAKS_OF_A_DATABASE.test(name) || RENTS_DATABASES.test(name)) {
+    return false;
+  }
+  const isSure = SENDS_MAIL.test(name);
+  if (isSure && !written.startsWith("-")) {
+    return true;
+  }
+  const end = index + written.length;
+  if (SPEAKS_OF_A_DATABASE.test(writtenWith(text, index, end))) {
+    return false;
+  }
+  const before = [...text.slice(Math.max(0, index - NEAR), index).matchAll(MAIL_OR_DATABASE)].at(-1);
+  const [word] = before === undefined ? text.slice(end, end + NEAR).matchAll(MAIL_OR_DATABASE) : [before];
+  return (isSure || MAY_SEND_MAIL.test(name)) && word?.[1] !== undefined;
+}
+
 /** The hosts that are a database's by the way they are written, whatever they are in. */
 function hostsByWriting(text: string, isNamed: boolean, ports: ReadonlySet<number>): string[] {
   const speaks = (at: number) => SPEAKS_OF_A_DATABASE.test(text.slice(Math.max(0, at - NEAR), at + NEAR));
@@ -129,17 +217,22 @@ function hostsByWriting(text: string, isNamed: boolean, ports: ReadonlySet<numbe
     ...[...text.matchAll(HOST_AND_PORT)].flatMap(([, host = "", port]) =>
       ports.has(Number(port)) ? [host] : [],
     ),
-    ...[...text.matchAll(HOST_ALONE)].flatMap(({ index, 1: host = "" }) =>
-      isOutside(bareHost(host)) && (isNamed || (!SENDS_MAIL.test(host) && speaks(index)))
-        ? [bareHost(host)]
-        : [],
-    ),
+    ...[...text.matchAll(HOST_ALONE)].flatMap(({ index, 0: written, 1: value = "" }) => {
+      const host = bareHost(value);
+      const isIts = isNamed || (speaks(index) && !isForMail(text, { index, written, value }));
+      return isOutside(host) && isIts ? [host] : [];
+    }),
   ];
 }
 
-const settingsIn = (text: string): Array<{ key: string; value: string }> =>
+const settingsIn = (text: string): Array<Written & { key: string }> =>
   SETTINGS.flatMap((pattern) =>
-    [...text.matchAll(pattern)].map(([, key = "", value = ""]) => ({ key, value })),
+    [...text.matchAll(pattern)].map(({ index, 0: written, 1: key = "", 2: value = "" }) => ({
+      key,
+      value,
+      index,
+      written,
+    })),
   );
 
 /** Whether a host is given beside a port that says what listens there. */
@@ -158,7 +251,7 @@ function isBesideItsPort(
     key !== null &&
     PLACE_OF.test(key) &&
     owners.has(key.replace(PLACE_OF, "").toLowerCase()) &&
-    plainHosts(value).some((host) => isOutside(host) && !SENDS_MAIL.test(host));
+    plainHosts(value).some(isOutside);
 }
 
 /** Which of these sends what connects to a database out of the project. */
@@ -174,13 +267,17 @@ function findLeadingOut(mentions: readonly Mention[], ports: ReadonlySet<number>
       (key !== null && isPlaceOfADatabase(key, value) && hostsByName(key, value).some(isOutside)) ||
       inside.some(
         (setting) =>
-          isBesideInside(setting) ||
+          // Several parts of a text can each have a `host` and a `port`.
+          (isBesideInside(setting) && !isForMail(value, setting)) ||
           (isPlaceOfADatabase(setting.key, setting.value) &&
             hostsByName(setting.key, setting.value).some(isOutside)),
       )
     );
   });
 }
+
+/** What leads out of a project without a name of its own. */
+export const ITS_COMMAND = "its command";
 
 /** A Compose file can hold anything where the name of a variable is expected, a value included. */
 const called = (key: string): string => (/^[a-z_][\w.-]*$/i.test(key) ? key : "one of its variables");
@@ -204,7 +301,7 @@ export function outsideDatabase(
   const ports = new Set([...USUAL_PORTS, ...published]);
   const told = findLeadingOut(mentions, ports);
   if (told !== undefined) {
-    return told.key === null ? "its command" : called(told.key);
+    return told.key === null ? ITS_COMMAND : called(told.key);
   }
   return (
     texts.find(({ text }) => findLeadingOut([{ key: null, value: text }], ports) !== undefined)?.label ?? null

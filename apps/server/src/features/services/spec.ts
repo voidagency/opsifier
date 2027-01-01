@@ -15,6 +15,7 @@ import { type StoredDatabase, storedDatabase } from "../databases/spec";
 import { storedRegistry } from "../registry/spec";
 import { storedScript } from "../service-tabs/scripts/stored";
 import { type StoredImageSource, storedBuildState, storedSource } from "../service-tabs/source/stored";
+import { storedStudioFolders } from "../studio/stored";
 import { storedReferences, storedTemplateRef } from "../templates/spec";
 
 export type { StoredDatabase };
@@ -60,6 +61,8 @@ export const appServiceSpec = z.object({
   references: storedReferences.prefault({}),
   /** The services this one is a copy of, the latest last: it goes on answering to their names as well. */
   copyOf: z.array(z.object({ project: z.string(), service: z.string() })).default([]),
+  /** The folders this service reads from a repository the Studio works on, in place of its image's. */
+  studio: storedStudioFolders.nullable().default(null),
   /** Set when a template created this service. */
   template: storedTemplateRef.nullable().default(null),
   redirects: redirectsSpec,

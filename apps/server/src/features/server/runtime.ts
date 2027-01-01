@@ -16,6 +16,7 @@ import { LogFeed } from "../service-runtime/logs";
 import { getSetting, putSetting } from "../system/repo";
 import { PANEL_SERVICE } from "./disk";
 import { enqueueDailyCleanup } from "./docker-admin";
+import { rememberRepositories } from "./fetched-images";
 import { getDailyCleanup } from "./settings";
 
 const LAST_RUN_KEY = "daily_docker_cleanup_last_run";
@@ -29,12 +30,31 @@ class DailyCleanupRunner {
   constructor(private readonly deps: AppDeps) {}
 
   start(): void {
-    this.timer = setInterval(() => this.check(), CHECK_INTERVAL_MS);
+    void this.noteOrigins();
+    this.timer = setInterval(() => {
+      this.check();
+      void this.noteOrigins();
+    }, CHECK_INTERVAL_MS);
     this.timer.unref();
   }
 
   stop(): void {
     clearInterval(this.timer);
+  }
+
+  /**
+   * Notes where the images come from while something still runs them, whether or not the cleanup is on. Once a
+   * service has moved to another registry, nothing would tell whose the ones it leaves behind were.
+   */
+  private async noteOrigins(): Promise<void> {
+    const { deps } = this;
+    try {
+      rememberRepositories(deps, await deps.docker.listContainers({ size: false }));
+    } catch (error) {
+      if (!(error instanceof DockerDriverError)) {
+        deps.logger.warn({ err: error }, "Could not note where the images come from");
+      }
+    }
   }
 
   /** Public so that a test can run what the timer runs. */

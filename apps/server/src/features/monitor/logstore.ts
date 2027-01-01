@@ -293,6 +293,12 @@ export function logStoreStats(db: DbHandle): LogStoreStats {
   };
 }
 
+/** Forgets all that the services of a project printed. For one whose name is given again, to somebody else. */
+export function forgetLogs(db: DbHandle, projectName: string): void {
+  db.delete(logEntries).where(eq(logEntries.projectName, projectName)).run();
+  db.delete(logCursors).where(eq(logCursors.projectName, projectName)).run();
+}
+
 /** Searches the stored lines. Used in place of Docker's own history when storage is on. */
 export function searchStoredLogs(
   deps: Pick<AppDeps, "db" | "now">,

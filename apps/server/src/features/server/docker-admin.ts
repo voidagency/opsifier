@@ -18,13 +18,14 @@ import {
   type ImageInfo,
   MINIMUM_DOCKER_API,
   MINIMUM_DOCKER_VERSION,
+  withinDeadline,
 } from "../../core/docker";
 import { conflict } from "../../core/errors";
 import { builderOf } from "../images/builder";
 import { listProjects } from "../projects/repo";
 import { listAllReleaseKeys } from "../releases/repo";
-import { newestTestImage } from "../service-tabs/site-tests/image";
-import { checksFollowDeployments } from "../service-tabs/site-tests/repo";
+import { newestTestImage, testImageName } from "../service-tabs/site-tests/image";
+import { browsersInUse } from "../service-tabs/site-tests/repo";
 import { dockerCliEnv } from "../service-tabs/source/build/environment";
 import { builtImageName, projectOfNetwork, releaseImageName } from "../services/compile/names";
 import { listServiceRecords } from "../services/repo";
@@ -228,6 +229,8 @@ interface PlannedItem extends CleanupItem {
   references?: string[];
   /** It came from a registry: a deployment could be about to start from it, having found it here. */
   fetched?: boolean;
+  /** Somebody else's name holds it too: it loses ours, and stays. */
+  stays?: boolean;
 }
 
 interface Plan extends Omit<CleanupPreview, "items"> {
@@ -237,12 +240,30 @@ interface Plan extends Omit<CleanupPreview, "items"> {
 const isSwarmManaged = (labels: Record<string, string>) =>
   labels["com.docker.swarm.service.name"] !== undefined;
 
+/** Docker answers in a few seconds, and somebody is waiting for the list. */
+const SIZES_WAIT_MS = 10_000;
+
+/** What removing something gives back by itself: of an image, the layers no other one has. */
+function freedBy({ id: key, sizeBytes, stays }: PlannedItem, sizes: ReadonlyMap<string, number>) {
+  const [type, id] = splitItemId(key);
+  return stays === true ? 0 : ((type === "image" ? sizes.get(id) : sizeBytes) ?? undefined);
+}
+
 /** What the API shows of a plan: exactly what will be removed, with nothing private in it. */
 export async function previewCleanup(deps: AppDeps, kind: DockerCleanupKind): Promise<CleanupPreview> {
-  const plan = await planCleanup(deps, kind);
+  const measuring =
+    kind === "builder" ? Promise.resolve(new Map<string, number>()) : deps.docker.imageSizes();
+  const [plan, sizes] = await Promise.all([
+    planCleanup(deps, kind),
+    withinDeadline(measuring, "measure the images", SIZES_WAIT_MS).catch(() => new Map<string, number>()),
+  ]);
   return {
     ...plan,
-    items: plan.items.map(({ id, type, label, sizeBytes }) => ({ id, type, label, sizeBytes })),
+    items: plan.items.map((item) => {
+      const freesBytes = freedBy(item, sizes);
+      const { id, type, label, sizeBytes } = item;
+      return { id, type, label, sizeBytes, ...(freesBytes === undefined ? {} : { freesBytes }) };
+    }),
   };
 }
 
@@ -258,10 +279,14 @@ async function planCleanup(deps: AppDeps, kind: DockerCleanupKind): Promise<Plan
 
   const knownIds = new Set(readOwnedImages(deps));
   const refs = ownedImageRefs(deps);
-  // Without it, the first deployment after each cleanup would have the browser downloaded again.
-  const browser = checksFollowDeployments(deps.db) ? newestTestImage(images) : null;
-  if (browser !== null) {
-    refs.add(browser.name);
+  // Without them, the first check after each cleanup would wait for its browser to be made again.
+  const browsers = browsersInUse(deps.db, deps.now());
+  for (const version of browsers.versions) {
+    refs.add(testImageName(version));
+  }
+  const newest = browsers.newest ? newestTestImage(images) : null;
+  if (newest !== null) {
+    refs.add(newest.name);
   }
   // Scaled to none, a service has no container to show for its image. It may not even be the panel's.
   for (const { spec } of swarmServices) {
@@ -321,6 +346,7 @@ async function planCleanup(deps: AppDeps, kind: DockerCleanupKind): Promise<Plan
       } else {
         // Only the panel's own names are removed. An image other tags still point to stays where it is.
         const references = [...ownTags, ...(left?.references ?? [])];
+        const names = image.tags.length > 0 ? image.tags : (image.digests ?? []);
         items.push({
           id: `image:${image.id}`,
           type: "image",
@@ -328,6 +354,7 @@ async function planCleanup(deps: AppDeps, kind: DockerCleanupKind): Promise<Plan
           sizeBytes: image.sizeBytes,
           references: references.length > 0 ? references : [image.id],
           fetched: left !== undefined,
+          stays: references.length > 0 && names.some((name) => !references.includes(name)),
         });
       }
     }
@@ -431,13 +458,10 @@ async function removeSelected(
     }
   }
 
-  const expected = chosen.reduce((total, item) => total + (item.sizeBytes ?? 0), 0);
   const usageAfter = await reclaimableUsage(deps, kind);
   const diskAfter = await readDockerDisk(deps, ctx.signal);
   const freed = usageBefore === null || usageAfter === null ? null : Math.max(0, usageBefore - usageAfter);
-  ctx.log(
-    `Done: ${removed} of ${chosen.length} item${chosen.length === 1 ? "" : "s"} removed, expected to free ${formatSize(expected)}.`,
-  );
+  ctx.log(`Done: ${removed} of ${chosen.length} item${chosen.length === 1 ? "" : "s"} removed.`);
   ctx.log(
     freed === null
       ? "Docker did not report how much space that gave back."
@@ -458,6 +482,20 @@ async function reclaimableUsage(deps: AppDeps, kind: DockerCleanupKind): Promise
     const builder = kind === "builder" ? ((await builderOf(deps).cacheBytes()) ?? 0) : 0;
     return usage.imagesBytes + usage.containersBytes + usage.buildCacheBytes + builder;
   } catch {
+    return null;
+  }
+}
+
+/**
+ * What the daily cleanup would give back, more or less: what two images share is counted with neither, since it
+ * only goes with the last of them. Null when Docker does not say.
+ */
+export async function readRoomToMake(deps: AppDeps): Promise<number | null> {
+  try {
+    const [{ items }, sizes] = await Promise.all([planCleanup(deps, "system"), deps.docker.imageSizes()]);
+    return items.reduce((total, item) => total + (freedBy(item, sizes) ?? 0), 0);
+  } catch (error) {
+    deps.logger.warn({ err: error }, "Could not count what a cleanup would give back");
     return null;
   }
 }

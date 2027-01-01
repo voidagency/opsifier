@@ -12,6 +12,7 @@ import { badRequest, conflict, notFound } from "../../../core/errors";
 import { requireHostAccessFor, requireToGiveHostAccess } from "../../access/guard";
 import type { Access } from "../../access/rules";
 import { isDatabaseRecord } from "../../databases/service";
+import { assertMayPublish } from "../../projects/closed-network";
 import { assertNotRegistry } from "../../registry/limits";
 import { databaseFolder } from "../../services/compile/database-folder";
 import { firstPortInUse } from "../../services/host-ports";
@@ -162,6 +163,7 @@ async function assertFreeForService(
 
 export async function addPort(deps: AppDeps, target: ServiceTarget, port: PortSpec): Promise<PortSpec[]> {
   const record = requireService(deps, target);
+  assertMayPublish(deps, target.projectName);
   assertNotRegistry(
     record,
     "A registry is reached on its domains, through the proxy, and publishes no port.",

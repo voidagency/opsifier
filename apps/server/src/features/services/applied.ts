@@ -4,6 +4,7 @@ import type { AppDeps } from "../../core/context";
 import type { DbHandle } from "../../core/db";
 import { stackEnvPairs } from "../compose/deploy";
 import { compileDatabaseRecord, isDatabaseRecord } from "../databases/service";
+import { asPublished } from "../projects/closed-network";
 import { diffEffective } from "../releases/changes";
 import { listDomainRows, toCompileDomains } from "../service-tabs/domains/service";
 import { resolveReferences } from "../templates/references";
@@ -41,7 +42,11 @@ export function compileDesired(
   const project = requireProject(deps, target.projectName);
   return compileService({
     project,
-    service: { id: record.id, name: target.serviceName, spec: { ...record.spec, stopped: false } },
+    service: {
+      id: record.id,
+      name: target.serviceName,
+      spec: { ...asPublished(record.spec, project), stopped: false },
+    },
     env: openEnvironment(deps, project, record.spec),
     domains: toCompileDomains(listDomainRows(deps.db, target)),
     dataDir: deps.config.dataDir,

@@ -193,7 +193,7 @@ A project that is deleted loses what was open to it. One made later under the sa
 
 ## Keep the images on a disk of their own
 
-Images grow with every version. A registry takes a disk of its own, mounted on the folder of its volume. Its **Overview** then shows the room left on that disk.
+Images grow with every version. A registry takes a disk of its own, mounted on the folder of its volume. Its **Overview** then shows the room left on that disk, and the panel [tells you](PRODUCTION.md#be-told-when-something-goes-wrong) when it fills up, as it does for the server's own.
 
 For a registry you are about to create, called `images` in the project `tools`, mount the disk first. In `/etc/fstab`, with the disk's own identifier, from `sudo blkid`:
 

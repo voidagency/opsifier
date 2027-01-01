@@ -4,6 +4,8 @@ const GITHUB_WEB = "https://github.com";
 const OAUTH_SCOPES = "repo admin:repo_hook";
 const REQUEST_TIMEOUT_MS = 15_000;
 const PER_PAGE = 100;
+/** Where GitHub says when the token it is asked with ends. It leaves it out for one without an end. */
+export const TOKEN_EXPIRY_HEADER = "github-authentication-token-expiration";
 
 /** GitHub's own answer, or that it never gave one (status 0). */
 export class GithubError extends Error {
@@ -17,7 +19,7 @@ export class GithubError extends Error {
   }
 }
 
-async function request<T>(token: string, path: string, init: RequestInit = {}): Promise<T> {
+async function send(token: string, path: string, init: RequestInit = {}): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(`${GITHUB_API}${path}`, {
@@ -39,12 +41,38 @@ async function request<T>(token: string, path: string, init: RequestInit = {}): 
     const message = typeof body?.message === "string" ? body.message : `GitHub answered ${response.status}.`;
     throw new GithubError(response.status, message);
   }
+  return response;
+}
+
+async function request<T>(token: string, path: string, init: RequestInit = {}): Promise<T> {
+  const response = await send(token, path, init);
   return (response.status === 204 ? undefined : await response.json()) as T;
 }
 
+/** Whose a token is, and when it ends: null for one without an end. */
+export interface GithubAccount {
+  login: string;
+  expiresAt: string | null;
+}
+
+/** GitHub writes when a token ends as `2026-12-16 10:00:00 UTC`, or with an offset. */
+export function parseTokenExpiry(value: string | null): string | null {
+  const match =
+    value === null ? null : /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) (UTC|[+-]\d{4})$/.exec(value.trim());
+  if (match === null) {
+    return null;
+  }
+  const [, day, time, zone] = match;
+  const offset = zone === "UTC" ? "Z" : `${zone?.slice(0, 3)}:${zone?.slice(3)}`;
+  const date = new Date(`${day}T${time}${offset}`);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
 /** The account a token belongs to. A bad token is what makes this fail, which is the point. */
-export async function fetchLogin(token: string): Promise<string> {
-  return (await request<{ login: string }>(token, "/user")).login;
+export async function fetchAccount(token: string): Promise<GithubAccount> {
+  const response = await send(token, "/user");
+  const { login } = (await response.json()) as { login: string };
+  return { login, expiresAt: parseTokenExpiry(response.headers.get(TOKEN_EXPIRY_HEADER)) };
 }
 
 interface RepositoryRow {

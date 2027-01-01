@@ -1,0 +1,61 @@
+{
+  "title": "Series of checks",
+  "description": "One recipe goes through several projects, one after the other, and gives one table of what holds in each. Every project is copied first, on a network that leads nowhere, and nothing is left of the copy afterwards.",
+  "new": "New series",
+  "again": "Run it again",
+  "stop": "Stop",
+  "resume": "Resume",
+  "markdown": "Copy as Markdown",
+  "markdownHint": "The table and what does not hold, for a ticket or a message",
+  "copied": "Copied",
+  "csv": "CSV",
+  "csvHint": "A line for each point, for a spreadsheet",
+  "log": "Log",
+  "ticket": "ticket {{ticket}}",
+  "asked": "asked for on {{when}} by {{who}}",
+  "took": "took {{time}}",
+  "copy": "copy",
+  "results": "What was found in each project",
+  "flaws": "What does not hold",
+  "on": {
+    "copies": "checked on copies",
+    "services": "checked in place"
+  },
+  "legend": {
+    "one": "How many of its points hold, for each check.",
+    "change": "How many of its points hold for each check, before the change and after it."
+  },
+  "states": {
+    "waiting": "Waiting for its turn",
+    "running": "Under way",
+    "passed": "Passed",
+    "failed": "Failed",
+    "stopped": "Stopped",
+    "interrupted": "Interrupted by a restart of the panel"
+  },
+  "list": {
+    "series": "Series",
+    "found": "Found",
+    "asked": "Asked for",
+    "project": "Project",
+    "result": "Result"
+  },
+  "empty": {
+    "title": "No series yet",
+    "description": "A series runs the same checks on several projects and gives one table, before a change and after it if there is one to make."
+  },
+  "recipe": {
+    "label": "Recipe",
+    "copy": "Copy the recipe",
+    "run": "Run the series",
+    "description": "The projects, what to check in each, and what to change between two rounds of checks. It is written in YAML, and what follows a # is there to help.",
+    "password": "Write no password in a recipe: it is kept with what was found. A script reads those of its service in its variables, as the service does.",
+    "wrong": "This recipe can't be followed as it is",
+    "line": "Line {{line}}:"
+  },
+  "forget": {
+    "label": "Delete",
+    "title": "Delete {{name}}?",
+    "description": "The panel forgets its recipe and what it found. The projects are not touched."
+  }
+}
