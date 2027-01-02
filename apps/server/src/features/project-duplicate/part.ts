@@ -1,15 +1,23 @@
 import { mkdir } from "node:fs/promises";
-import { type DuplicateDataMode, duplicateActionType } from "@opsifier/contract";
+import {
+  type DuplicateDataMode,
+  duplicateActionType,
+  MAILBOX_PORT,
+  MAILBOX_TYPE,
+  MAX_MAILBOX_HOSTS,
+} from "@opsifier/contract";
 import type { ActionRow } from "../../core/actions";
 import type { AppDeps } from "../../core/context";
 import { AppError, conflict } from "../../core/errors";
-import { findAction } from "../actions/repo";
+import { type DatabaseState, databaseStateOf } from "../backups/awake";
 import { backupOpsFor } from "../backups/engines";
 import { volumeDirectory } from "../backups/run";
-import { hasRunningTask } from "../backups/service";
 import { keepsVolumes, type Mention } from "../compose/inspect";
 import { currentContent, inspectStackFile } from "../compose/service";
 import { isDatabaseRecord, pickVolumeName } from "../databases/service";
+import { mailAddressesIn, mailServicesIn } from "../mailbox/hosts";
+import { isMailboxRecord } from "../mailbox/limits";
+import { hostsToHold, mailboxSpec } from "../mailbox/service";
 import type { WorkContext } from "../nodes/work";
 import { assertCapacityForNewEphemeral } from "../project-expiry/capacity";
 import { mentionsOf } from "../projects/isolation";
@@ -35,10 +43,13 @@ import {
   type ServiceTarget,
   serviceDir,
 } from "../services/service";
+import type { AppServiceSpec } from "../services/spec";
 import { indexActiveActions, readLiveState, summarize } from "../services/status";
 import { assertSettled, copyDatabase, copyUploadedArchive, copyVolume } from "./copy";
 import { type GivenText, holdsData, namingAddresses, outsideDatabase, outsideStorage } from "./outside";
+import { closedToOthers, wouldBeOpen } from "./password";
 import { copiedSpec, databasePorts, holdToSandbox, type OwnParts, publishesPorts } from "./spec";
+import { outcomeOf, stop, waitForAction } from "./waiting";
 import type {
   AskedData,
   AskedDeployment,
@@ -255,13 +266,19 @@ export async function lookForTrial(deps: AppDeps, project: string): Promise<Tria
 interface Around extends Pick<LookedAt, "given" | "outside"> {
   data: DuplicateDataMode;
   running: boolean;
+  /** How a database stands whose data is copied. Null for anything else. */
+  state: DatabaseState | null;
+  /** Whether what is down may be started for as long as it is read. */
+  startsDatabases: boolean;
+  /** Whether anyone who finds its address would be in, without a password of its own. */
+  isOpen: boolean;
   /** The addresses the project has on this server. */
   addresses: ReadonlySet<string>;
 }
 
 /** What the copy of one service takes, and what it leaves out. */
 function planService(record: ServiceRecord, around: Around): PlannedService {
-  const { data, running, outside, addresses } = around;
+  const { data, running, state, startsDatabases, isOpen, outside, addresses } = around;
   const { mentions, shared, ports } = around.given;
   const { spec, projectName } = record;
   const isDatabase = isDatabaseRecord(record);
@@ -269,10 +286,16 @@ function planService(record: ServiceRecord, around: Around): PlannedService {
   if (publishesPorts(spec)) {
     notes.push(`${record.name}: its published ports stay with the source, so the copy publishes none`);
   }
+  if (isOpen) {
+    notes.push(
+      `${record.name}: this server asks visitors for no password, so the copy asks for one of its own. Read it in its Security tab, or take it off there`,
+    );
+  }
   const copyData = data === "copy";
-  // Files read while a registry writes them would not make one, and nothing pulls from the copy yet.
+  // Files read while a registry writes them would not make one, and nothing pulls from the copy yet. And what the
+  // source wrote to somebody is no mail of the copy.
   const volumes =
-    copyData && spec.registry === null
+    copyData && spec.registry === null && spec.mailbox === null
       ? spec.mounts.flatMap((mount) => (mount.type === "volume" ? [mount.name] : []))
       : [];
   if (spec.registry !== null) {
@@ -282,9 +305,15 @@ function planService(record: ServiceRecord, around: Around): PlannedService {
   }
   let database = false;
   if (isDatabaseRecord(record) && copyData) {
-    database = backupOpsFor(record.spec.database.engine) !== null;
-    if (!database) {
+    database = state !== null && state !== "empty";
+    if (state === null) {
       notes.push(`${record.name}: this engine has no export, so the copy's server starts empty`);
+    } else if (state === "empty") {
+      notes.push(`${record.name}: never ran and holds nothing yet, so there is no data to copy`);
+    } else if (state === "down") {
+      notes.push(
+        `${record.name}: is not running in ${projectName}. It is started there for as long as its data is read, then stopped again`,
+      );
     }
   }
   if (spec.compose !== null && copyData) {
@@ -319,23 +348,124 @@ function planService(record: ServiceRecord, around: Around): PlannedService {
     volumes,
     isDatabase,
     database,
+    startable: database && startsDatabases,
     upload: spec.source?.type === "upload",
     deploy: running,
     reachesServer: reachesServer(record),
     outside: !isDatabase && (outside !== null || shared.length > 0),
     published: ports.length > 0,
     formerNames: formerNames([...spec.copyOf, { project: record.projectName, service: record.name }]),
+    mailbox: spec.mailbox === null ? null : { hosts: spec.mailbox.hosts, isGiven: false },
     notes,
   };
 }
 
+/** What a mailbox answers for, with what it has no room for said aloud: the copy would write there for real. */
+function heldBy(name: string, wanted: readonly string[]): { hosts: string[]; notes: string[] } {
+  const hosts = wanted.slice(0, MAX_MAILBOX_HOSTS);
+  const rest = wanted.slice(MAX_MAILBOX_HOSTS);
+  return {
+    hosts,
+    notes: [
+      hosts.length === 0
+        ? `${name}: a mailbox for the mail of the copy. No variable names a mail server, so a service only sends its mail there once it is told to: ${name}, port ${MAILBOX_PORT}`
+        : `${name}: keeps what the services of the copy send to ${listed(hosts)}. What is set anywhere but in a variable, or leaves another way, such as through the web API of a provider, still leaves`,
+      ...(rest.length === 0
+        ? []
+        : [
+            `${name}: answers for ${MAX_MAILBOX_HOSTS} mail servers at most, so mail still leaves to ${listed(rest)}`,
+          ]),
+    ],
+  };
+}
+
+/**
+ * The mail that no mailbox sees: what is sent to an address in numbers, and what is handed to another service of the
+ * project, whose copy does with it what it is made to.
+ */
+async function notesOfPassedBy(deps: AppDeps, records: readonly ServiceRecord[]): Promise<string[]> {
+  const names = new Set(records.filter((record) => !isMailboxRecord(record)).map(({ name }) => name));
+  const notes = await Promise.all(
+    records.map(async (record) => {
+      const mentions = await mentionsOf(deps, targetOf(record.projectName, record.name), record);
+      return [
+        ...mailAddressesIn(mentions).map(
+          ({ host, variable }) =>
+            `${record.name}: sends its mail to ${host}${variable === "" ? "" : ` (${variable})`}, by its address and not by a name. Nothing can answer in its place, so that mail still leaves`,
+        ),
+        ...mailServicesIn(mentions, names).map(
+          ({ host }) =>
+            `${record.name}: hands its mail to ${host}, which is copied as well. What ${host} sends by itself is not kept, unless it goes through one of those mail servers`,
+        ),
+      ];
+    }),
+  );
+  return notes.flat();
+}
+
+/**
+ * Has a mailbox hold the mail of the copy on this server: the one that the source has here, which then answers for
+ * what the variables name by now as well, or else one that the copy is given.
+ */
+async function withMailHeld(
+  deps: AppDeps,
+  { project, copy, name }: { project: string; copy: string; name: string },
+  records: readonly ServiceRecord[],
+  services: readonly PlannedService[],
+): Promise<PlannedService[]> {
+  const passedBy = await notesOfPassedBy(deps, records);
+  const own = records.find(isMailboxRecord);
+  if (own !== undefined) {
+    const wanted = new Set([
+      ...own.spec.mailbox.hosts,
+      ...(await hostsToHold(deps, targetOf(project, own.name))),
+    ]);
+    const { hosts, notes } = heldBy(own.name, [...wanted]);
+    return services.map((service) => {
+      if (service.mailbox === null) {
+        return service;
+      }
+      // Stopped or not in the source, it is there to hold the mail of this copy.
+      return service.name === own.name
+        ? {
+            ...service,
+            deploy: true,
+            mailbox: { ...service.mailbox, hosts },
+            notes: [...service.notes, ...notes, ...passedBy],
+          }
+        : { ...service, deploy: true };
+    });
+  }
+  const target = targetOf(copy, name);
+  assertNameFits(copy, name);
+  assertAddressFree(deps, target);
+  await assertNameFreeInDocker(deps, target);
+  const { hosts, notes } = heldBy(name, await hostsToHold(deps, targetOf(project, name)));
+  const given: PlannedService = {
+    name,
+    volumes: [],
+    isDatabase: false,
+    database: false,
+    startable: false,
+    upload: false,
+    deploy: true,
+    reachesServer: false,
+    outside: false,
+    published: false,
+    formerNames: [],
+    mailbox: { hosts, isGiven: true },
+    notes: [...notes, ...passedBy],
+  };
+  return [given, ...services];
+}
+
 /**
  * Says what this server would copy, after checking everything here that could stand in the way: the copy's
- * names, on this server and in its Docker, and that each database to read is running. Read only.
+ * names, on this server and in its Docker, and that the data of each database can be read. Read only.
  */
 export async function planPart(
   deps: AppDeps,
-  { project, copy, data, ephemeral, onlyWithRoom, sandbox }: AskedPlan,
+  { project, copy, data, ephemeral, onlyWithRoom, sandbox, mailbox, startsDatabases }: AskedPlan,
 ): Promise<PlannedPart> {
   // A node can have kept a project its panel knows nothing of. Nothing of the copy goes in with it.
   if (findProject(deps.db, copy) !== undefined) {
@@ -363,15 +493,18 @@ export async function planPart(
       }
     }
   }
+  const states = new Map<string, DatabaseState>();
   for (const record of data === "copy" ? records : []) {
     if (!isDatabaseRecord(record) || backupOpsFor(record.spec.database.engine) === null) {
       continue;
     }
-    const target = targetOf(record.projectName, record.name);
-    if (!(await hasRunningTask(deps, target))) {
+    const state = await databaseStateOf(deps, record);
+    // One that fails, or that whoever asks may not start, is for somebody to see to first.
+    if (state === "troubled" || (state === "down" && !startsDatabases)) {
       throw databaseNotRunning(record.name);
     }
-    assertSettled(deps, target);
+    assertSettled(deps, targetOf(record.projectName, record.name));
+    states.set(record.name, state);
   }
   const isRunning = await runningOf(deps, records);
   const addresses = new Set(
@@ -381,16 +514,23 @@ export async function planPart(
       ),
     ),
   );
+  const services = all.map(({ record, given, outside }) =>
+    planService(record, {
+      data,
+      isOpen: wouldBeOpen(deps.db, record),
+      running: isRunning(record),
+      state: states.get(record.name) ?? null,
+      startsDatabases,
+      given,
+      outside,
+      addresses,
+    }),
+  );
   return {
-    services: all.map(({ record, given, outside }) =>
-      planService(record, {
-        data,
-        running: isRunning(record),
-        given,
-        outside,
-        addresses,
-      }),
-    ),
+    services:
+      mailbox === null || records.length === 0
+        ? services
+        : await withMailHeld(deps, { project, copy, name: mailbox }, records, services),
   };
 }
 
@@ -415,7 +555,7 @@ const byDependency = (a: ServiceRecord, b: ServiceRecord): number =>
 /** Writes the services of the copy that go on this server, a domain for each that had one, and schedules. */
 export async function writePart(
   deps: AppDeps,
-  { project, copy, services, unattended, sandbox }: AskedServices,
+  { project, copy, services, mailboxes, unattended, sandbox }: AskedServices,
 ): Promise<void> {
   requireProject(deps, copy);
   const records = listServiceRecords(deps.db, project)
@@ -435,12 +575,27 @@ export async function writePart(
       },
     });
   }
+  const given: Array<{ name: string; spec: AppServiceSpec }> = [];
+  for (const { name, hosts, isGiven } of mailboxes) {
+    if (isGiven) {
+      given.push({ name, spec: await mailboxSpec(deps, targetOf(copy, name), hosts) });
+    }
+  }
+  const close = await closedToOthers(deps, records);
   const now = new Date(deps.now());
   deps.db.transaction((tx) => {
+    for (const { name, spec } of given) {
+      insertService(tx, copy, name, MAILBOX_TYPE, spec, now);
+    }
     for (const { record, own } of made) {
       const source = targetOf(project, record.name);
       const target = targetOf(copy, record.name);
       const spec = copiedSpec(record, own);
+      close(record, spec);
+      const hosts = mailboxes.find(({ name }) => name === record.name)?.hosts;
+      if (spec.mailbox !== null && hosts !== undefined) {
+        spec.mailbox = { ...spec.mailbox, hosts };
+      }
       // A scenario authorizes only the steps in its plan. Never inherit scheduled or deployment jobs.
       if (unattended) {
         spec.stopped = true;
@@ -473,53 +628,10 @@ export async function writePart(
       }
     }
   });
-  for (const { name } of records) {
+  for (const name of [...records.map((record) => record.name), ...given.map(({ name }) => name)]) {
     await mkdir(serviceDir(deps, copy, name), { recursive: true, mode: 0o700 });
   }
 }
-
-const FINISHED = new Set(["succeeded", "failed", "cancelled", "uncertain"]);
-
-/** Resolves once the Action is over, however it ended. */
-function waitForAction(deps: AppDeps, id: string, signal: AbortSignal): Promise<ActionRow> {
-  return new Promise((resolve, reject) => {
-    const settle = (row: ActionRow) => {
-      unsubscribe();
-      signal.removeEventListener("abort", abort);
-      resolve(row);
-    };
-    const unsubscribe = deps.actions.onFinished((row) => {
-      if (row.id === id) {
-        settle(row);
-      }
-    });
-    const abort = () => {
-      unsubscribe();
-      reject(signal.reason ?? new Error("Cancelled."));
-    };
-    if (signal.aborted) {
-      abort();
-      return;
-    }
-    signal.addEventListener("abort", abort, { once: true });
-    const now = findAction(deps.db, id);
-    if (now !== undefined && FINISHED.has(now.status)) {
-      settle(now);
-    }
-  });
-}
-
-/** Has an Action end that nobody waits for any more. */
-function stop(deps: AppDeps, id: string): void {
-  try {
-    deps.actions.cancel(id);
-  } catch {
-    // Over already: nothing to stop.
-  }
-}
-
-const outcomeOf = (row: ActionRow): string =>
-  row.status === "failed" ? (row.error ?? "it failed") : `it ended ${row.status}`;
 
 /**
  * Copies the data of one service. It goes in through an Action of its own on that service, so that nothing
@@ -545,7 +657,7 @@ export async function carryData(
         await copyVolume(deps, from, to, volume, ctx);
       }
       if (service.database) {
-        await copyDatabase(deps, from, to, ctx);
+        await copyDatabase(deps, from, to, ctx, { startable: service.startable });
       }
     },
   });

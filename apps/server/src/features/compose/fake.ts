@@ -374,9 +374,9 @@ export function installComposeSimulation(deps: AppDeps): void {
           const networks = await overrideNetworks(args, project, child);
           const binds = await childBinds(args, project, child);
           if (!own().some((container) => container.child === child)) {
-            docker.composeContainers.push(
-              simulatedContainer(project, child, "fake:latest", labels, networks, binds),
-            );
+            const container = simulatedContainer(project, child, "fake:latest", labels, networks, binds);
+            docker.composeContainers.push(container);
+            docker.composeStarts.set(container.id, new Date().toISOString());
           }
           for (const container of own().filter((item) => item.child === child)) {
             container.state = "running";
@@ -410,6 +410,7 @@ export function installComposeSimulation(deps: AppDeps): void {
           container.state = "running";
           container.status = "Up 1 second";
           container.exitCode = null;
+          docker.composeStarts.set(container.id, new Date().toISOString());
         }
         return ok();
       case "down":

@@ -14,8 +14,8 @@ import { type SeriesDetail, type SeriesRecipe, seriesRecipe } from "./series";
 /** What the panel takes in one request, and so what a recipe can hold as a whole. */
 const MAX_LENGTH = 1024 * 1024;
 
-/** The only two that are not text. Whatever else is written stays as it is written: `1.10` is a version, not 1.1. */
-const NOT_TEXT: ReadonlySet<unknown> = new Set(["minutes", "keepFailed"]);
+/** The only ones that are not text. Whatever else is written stays as it is written: `1.10` is a version, not 1.1. */
+const NOT_TEXT: ReadonlySet<unknown> = new Set(["minutes", "keepFailed", "enforce", "keepUnaccepted"]);
 
 export interface SeriesFileIssue {
   /** The field it is about, such as `checks.0.in`, or nothing for the text as a whole. */

@@ -36,6 +36,15 @@ export class StorageError extends Error {
 }
 
 /**
+ * What stopped a download. A disk that is full on this server is nothing that the destination did, and is said
+ * as what it is. Anything else is `otherwise`.
+ */
+export const downloadFailure = <T>(error: unknown, otherwise: T): T | StorageError =>
+  (error as NodeJS.ErrnoException).code === "ENOSPC"
+    ? new StorageError("failed", "This server's disk ran out of space.")
+    : otherwise;
+
+/**
  * The one way the panel talks to a destination. Uploads are all-or-nothing: an interrupted upload
  * never leaves something that looks like a finished file. Implementations check every path first.
  */

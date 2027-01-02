@@ -149,6 +149,10 @@
         "name": "Registre d'images",
         "hint": "Garde vos images de conteneurs sur votre propre serveur."
       },
+      "mailbox": {
+        "name": "Boîte aux lettres",
+        "hint": "Retient les courriels du projet au lieu de les envoyer."
+      },
       "wordpress": {
         "name": "WordPress",
         "hint": "Un site avec sa base de données."
@@ -215,7 +219,8 @@
     "mariadb": "MariaDB",
     "mongo": "Mongo",
     "redis": "Redis",
-    "registry": "Registre d'images"
+    "registry": "Registre d'images",
+    "mailbox": "Boîte aux lettres"
   },
   "notice": {
     "stopped": {

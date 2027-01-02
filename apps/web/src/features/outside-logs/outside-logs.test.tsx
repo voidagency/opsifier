@@ -98,6 +98,7 @@ const onSite = (
   [`GET ${API}`]: site(more),
   [`GET ${API}/deliveries`]: { program: standing, deliveries: [] },
   [`GET ${API}/log-counts`]: { program: standing, counts },
+  [`GET ${API}/handovers`]: { handovers: [] },
 });
 const sent = (server: ReturnType<typeof installFakeServer>) =>
   server.calls.filter(({ method }) => method !== "GET");

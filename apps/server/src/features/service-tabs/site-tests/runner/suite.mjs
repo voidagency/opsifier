@@ -6,8 +6,8 @@
  *   node suite.mjs <input.json> <output folder>
  */
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { existsSync, statSync } from "node:fs";
+import { mkdir, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { certificateProblem } from "./certificate.mjs";
@@ -130,6 +130,29 @@ async function warnOfCertificate(address) {
 
 const playwright = (cli, args, options) => run(process.execPath, [cli, "test", ...args], options);
 
+/**
+ * What Playwright is given for a file. It takes each one for an expression to look for in whole paths. One that is a
+ * file of the folder stands for that file and no other, whatever its name is made of, as `[slug].spec.ts`.
+ */
+function fileFilter(folder, file) {
+  // Nothing else keeps it from being read as an option: what comes after `--` is no filter since Playwright 1.61.
+  if (file.startsWith("-")) {
+    throw new Refusal("dash-file", file);
+  }
+  const path = join(folder, file);
+  return statSync(path, { throwIfNoEntry: false })?.isFile()
+    ? `^${path.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")}$`
+    : file;
+}
+
+/** Whether a filter finds one of these paths, read as Playwright reads it: `/this/i`, or `this:12` for a line. */
+function findsOne(filter, paths) {
+  const text = /^(.*?):\d+(?::\d+)?$/.exec(filter)?.[1] ?? filter;
+  const [, inside = text] = /^\/(.*)\/[gi]*$/.exec(text) ?? [];
+  const expression = new RegExp(inside, "i");
+  return paths.some((path) => expression.test(path));
+}
+
 async function main() {
   const root = input.archive === null ? input.root : await unpack(input.archive);
   const folder = input.folder === "." ? root : join(root, input.folder);
@@ -150,17 +173,19 @@ async function main() {
     FORCE_COLOR: "0",
   };
   await mkdir(env.OPSIFIER_OUTPUT_DIR, { recursive: true });
-  const configArgs = input.config ? [`--config=${input.config}`] : [];
+  const here = await realpath(folder);
+  const filters = input.files.map((file) => fileFilter(here, file));
+  // The same for both, so that what runs is what was listed.
   const chosen = [
-    ...configArgs,
+    ...filters,
+    ...(input.config ? [`--config=${input.config}`] : []),
     ...(input.grep === null ? [] : [`--grep=${input.grep}`]),
-    ...input.projects.map((name) => `--project=${name}`),
   ];
 
-  // First which projects there are, so that those this image has no browser for are left out by name.
+  // First which files and projects there are: those this image has no browser for are left out by name.
   const listed = await playwright(
     cli,
-    ["--list", `--reporter=${reporter}`, ...chosen, "--", ...input.files],
+    [...chosen, "--list", `--reporter=${reporter}`, ...input.projects.map((name) => `--project=${name}`)],
     {
       cwd: folder,
       env: { ...env, OPSIFIER_REPORT_MODE: "list" },
@@ -168,14 +193,29 @@ async function main() {
     },
   );
   const list = await readJson(join(outputDir, "list.json"));
+  // With a title or a project asked for as well, a file without a test may still be one of the suite's.
+  const isNarrowed = input.grep !== null || input.projects.length > 0;
   const found = (list?.projects ?? []).filter((project) => project.tests > 0);
   if (listed.code !== 0 || found.length === 0) {
     const said = (await readJson(join(outputDir, "list-errors.json")))?.errors ?? [];
     // Playwright adds that it found no test to whatever kept it from reading them.
     const errors = said.filter((error) => !/^Error: No tests found/i.test(error));
     throw said.length > 0 && errors.length === 0
-      ? new Refusal("no-tests")
+      ? new Refusal("no-tests", isNarrowed || input.files.length === 0 ? null : input.files.join(", "))
       : new Refusal("unreadable-suite", errors.join("\n\n") || listed.tail);
+  }
+  if (!isNarrowed) {
+    const paths = list.files.map((file) => join(here, file));
+    const absent = input.files.filter((_, index) => !findsOne(filters[index], paths));
+    if (absent.length > 0) {
+      throw new Refusal("no-tests", absent.join(", "));
+    }
+  }
+  // A check that was promised some files never runs another: neither when a filter lets more through, nor for a
+  // project that others depend on, which no filter holds back.
+  const others = input.only === undefined ? [] : list.files.filter((file) => !input.only.includes(file));
+  if (others.length > 0) {
+    throw new Refusal("other-files", others.join(", "));
   }
   const isRunnable = ({ browser, channel }) => browser === "chromium" && CHROMIUM_CHANNELS.has(channel);
   const runnable = found.filter(isRunnable);
@@ -195,19 +235,16 @@ async function main() {
   await playwright(
     cli,
     [
-      ...configArgs,
+      ...chosen,
       `--reporter=${reporter},html`,
       `--output=${join(outputDir, "artefacts")}`,
       `--workers=${Math.max(Math.min(list.workers, input.workers), 1)}`,
       `--global-timeout=${input.budgetMs}`,
       ...(input.trace ? ["--trace=retain-on-failure"] : []),
-      ...(input.grep === null ? [] : [`--grep=${input.grep}`]),
       // With nothing left out the suite runs as it is, and one without projects has none to name.
       ...(skipped.length === 0 ? input.projects : runnable.map(({ name }) => name)).map(
         (name) => `--project=${name}`,
       ),
-      "--",
-      ...input.files,
     ],
     {
       cwd: folder,

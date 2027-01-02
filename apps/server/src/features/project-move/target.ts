@@ -293,6 +293,7 @@ export async function receiveProject(
                 ...spec.database,
                 companions: {},
                 rotation: null,
+                awake: null,
                 volume: await pickVolumeName(deps, project, name),
               },
             },
@@ -420,10 +421,16 @@ export async function writeFile(
     const part = partOf(path);
     await mkdir(dirname(path), { recursive: true, mode: 0o700 });
     await rm(part, { force: true });
-    await pipeline(packed, createGunzip(), meter, createWriteStream(part, { mode: 0o600 }), {
-      signal: ctx.signal,
-    });
-    await rename(part, path);
+    try {
+      await pipeline(packed, createGunzip(), meter, createWriteStream(part, { mode: 0o600 }), {
+        signal: ctx.signal,
+      });
+      await rename(part, path);
+    } catch (error) {
+      // On a disk that is full, this is what everything else there is short of.
+      await rm(part, { force: true }).catch(() => {});
+      throw error;
+    }
   }
   return { entries, bytes: meter.bytes };
 }

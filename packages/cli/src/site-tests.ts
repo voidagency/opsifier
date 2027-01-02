@@ -1,11 +1,18 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { extname, join, resolve } from "node:path";
 import { ClientError, type ServiceRef } from "@opsifier/client";
 import {
   type ActionEntry,
+  type FoundPoint,
+  foundPoints,
   MAX_TEST_SUITE_BYTES,
   type PageProblem,
+  readyCheckName,
+  readyPointName,
+  readyReasonText,
+  readyTotals,
   type ServiceTests,
+  type StartReadyRunRequest,
   type StartSuiteRunRequest,
   TEST_REPORT_FILE,
   type TestEntry,
@@ -13,6 +20,8 @@ import {
   type TestRunDetail,
 } from "@opsifier/contract";
 import { formatTime, renderTable, sizeText } from "./format";
+import { LOAD_OPTIONS, LOAD_USAGE, loadForms } from "./load-checks";
+import { localeFrom } from "./messages";
 import { packToSend } from "./sending";
 import {
   type Command,
@@ -153,6 +162,46 @@ function suiteText({ t }: CommandContext, { tests }: TestRunDetail): string {
     .join("\n\n");
 }
 
+const POINT_STATE = {
+  passed: "passed",
+  warned: "warning",
+  failed: "failed",
+  skipped: "skipped",
+  undone: "unseen",
+} as const;
+/** What was seen of a point that holds, at most: enough to believe it. */
+const SHOWN_SEEN = 3;
+
+/** Why a point came to what it did, then what was seen of it. */
+function pointDetails(
+  { t, env }: CommandContext,
+  { outcome, reason, seen, more, only }: FoundPoint,
+): string[] {
+  const holds = outcome === "passed" || outcome === "skipped";
+  const shown = holds ? seen.slice(0, SHOWN_SEEN) : seen;
+  const left = holds ? 0 : more;
+  return [
+    ...(only === null ? [] : [t(`tests.only.${only}`)]),
+    ...(reason === null ? [] : [readyReasonText(reason, localeFrom(env))]),
+    ...(holds && shown.length > 0 ? [shown.join(" · ")] : shown),
+    ...(left === 0 ? [] : [t("tests.moreSeen", { count: left })]),
+  ];
+}
+
+function pointsText(context: CommandContext, tests: readonly TestEntry[]): string {
+  const { t, env } = context;
+  return renderTable(
+    [t("col.state"), t("col.point"), t("col.seen")],
+    foundPoints(tests).flatMap((point) => {
+      const [first = "-", ...others] = pointDetails(context, point);
+      return [
+        [t(`tests.state.${POINT_STATE[point.outcome]}`), readyPointName(point, localeFrom(env)), first],
+        ...others.map((other) => ["", "", other]),
+      ];
+    }),
+  );
+}
+
 const pageCounts = (run: TestRunDetail): { failed: number; total: number } => {
   const pages = pagesOf(run.tests);
   return { failed: pages.filter(({ failed }) => failed).length, total: pages.length };
@@ -166,13 +215,26 @@ const suiteResult = (
   counts.failed === 0 && status === "failed" ? t("tests.stoppedOutside") : t("tests.counts", { ...counts });
 
 /** What a run amounts to, in one line. */
-const headlineOf = (context: CommandContext, run: TestRunDetail): string =>
-  run.kind === "pages"
-    ? context.t("tests.pageCounts", { ...pageCounts(run), warnings: run.warnings })
-    : suiteResult(context, run);
+function headlineOf(context: CommandContext, run: TestRunDetail): string {
+  if (run.kind === "pages") {
+    return context.t("tests.pageCounts", { ...pageCounts(run), warnings: run.warnings });
+  }
+  if (run.check === null) {
+    return suiteResult(context, run);
+  }
+  const { total, counts } = readyTotals(foundPoints(run.tests));
+  return context.t("tests.pointCounts", { total, ...counts });
+}
 
 /** What ends the command when tests failed, under their results. */
 function failureOf(context: CommandContext, target: string, run: TestRunDetail): string {
+  if (run.check !== null) {
+    const { counts } = readyTotals(foundPoints(run.tests));
+    const check = readyCheckName(run.check, localeFrom(context.env));
+    return counts.failed === 0 && counts.undone === 0
+      ? context.t("tests.readyStopped", { target, check })
+      : context.t("tests.readyFailed", { target, check, ...counts });
+  }
   if (run.kind === "suite") {
     return context.t("tests.suiteFailed", { target, result: headlineOf(context, run) });
   }
@@ -198,6 +260,7 @@ const SHOWN_LINKS = 10;
 function runText(context: CommandContext, target: ServiceRef, run: TestRunDetail, latest: boolean): string {
   const { t, styles } = context;
   const isPages = run.kind === "pages";
+  const { check } = run;
   const named = latest ? label(target) : `${label(target)} --run ${run.id}`;
   const params = {
     target: label(target),
@@ -211,15 +274,26 @@ function runText(context: CommandContext, target: ServiceRef, run: TestRunDetail
     [
       isPages
         ? t("tests.pagesHeading", params)
-        : t("tests.suiteHeading", { ...params, place: placeOf(context, run), playwright: run.playwright }),
+        : check !== null
+          ? t("tests.readyHeading", { ...params, check: readyCheckName(check, localeFrom(context.env)) })
+          : t("tests.suiteHeading", { ...params, place: placeOf(context, run), playwright: run.playwright }),
       headlineOf(context, run),
       ...run.notes.map(({ code, detail }) => t(`tests.note.${code}`, { detail: detail ?? "-" })),
       ...(run.simulated ? [styles.dim(t("simulated"))] : []),
     ],
-    [isPages ? pagesText(context, pagesOf(run.tests)) : suiteText(context, run)],
+    [
+      isPages
+        ? pagesText(context, pagesOf(run.tests))
+        : check !== null
+          ? pointsText(context, run.tests)
+          : suiteText(context, run),
+    ],
     run.errors.length === 0
       ? []
-      : [t(isPages ? "tests.checkStopped" : "tests.errorsOutside"), ...run.errors.map(indented)],
+      : [
+          t(isPages || check !== null ? "tests.checkStopped" : "tests.errorsOutside"),
+          ...run.errors.map(indented),
+        ],
     run.omitted === 0 ? [] : [t("tests.omitted", { count: run.omitted })],
     [
       ...(links.length === 0 ? [] : [t("tests.links", { paths: links.slice(0, SHOWN_LINKS).join(", ") })]),
@@ -279,14 +353,18 @@ function historyText(context: CommandContext, target: ServiceRef, runs: readonly
     return t("tests.none", { target: label(target) });
   }
   const resultOf = (run: TestRun): string =>
-    run.kind === "suite"
+    run.kind === "suite" && run.check === null
       ? suiteResult(context, run)
       : `${t(`tests.state.${run.status}`)}${run.warnings === 0 ? "" : `, ${t("tests.warnings", { count: run.warnings })}`}`;
   return renderTable(
     [t("col.started"), t("col.tested"), t("col.result"), t("col.duration"), t("col.run")],
     runs.map((run) => [
       formatTime(run.startedAt),
-      run.kind === "pages" ? t("tests.pages") : placeOf(context, run),
+      run.kind === "pages"
+        ? t("tests.pages")
+        : run.check !== null
+          ? readyCheckName(run.check, localeFrom(context.env))
+          : placeOf(context, run),
       resultOf(run),
       elapsedText(run.durationMs),
       run.id,
@@ -496,6 +574,109 @@ async function saveReport(context: CommandContext, target: ServiceRef): Promise<
   };
 }
 
+/** A word of its own for a flag that goes with another: what is missing is said before anything is asked. */
+function needed(context: CommandContext, name: string): string {
+  const value = textFlag(context, name);
+  if (value === undefined) {
+    throw usage(context.t("usage.testsNeeds", { flag: `--${name}` }));
+  }
+  return value;
+}
+
+/** What is in a variable of this machine: a password is then in no command line, and in no history of one. */
+function secretFrom(context: CommandContext, name: string): string {
+  const value = context.env[name];
+  if (value === undefined || value === "") {
+    throw usage(context.t("usage.testsSecret", { name }));
+  }
+  return value;
+}
+
+const FIELDS = ["user", "password", "code", "submit"] as const;
+
+/** `--field code=#otp`, for a page whose fields are not found without it. */
+function fieldsFrom(context: CommandContext): Record<string, string> | undefined {
+  const pairs = listFlag(context, "field")?.map((pair): [string, string] => {
+    const at = pair.indexOf("=");
+    const name = pair.slice(0, Math.max(at, 0));
+    if (!(FIELDS as readonly string[]).includes(name)) {
+      throw usage(context.t("usage.testsField", { names: FIELDS.join(", ") }));
+    }
+    return [name, pair.slice(at + 1)];
+  });
+  return pairs === undefined ? undefined : Object.fromEntries(pairs);
+}
+
+const given = <Name extends string, Value>(name: Name, value: Value | undefined) =>
+  value === undefined ? {} : ({ [name]: value } as Record<Name, Value>);
+
+function firstVisitRequest(context: CommandContext): StartReadyRunRequest {
+  return {
+    kind: "first-visit",
+    ...given("paths", pathsFrom(context)),
+    ...given("accept", textFlag(context, "accept")),
+    ...given("refuse", textFlag(context, "refuse")),
+    ...given("allow", listFlag(context, "allow")),
+  };
+}
+
+function signInRequest(context: CommandContext): StartReadyRunRequest {
+  const [path, ...others] = pathsFrom(context) ?? [];
+  if (path === undefined || others.length > 0) {
+    throw usage(context.t("usage.testsNeeds", { flag: "--path" }));
+  }
+  const secret = textFlag(context, "secret-from");
+  return {
+    kind: "sign-in",
+    path,
+    page: needed(context, "page"),
+    user: needed(context, "user"),
+    password: secretFrom(context, needed(context, "password-from")),
+    ...(secret === undefined ? {} : { secret: secretFrom(context, secret) }),
+    ...given("shows", textFlag(context, "shows")),
+    ...given("refusal", textFlag(context, "refusal")),
+    ...given("fields", fieldsFrom(context)),
+  };
+}
+
+/** A policy is long: in a file, it can be on several lines, as it is easier to read. */
+async function policyFrom(context: CommandContext): Promise<string | undefined> {
+  const [policy, file] = [textFlag(context, "policy"), textFlag(context, "policy-file")];
+  if (policy !== undefined && file !== undefined) {
+    throw usage(context.t("usage.testsPolicyTwice"));
+  }
+  if (file === undefined) {
+    return policy;
+  }
+  const text = await readFile(resolve(context.cwd, file), "utf8").catch((error: Error) => {
+    throw usage(context.t("usage.testsPolicyFile", { file, reason: error.message }));
+  });
+  return text.trim().replace(/\s*\r?\n\s*/g, " ");
+}
+
+async function contentPolicyRequest(context: CommandContext): Promise<StartReadyRunRequest> {
+  return {
+    kind: "content-policy",
+    ...given("paths", pathsFrom(context)),
+    ...given("policy", await policyFrom(context)),
+    ...given("accept", textFlag(context, "accept")),
+    ...(context.flags.enforce === true ? { enforce: true } : {}),
+    ...(context.flags["no-accept"] === true ? { keepUnaccepted: true } : {}),
+  };
+}
+
+const ready = (
+  flags: string[],
+  requestOf: (context: CommandContext) => StartReadyRunRequest | Promise<StartReadyRunRequest>,
+): Form => ({
+  flags: ["path", ...flags, "detach"],
+  async run(context, next) {
+    const request = await requestOf(context);
+    const target = await onlyService(context, next);
+    return tested(context, target, await context.api.tests.start(target, request));
+  },
+});
+
 const FORMS: Readonly<Record<string, Form>> = {
   "": { flags: ["run"], run: async (context, next) => show(context, await onlyService(context, next)) },
   pages: {
@@ -507,6 +688,13 @@ const FORMS: Readonly<Record<string, Form>> = {
       return tested(context, target, await context.api.tests.start(target, request));
     },
   },
+  "first-visit": ready(["accept", "refuse", "allow"], firstVisitRequest),
+  "sign-in": ready(
+    ["page", "user", "password-from", "secret-from", "shows", "refusal", "field"],
+    signInRequest,
+  ),
+  "content-policy": ready(["policy", "policy-file", "enforce", "accept", "no-accept"], contentPolicyRequest),
+  ...loadForms(pathsFrom),
   run: {
     flags: [
       "folder",
@@ -549,6 +737,10 @@ export const TESTS_COMMAND: Command = {
   args: "[<project>/<service>] [--run <id>]",
   more: [
     "tests pages [<project>/<service>] [--path /contact,/about] [--detach]",
+    "tests first-visit [<project>/<service>] [--path /,/contact] [--accept <words>] [--refuse <words>] [--allow <name>] [--detach]",
+    "tests sign-in [<project>/<service>] --path /login --page /account --user <name> --password-from NAME [--secret-from NAME] [--shows <words>] [--refusal <words>] [--field code=#otp] [--detach]",
+    "tests content-policy [<project>/<service>] [--path /,/contact] [--policy <policy> | --policy-file <file> | --enforce] [--accept <words> | --no-accept] [--detach]",
+    ...LOAD_USAGE,
     "tests run [<project>/<service>] [--folder <path> | --from <folder>] [--grep <text>] [--project <name>] [--file <path>] [--public] [--trace] [-e NAME[=value]] [--playwright 1.66.0] [--detach]",
     "tests suites [<project>/<service>]",
     "tests set [<project>/<service>] [--path /contact,/about] [--after-deploy | --no-after-deploy] [--folder <path>]",
@@ -558,6 +750,21 @@ export const TESTS_COMMAND: Command = {
   ],
   options: {
     path: { type: "string", multiple: true, description: "flag.testsPath" },
+    accept: { type: "string", description: "flag.testsAccept" },
+    refuse: { type: "string", description: "flag.testsRefuse" },
+    allow: { type: "string", multiple: true, description: "flag.testsAllow" },
+    page: { type: "string", description: "flag.testsPage" },
+    user: { type: "string", description: "flag.testsUser" },
+    "password-from": { type: "string", description: "flag.testsPasswordFrom" },
+    "secret-from": { type: "string", description: "flag.testsSecretFrom" },
+    shows: { type: "string", description: "flag.testsShows" },
+    refusal: { type: "string", description: "flag.testsRefusal" },
+    field: { type: "string", multiple: true, description: "flag.testsField" },
+    policy: { type: "string", description: "flag.testsPolicy" },
+    "policy-file": { type: "string", description: "flag.testsPolicyFile" },
+    enforce: { type: "boolean", description: "flag.testsEnforce" },
+    "no-accept": { type: "boolean", description: "flag.testsNoAccept" },
+    ...LOAD_OPTIONS,
     folder: { type: "string", description: "flag.testsFolder" },
     from: { type: "string", description: "flag.testsFrom" },
     grep: { type: "string", description: "flag.testsGrep" },

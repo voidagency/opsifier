@@ -168,6 +168,7 @@ export const toTestRun = (row: TestRunHeading): TestRun => ({
   id: row.id,
   actionId: row.actionId,
   kind: row.kind,
+  check: row.check,
   status: row.status,
   counts: row.counts,
   warnings: row.warnings,
@@ -181,4 +182,9 @@ export const toTestRun = (row: TestRunHeading): TestRun => ({
   simulated: row.simulated,
 });
 
-export const toTestRunDetail = (row: TestRunRow): TestRunDetail => ({ ...toTestRun(row), ...row.findings });
+export const toTestRunDetail = (row: TestRunRow): TestRunDetail => ({
+  ...toTestRun(row),
+  ...row.findings,
+  // A run from before the ready-made checks says nothing of them.
+  tests: row.findings.tests.map((test) => ({ ...test, ready: test.ready ?? null })),
+});

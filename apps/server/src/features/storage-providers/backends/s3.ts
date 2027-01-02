@@ -14,6 +14,7 @@ import {
 } from "../../../core/aws";
 import {
   assertRemotePath,
+  downloadFailure,
   isAbortError,
   networkMessage,
   type RemoteFile,
@@ -364,7 +365,7 @@ export class S3Backend implements StorageBackend {
       if (isAbortError(error)) {
         throw error;
       }
-      throw new StorageError("unreachable", "The download was interrupted.");
+      throw downloadFailure(error, new StorageError("unreachable", "The download was interrupted."));
     }
   }
 

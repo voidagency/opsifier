@@ -1718,6 +1718,14 @@ export class DockerodeDriver implements DockerDriver {
     return id;
   }
 
+  async containerStartedAt(id: string): Promise<string | null> {
+    assertContainerRef(id);
+    return this.orNull("inspect container", async () => {
+      const { State } = (await this.docker.getContainer(id).inspect()) as unknown as RawContainerDetail;
+      return timeOf(State?.StartedAt);
+    });
+  }
+
   async containerEnd(id: string): Promise<ContainerEnd | null> {
     assertContainerRef(id);
     return this.orNull("inspect container", async () => {
@@ -1791,6 +1799,19 @@ export class DockerodeDriver implements DockerDriver {
       const status = (error as DockerApiError).statusCode;
       if (status !== 304 && status !== 404) {
         throw toDriverError("stop container", error);
+      }
+    }
+  }
+
+  async killContainer(nameOrId: string): Promise<void> {
+    assertContainerRef(nameOrId);
+    try {
+      await this.docker.getContainer(nameOrId).kill();
+    } catch (error) {
+      // 409: it was not running. 404: it has gone.
+      const status = (error as DockerApiError).statusCode;
+      if (status !== 409 && status !== 404) {
+        throw toDriverError("end container", error);
       }
     }
   }

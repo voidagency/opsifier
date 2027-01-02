@@ -213,4 +213,5 @@ export const keepsItsOwnFiles = (record: ServiceRecord): boolean =>
   !isDatabaseRecord(record) &&
   record.spec.compose === null &&
   record.spec.registry === null &&
+  record.spec.mailbox === null &&
   record.spec.box === null;

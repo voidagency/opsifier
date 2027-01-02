@@ -74,6 +74,46 @@ describe("a recipe in a file", () => {
     });
   });
 
+  it("has the checks that are ready to use, where only what is true or false is no text", () => {
+    const text = `name: Sites
+projects: [shop]
+checks:
+  - name: Policy
+    in: web
+    contentPolicy:
+      pages: [/]
+      policy: default-src 'self'
+      enforce: true
+  - name: Sign-in
+    in: web
+    signIn:
+      path: /login
+      page: /account
+      user: 1234
+      password: 0012
+      shows: yes
+      refusal:
+`;
+    const { recipe, issues } = readSeriesFile(text);
+    expect(issues).toEqual([]);
+    expect(recipe?.checks).toEqual([
+      {
+        name: "Policy",
+        in: "web",
+        contentPolicy: { pages: ["/"], policy: "default-src 'self'", enforce: true },
+      },
+      {
+        name: "Sign-in",
+        in: "web",
+        signIn: { path: "/login", page: "/account", user: "1234", password: "0012", shows: "yes" },
+      },
+    ]);
+    expect(readSeriesFile(text.replace("page: /account", "pages: /account")).issues).toEqual([
+      { path: "checks.1.signIn.page", message: "Required", line: 12 },
+      { path: "checks.1.signIn.pages", message: "Nothing in a recipe has this name", line: 14 },
+    ]);
+  });
+
   it("says what is wrong and on which line", () => {
     const { recipe, issues } = readSeriesFile(RECIPE.replace("    in: web\n    pages", "    pagess"));
     expect(recipe).toBeNull();

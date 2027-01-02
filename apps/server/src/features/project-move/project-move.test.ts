@@ -1,12 +1,13 @@
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ActionEntry, ProjectMovePlan, ProjectSummary } from "@opsifier/contract";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { TaskInfo } from "../../core/docker";
 import type { FakeTools } from "../../core/tools";
 import { apiErrorOf, call, signInMember, type TestContext } from "../../testing/harness";
 import { as, SimulatedSsh, TEST_LINK_TIMING, until, waitForNode } from "../../testing/nodes";
 import { requirementFor } from "../access/policy";
+import * as space from "../backups/run";
 import { type FakeEngine, fakeEngine } from "../backups/testing";
 import { makeCertificate } from "../certificates/testing";
 import { findNodeService } from "../nodes/directory";
@@ -95,8 +96,6 @@ async function makeShop(node?: string): Promise<void> {
   await servers.ask("POST", `${web}/domains`, { host: HOST, port: 80, https: true });
   await servers.deploy("web");
   const server = servers.on(node ?? "main");
-  // Docker makes it when the database first runs, which the simulated one leaves out.
-  await server.docker.createVolume({ name: "shop_db_data", labels: {} });
   const uploads = uploadsOf(server);
   mkdirSync(join(uploads, "images"), { recursive: true });
   writeFileSync(join(uploads, "images", "logo.png"), "picture");
@@ -106,8 +105,8 @@ const plan = async (to: string, more = "") =>
   servers.ask<ProjectMovePlan>("GET", `/projects/shop/move?to=${to}${more}`);
 const codes = ({ blockers }: ProjectMovePlan) => blockers.map(({ code, service }) => [code, service]);
 
-/** Everything is where it was, and the other server has nothing of it. */
-async function expectAllAt(server: string, nothingAt: string): Promise<void> {
+/** Everything is where it was, and the other server has nothing of it but the data of what ran there. */
+async function expectAllAt(server: string, nothingAt: string, kept: readonly string[] = []): Promise<void> {
   expect(await isUp(server, "web")).toBe(true);
   expect(await isUp(server, "db")).toBe(true);
   const other = servers.on(nothingAt);
@@ -115,8 +114,9 @@ async function expectAllAt(server: string, nothingAt: string): Promise<void> {
   expect(existsSync(uploadsOf(other))).toBe(false);
   expect(existsSync(join(other.dataDir, "moves"))).toBe(false);
   expect(existsSync(join(servers.on(server).dataDir, "moves"))).toBe(false);
-  expect(listRetainedVolumes(other.deps.db)).toEqual([]);
-  expect((await other.docker.listVolumes()).filter(({ name }) => name.startsWith("shop"))).toEqual([]);
+  expect(listRetainedVolumes(other.deps.db).map(({ name }) => name)).toEqual(kept);
+  const volumes = (await other.docker.listVolumes()).map(({ name }) => name);
+  expect(volumes.filter((name) => name.startsWith("shop"))).toEqual(kept);
   expect(listOpenMoves(servers.context.deps.db)).toEqual([]);
 }
 
@@ -305,7 +305,7 @@ describe("moving a project to another server", () => {
     // Once, and not as if a version from before had taken its place.
     expect(action.log?.split("web | exec format error")).toHaveLength(2);
     expect(action.log).toContain("What it printed last, besides requests:");
-    await expectAllAt("main", "south");
+    await expectAllAt("main", "south", ["shop_db_data"]);
   });
 
   it("puts everything back when something fails on the other server", async () => {
@@ -324,6 +324,82 @@ describe("moving a project to another server", () => {
     expect(listDomainRows(servers.context.deps.db, target("web")).map(({ host }) => host)).toContain(HOST);
   });
 
+  describe("with a database that is not running", () => {
+    beforeEach(async () => {
+      await makeShop();
+      await servers.run("POST", "/projects/shop/services/db/stop");
+    });
+
+    it("reads its data all the same, and leaves it stopped there", async () => {
+      const { blockers, warnings } = await plan("south");
+      expect(blockers).toEqual([]);
+      expect(warnings.map(({ code, service }) => [code, service])).toContainEqual(["database_down", "db"]);
+
+      const action = await servers.move("south");
+
+      expect(action.error).toBeNull();
+      expect(action.status).toBe("succeeded");
+      expect(imported("south")).toContain("CREATE TABLE orders (); -- from main");
+      expect(await isUp("south", "db")).toBe(false);
+      expect(serviceOn("south", "db")?.spec.stopped).toBe(true);
+      expect(await isUp("south", "web")).toBe(true);
+      expect(await servers.context.docker.inspectService("shop_db")).toBeNull();
+    });
+
+    it("is refused while the site runs, when its server has no room for any export", async () => {
+      const free = vi.spyOn(space, "freeBytes").mockResolvedValue(100 * 1024 * 1024);
+      onTestFinished(() => free.mockRestore());
+
+      expect(codes(await plan("south"))).toContainEqual(["disk_here", null]);
+      const action = await servers.move("south");
+      expect(action.status).toBe("failed");
+      expect(action.error).toContain("exporting its databases takes");
+      expect(action.log).not.toContain("web: stopping");
+      expect(await isUp("main", "web")).toBe(true);
+      expect(databases.main?.dumps).toEqual([]);
+    });
+
+    it("leaves it stopped where it was when the move fails", async () => {
+      const engine = databases.south;
+      if (engine !== undefined) {
+        engine.options.importExit = 1;
+      }
+
+      const action = await servers.move("south");
+
+      expect(action.status).toBe("failed");
+      expect(action.error).toContain("Everything runs again where it was.");
+      expect(await isUp("main", "web")).toBe(true);
+      expect(await isUp("main", "db")).toBe(false);
+      expect(serviceOn("main", "db")?.spec.stopped).toBe(true);
+      expect(listServiceRecords(servers.on("south").deps.db, "shop")).toEqual([]);
+    });
+  });
+
+  it("brings the data of a database that was given some and never started", async () => {
+    await makeShop();
+    const copy = await servers.ask<ActionEntry>("POST", "/projects/shop/duplicate", {
+      name: "stage",
+      deploy: false,
+    });
+    expect((await servers.finished(copy.id)).status).toBe("succeeded");
+
+    const moved = await servers.ask<ActionEntry>("POST", "/projects/stage/move", {
+      to: "south",
+      confirm: "stage",
+    });
+    const action = await servers.finished(moved.id);
+
+    expect(action.error).toBeNull();
+    expect(action.status).toBe("succeeded");
+    expect(imported("south")).toContain("CREATE TABLE orders ();");
+    const there = servers.on("south");
+    expect(await there.docker.inspectVolume("stage_db_data")).not.toBeNull();
+    expect(findService(there.deps.db, "stage", "db")?.spec.stopped ?? false).toBe(false);
+    const swarm = await there.docker.inspectService("stage_db");
+    expect(swarm?.spec.Mode?.Replicated?.Replicas ?? 0).toBe(0);
+  });
+
   it("comes back from a site that no longer answers, whichever server it came from", async () => {
     await makeShop("south");
     Object.assign(sites.main ?? {}, { shop_web: 502 });
@@ -334,7 +410,7 @@ describe("moving a project to another server", () => {
 
     expect(action.status).toBe("failed");
     expect(action.error).toContain("answered 200 before, and 502 on this server");
-    await expectAllAt("south", "main");
+    await expectAllAt("south", "main", ["shop_db_data"]);
     expect((await summary()).web).toMatchObject({ node: "south", status: "running" });
   });
 
@@ -347,7 +423,7 @@ describe("moving a project to another server", () => {
 
     expect(action.status).toBe("failed");
     expect(action.error).toContain(`answered 200 before, and ${status} on south`);
-    await expectAllAt("main", "south");
+    await expectAllAt("main", "south", ["shop_db_data"]);
   });
 
   it("goes with a site that refused its page already", async () => {
@@ -588,7 +664,7 @@ describe("what a move says", () => {
     expect(action.status).toBe("failed");
     expect(action.error).toContain("no such option");
     expect(`${action.error} ${action.log}`).not.toContain("hunter2");
-    await expectAllAt("main", "south");
+    await expectAllAt("main", "south", ["shop_db_data"]);
   });
 
   it("carries settings larger than a request may usually be", async () => {
@@ -708,9 +784,7 @@ describe("what a move asks for first", () => {
     await makeShop();
     await servers.ask("POST", "/projects/shop/databases", { name: "cache", engine: "redis" }).catch(() => {});
     symlinkSync("/etc/passwd", join(uploadsOf(servers.context), "link"));
-    await servers.run("POST", "/projects/shop/services/db/stop");
     const found = codes(await plan("south"));
-    expect(found).toContainEqual(["database_stopped", "db"]);
     expect(found).toContainEqual(["volume_entry", "web"]);
 
     const action = await servers.move("south");

@@ -13,17 +13,28 @@ const GUIDES = [
   "docs/FIRST-APP.md",
   "docs/NODES.md",
   "docs/OUTSIDE-DELIVERIES.md",
+  "docs/OUTSIDE-HANDOVERS.md",
   "docs/OUTSIDE-LOGS.md",
   "docs/OUTSIDE-SITES.md",
   "docs/PIPELINES.md",
   "docs/SANDBOXES.md",
   "docs/SERIES.md",
+  "docs/HELD-MAIL.md",
+  "docs/SITE-CHECKS.md",
   "packages/cli/README.md",
   "skills/opsifier-cli/SKILL.md",
 ] as const;
 
 /** The files the guides name, as if they were in the folder the commands run in. */
-const FILES = ["resources.json", "build.sh", "dump.sql", "dump.sql.gz", "photos.zip", "change.tar.gz"];
+const FILES = [
+  "policy.txt",
+  "resources.json",
+  "build.sh",
+  "dump.sql",
+  "dump.sql.gz",
+  "photos.zip",
+  "change.tar.gz",
+];
 
 /** Those the command line reads before it asks the panel anything, so what is in them has to be right. */
 const READ_FIRST = {
@@ -71,6 +82,9 @@ const READ_FIRST = {
   },
 };
 
+/** What the guides have a command read from this machine, and never write in it. */
+const GIVEN = { TESTER_PASSWORD: "not a real one", TESTER_KEY: "JBSWY3DPEHPK3PXP" };
+
 const PANEL = "http://127.0.0.1:9";
 let folder: string;
 let cli: TestedCli;
@@ -89,6 +103,9 @@ beforeAll(async () => {
     ?.split("```")[0];
   if (!branchExample) throw new Error("Missing tracked branch example");
   await writeFile(join(project, "branch.json"), branchExample);
+  const handover = (await read("docs/OUTSIDE-HANDOVERS.md")).split("```json")[1]?.split("```")[0];
+  if (!handover) throw new Error("Missing handover example");
+  await writeFile(join(project, "handover.json"), handover);
   await mkdir(join(project, "e2e"));
   await writeFile(join(project, "e2e", "playwright.config.ts"), "export default {};");
   cli = cliFor({ url: PANEL, key: "opsifier_key" }, project, async () => undefined);
@@ -141,7 +158,12 @@ describe.each(GUIDES)("%s", (guide) => {
     const wrong: string[] = [];
     for (const command of commands) {
       const result = await cli.run(argumentsOf(command), {
-        env: { OPSIFIER_URL: PANEL, OPSIFIER_API_KEY: "opsifier_key", OPSIFIER_SERVICE: "shop/web" },
+        env: {
+          OPSIFIER_URL: PANEL,
+          OPSIFIER_API_KEY: "opsifier_key",
+          OPSIFIER_SERVICE: "shop/web",
+          ...GIVEN,
+        },
         credentialsFile: join(folder, "keys", "credentials.json"),
         readSecret: async () => "opsifier_key",
         // A panel that answers nothing: what stops before it is asked was written wrong.
@@ -158,8 +180,9 @@ describe.each(GUIDES)("%s", (guide) => {
 
 describe("the guide to series", () => {
   it("only gives recipes that can be followed", async () => {
-    const recipes = [...(await read("docs/SERIES.md")).matchAll(/^```yaml\n([\s\S]*?)^```$/gm)];
-    expect(recipes.length).toBeGreaterThan(1);
+    const guides = `${await read("docs/SERIES.md")}\n${await read("docs/SITE-CHECKS.md")}`;
+    const recipes = [...guides.matchAll(/^```yaml\n([\s\S]*?)^```$/gm)];
+    expect(recipes.length).toBeGreaterThan(2);
     expect(recipes.flatMap(([, recipe = ""]) => readSeriesFile(recipe).issues)).toEqual([]);
   });
 });

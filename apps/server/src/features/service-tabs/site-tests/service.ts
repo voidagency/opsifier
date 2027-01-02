@@ -1,7 +1,10 @@
 import {
   deployActionType,
+  type ReadyCheck,
+  readyCheckName,
   type ServiceTests,
   type SiteTestSettings,
+  type StartReadyRunRequest,
   type StartSuiteRunRequest,
   type StartTestRunRequest,
   TEST_REPORT_FILE,
@@ -27,6 +30,7 @@ import { requireService, type ServiceTarget } from "../../services/service";
 import { sandboxLane, type TestFolder, testLane, withTestFolder } from "./container";
 import { findRunFile, keepFiles, type RunFile, removeRunFile, sweepRunFiles } from "./files";
 import { checkPages, SETTLE_MS } from "./pages";
+import { runReadyCheck } from "./ready";
 import {
   findTestRun,
   forgetReport,
@@ -45,6 +49,7 @@ import { receiveSuite, type SentSuite, takeSuite } from "./uploads";
 
 export const PAGES_ACTION_TYPE = "service.pages-check";
 export const SUITE_ACTION_TYPE = "service.tests-run";
+export const READY_ACTION_TYPE = "service.ready-check";
 
 /** What the reports of one service may weigh in all. The oldest go first, and their runs stay. */
 const MAX_REPORTS_BYTES = 300 * 1024 * 1024;
@@ -169,11 +174,25 @@ const plural = (count: number, one: string, many = `${one}s`): string =>
   `${count} ${count === 1 ? one : many}`;
 
 type Found = Pick<Outcome, "status" | "counts" | "warnings" | "findings">;
+type Kind = "pages" | "suite" | ReadyCheck;
+const isReady = (kind: Kind): kind is ReadyCheck => kind !== "pages" && kind !== "suite";
 
 /** What failed, in one line: the Action ends on it. Null when nothing did. */
-function failureOf(kind: "pages" | "suite", { status, counts, findings }: Found): string | null {
+function failureOf(kind: Kind, { status, counts, findings }: Found): string | null {
   if (status === "passed") {
     return null;
+  }
+  if (isReady(kind)) {
+    const inState = (outcome: string) =>
+      pagesOf(findings.tests.filter(({ ready }) => ready?.outcome === outcome));
+    const failed = inState("failed");
+    const unseen = inState("undone").filter((title) => !failed.includes(title));
+    const [stop] = findings.errors;
+    return [
+      ...(failed.length > 0 ? [`Does not hold: ${failed.join("; ")}.`] : []),
+      ...(unseen.length > 0 ? [`Could not be seen: ${unseen.join("; ")}.`] : []),
+      ...(stop === undefined ? [] : [`The check stopped before its end. ${stop}`]),
+    ].join(" ");
   }
   if (kind === "pages") {
     // A page is opened on two screens, and is one page all the same.
@@ -195,11 +214,13 @@ const pagesOf = (tests: readonly TestEntry[]): string[] => [...new Set(tests.map
 
 const totalOf = ({ passed, failed, flaky, skipped }: TestCounts): number => passed + failed + flaky + skipped;
 
-function summaryOf(kind: "pages" | "suite", outcome: Found): string {
+function summaryOf(kind: Kind, outcome: Found): string {
   const { counts, warnings, findings } = outcome;
-  if (kind === "pages") {
+  if (kind !== "suite") {
     const total = pagesOf(findings.tests).length;
-    const said = failureOf(kind, outcome) ?? `${plural(total, "page")} opened without an error.`;
+    const said =
+      failureOf(kind, outcome) ??
+      (kind === "pages" ? `${plural(total, "page")} opened without an error.` : "All of it holds.");
     return warnings === 0 ? said : `${said} ${plural(warnings, "warning")}.`;
   }
   return `${[
@@ -240,7 +261,7 @@ async function conduct(
   deps: AppDeps,
   ctx: ActionContext,
   target: ServiceTarget,
-  kind: "pages" | "suite",
+  kind: Kind,
   work: (folder: TestFolder) => Promise<Finished>,
   lane = testLane(deps),
 ): Promise<void> {
@@ -256,7 +277,7 @@ async function conduct(
           id: ctx.id,
           ...target,
           actionId: ctx.id,
-          kind,
+          ...(isReady(kind) ? { kind: "suite", check: kind } : { kind }),
           status: outcome.status,
           counts: outcome.counts,
           warnings: outcome.warnings,
@@ -344,6 +365,41 @@ function enqueuePages(
       ),
     // The same pages, opened once for everyone who asked. A check of other pages is another check.
     join: paths === undefined ? (waiting) => waiting : undefined,
+  });
+}
+
+/** Queues one of the ready-made checks. Each has its own words, so nobody joins that of somebody else. */
+function enqueueReady(
+  deps: AppDeps,
+  target: ServiceTarget,
+  request: StartReadyRunRequest,
+  { sandbox }: { sandbox: boolean },
+  actorEmail: string | undefined,
+): ActionRow {
+  refusePages(pagesUnavailable(deps, target, requireService(deps, target)));
+  return deps.actions.enqueue({
+    type: READY_ACTION_TYPE,
+    title: `${readyCheckName(request.kind, "en")} of ${nameOf(target)}`,
+    ...target,
+    actorEmail,
+    run: (ctx) =>
+      conduct(
+        deps,
+        ctx,
+        target,
+        request.kind,
+        async (folder) => {
+          // Both may have changed while this waited for its turn.
+          const record = requireService(deps, target);
+          refusePages(pagesUnavailable(deps, target, record));
+          const site = siteOf(deps, target) as Site;
+          const paths =
+            request.kind === "sign-in" ? [] : (request.paths ?? readSettings(deps.db, target).paths);
+          const found = await runReadyCheck(deps, ctx, target, record, { site, request, paths }, folder);
+          return { ...found, address: site.origin, folder: null, sent: false };
+        },
+        sandbox ? sandboxLane(deps) : undefined,
+      ),
   });
 }
 
@@ -449,9 +505,15 @@ export async function startTestRun(
     const { paths, justDeployed: fresh } = request;
     return enqueuePages(deps, target, { paths, fresh, sandbox }, requester.actorEmail);
   }
+  if (request.kind !== "suite") {
+    return enqueueReady(deps, target, request, { sandbox }, requester.actorEmail);
+  }
   if (sandbox) {
     // A suite runs beside the service, where what the sandbox is held to doesn't count.
-    throw forbidden("sandbox_key", "This API key can only have the pages of its sandboxes checked.");
+    throw forbidden(
+      "sandbox_key",
+      "This API key can only have the sites of its sandboxes looked at, and runs no suite.",
+    );
   }
   return enqueueSuite(deps, target, request, requester);
 }
@@ -572,11 +634,12 @@ export async function checkedSuite(
     playwright: null,
     projects: [],
     grep: null,
-    files: specs.map((f) => "(^|/)" + f.replace(/[.]/g, "\\.") + "$"),
+    files: specs.map((spec) => `./${spec}`),
     address: "internal",
     trace: false,
     env: { BASE_URL: origin, PLAYWRIGHT_TEST_BASE_URL: origin },
     pinnedConfig: config,
+    pinnedFiles: specs,
   };
   await conduct(deps, ctx, target, "suite", async (folder) => {
     const found = await runSuite(deps, ctx, target, record, null, run, folder);

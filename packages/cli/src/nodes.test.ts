@@ -437,6 +437,34 @@ describe("the load past which a server holds ephemeral projects back", () => {
   });
 });
 
+describe("the mail of a project on a node", () => {
+  it("is held there, and what another server sends is said to leave", async () => {
+    const web = await cli.run(["create", "letters/web", "--image", "nginx:1.27", "--node", "edge"]);
+    expect(web.code, web.stderr).toBe(0);
+    const made = await cli.run(["mail", "hold", "letters"]);
+    expect(made.code, made.stderr).toBe(0);
+    expect(jsonOf<ServiceDetail>(made)).toMatchObject({ name: "mail", node: "edge" });
+    expect(made.stderr).not.toContain("Not held");
+
+    await cli.run(["create", "letters/blog", "--image", "nginx:1.27"]);
+    const line =
+      "Not held: what blog may send from main, where the project has no mailbox, leaves for real. To hold it too: opsifier mail hold letters/mail-2 --node main";
+    for (const words of [
+      ["mail", "letters"],
+      ["mail", "hold", "letters", "--text"],
+    ]) {
+      expect((await cli.run(words)).stderr).toContain(line);
+    }
+    expect((await cli.run(["mail", "wait", "letters", "--timeout", "1"])).stderr).toContain(
+      "mail-2 --node main",
+    );
+
+    expect((await cli.run(["mail", "hold", "letters/mail-2", "--node", "main"])).stderr).not.toContain(
+      "Not held",
+    );
+  });
+});
+
 /** Last, since the node stays away. */
 describe("a node out of reach", () => {
   beforeAll(async () => {
@@ -452,7 +480,7 @@ describe("a node out of reach", () => {
       /^shop \| front \| edge \| app \| out of reach/,
     );
     expect(lines((await cli.run(["nodes", "--text"])).stdout)[1]).toMatch(
-      /^edge \| out of reach \| [-\d]+ [\d:]+ \| 5 \| .*nothing answers at 203\.0\.113\.7, port 22$/,
+      /^edge \| out of reach \| [-\d]+ [\d:]+ \| 7 \| .*nothing answers at 203\.0\.113\.7, port 22$/,
     );
   });
 

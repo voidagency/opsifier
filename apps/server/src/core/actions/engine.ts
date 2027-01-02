@@ -48,7 +48,10 @@ export function interruptedByRestart(row: ActionRow): boolean {
   return (
     row.status === "failed" &&
     row.error !== null &&
-    [RESTARTED_WHILE_RUNNING, RESTARTED_WHILE_QUEUED, SHUT_DOWN, SHUT_DOWN_QUEUED].includes(row.error)
+    // What the work left behind may be said after it.
+    [RESTARTED_WHILE_RUNNING, RESTARTED_WHILE_QUEUED, SHUT_DOWN, SHUT_DOWN_QUEUED].some((reason) =>
+      row.error?.startsWith(reason),
+    )
   );
 }
 
@@ -292,6 +295,7 @@ export class ActionEngine {
   private readonly guards: ActionGuard[] = [];
   private readonly startGuards: ActionGuard[] = [];
   private readonly interruptedClaims: Array<(row: ActionRow) => boolean> = [];
+  private readonly explanations: Array<(row: ActionRow) => string | null> = [];
   private readonly finishListeners = new Set<(row: ActionRow) => void>();
   private readonly elsewhereListeners = new Set<(row: ActionRow) => void>();
   /** What {@link recover} concluded, until {@link tellInterrupted}. */
@@ -323,6 +327,30 @@ export class ActionEngine {
   /** Everything an Action writes passes through this, so that no feature can forget a secret. */
   redactWith(redaction: ActionRedaction): void {
     this.redaction = redaction;
+  }
+
+  /**
+   * Adds what an Action left behind, for those that `explain` knows, to the error of one that a stop of the panel
+   * cut short. Call it as a feature registers: the next start concludes them before anything else.
+   */
+  explainInterrupted(explain: (row: ActionRow) => string | null): void {
+    this.explanations.push(explain);
+  }
+
+  /** A failure to explain is worth a log line, but never worth losing how the Action ended. */
+  private withExplanation(reason: string, id: string): string {
+    try {
+      const row = this.db.select().from(actions).where(eq(actions.id, id)).get();
+      for (const explain of row === undefined ? [] : this.explanations) {
+        const more = explain(row as ActionRow);
+        if (more !== null) {
+          return `${reason} ${more}`;
+        }
+      }
+    } catch (error) {
+      this.logger.warn({ err: error, actionId: id }, "Could not work out what an action left behind");
+    }
+    return reason;
   }
 
   /** Tells which projects have a date to go, whose Actions are counted apart when the oldest are forgotten. */
@@ -371,9 +399,10 @@ export class ActionEngine {
       const uncertain = row.status === "running" && isDeploymentAction(row.type);
       const reason = uncertain
         ? RESTARTED_DURING_DEPLOYMENT
-        : row.status === "running"
-          ? RESTARTED_WHILE_RUNNING
-          : RESTARTED_WHILE_QUEUED;
+        : this.withExplanation(
+            row.status === "running" ? RESTARTED_WHILE_RUNNING : RESTARTED_WHILE_QUEUED,
+            row.id,
+          );
       this.interrupted.push(
         this.db
           .update(actions)
@@ -751,7 +780,7 @@ export class ActionEngine {
     this.stopping = true;
     clearInterval(this.retentionTimer);
     for (const job of this.queue.splice(0)) {
-      this.finish(job.id, "failed", SHUT_DOWN_QUEUED);
+      this.finish(job.id, "failed", this.withExplanation(SHUT_DOWN_QUEUED, job.id));
       job.resolveDone();
     }
 
@@ -1125,7 +1154,7 @@ export class ActionEngine {
       failure = `The panel could not save its state while this was running (${failure}). How far it got is not known, so check what it was working on.`;
     } else if (job.controller.signal.aborted && !(job.committed && failure === null)) {
       status = this.stopping ? "failed" : "cancelled";
-      failure = this.stopping ? SHUT_DOWN : null;
+      failure = this.stopping ? this.withExplanation(SHUT_DOWN, job.id) : null;
     }
 
     const outcome =

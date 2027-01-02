@@ -91,6 +91,7 @@ export class OutsideSites {
   }
 
   start(): void {
+    clearInterval(this.timer);
     this.timer = setInterval(() => this.tick(), TICK_MS);
     this.timer.unref();
   }
@@ -177,6 +178,28 @@ export class OutsideSites {
   look(site: SiteRow, signal: AbortSignal): Promise<OutsideLook> {
     const target = { ...site, expectations: expectationsOf(site) };
     return readSite(this.deps, target, signal, { reach: this.reach, ...this.pace });
+  }
+
+  /**
+   * Looks a site over for something else than what is expected of it, and keeps none of it. Null while somebody is
+   * reading it, or its program is at work: it is asked one thing at a time, whoever wants to know.
+   */
+  async lookFor(
+    site: SiteRow,
+    expectations: readonly OutsideExpectation[],
+    actionId: string,
+    signal: AbortSignal,
+  ): Promise<OutsideLook | null> {
+    if (this.readerOf(site.id) !== null || this.holderOf(site.id) !== null) {
+      return null;
+    }
+    this.reading.set(site.id, { actionId });
+    try {
+      const both = AbortSignal.any([signal, this.stopping.signal]);
+      return await readSite(this.deps, { ...site, expectations }, both, { reach: this.reach, ...this.pace });
+    } finally {
+      this.reading.delete(site.id);
+    }
   }
 
   /** Writes down what was found, as of a reading that somebody asked for, and tells what is news in it. */

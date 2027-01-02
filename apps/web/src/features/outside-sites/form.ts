@@ -77,7 +77,7 @@ const NEW_STATUS = "200";
 const NEW_DAYS = "14";
 
 let made = 0;
-function newKey(): string {
+export function newKey(): string {
   made += 1;
   return `row-${made}`;
 }
@@ -196,7 +196,7 @@ const only = <K extends OutsideExpectationKind>(expectations: readonly OutsideEx
 const textLines = (texts: readonly string[]): string =>
   texts.map((text) => text.replace(/\s+/g, " ")).join("\n");
 
-function blocksOf(expectations: readonly OutsideExpectation[]): Blocks {
+export function blocksOf(expectations: readonly OutsideExpectation[]): Blocks {
   const headers = new Map<string, HeaderRow>();
   for (const { path, name, rule, value = "", plain } of only(expectations, "header")) {
     // The same expected of several addresses is one row.
@@ -364,6 +364,20 @@ function placeOf({ at, expectation: { kind } }: Written, part: string | undefine
   return `${at}.${part ?? (kind === "dns" ? "name" : "path")}`;
 }
 
+/** Where the form shows a problem with an expectation, or with the part of it that is named, and how it says it. */
+export function problemWith(
+  one: Written,
+  part: string | undefined,
+  message: string,
+  t: TFunction,
+): readonly [place: string, problem: string] {
+  const word = EXPECTATION_WORDS[part === "name" ? `${one.expectation.kind}Name` : (part ?? "twice")];
+  const problem = word === undefined ? message : t(word);
+  // Among several addresses, the one it is about has to be told.
+  const line = part === undefined || part === "path" ? one.line : undefined;
+  return [placeOf(one, part), line ? t("errors.line", { line, problem }) : problem];
+}
+
 /**
  * Puts each problem where the form shows it. They come under the names the API has for them, such as
  * `expectations.3.path`, whether the contract found them here or the panel did.
@@ -383,12 +397,8 @@ function inPlace(draft: SiteDraft, found: Fields, words: Fields, t: TFunction): 
           ? t("errors.none")
           : t("errors.tooMany", { amount: all.length, max: MAX_OUTSIDE_EXPECTATIONS });
     } else {
-      const problem = say(
-        EXPECTATION_WORDS[part === "name" ? `${one.expectation.kind}Name` : (part ?? "twice")],
-      );
-      // Among several addresses, the one it is about has to be told.
-      const line = part === undefined || part === "path" ? one.line : undefined;
-      problems[placeOf(one, part)] ??= line ? t("errors.line", { line, problem }) : problem;
+      const [place, problem] = problemWith(one, part, message, t);
+      problems[place] ??= problem;
     }
   }
   return problems;
@@ -410,9 +420,9 @@ export const refusalsOf = (draft: SiteDraft, fields: Fields, t: TFunction): Draf
   inPlace(draft, fields, PANEL_WORDS, t);
 
 /** What of a refusal still stands: a problem goes once somebody changes the part of the form it is in. */
-export function stillRefused(
-  refused: { draft: SiteDraft; problems: DraftProblems },
-  draft: SiteDraft,
+export function stillRefused<D extends Readonly<Record<string, unknown>>>(
+  refused: { draft: D; problems: DraftProblems },
+  draft: D,
 ): DraftProblems {
   const unchanged = ([place]: [string, string]) => {
     const [part = ""] = place.split(".");

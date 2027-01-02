@@ -1,8 +1,11 @@
 import { randomBytes } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { panelProfile, projectManifest, requestChecks, startScenario } from "@opsifier/contract";
 import { expect, it, vi } from "vitest";
 import { PROXY_CONTAINER, PROXY_ROLE_LABEL } from "../../bootstrap/proxy-container";
 import { siteChecks } from "../../core/db/schema";
+import type { FakeTools } from "../../core/tools";
 import { call, createTestContext, setupAdmin, TEST_ORIGIN, type TestContext } from "../../testing/harness";
 import { findAction } from "../actions/repo";
 import { requireBox } from "../box/service";
@@ -103,6 +106,7 @@ it("compares individual Playwright failures and rejects missing or incomplete su
           errors: [],
           page: null,
           problems: [],
+          ready: null,
         },
       ],
       omitted: 0,
@@ -700,7 +704,17 @@ it("compares declared Playwright and critical checks in an expiring box and bind
       if (!report) throw Error("Missing check report");
       return report;
     };
+    const tools = c.deps.tools as FakeTools;
+    let given: unknown;
+    tools.handler = ({ args }) => {
+      const folder = args.map((arg) => /"source=([^"]*)","target=\/input"/.exec(arg)?.[1]).find(Boolean);
+      if (args.includes("/input/suite.mjs") && folder)
+        given = JSON.parse(readFileSync(join(folder, "input.json"), "utf8"));
+      return undefined;
+    };
     const base = await waitFor(baseline().id);
+    tools.handler = undefined;
+    expect(given).toMatchObject({ files: ["./checkout.spec.ts"], only: ["checkout.spec.ts"] });
     expect(base.complete).toBe(true);
     expect(base.suiteId).toBe(base.id);
     expect(base.criticalDigest).toMatch(/^[0-9a-f]{64}$/);
@@ -760,6 +774,23 @@ it("compares declared Playwright and critical checks in an expiring box and bind
     expect(regression.added).toEqual(["critical changed"]);
     expect(regression.passed).toBe(false);
     expect(commands).toHaveLength(3);
+
+    // One that would run more than was promised never starts, and its log is where anybody looks for why.
+    tools.handler = ({ args }) => {
+      const folder = args.map((arg) => /"source=([^"]*)","target=\/output"/.exec(arg)?.[1]).find(Boolean);
+      if (args.includes("/input/suite.mjs") && folder) {
+        const problem = { code: "other-files", detail: "pay.spec.ts" };
+        writeFileSync(join(folder, "suite.json"), JSON.stringify({ playwright: null, skipped: [], problem }));
+        return { exitCode: 1, tail: [] };
+      }
+      return undefined;
+    };
+    const refused = await waitFor(enqueue(c.deps, "shop", { ...request, mode: "diff" }, undefined, get).id);
+    expect(refused).toMatchObject({ complete: false, passed: false });
+    const row = findAction(c.deps.db, refused.id);
+    expect(row === undefined ? "" : (await c.deps.actions.readLog(row)).log).toContain(
+      "The suite would also run pay.spec.ts, which this check was not promised. None of it was run.",
+    );
   } finally {
     vi.restoreAllMocks();
     await c.close();

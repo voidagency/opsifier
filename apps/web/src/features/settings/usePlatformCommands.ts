@@ -99,6 +99,14 @@ const destinations: readonly Destination[] = [
     keywords: ["external", "watch", "expect", "surveillance", "version"],
   },
   {
+    key: "outsideHandovers",
+    label: "settingsNav.outsideHandovers",
+    to: "/settings/outside-sites/handovers",
+    group: "server",
+    pictogram: "deployment",
+    keywords: ["external", "delivery", "client", "install", "late", "version"],
+  },
+  {
     key: "attacks",
     label: "settingsNav.attacks",
     to: "/settings/server/attacks",

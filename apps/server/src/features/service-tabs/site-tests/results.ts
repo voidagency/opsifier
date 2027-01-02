@@ -4,6 +4,14 @@ import {
   MAX_TEST_ENTRIES,
   type PageProblem,
   pageProblemCode,
+  type ReadyCheck,
+  type ReadyPoint,
+  readyOutcome,
+  readyPointCode,
+  readyPointName,
+  readyPointsOf,
+  readyReason,
+  readyReasonText,
   TEST_REPORT_FILE,
   type TestCounts,
   type TestEntry,
@@ -11,6 +19,7 @@ import {
   type TestNote,
   type TestRun,
   testDevice,
+  testDevices,
   testPath,
   testStatus,
 } from "@opsifier/contract";
@@ -35,6 +44,7 @@ const MAX_ERROR_CHARS = 6_000;
 const MAX_TITLE_CHARS = 400;
 const MAX_URL_CHARS = 1_000;
 const MAX_LINKS = 40;
+const MAX_SEEN = 30;
 const PICTURE_NAME = /^(?:page|test)-\d{1,5}\.(?:jpg|png|webp)$/;
 
 const clip = (text: string, max: number): string => {
@@ -107,6 +117,24 @@ const foundPages = z.object({
   ),
 });
 
+const foundPoints = z.object({
+  /** What stopped the check before its end. */
+  problem: optionalLine(MAX_TITLE_CHARS),
+  notes: list(foundNote),
+  points: list(
+    z.object({
+      code: readyPointCode,
+      device: testDevice,
+      page: optionalLine(MAX_URL_CHARS),
+      outcome: readyOutcome,
+      reason: readyReason.nullable().catch(null),
+      seen: list(line(MAX_URL_CHARS)),
+      more: wholeNumber.catch(0),
+      pictures: list(z.string()),
+    }),
+  ),
+});
+
 const foundSuite = z.object({
   status: z.enum(["passed", "failed", "timedout", "interrupted"]).nullable().catch(null),
   total: wholeNumber.catch(0),
@@ -138,6 +166,8 @@ export const suiteProblemCodes = [
   "no-folder",
   "playwright-version",
   "no-tests",
+  "dash-file",
+  "other-files",
   "unreadable-suite",
   "no-chromium",
   "runner-failed",
@@ -274,6 +304,7 @@ export async function readPagesOutcome(
         fingerprint: page.fingerprint,
       },
       problems: page.problems.map(cleanProblem),
+      ready: null,
     });
   }
   const failed = tests.filter(({ status }) => status === "failed").length;
@@ -292,6 +323,91 @@ export async function readPagesOutcome(
     files: pictures.files,
   };
   return { outcome, problem };
+}
+
+/** What could not be seen is never taken for good: it fails, as what doesn't hold does. */
+const statusOf = ({ outcome }: Pick<ReadyPoint, "outcome">): TestEntry["status"] =>
+  outcome === "skipped" ? "skipped" : outcome === "failed" || outcome === "undone" ? "failed" : "passed";
+
+/** What a ready-made check found, page by page, in the order its points are read, and both screens of each together. */
+export async function readReadyOutcome(
+  folder: string,
+  check: ReadyCheck,
+  notes: readonly TestNote[],
+  exitCode: number,
+  redact: (text: string) => string,
+): Promise<PagesFound> {
+  const clean = (text: string) => anySecret.apply(redact(text));
+  const parsed = foundPoints.safeParse(await readJson(join(folder, "results.json")));
+  const problem = parsed.data?.problem == null ? null : clean(parsed.data.problem);
+  const order: readonly string[] = readyPointsOf[check];
+  const found = (parsed.data?.points ?? []).filter(({ code }) => order.includes(code));
+  if (found.length === 0) {
+    return { outcome: null, problem };
+  }
+  const pages = [...new Set(found.map(({ page }) => page))];
+  const sorted = [...found].sort(
+    (a, b) =>
+      pages.indexOf(a.page) - pages.indexOf(b.page) ||
+      order.indexOf(a.code) - order.indexOf(b.code) ||
+      testDevices.indexOf(a.device) - testDevices.indexOf(b.device),
+  );
+  const pictures = new Pictures(folder);
+  const tests: TestEntry[] = [];
+  for (const { code, device, page, outcome, reason, seen, more, pictures: shown } of sorted.slice(
+    0,
+    MAX_TEST_ENTRIES,
+  )) {
+    const taken: TestEntry["pictures"] = [];
+    for (const file of shown.slice(0, MAX_PICTURES_PER_TEST)) {
+      if (await pictures.take(file)) {
+        taken.push({ file, name: "" });
+      }
+    }
+    const ready: ReadyPoint = {
+      code,
+      outcome,
+      reason,
+      page,
+      seen: seen.slice(0, MAX_SEEN).map(clean),
+      more: more + Math.max(0, seen.length - MAX_SEEN),
+    };
+    tests.push({
+      title: readyPointName(ready, "en"),
+      project: device,
+      status: statusOf(ready),
+      durationMs: null,
+      pictures: taken,
+      file: null,
+      line: null,
+      retries: 0,
+      errors:
+        statusOf(ready) === "failed"
+          ? [[...(reason === null ? [] : [readyReasonText(reason, "en")]), ...ready.seen].join("\n")]
+          : [],
+      page: null,
+      problems: [],
+      ready,
+    });
+  }
+  const errors =
+    problem === null && exitCode === 0
+      ? []
+      : [problem ?? `The browser did not see everything (${endedWith(exitCode)}).`];
+  const count = (status: TestEntry["status"]) => tests.filter((test) => test.status === status).length;
+  return {
+    outcome: {
+      status: count("failed") > 0 || errors.length > 0 ? "failed" : "passed",
+      counts: { passed: count("passed"), failed: count("failed"), flaky: 0, skipped: count("skipped") },
+      // The same on both screens is one thing to look at.
+      warnings: new Set(tests.flatMap(({ title, ready }) => (ready?.outcome === "warned" ? [title] : [])))
+        .size,
+      findings: { tests, omitted: 0, errors, notes: [...notes, ...(parsed.data?.notes ?? [])], links: [] },
+      reportBytes: null,
+      files: pictures.files,
+    },
+    problem,
+  };
 }
 
 /** What the launcher says of the suite it was given: why it did not run, or what it left out. */
@@ -330,6 +446,7 @@ export async function readSuiteOutcome(
       errors: errorTexts(test.errors, redact),
       page: null,
       problems: [],
+      ready: null,
     });
   }
   const notes: TestNote[] = skipped.map(({ name, browser }) => ({

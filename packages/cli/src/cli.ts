@@ -120,12 +120,13 @@ const unmarked = <T>(word: T) => (typeof word === "string" ? word.replace(ID_MAR
 
 /** Fails loudly on a mistyped flag: an agent or a script needs to find out at once, not silently. */
 function parseCommandArgs(command: Command, args: string[], t: Translate) {
-  const options = { ...command.options, ...GLOBAL_OPTIONS };
+  const options: Record<string, OptionSpec> = { ...command.options, ...GLOBAL_OPTIONS };
   try {
-    const { values, positionals } = parseArgs({
+    const { values, positionals, tokens } = parseArgs({
       args: args.map((word) => (DASHED_ID.test(word) ? ID_MARK + word : word)),
       allowPositionals: true,
       strict: true,
+      tokens: true,
       options: Object.fromEntries(
         Object.entries(options).map(([name, { type, short, multiple }]) => [
           name,
@@ -133,6 +134,16 @@ function parseCommandArgs(command: Command, args: string[], t: Translate) {
         ]),
       ),
     });
+    // The parser keeps the last value of an option that takes one, and says nothing of the others.
+    const single = tokens.flatMap((token) =>
+      token.kind === "option" && token.value !== undefined && options[token.name]?.multiple !== true
+        ? [token.name]
+        : [],
+    );
+    const repeated = single.find((name, index) => single.indexOf(name) !== index);
+    if (repeated !== undefined) {
+      throw new ClientError("usage", t("usage.repeatedFlag", { flag: repeated }));
+    }
     return {
       positionals: positionals.map(unmarked),
       values: Object.fromEntries(
@@ -143,6 +154,9 @@ function parseCommandArgs(command: Command, args: string[], t: Translate) {
       ),
     };
   } catch (error) {
+    if (error instanceof ClientError) {
+      throw error;
+    }
     const message = (error as Error).message.split(". ")[0] ?? "";
     if (/--(api-?key|key|token|secret)\b/i.test(message)) {
       throw new ClientError("usage", t("usage.keyFlag"));
@@ -166,6 +180,7 @@ const FAILED_THERE = new Set([
   "outside_not_held",
   "outside_not_counted",
   "series_not_passed",
+  "mail_not_come",
   "internal_error",
 ]);
 

@@ -4,6 +4,7 @@ import { posix } from "node:path";
 import { Client, type SFTPWrapper } from "ssh2";
 import {
   assertRemotePath,
+  downloadFailure,
   isAbortError,
   networkMessage,
   type RemoteFile,
@@ -241,7 +242,7 @@ export class SftpBackend implements StorageBackend {
         if (code(error) === NO_SUCH_FILE) {
           throw new StorageError("not_found", `${remotePath} does not exist.`);
         }
-        throw operationError(error, "read the file");
+        throw downloadFailure(error, operationError(error, "read the file"));
       }
     });
   }

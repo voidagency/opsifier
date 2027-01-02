@@ -1,4 +1,5 @@
 import { csvText } from "./csv";
+import { readyPointName, readyReasonText } from "./ready-words";
 import {
   compareSeries,
   type SeriesDetail,
@@ -122,16 +123,28 @@ const NOTES: Record<SeriesLanguage, Record<SeriesNoteCode, (detail: string) => s
 /** Says what is wrong with a page, in the words of whoever shows it. */
 export type PageWords = (problem: PageProblem) => string;
 
+/** What a point is called. A script's and a page's are as they came, and the panel's own are in both languages. */
+export const pointName = (
+  { name, ready = null }: Pick<SeriesPoint, "name"> & Partial<Pick<SeriesPoint, "ready">>,
+  language: SeriesLanguage,
+): string => (ready === null ? name : readyPointName(ready, language));
+
 /** Why a point doesn't hold, doesn't apply, or could not be looked at. Null when its name says it all. */
 export function whyOf(
-  { note, problem }: Pick<SeriesPoint, "note" | "problem">,
+  {
+    note,
+    problem,
+    ready = null,
+  }: Pick<SeriesPoint, "note" | "problem"> & Partial<Pick<SeriesPoint, "ready">>,
   language: SeriesLanguage,
   page: PageWords,
 ): string | null {
   if (problem !== null) {
     return page(problem);
   }
-  return note === null ? null : NOTES[language][note.code](note.detail ?? "") || null;
+  const noted = note === null ? "" : NOTES[language][note.code](note.detail ?? "");
+  const reason = ready === null || ready.reason === null ? "" : readyReasonText(ready.reason, language);
+  return [reason, noted].filter((part) => part !== "").join(" ") || null;
 }
 
 type Counted = readonly [one: string, many: string];
@@ -324,7 +337,7 @@ export function seriesMarkdown(detail: SeriesDetail, language: SeriesLanguage, p
     const where = [
       `**${plain(project)}**`,
       plain(check),
-      ...(point.name === check ? [] : [plain(point.name)]),
+      ...(point.name === check ? [] : [plain(pointName(point, language))]),
     ];
     return `- ${where.join(" · ")}${said === "" ? "" : `${words.colon}${plain(said)}`}`;
   });
@@ -375,13 +388,14 @@ export function seriesCsv(
       const whole = (check: string, why: string) => [row.project, row.state, check, "", "", "", "", why];
       const last = row.after ?? row.before ?? [];
       const seen = new Map<string, number>();
-      const described = points.map(({ check, name, before, after, effect }) => {
+      const described = points.map(({ check, name, ready, before, after, effect }) => {
         const key = JSON.stringify([check, name]);
         const nth = seen.get(key) ?? 0;
         seen.set(key, nth + 1);
         const point = last.find((one) => one.check === check)?.points.filter((one) => one.name === name)[nth];
         const why = point === undefined ? null : whyOf(point, language, page);
-        return [row.project, row.state, check, name, before ?? "", after ?? "", effect ?? "", why ?? ""];
+        const called = pointName({ name, ready }, language);
+        return [row.project, row.state, check, called, before ?? "", after ?? "", effect ?? "", why ?? ""];
       });
       return [
         ...(row.error !== null || points.length === 0 ? [whole("", row.error ?? "")] : []),

@@ -77,8 +77,13 @@ export const seriesProblems: ReadonlyArray<readonly [said: string, french: strin
   ["At least one minute", "Une minute au moins"],
   ["At most {} minutes", "{} minutes au plus"],
   [
-    "Say one thing to check with: script, run or pages",
-    "Dites une seule façon de contrôler : script, run ou pages",
+    "Say one thing to check with: script, run, pages, firstVisit, signIn or contentPolicy",
+    "Dites une seule façon de contrôler : script, run, pages, firstVisit, signIn ou contentPolicy",
+  ],
+  ["At most 30", "30 au plus"],
+  [
+    "A recipe is kept: no password of the services themselves goes in it. Sign in on copies, or from the Tests tab",
+    "Une recette est gardée : aucun mot de passe des services eux-mêmes n'y va. Connectez-vous sur des copies, ou depuis l'onglet Tests",
   ],
   ["Only a script written here takes a time", "Seul un script écrit ici prend une durée"],
   ["Start with a slash, such as /contact", "Commencez par une barre oblique, comme /contact"],

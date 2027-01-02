@@ -30,7 +30,7 @@ export const moveBlockerCode = z.enum([
   "reaches_server",
   /** It is failing, starting, or nobody can say what it runs. */
   "unsettled",
-  /** Only a running database can be exported. */
+  /** Said by 0.55.0 and before: one that is down is started for its export since. */
   "database_stopped",
   /** Data that a restore, or the way back of a deployment, left half way: only this server can finish it. */
   "restore_unresolved",
@@ -58,6 +58,8 @@ export type MoveBlockerCode = z.infer<typeof moveBlockerCode>;
 export const moveWarningCode = z.enum([
   /** Its engine has no export: what it holds stays behind. */
   "starts_empty",
+  /** A database that is down, which runs for as long as its data is read, and arrives as it is. */
+  "database_down",
   /** Built again there, from the commit that runs. */
   "rebuilt",
   /** The two servers have different processors. What is built from code is built for the new one. */

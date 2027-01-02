@@ -1,4 +1,4 @@
-import { isDatabaseEngine, REGISTRY_TYPE } from "@opsifier/contract";
+import { isDatabaseEngine, MAILBOX_TYPE, REGISTRY_TYPE } from "@opsifier/contract";
 
 /** Where a service's page lives. Databases have their own URLs, named after their engine. */
 export function servicePageLink(project: string, name: string, type: string) {
@@ -10,6 +10,9 @@ export function servicePageLink(project: string, name: string, type: string) {
   }
   if (type === REGISTRY_TYPE) {
     return { to: "/projects/$project/registry/$service/", params: { project, service: name } } as const;
+  }
+  if (type === MAILBOX_TYPE) {
+    return { to: "/projects/$project/mailbox/$service/", params: { project, service: name } } as const;
   }
   return isDatabaseEngine(type)
     ? ({

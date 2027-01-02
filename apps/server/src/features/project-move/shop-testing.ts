@@ -91,8 +91,6 @@ export function useShop() {
       { name, engine, databaseName: "app", ...(node === undefined ? {} : { node }) },
     );
     expect((await servers.finished(activeAction.id)).status).toBe("succeeded");
-    // Docker makes it when the database first runs, which the simulated one leaves out.
-    await servers.on(node ?? "main").docker.createVolume({ name: `shop_${name}_data`, labels: {} });
   }
 
   async function makeApp(name: string, env: string, node?: string): Promise<void> {

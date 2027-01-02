@@ -4,6 +4,7 @@ import { dirname, join, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import {
   assertRemotePath,
+  downloadFailure,
   type RemoteFile,
   type StorageBackend,
   StorageError,
@@ -127,14 +128,19 @@ export class LocalBackend implements StorageBackend {
     const source = await this.resolveDirectory(remotePath, false);
     await this.refuseLink(source, remotePath);
     let transferred = 0;
-    await pipeline(
-      createReadStream(source).on("data", (chunk) => {
-        transferred += chunk.length;
-        options.onProgress?.(transferred);
-      }),
-      createWriteStream(localPath, { mode: FILE_MODE }),
-      { signal: options.signal },
-    );
+    try {
+      await pipeline(
+        createReadStream(source).on("data", (chunk) => {
+          transferred += chunk.length;
+          options.onProgress?.(transferred);
+        }),
+        createWriteStream(localPath, { mode: FILE_MODE }),
+        { signal: options.signal },
+      );
+    } catch (error) {
+      await rm(localPath, { force: true }).catch(() => {});
+      throw downloadFailure(error, error);
+    }
   }
 
   /** A link planted in a backup folder would otherwise make the panel read anywhere on the disk. */

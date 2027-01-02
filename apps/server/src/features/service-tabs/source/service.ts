@@ -26,6 +26,7 @@ import type { Access } from "../../access/rules";
 import { deleteRepositoryHook } from "../../github/hooks";
 import { isGithubConfigured } from "../../github/service";
 import { isHostKnown } from "../../known-hosts/service";
+import { assertNotMailbox } from "../../mailbox/limits";
 import { assertNotRegistry } from "../../registry/limits";
 import { assertShared } from "../../registry/projects/right";
 import { type RetiredValue, SECRET_VALUE, sealRetired } from "../../services/env-store";
@@ -321,6 +322,7 @@ function assertSourceIsTheirs(record: ServiceRecord): void {
     throw conflict("box_source_managed", "A box builds from its modules. Change them on its Modules tab.");
   }
   assertNotRegistry(record, "A registry runs the image that comes with the panel, and is updated with it.");
+  assertNotMailbox(record, "A mailbox runs in the panel's own image, and has no source to change.");
 }
 
 export interface SourceAuthor {

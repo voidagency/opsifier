@@ -52,6 +52,65 @@ describe("a recipe as one project has it", () => {
     expect(change).toEqual([{ do: "image", service: "front", image: "example/shop:v2" }]);
   });
 
+  it("has them in each part of a check that is ready to use", () => {
+    const { checks } = planOf({
+      values: { site: "web", tag: "main", secret: "made for the copy", accept: "Yes to all" },
+      checks: [
+        {
+          name: "Cookies",
+          in: "{{site}}",
+          firstVisit: { pages: ["/", "/{{tag}}", "/main"], accept: "{{accept}}", allow: ["{{tag}}.js"] },
+        },
+        {
+          name: "Sign-in",
+          in: "{{site}}",
+          signIn: {
+            path: "/login",
+            page: "/{{tag}}",
+            user: "{{project}}",
+            password: "{{secret}}",
+            fields: { code: "#{{tag}}" },
+          },
+        },
+        { name: "Policy", in: "{{site}}", contentPolicy: { pages: ["/"], enforce: true } },
+      ],
+    });
+    expect(checks).toEqual([
+      {
+        name: "Cookies",
+        service: "web",
+        how: "ready",
+        request: { kind: "first-visit", paths: ["/", "/main"], accept: "Yes to all", allow: ["main.js"] },
+      },
+      {
+        name: "Sign-in",
+        service: "web",
+        how: "ready",
+        request: {
+          kind: "sign-in",
+          path: "/login",
+          page: "/main",
+          user: "shop",
+          password: "made for the copy",
+          fields: { code: "#main" },
+        },
+      },
+      {
+        name: "Policy",
+        service: "web",
+        how: "ready",
+        request: { kind: "content-policy", paths: ["/"], enforce: true },
+      },
+    ]);
+    const missing = recipeOf({
+      checks: [{ name: "Cookies", in: "web", firstVisit: { pages: ["/"], accept: "{{words}}" } }],
+    });
+    const [shop] = missing.projects as [SeriesProject];
+    expect(problemsIn(missing, shop, ["web"])).toEqual([
+      { path: "checks.0.firstVisit.accept", message: "There is no value for words", isOfProject: true },
+    ]);
+  });
+
   it("gives a script its values as they are, whatever they hold, and changes nothing in it", () => {
     const nasty = `it's "here" $HOME \`id\` $(id) \\ ; exit 3 #\nand a second line`;
     const { checks } = planOf({

@@ -2,7 +2,12 @@ import type { ServiceRef } from "@opsifier/client";
 import {
   type FoundPage,
   foundPages,
+  foundPoints,
   MAX_TEST_PATHS,
+  type ReadyOutcome,
+  readyCheckName,
+  readyPointName,
+  readyReasonText,
   type SeenProblem,
   type SiteTestSettings,
   siteTestSettings,
@@ -43,11 +48,19 @@ export function TestsPage({ target }: { target: ServiceRef }) {
     [
       formatRelative(run.startedAt, language),
       formatDuration(run.durationMs, language),
-      run.counts.failed > 0 ? t("work.tests.failed", { count: run.counts.failed }) : t("work.tests.passed"),
+      run.check !== null
+        ? t(run.status === "failed" ? "work.tests.pointsFailed" : "work.tests.pointsPassed")
+        : run.counts.failed > 0
+          ? t("work.tests.failed", { count: run.counts.failed })
+          : t("work.tests.passed"),
       run.warnings === 0 ? null : t("work.tests.warnings", { count: run.warnings }),
     ]
       .filter((part) => part !== null)
       .join(" · ");
+  const nameOf = (run: TestRun) =>
+    run.check !== null
+      ? readyCheckName(run.check, language)
+      : t(run.kind === "pages" ? "work.tests.pagesKind" : "work.tests.suite");
   return (
     <PulledScreen queries={[tests]}>
       <Muted>{t("work.tests.lead")}</Muted>
@@ -83,7 +96,14 @@ export function TestsPage({ target }: { target: ServiceRef }) {
             {data.latest === null ? (
               <Muted>{t("work.tests.never")}</Muted>
             ) : (
-              <Section title={t("work.tests.last")} footer={aboutRun(data.latest)}>
+              <Section
+                title={
+                  data.latest.check === null
+                    ? t("work.tests.last")
+                    : `${t("work.tests.last")} · ${nameOf(data.latest)}`
+                }
+                footer={aboutRun(data.latest)}
+              >
                 <RunPages target={target} run={data.latest} />
               </Section>
             )}
@@ -92,7 +112,7 @@ export function TestsPage({ target }: { target: ServiceRef }) {
                 <Rows items={data.runs.filter((run) => run.id !== data.latest?.id)} keyOf={(run) => run.id}>
                   {(run) => (
                     <Row
-                      title={t(run.kind === "pages" ? "work.tests.pagesKind" : "work.tests.suite")}
+                      title={nameOf(run)}
                       subtitle={aboutRun(run)}
                       left={<StatusDot tone={run.status === "failed" ? "bad" : "ok"} />}
                       onPress={() => setShown(run)}
@@ -113,6 +133,7 @@ export function TestsPage({ target }: { target: ServiceRef }) {
               <EarlierRun
                 target={target}
                 run={shown}
+                name={nameOf(shown)}
                 about={aboutRun(shown)}
                 onClose={() => setShown(null)}
               />
@@ -138,10 +159,45 @@ function problemText(t: Translate, problem: SeenProblem, screens: number): strin
     .join(" · ");
 }
 
-/** What a run found: page by page, or test by test for a suite. */
+const POINT_TONES = {
+  failed: "bad",
+  undone: "bad",
+  warned: "busy",
+  passed: "ok",
+  skipped: "off",
+} as const satisfies Record<ReadyOutcome, string>;
+
+/** What a ready-made check says: each point once, why it came to that, and what was seen of it. */
+function RunPoints({ run }: { run: TestRunDetail }) {
+  const { t, language } = useI18n();
+  return (
+    <Rows items={foundPoints(run.tests)} keyOf={(point) => `${point.code}:${point.page}:${point.only}`}>
+      {(point) => (
+        <Row
+          title={readyPointName(point, language)}
+          subtitle={
+            [
+              point.only === null ? null : t(`work.tests.only.${point.only}`),
+              point.reason === null ? null : readyReasonText(point.reason, language),
+              ...new Set(point.seen),
+            ]
+              .filter((part) => part !== null)
+              .join("\n") || undefined
+          }
+          left={<StatusDot tone={POINT_TONES[point.outcome]} />}
+        />
+      )}
+    </Rows>
+  );
+}
+
+/** What a run found: page by page, point by point, or test by test for a suite. */
 function RunPages({ target, run }: { target: ServiceRef; run: TestRunDetail }) {
   const { t } = useI18n();
   const [open, setOpen] = useState<FoundPage | null>(null);
+  if (run.check !== null) {
+    return <RunPoints run={run} />;
+  }
   if (run.kind === "suite") {
     return (
       <Rows items={run.tests.map((test, index) => ({ test, index }))} keyOf={(one) => String(one.index)}>
@@ -250,11 +306,13 @@ function Picture({
 function EarlierRun({
   target,
   run,
+  name,
   about,
   onClose,
 }: {
   target: ServiceRef;
   run: TestRun;
+  name: string;
   about: string;
   onClose: () => void;
 }) {
@@ -263,7 +321,7 @@ function EarlierRun({
     api.tests.run(target, run.id),
   );
   return (
-    <Sheet title={t(run.kind === "pages" ? "work.tests.pagesKind" : "work.tests.suite")} onClose={onClose}>
+    <Sheet title={name} onClose={onClose}>
       <Muted>{about}</Muted>
       {detail.isError ? <ErrorView error={detail.error} onRetry={() => detail.refetch()} /> : null}
       {detail.isPending ? <Loading /> : null}

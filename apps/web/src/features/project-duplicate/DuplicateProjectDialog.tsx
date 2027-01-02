@@ -25,6 +25,7 @@ export function DuplicateProjectDialog({
   const navigate = useNavigate();
   const [data, setData] = useState<DuplicateDataMode>("copy");
   const [deploy, setDeploy] = useState(true);
+  const [holdMail, setHoldMail] = useState(false);
   const [ephemeral, setEphemeral] = useState(noEphemeral);
   const { data: source } = useQuery({ ...projectQuery(project), enabled: open });
   /** Null until somebody chooses: the copy is then as its original is. */
@@ -53,6 +54,7 @@ export function DuplicateProjectDialog({
         deploy,
         expiry: expiryRequestOf(ephemeral),
         closedNetwork: closed ?? undefined,
+        ...(holdMail ? { holdMail } : {}),
       });
       await queryClient.invalidateQueries({ queryKey: projectsKey });
       onOpenChange(false);
@@ -67,6 +69,7 @@ export function DuplicateProjectDialog({
       form.reset({ name: suggestedCopyName(project) });
       setData("copy");
       setDeploy(true);
+      setHoldMail(false);
       setEphemeral(noEphemeral);
       setClosed(null);
     }
@@ -112,6 +115,12 @@ export function DuplicateProjectDialog({
           hint={t("dialog.deployHint")}
           checked={deploy}
           onCheckedChange={setDeploy}
+        />
+        <Switch
+          label={t("dialog.holdMail")}
+          hint={t("dialog.holdMailHint")}
+          checked={holdMail}
+          onCheckedChange={setHoldMail}
         />
         <EphemeralFields value={ephemeral} onChange={setEphemeral} />
         <ClosedNetworkSwitch checked={closed ?? source?.closedNetwork === true} onChange={setClosed} />

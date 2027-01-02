@@ -43,7 +43,7 @@ const apply = (deps: AppDeps, target: ServiceTarget, basicAuth: StoredBasicAuthE
   save(deps, target, { basicAuth });
 
 /** The hash for Traefik, and the password sealed so that it can be shown again. */
-async function protect(
+export async function protectPassword(
   deps: AppDeps,
   password: string,
 ): Promise<Pick<StoredBasicAuthEntry, "passwordHash" | "sealedPassword">> {
@@ -86,7 +86,7 @@ export async function addBasicAuth(
   const record = requireService(deps, target);
   assertNotRegistry(record, ASKS_ALREADY);
   assertUsernameFree(record.spec.basicAuth, request.username);
-  const secret = await protect(deps, request.password);
+  const secret = await protectPassword(deps, request.password);
 
   // Hashing yields to other requests, so the list is read again after it.
   const current = requireService(deps, target).spec.basicAuth;
@@ -105,7 +105,7 @@ export async function updateBasicAuth(
   const entries = requireService(deps, target).spec.basicAuth;
   requireEntry(entries, id);
   assertUsernameFree(entries, request.username, id);
-  const secret = request.password === undefined ? undefined : await protect(deps, request.password);
+  const secret = request.password === undefined ? undefined : await protectPassword(deps, request.password);
 
   const current = requireService(deps, target).spec.basicAuth;
   const existing = requireEntry(current, id);

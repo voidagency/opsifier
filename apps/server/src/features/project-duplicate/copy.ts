@@ -2,10 +2,12 @@ import { constants } from "node:fs";
 import { copyFile, mkdir, readdir, rm, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { pipeline } from "node:stream/promises";
+import { duplicateActionType } from "@opsifier/contract";
 import type { ActionContext } from "../../core/actions";
 import type { AppDeps } from "../../core/context";
 import { conflict } from "../../core/errors";
 import { ArchiveRefused, archiveBlocks, readableBlocks, VolumeExtractor } from "../backups/archive";
+import { databaseStateOf, whileAwake } from "../backups/awake";
 import { findUnresolvedRestore } from "../backups/repo";
 import { importExportIntoVolume } from "../backups/restore";
 import {
@@ -19,6 +21,8 @@ import {
 import { requireDatabase } from "../databases/service";
 import { uploadedArchive } from "../service-tabs/source/build/pipeline";
 import type { ServiceTarget } from "../services/service";
+import { indexActiveActions } from "../services/status";
+import { outcomeOf, stop, waitForAction } from "./waiting";
 
 /** Room kept free on the disk after a copy, so the panel and what it runs can go on writing. */
 const SPACE_MARGIN_BYTES = 128 * 1024 * 1024;
@@ -115,21 +119,76 @@ export function assertSettled(deps: Pick<AppDeps, "db">, { projectName, serviceN
 }
 
 /**
+ * Whether an Action of a copy is on a database: it has it run for a moment, or is still filling it. One that a
+ * panel left running when it stopped is about to be stopped again.
+ */
+const isInACopy = (deps: AppDeps, target: ServiceTarget): boolean =>
+  indexActiveActions(deps).get(`${target.projectName}/${target.serviceName}`)?.type === duplicateActionType ||
+  requireDatabase(deps, target).spec.database.awake !== null;
+
+/**
+ * Reads a database that may be down. Then it takes an Action on the source itself, which has it run for that long:
+ * its people see why it runs, and nothing else starts, stops or removes it meanwhile. Several copies of it wait for
+ * each other, so that none stops it while another one reads.
+ */
+async function readingFrom<T>(
+  deps: AppDeps,
+  from: ServiceTarget,
+  to: ServiceTarget,
+  ctx: ActionContext,
+  startable: boolean,
+  read: (ctx: ActionContext) => Promise<T>,
+): Promise<T> {
+  const isDown = async () => (await databaseStateOf(deps, requireDatabase(deps, from))) === "down";
+  if (!isInACopy(deps, from) && !(startable && (await isDown()))) {
+    return read(ctx);
+  }
+  const name = `${from.projectName}/${from.serviceName}`;
+  ctx.log(`${from.serviceName}: an Action of ${name} has it run for as long as its data is read`);
+  let result: { value: T } | undefined;
+  const row = deps.actions.enqueue({
+    type: duplicateActionType,
+    title: `Read the data of ${name} for ${to.projectName}`,
+    projectName: from.projectName,
+    serviceName: from.serviceName,
+    run: async (own) => {
+      if (!startable && (await isDown())) {
+        throw new Error(`${from.serviceName} is not running any more, so its data can't be read.`);
+      }
+      result = { value: await whileAwake(deps, from, own, () => read(own)) };
+    },
+  });
+  const finished = await waitForAction(deps, row.id, ctx.signal).catch(async (error: unknown) => {
+    stop(deps, row.id);
+    // What it writes goes where the caller is about to clean up.
+    await waitForAction(deps, row.id, new AbortController().signal);
+    throw error;
+  });
+  if (finished.status !== "succeeded" || result === undefined) {
+    throw new Error(outcomeOf(finished));
+  }
+  return result.value;
+}
+
+/**
  * A database server, exported while it runs and loaded into the copy's volume through a server of its
  * own, before the copy is deployed onto it. Every database and account comes along; the passwords are
- * the source's, since the copy keeps them.
+ * the source's, since the copy keeps them. One that is down is started for as long as it is exported.
  */
 export async function copyDatabase(
   deps: AppDeps,
   from: ServiceTarget,
   to: ServiceTarget,
   ctx: ActionContext,
+  { startable }: { startable: boolean },
 ): Promise<void> {
   const { volume } = requireDatabase(deps, to).spec.database;
   const temp = await makeWorkDir(deps);
   try {
-    ctx.log(`${from.serviceName}: exporting the running server`);
-    const exported = await exportInstanceToFile(deps, from, temp, ctx);
+    ctx.log(`${from.serviceName}: exporting the server`);
+    const exported = await readingFrom(deps, from, to, ctx, startable, (own) =>
+      exportInstanceToFile(deps, from, temp, own),
+    );
     // One that was under way when the copy was asked for may have ended that way.
     assertSettled(deps, from);
     if (exported === null) {

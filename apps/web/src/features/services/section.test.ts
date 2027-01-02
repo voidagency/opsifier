@@ -64,7 +64,7 @@ describe("the first line of a service's page", () => {
     expect(lineOf("redis")).not.toContain("backups");
   });
 
-  it.each(["app", "box", "compose", "registry", "postgres", "redis"])(
+  it.each(["app", "box", "compose", "registry", "mailbox", "postgres", "redis"])(
     "has every section of a %s, once",
     (type) => {
       const { sections } = sectionsOf(type);

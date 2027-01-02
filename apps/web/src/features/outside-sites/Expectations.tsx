@@ -7,10 +7,11 @@ import {
   outsideRecordType,
 } from "@opsifier/contract";
 import { Plus } from "lucide-react";
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, Checkbox, Field, FormBanner, Input, Select } from "../../ui";
 import {
+  type Blocks,
   type DraftProblems,
   looksForText,
   missingFrom,
@@ -64,12 +65,33 @@ function Presets({ names, form }: { names: readonly PresetName[]; form: SiteForm
 /** On a narrow screen, a cell under the first line of its row, which ends with the button that takes it away. */
 const UNDER = "@max-4xl:order-last @max-4xl:col-span-2";
 
+/** What a block needs of the form it is in, which can be that of something else than a site. */
+export interface BlocksForm {
+  values: Blocks;
+  set<K extends keyof Blocks>(name: K, value: Blocks[K]): void;
+}
+
 interface BlockProps {
-  form: SiteForm;
+  form: BlocksForm;
   problems: DraftProblems;
 }
 
-function Pages({ form, problems }: BlockProps) {
+/** Addresses that turn visitors away. */
+export function Closed({ form, problems }: BlockProps) {
+  const { t } = useTranslation("outside-sites");
+  return (
+    <Field label={t("blocks.closed.title")} hint={t("blocks.closed.hint")} error={problems.closed}>
+      <Lines
+        least={3}
+        value={form.values.closed}
+        onType={(closed) => form.set("closed", closed)}
+        placeholder="/admin"
+      />
+    </Field>
+  );
+}
+
+export function Pages({ form, problems }: BlockProps) {
   return (
     <Rows
       block="pages"
@@ -126,7 +148,7 @@ function Pages({ form, problems }: BlockProps) {
   );
 }
 
-function Redirects({ form, problems }: BlockProps) {
+export function Redirects({ form, problems }: BlockProps) {
   return (
     <Rows
       block="redirects"
@@ -158,7 +180,14 @@ function Redirects({ form, problems }: BlockProps) {
   );
 }
 
-function Headers({ form, problems }: BlockProps) {
+export function Headers({
+  form,
+  problems,
+  children,
+}: BlockProps & {
+  /** Other ways to add rows. */
+  children?: ReactNode;
+}) {
   const { t } = useTranslation("outside-sites");
   const hasText = form.values.headers.some(({ rule }) => looksForText(rule));
   return (
@@ -217,13 +246,13 @@ function Headers({ form, problems }: BlockProps) {
         </div>
       )}
     >
-      <Presets names={["security", "versions"]} form={form} />
+      {children}
     </Rows>
   );
 }
 
 /** Two things that a site has or hasn't as a whole. */
-function Safety({ form, problems }: BlockProps) {
+function Safety({ form, problems }: BlockProps & { form: SiteForm }) {
   const { t } = useTranslation("outside-sites");
   const titleId = useId();
   const { https, certificate } = form.values;
@@ -258,7 +287,7 @@ function Safety({ form, problems }: BlockProps) {
   );
 }
 
-function Records({ form, problems }: BlockProps) {
+function Records({ form, problems }: BlockProps & { form: SiteForm }) {
   const { t } = useTranslation("outside-sites");
   const hasText = form.values.records.some(({ rule }) => looksForText(rule));
   return (
@@ -319,21 +348,15 @@ function Records({ form, problems }: BlockProps) {
 }
 
 /** What is expected of a site, a block for each kind of thing. */
-export function Expectations({ form, problems }: BlockProps) {
-  const { t } = useTranslation("outside-sites");
+export function Expectations({ form, problems }: BlockProps & { form: SiteForm }) {
   return (
     <div className="grid grid-cols-1 gap-8">
-      <Field label={t("blocks.closed.title")} hint={t("blocks.closed.hint")} error={problems.closed}>
-        <Lines
-          least={3}
-          value={form.values.closed}
-          onType={(closed) => form.set("closed", closed)}
-          placeholder="/admin"
-        />
-      </Field>
+      <Closed form={form} problems={problems} />
       <Pages form={form} problems={problems} />
       <Redirects form={form} problems={problems} />
-      <Headers form={form} problems={problems} />
+      <Headers form={form} problems={problems}>
+        <Presets names={["security", "versions"]} form={form} />
+      </Headers>
       <Safety form={form} problems={problems} />
       <Records form={form} problems={problems} />
       {problems.expectations && <FormBanner>{problems.expectations}</FormBanner>}

@@ -74,6 +74,7 @@
   },
   "warning": {
     "starts_empty": "{{service}} starts empty: what this kind of database holds can't be exported.",
+    "database_down": "{{service}} is not running: it is started for as long as its data is read, where nothing can reach it, and arrives stopped.",
     "rebuilt": "{{service}} is built again there, from the same code.",
     "processor": "The processor changes, from {{oldProcessor}} to {{newProcessor}}. What is built from code is built again for the new one.",
     "emulated": "The image of {{service}} is only made for {{oldProcessor}}. The move gives the other server an emulator for it: it will run, more slowly.",

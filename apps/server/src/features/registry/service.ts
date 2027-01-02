@@ -68,12 +68,16 @@ export async function newCopyOf(deps: Pick<AppDeps, "secrets">, original: Origin
 
 /**
  * A name for the volume that nothing is kept under, on this server's Docker or in the service's folder. What
- * an earlier registry of that name left behind is somebody's to keep or delete, not this one's to start with.
+ * an earlier service of that name left behind is somebody's to keep or delete, not this one's to start with.
  */
-async function pickVolume(deps: AppDeps, { projectName, serviceName }: ServiceTarget): Promise<string> {
+export async function pickVolume(
+  deps: AppDeps,
+  { projectName, serviceName }: ServiceTarget,
+  usual: string,
+): Promise<string> {
   const folder = join(serviceDir(deps, projectName, serviceName), "volumes");
   for (let attempt = 1; attempt <= 100; attempt += 1) {
-    const name = attempt === 1 ? REGISTRY_VOLUME : `${REGISTRY_VOLUME}-${attempt}`;
+    const name = attempt === 1 ? usual : `${usual}-${attempt}`;
     const files = await readdir(join(folder, name)).catch(() => []);
     if (
       files.length === 0 &&
@@ -98,7 +102,13 @@ async function registrySpec(
       copyOf: original === null ? null : await newCopyOf(deps, original),
     },
     source: { type: "image", image: REGISTRY_IMAGE, username: null, sealedPassword: null },
-    mounts: [{ type: "volume", name: await pickVolume(deps, target), mountPath: REGISTRY_DATA_PATH }],
+    mounts: [
+      {
+        type: "volume",
+        name: await pickVolume(deps, target, REGISTRY_VOLUME),
+        mountPath: REGISTRY_DATA_PATH,
+      },
+    ],
     // One task at a time: two would each clean up what the other is still being sent.
     deploy: { replicas: 1, zeroDowntime: false, tiniInit: true },
   });

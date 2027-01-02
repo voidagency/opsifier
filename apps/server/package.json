@@ -1,11 +1,11 @@
 {
   "name": "@opsifier/server",
-  "version": "0.55.0",
+  "version": "0.56.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "OPSIFIER_DRIVER=${OPSIFIER_DRIVER:-fake} tsx watch src/main.ts",
-    "build": "tsup src/main.ts --format esm --platform node --target node22 --out-dir dist && rm -rf dist/templates && cp -R ../../templates dist/templates && rm -rf dist/runner && cp -R src/features/service-tabs/site-tests/runner dist/runner",
+    "build": "tsup src/main.ts --format esm --platform node --target node22 --out-dir dist && rm -rf dist/templates && cp -R ../../templates dist/templates && rm -rf dist/runner && cp -R src/features/service-tabs/site-tests/runner dist/runner && cp src/features/mailbox/runner/*.mjs dist/runner/",
     "start": "node dist/main.js",
     "typecheck": "tsc --noEmit -p .",
     "db:generate": "drizzle-kit generate"
@@ -30,6 +30,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.0",
     "@types/better-sqlite3": "^9.6.0",
     "@types/dockerode": "^4.0.2",
     "@types/ssh2": "^1.15.6",

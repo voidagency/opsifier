@@ -14,6 +14,7 @@ import { findService, listServiceRecords, type ServiceRecord, saveServiceSpec } 
 import { assertRuntimeCertain } from "../../services/runtime-state";
 import { requireProject, requireService, type ServiceTarget, writeProxyConfig } from "../../services/service";
 import { findRedirectLoop } from "../redirects/loops";
+import { entryOf } from "./entries";
 import {
   type DomainRow,
   deleteDomain as deleteDomainRow,
@@ -28,7 +29,7 @@ import {
   setPrimaryDomain,
   updateDomain as updateDomainRow,
 } from "./repo";
-import { toCompileDomains, toEntry } from "./service";
+import { toCompileDomains } from "./service";
 
 const TAKEN_BY_THIS_SERVICE = "This service already answers on this hostname and path";
 const TAKEN_BY_ANOTHER_SERVICE = "Another service already uses this hostname on this path";
@@ -216,7 +217,7 @@ export async function createDomain(
   if (row === undefined) {
     throw new Error("The domain could not be read back.");
   }
-  return toEntry(row);
+  return entryOf(deps, target, row);
 }
 
 export async function updateDomain(
@@ -266,7 +267,7 @@ export async function updateDomain(
   if (row === undefined) {
     throw new Error("The domain could not be read back.");
   }
-  return toEntry(row);
+  return entryOf(deps, target, row);
 }
 
 /**
@@ -320,7 +321,7 @@ export function makeDomainPrimary(deps: AppDeps, target: ServiceTarget, id: stri
   if (updated === undefined) {
     throw new Error("The domain could not be read back.");
   }
-  return toEntry(updated);
+  return entryOf(deps, target, updated);
 }
 
 /** What the image declares, for the "Select port" suggestions. Never an error for the user. */

@@ -31,6 +31,7 @@ function database(engine: DatabaseEngine, overrides: Partial<StoredDatabase> = {
     lean: false,
     companions: {},
     rotation: null,
+    awake: null,
     ...overrides,
   };
 }

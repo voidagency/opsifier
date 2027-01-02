@@ -21,11 +21,22 @@
   },
   "linter": {
     "enabled": true,
+    "domains": {
+      "playwright": "none"
+    },
     "rules": {
       "preset": "recommended"
     }
   },
   "overrides": [
+    {
+      "includes": ["apps/server/src/features/service-tabs/site-tests/runner/**"],
+      "linter": {
+        "rules": {
+          "performance": { "useDomNodeTextContent": "off" }
+        }
+      }
+    },
     {
       "includes": ["apps/mobile/**"],
       "linter": {

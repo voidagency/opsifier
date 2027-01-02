@@ -15,6 +15,7 @@ import {
   type ActionRow,
   type ActionRun,
   gaveWay,
+  interruptedByRestart,
   MAX_GLOBAL_CONCURRENCY,
   RETAINED_ACTIONS,
 } from "./index";
@@ -1211,6 +1212,31 @@ describe("recovery at boot", () => {
 
     const log = readFileSync(join(directory, "actions", `${running.id}.log`), "utf8");
     expect(log).toMatch(/Failed: The panel restarted/);
+    hang.resolve();
+  });
+
+  it("says what interrupted work left behind, and still knows it for interrupted", async () => {
+    const hang = deferred();
+    const running = engine.enqueue({ ...service, type: "copy", title: "A copy", run: () => hang.promise });
+    const queued = engine.enqueue({ ...service, type: "other", title: "Another", run: () => {} });
+    await until(() => statusOf(running.id)?.status === "running");
+
+    const rebooted = createEngine();
+    rebooted.explainInterrupted(() => {
+      throw new Error("no idea");
+    });
+    rebooted.recover();
+    expect(statusOf(running.id)?.error).toBe("The panel restarted while this action was running.");
+
+    database.db.update(actions).set({ status: "running" }).where(eq(actions.id, running.id)).run();
+    const again = createEngine();
+    again.explainInterrupted(({ type }) => (type === "copy" ? "The copy is not complete." : null));
+    again.recover();
+
+    const row = statusOf(running.id);
+    expect(row?.error).toBe("The panel restarted while this action was running. The copy is not complete.");
+    expect(row !== undefined && interruptedByRestart(row)).toBe(true);
+    expect(statusOf(queued.id)?.error).toBe("The panel restarted before this action could start.");
     hang.resolve();
   });
 

@@ -29,6 +29,12 @@ const storedRotation = z.object({
 export type StoredRotation = z.infer<typeof storedRotation>;
 
 /**
+ * Says that a database which is down only runs for as long as an Action reads it. If the panel dies in that
+ * window, this is how the next one knows to stop it again.
+ */
+const storedAwake = z.object({ actionId: z.string() });
+
+/**
  * The `database` field of a service's spec, set only on database services. Everything shared with
  * App services (`source`, `env`, `resources`, `stopped`...) lives where it always does.
  */
@@ -47,5 +53,6 @@ export const storedDatabase = z.object({
   lean: z.boolean().default(false),
   companions: z.record(z.string(), storedCompanion).default({}),
   rotation: storedRotation.nullable().default(null),
+  awake: storedAwake.nullable().default(null),
 });
 export type StoredDatabase = z.infer<typeof storedDatabase>;

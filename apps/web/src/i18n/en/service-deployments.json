@@ -151,7 +151,8 @@
       "dockerfile-path": "Dockerfile path",
       "env-file": "Environment file",
       "file": "Compose file",
-      "networks": "Networks"
+      "networks": "Networks",
+      "mail-servers": "Mail servers it answers for"
     }
   },
   "versions": {

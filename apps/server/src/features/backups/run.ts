@@ -70,8 +70,29 @@ export const volumeDirectory = (
 
 export async function makeWorkDir(deps: Pick<AppDeps, "config">): Promise<string> {
   const parent = join(deps.config.dataDir, "tmp");
-  await mkdir(parent, { recursive: true, mode: 0o700 });
-  return mkdtemp(join(parent, "backup-"));
+  try {
+    await mkdir(parent, { recursive: true, mode: 0o700 });
+    return await mkdtemp(join(parent, "backup-"));
+  } catch (error) {
+    // A disk that is full refuses an empty folder already. Said in words, and still known by its code.
+    const { code } = error as NodeJS.ErrnoException;
+    throw code === "ENOSPC"
+      ? Object.assign(new Error(describeFailure(error), { cause: error }), { code })
+      : error;
+  }
+}
+
+/** The same, for what is on record as under way already: without a folder it ends there, and its record says so. */
+export async function makeWorkDirOr(
+  deps: Pick<AppDeps, "config">,
+  fail: (error: unknown) => void,
+): Promise<string> {
+  try {
+    return await makeWorkDir(deps);
+  } catch (error) {
+    fail(error);
+    throw error;
+  }
 }
 
 export function humanSize(bytes: number): string {
@@ -188,7 +209,10 @@ class ByteCounter extends Transform {
   }
 }
 
-/** Streams an export into a file, each plan after the last: through gzip and a hash, with bounded memory. */
+/**
+ * Streams an export into a file, each plan after the last: through gzip and a hash, with bounded memory. No
+ * piece of one that failed is left: it would pass for an export, and hold on to what room there is.
+ */
 async function dumpToFile(
   deps: Pick<AppDeps, "docker">,
   service: string,
@@ -203,6 +227,10 @@ async function dumpToFile(
   const counter = new ByteCounter();
   const hasher = new HashingTransform();
   const output = createWriteStream(file, { mode: 0o600, flags: "wx" });
+  let isOurs = false;
+  output.once("open", () => {
+    isOurs = true;
+  });
 
   const flowing = gzip
     ? pipeline(entry, counter, createGzip({ level: 6 }), hasher, output)
@@ -229,14 +257,16 @@ async function dumpToFile(
         throw new Error(`The dump tool exited with code ${exitCode ?? "unknown"}.`);
       }
     }
+    entry.end();
+    await written;
   } catch (error) {
     entry.destroy();
     await written.catch(() => {});
+    if (isOurs) {
+      await rm(file, { force: true }).catch(() => {});
+    }
     throw error;
   }
-
-  entry.end();
-  await written;
   return {
     sizeBytes: hasher.bytes,
     sha256: hasher.digest(),
@@ -598,7 +628,15 @@ export async function takeDatabaseBackup(
     createdAt,
   });
 
-  const temp = await makeWorkDir(deps);
+  const fail = (error: unknown): void => {
+    const cancelled = ctx.signal.aborted;
+    updateBackup(deps.db, id, {
+      status: cancelled ? "cancelled" : "failed",
+      error: cancelled ? null : describeFailure(error),
+      finishedAt: new Date(deps.now()),
+    });
+  };
+  const temp = await makeWorkDirOr(deps, fail);
   try {
     const redactor = redactorFor(credentials);
     const service = serviceNameOf(target);
@@ -673,12 +711,7 @@ export async function takeDatabaseBackup(
     ctx.log(`Stored: ${remotePath} (${humanSize(dumped.sizeBytes)})`);
     return row;
   } catch (error) {
-    const cancelled = ctx.signal.aborted;
-    updateBackup(deps.db, id, {
-      status: cancelled ? "cancelled" : "failed",
-      error: cancelled ? null : describeFailure(error),
-      finishedAt: new Date(deps.now()),
-    });
+    fail(error);
     throw error;
   } finally {
     await rm(temp, { recursive: true, force: true }).catch(() => {});
@@ -746,7 +779,15 @@ export async function takeVolumeBackup(
     createdAt,
   });
 
-  const temp = await makeWorkDir(deps);
+  const fail = (error: unknown): void => {
+    const cancelled = ctx.signal.aborted;
+    updateBackup(deps.db, id, {
+      status: cancelled ? "cancelled" : "failed",
+      error: cancelled ? null : describeFailure(error),
+      finishedAt: new Date(deps.now()),
+    });
+  };
+  const temp = await makeWorkDirOr(deps, fail);
   try {
     const source = volumeDirectory(deps, target, volumeName);
     const present = await stat(source).then(
@@ -824,12 +865,7 @@ export async function takeVolumeBackup(
     ctx.log(`Stored: ${remotePath} (${humanSize(hasher.bytes)})`);
     return row;
   } catch (error) {
-    const cancelled = ctx.signal.aborted;
-    updateBackup(deps.db, id, {
-      status: cancelled ? "cancelled" : "failed",
-      error: cancelled ? null : describeFailure(error),
-      finishedAt: new Date(deps.now()),
-    });
+    fail(error);
     throw error;
   } finally {
     await rm(temp, { recursive: true, force: true }).catch(() => {});

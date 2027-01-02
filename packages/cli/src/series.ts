@@ -1,5 +1,6 @@
 import { ClientError } from "@opsifier/client";
 import {
+  pointName,
   type Series,
   type SeriesDetail,
   type SeriesFlaw,
@@ -71,7 +72,7 @@ function flawText(context: CommandContext, { project, check, point, effect }: Se
   return [
     project,
     check,
-    ...(point.name === check ? [] : [point.name]),
+    ...(point.name === check ? [] : [pointName(point, language)]),
     ...(effect === null ? [] : [seriesEffectWord(effect, language)]),
     ...(why === null ? [] : [why]),
   ].join(" · ");

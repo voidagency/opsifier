@@ -1,0 +1,173 @@
+{
+  "tabs": {
+    "label": "Mailbox sections",
+    "overview": "Mail",
+    "servers": "Mail servers",
+    "resources": "Resources",
+    "deployments": "Deployments"
+  },
+  "create": {
+    "title": "Hold the mail of this project",
+    "description": "A mailbox takes what the services of {{project}} send, and sends none of it. You read it here.",
+    "warning": "Nobody gets the mail that {{project}} sends from then on, once the services that run already are restarted: the page of the mailbox names them. In a project that has real users, hold the mail of a copy instead.",
+    "nodeHint": "It holds the mail of the services on that server. Make one on each server that has some.",
+    "submit": "Hold its mail",
+    "created": "{{name}} is starting"
+  },
+  "toolbar": {
+    "start": {
+      "action": "Start",
+      "done": "The mailbox is running",
+      "failed": "The mailbox did not start"
+    },
+    "stop": {
+      "action": "Stop",
+      "done": "The mailbox is stopped",
+      "failed": "The mailbox did not stop",
+      "title": "Stop this mailbox?",
+      "leaves": "While it is stopped, the services send their mail to the real servers, and it reaches people."
+    },
+    "redeploy": {
+      "action": "Redeploy",
+      "done": "Redeployed",
+      "failed": "Redeploying did not work"
+    }
+  },
+  "destroy": {
+    "title": "Delete this mailbox?",
+    "description": "You are about to delete",
+    "confirm": "Delete the mailbox",
+    "copyName": "Copy the name",
+    "started": "Deleting {{name}}",
+    "removed": "The mailbox, and the mail servers it answers for.",
+    "kept": "The messages it holds, in their volume. Delete it later in Monitor, Storage.",
+    "leaves": "Once it is gone, the services send their mail to the real servers, and it reaches people."
+  },
+  "leaving": {
+    "title_one": "The mail for one server still leaves",
+    "title_other": "The mail for {{count}} servers still leaves",
+    "server": "{{service}} sends to {{host}} ({{variable}}).",
+    "serverElsewhere": "{{service}} sends to {{host}}.",
+    "address": "{{service}} sends to {{host}} ({{variable}}), by its address and not by a name.",
+    "addressElsewhere": "{{service}} sends to {{host}}, by its address and not by a name.",
+    "notYet": "{{service}} sends to {{host}} ({{variable}}), which is held once this mailbox is deployed.",
+    "notYetElsewhere": "{{service}} sends to {{host}}, which is held once this mailbox is deployed.",
+    "notYetByHand": "What is sent to {{host}} is held once this mailbox is deployed.",
+    "add": "Hold it too",
+    "out": {
+      "title": "Mail reaches people",
+      "what": "This mailbox isn't running: the services send to the real servers. Start it to hold their mail."
+    }
+  },
+  "restart": {
+    "title_one": "One service may still send for real",
+    "title_other": "{{count}} services may still send for real",
+    "why": "They run since before this mailbox answered, and can have kept the connection or the address of the real server. Their mail is held once they are restarted.",
+    "service": "{{service}}: {{hosts}}",
+    "action_one": "Restart it",
+    "action_other": "Restart them",
+    "hint": "Each runs the version it runs now.",
+    "failed": "{{service}} was not restarted"
+  },
+  "messages": {
+    "search": "Look for somebody or a subject",
+    "count_one": "One message",
+    "count_other": "{{count}} messages",
+    "foundOf_one": "{{found}} of one message",
+    "foundOf_other": "{{found}} of {{count}} messages",
+    "subject": "Message",
+    "from": "From",
+    "size": "Size",
+    "came": "Came",
+    "for": "For {{people}}",
+    "noSubject": "(no subject)",
+    "none": "Nothing matches “{{search}}”.",
+    "showAll": "Show them all",
+    "latest": "The latest {{max}} are listed. Look for an older one.",
+    "empty": {
+      "title": "Nothing came yet",
+      "description": "Send a form, or have the site write to somebody: the message shows up here by itself, and nobody else gets it."
+    },
+    "closed": {
+      "title": "The mail is for operators",
+      "description": "A message can hold a link that opens an account, so reading them takes an operator of the project."
+    }
+  },
+  "clear": {
+    "action": "Empty",
+    "title": "Empty this mailbox?",
+    "description_one": "The message it holds is deleted for good.",
+    "description_other": "The {{count}} messages it holds are deleted for good.",
+    "confirm": "Empty it",
+    "done_one": "One message deleted",
+    "done_other": "{{count}} messages deleted"
+  },
+  "message": {
+    "back": "All messages",
+    "view": "Show",
+    "views": {
+      "page": "Page",
+      "text": "Text",
+      "headers": "Headers"
+    },
+    "facts": {
+      "from": "From",
+      "to": "To",
+      "cc": "Copy",
+      "hidden": "Blind copy",
+      "replyTo": "Reply to",
+      "came": "Came"
+    },
+    "save": "Save (.eml)",
+    "cut": "It is longer than what is shown. The saved file has all of it.",
+    "frame": "Page of the message “{{subject}}”",
+    "frameHint": "Shown with no script, and without the pictures it takes from other sites.",
+    "nothing": "Nothing is written in it.",
+    "links": "Where its links lead",
+    "attachments": "Attached",
+    "gone": {
+      "title": "This message is gone",
+      "description": "The mailbox was emptied, or newer messages took its place."
+    }
+  },
+  "servers": {
+    "title": "It answers for",
+    "description": "A service of {{project}} that sends to one of these names gets this mailbox, with nothing changed in it. Every other project, and the rest of the world, still gets the real server.",
+    "none": "No server yet: only what is sent to this mailbox by its own name is held.",
+    "remove": "Stop answering for {{host}}",
+    "missing": "The variables of the project also name",
+    "byAddress": "Given by their address, out of reach of a mailbox",
+    "byAddressHint": "A mailbox takes the place of a name. In the variable, write {{address}} instead, port {{port}}.",
+    "add": "Add",
+    "addThis": "Add {{host}}",
+    "full": "{{max}} names at most",
+    "name": "Another mail server",
+    "nameHint": "For one that is set somewhere else than in a variable, such as in the site's own settings.",
+    "invalid": "Enter the name of a mail server, such as smtp.example.com",
+    "there": "It is in the list already",
+    "save": "Save and redeploy",
+    "saveHint": "The new list holds once it has started again. Nothing leaves meanwhile for the names it keeps. What runs already is to be restarted for a new name.",
+    "applied": "It answers for the new list",
+    "notApplied": "The new list is saved, and not in use yet"
+  },
+  "byHand": {
+    "title": "For a service with no mail server",
+    "description": "Give a service these settings, and what it sends comes here.",
+    "server": "Server",
+    "copyServer": "Copy the name of the server",
+    "port": "Port",
+    "ports": "{{port}} (or {{others}})",
+    "encryption": "Encryption",
+    "noEncryption": "None. A service that insists on it gets an error, and its mail doesn't leave.",
+    "signIn": "User name and password",
+    "anySignIn": "Anything or nothing: they are not kept."
+  },
+  "limits": {
+    "title": "What it doesn't hold",
+    "web": "Mail sent over the web, through the API of a provider, at an https:// address: it still leaves.",
+    "stopped": "What is sent while it doesn't run.",
+    "before": "What a service sends that runs since before it answered, until that service is restarted.",
+    "node": "What a service on another server sends. Make a mailbox there too.",
+    "kept": "More than 500 messages, or 200 MB: the oldest leave first."
+  }
+}

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { SeriesDetail, SeriesFinding, SeriesOutcome, SeriesPoint, SeriesRow } from "./series";
 import {
   type PageWords,
+  pointName,
   seriesCell,
   seriesCellText,
   seriesCsv,
@@ -21,6 +22,7 @@ const point = (name: string, outcome: SeriesOutcome, note: Note = null): SeriesP
   outcome,
   note,
   problem: null,
+  ready: null,
 });
 
 function finding(check: string, points: SeriesPoint[]): SeriesFinding {
@@ -244,6 +246,35 @@ describe("what a series found", () => {
   ] as const)("says why in both languages: %j", (note, english, french) => {
     expect(whyOf({ note, problem: null }, "en", page)).toBe(english);
     expect(whyOf({ note, problem: null }, "fr", page)).toBe(french);
+  });
+
+  it("says what a check that is ready to use found in the language of whoever reads it", () => {
+    const sent: SeriesPoint = {
+      ...point("Before a choice, nothing is sent to a measurement tool", "failed", {
+        code: "said",
+        detail: "Tool: tool.example.com/collect",
+      }),
+      ready: { code: "nothing-sent-before", reason: "without-consent", page: null },
+    };
+    const policy: SeriesPoint = {
+      ...point("/contact: The page has a content policy", "passed"),
+      ready: { code: "has-a-policy", reason: null, page: "/contact" },
+    };
+    expect(pointName(sent, "fr")).toBe("Avant tout choix, rien n'est envoyé à un outil de mesure");
+    expect(pointName(policy, "fr")).toBe("/contact : La page a une politique de contenu");
+    expect(pointName(policy, "en")).toBe(policy.name);
+    expect(whyOf(sent, "en", page)).toMatch(
+      /^What is sent says itself .+ Tool: tool\.example\.com\/collect$/,
+    );
+    expect(whyOf(policy, "en", page)).toBeNull();
+
+    const rows = [row("shop", { state: "failed", before: [finding("Cookies", [sent, policy])] })];
+    const found = { ...DETAIL, rows, recipe: { ...DETAIL.recipe, checks: [{ name: "Cookies" }] } };
+    expect(seriesMarkdown(found, "fr", page)).toContain("Avant tout choix, rien n'est envoyé");
+    expect(seriesCsv(found, "fr", page)).toContain("/contact : La page a une politique de contenu");
+    // A series of before they were there says nothing of it.
+    const { ready: _, ...older } = point("Form", "passed");
+    expect(pointName(older, "fr")).toBe("Form");
   });
 
   it("leaves what is wrong with a page to whoever has the words for it", () => {

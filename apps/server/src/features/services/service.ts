@@ -108,11 +108,17 @@ export function assertRoomForServices(deps: Pick<AppDeps, "db">, project: string
   }
 }
 
-/** Everything a service answers to on its project's network, for having been copied included. */
-const namesOf = ({ projectName, name, copyOf }: Omit<ServiceIdentity, "type">): string[] => [
+/** Everything a service answers to on its project's network, for having been copied or for its mail included. */
+export const namesOf = ({
+  projectName,
+  name,
+  copyOf,
+  mailHosts,
+}: Omit<ServiceIdentity, "type">): string[] => [
   ...networkNames(projectName, name),
   name,
   ...formerNames(copyOf),
+  ...mailHosts,
 ];
 
 /**
@@ -134,7 +140,12 @@ export function assertAddressFree(
   const { projectName } = target;
   const others = [
     ...listServiceIdentities(deps.db).filter((other) => other.projectName === projectName),
-    ...namesElsewhere(deps.db, projectName).map((name) => ({ projectName, name, copyOf: [] })),
+    ...namesElsewhere(deps.db, projectName).map((name) => ({
+      projectName,
+      name,
+      copyOf: [],
+      mailHosts: [],
+    })),
   ];
   const taken =
     everywhere.includes(PROXY_SERVICE) ||

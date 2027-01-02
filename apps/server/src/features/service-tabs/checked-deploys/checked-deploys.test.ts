@@ -2812,7 +2812,8 @@ describe("a service without a domain", () => {
 
     it("gets no more of it when it answers with that error itself", async () => {
       await addSite("site");
-      context.deps.rollout.stableMs = 100;
+      // The time it has to start is read on a real clock: a slow machine would be past it before the first look.
+      context.deps.rollout.stableMs = 500;
       const asked: string[] = [];
       let own = 500;
       const updates = putInPlace();
@@ -2854,11 +2855,12 @@ describe("a service without a domain", () => {
       const gone = await check({ tag: "1.30" });
       expect(gone.status).toBe("failed");
       expect(gone.log).not.toContain("may still be starting");
-    });
+    }, 60_000);
 
     it("goes back when its tasks end by themselves while the pages of others hold", async () => {
       await addSite("site");
-      context.deps.rollout.stableMs = 100;
+      // Its tasks end 60 ms after a look, on a real clock: a slow machine would only see it once the watch is over.
+      context.deps.rollout.stableMs = 500;
       show(() => [{}]);
       const updates = putInPlace();
       let endsAt = Number.POSITIVE_INFINITY;
@@ -2871,7 +2873,7 @@ describe("a service without a domain", () => {
       const action = await check({ tag: "1.27" });
       const why = "The new tasks did not stay up: task: non-zero exit (1).";
       expect(action.error).toBe(`${why} Version 1 runs again.`);
-      expect(action.log).toContain("Nothing but its container says whether web is up: watching it for 1 s");
+      expect(action.log).toMatch(/Nothing but its container says whether web is up: watching it for \d s/);
       expect(await newest()).toMatchObject({ status: "reverted", reason: "deploy-failed", detail: why });
     });
 

@@ -231,6 +231,37 @@ describe("copying a project that runs on a node", () => {
     expect(await runs("main", "stage_web")).toBe(true);
   });
 
+  it("has a database that is down there run for as long as it is read", async () => {
+    await shop.makeShop("south");
+    await shop.servers.run("POST", "/projects/shop/services/db/stop");
+
+    const action = await duplicated({ name: "stage" });
+
+    expect(action.error).toBeNull();
+    expect(action.log).toContain("db: is not running in shop. It is started there");
+    expect(loadedOn("south")).not.toBe("");
+    expect(await runs("south", "shop_db")).toBe(false);
+    expect(await runs("south", "stage_db")).toBe(false);
+    expect(await runs("south", "stage_web")).toBe(true);
+  });
+
+  it("says that the copy is not complete when the node goes away while it is made", async () => {
+    await shop.makeShop("south");
+    answering("south", "carry", () =>
+      Response.json(
+        { error: { code: "x", message: "The server stopped, or was started again." } },
+        { status: 500 },
+      ),
+    );
+
+    const action = await duplicated({ name: "stage" });
+
+    expect(action.status).toBe("failed");
+    expect(action.error).toBe(
+      "db: The server stopped, or was started again. stage is not complete, and nothing in it was started. Delete it, then make the copy again.",
+    );
+  });
+
   it("refuses what stands in the way there before anything is made", async () => {
     const { servers } = shop;
     await shop.makeShop("south");
@@ -238,13 +269,6 @@ describe("copying a project that runs on a node", () => {
       expect(findProject(shop.panelDb(), "stage")).toBeUndefined();
       expect(findNodeService(shop.panelDb(), "stage", "web")).toBeUndefined();
     };
-
-    await servers.ask("POST", "/projects/shop/services/db/stop");
-    const stopped = await ask({ name: "stage" });
-    expect(stopped.status).toBe(409);
-    expect(apiErrorOf(stopped)).toMatchObject({ code: "database_not_running", params: { service: "db" } });
-    nothingMade();
-    expect(findProject(dbOf("south"), "stage")).toBeUndefined();
 
     // What was left of a project on the node, that its panel knows nothing of.
     insertProject(dbOf("south"), "stage", new Date());
@@ -348,6 +372,7 @@ describe("copying a project that runs on a node", () => {
           copy: "stage",
           services: ["docs"],
           unattended: false,
+          mailboxes: [],
           sandbox: null,
         });
         out.enqueue(line({ t: "done", value: {} }));
@@ -383,6 +408,7 @@ describe("copying a project that runs on a node", () => {
           copy: "stage",
           services: ["docs"],
           unattended: false,
+          mailboxes: [],
           sandbox: null,
         });
         out.close();
@@ -428,6 +454,7 @@ describe("copying a project that runs on a node", () => {
           copy: "stage",
           services: ["docs"],
           unattended: false,
+          mailboxes: [],
           sandbox: null,
         };
         await writePart(shop.servers.on("south").deps, asked);
@@ -698,12 +725,14 @@ describe("copying a project that runs on a node", () => {
       volumes: [],
       isDatabase: false,
       database: false,
+      startable: false,
       upload: false,
       deploy: true,
       reachesServer: false,
       outside: false,
       published: false,
       formerNames: [],
+      mailbox: null,
       notes: [],
     });
     let said = [claim("web")];

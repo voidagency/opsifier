@@ -78,6 +78,7 @@ describe("the key of a program that works in sandboxes", () => {
       }
     }
     expect(opened.sort()).toEqual([
+      "DELETE /api/v1/projects/{project}/services/{service}/mailbox/messages",
       "DELETE /api/v1/sandboxes/{sandbox}",
       "GET /api/v1/actions/{id}",
       "GET /api/v1/auth/identity",
@@ -86,6 +87,9 @@ describe("the key of a program that works in sandboxes", () => {
       "GET /api/v1/projects/{project}/services/{service}",
       "GET /api/v1/projects/{project}/services/{service}/import",
       "GET /api/v1/projects/{project}/services/{service}/logs/search",
+      "GET /api/v1/projects/{project}/services/{service}/mailbox",
+      "GET /api/v1/projects/{project}/services/{service}/mailbox/messages",
+      "GET /api/v1/projects/{project}/services/{service}/mailbox/messages/{message}",
       "GET /api/v1/projects/{project}/services/{service}/script-runs",
       "GET /api/v1/projects/{project}/services/{service}/script-runs/{id}",
       "GET /api/v1/projects/{project}/services/{service}/scripts",
@@ -201,7 +205,7 @@ describe("the key of a program that works in sandboxes", () => {
     const { project } = await sandboxOnceMade(program, { model: MODEL });
     const after = (await program<CallerIdentity>("/auth/identity")).body;
     expect(after.projects).toEqual([{ name: project, role: "operator" }]);
-    expect(after.operations.filter(({ projects }) => projects !== null)).toHaveLength(15);
+    expect(after.operations.filter(({ projects }) => projects !== null)).toHaveLength(19);
 
     const { keys } = (await suite.api<ApiKeyList>("/me/api-keys")).body;
     expect(keys).toMatchObject([{ name: "tries", level: "write", sandboxModels: [MODEL], projects: [] }]);

@@ -78,7 +78,7 @@
     "name": "Nom",
     "prefix": "Clé",
     "level": "Niveau",
-    "levelHint": "Une clé en lecture ne peut que lire.",
+    "levelHint": "Une clé en lecture ne peut que lire, sauf ce que disent les courriels d'une boîte.",
     "levels": {
       "read": "Lecture",
       "write": "Écriture",

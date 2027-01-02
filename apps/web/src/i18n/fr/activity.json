@@ -85,6 +85,8 @@
       "env-reveal": "Variables affichées",
       "scan": "Analyse de l'image",
       "pages-check": "Vérification des pages",
+      "ready-check": "Vérification prête à l'emploi",
+      "load-check": "Mesure sous charge",
       "tests-run": "Tests du projet",
       "tests-settings": "Réglages des tests modifiés",
       "file-source": "Serveur d'où copier des fichiers modifié",
@@ -93,7 +95,8 @@
       "rollback": "Retour à une version précédente",
       "checked-deploy": "Déploiement vérifié",
       "checked-revert": "Retour avant un déploiement",
-      "checked-deploy-settings": "Réglages des déploiements vérifiés modifiés"
+      "checked-deploy-settings": "Réglages des déploiements vérifiés modifiés",
+      "mailbox": "Serveurs de courriel d'une boîte modifiés"
     },
     "database": {
       "create": "Base de données créée",
@@ -261,7 +264,11 @@
     "scan": "Recherche des vulnérabilités",
     "tests-image": "Préparation du navigateur",
     "tests-pages": "Ouverture des pages",
+    "tests-ready": "Examen de chaque point",
     "tests-suite": "Exécution des tests",
+    "load-copies": "Réglage du nombre d'exemplaires",
+    "load-visit": "Des visiteurs ouvrent les pages",
+    "load-stop": "Arrêt d'un exemplaire",
     "copy-volumes": "Copie des volumes",
     "copy-databases": "Copie des bases",
     "deploy-copy": "Déploiement de la copie",

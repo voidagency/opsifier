@@ -2,6 +2,7 @@
   "title": "Tests",
   "description": "Opens the pages of this service's site in a real browser, on a computer's screen and on a phone's, and says what is wrong with them. A project that has Playwright tests of its own can run them here too.",
   "checkPages": "Check the pages",
+  "runReady": "Run a ready-made check",
   "runSuite": "Run the project's tests",
   "busy": "Tests are already running.",
   "opensElsewhere": "(opens in a new tab)",
@@ -42,12 +43,15 @@
   },
   "running": {
     "pages": "Checking the pages",
+    "ready": "Running a ready-made check",
     "suite": "Running the project's tests",
     "stop": "Stop the tests"
   },
   "ended": {
     "pagesPassed": "Every page opened without an error",
     "pagesFailed": "Some pages have errors",
+    "readyPassed": "Every point holds",
+    "readyFailed": "Some points don't hold, or could not be seen",
     "suitePassed": "Every test passed",
     "suiteFailed": "Some tests failed",
     "stopped": "The tests stopped on an error",
@@ -64,7 +68,17 @@
     "warned_one": "Every page opened, with {{count}} warning",
     "warned_other": "Every page opened, with {{count}} warnings",
     "failed_one": "{{count}} page has errors, of {{total}} checked",
-    "failed_other": "{{count}} pages have errors, of {{total}} checked"
+    "failed_other": "{{count}} pages have errors, of {{total}} checked",
+    "points": {
+      "passed_one": "{{count}} point holds",
+      "passed_other": "{{count}} points hold",
+      "warned_one": "{{count}} worth a look",
+      "warned_other": "{{count}} worth a look",
+      "failed_one": "{{count}} doesn't hold",
+      "failed_other": "{{count}} don't hold",
+      "undone_one": "{{count}} could not be seen",
+      "undone_other": "{{count}} could not be seen"
+    }
   },
   "counts": {
     "failed_one": "{{count}} failed",
@@ -109,6 +123,7 @@
   },
   "results": {
     "pages": "Pages",
+    "points": "Points",
     "tests": "Tests",
     "errors": "Errors outside the tests",
     "stopped": "What stopped the check",
@@ -149,6 +164,16 @@
     "left-site": "This address leads to another site",
     "times_one": "({{count}} time)",
     "times_other": "({{count}} times)"
+  },
+  "points": {
+    "passed": "Holds",
+    "warned": "Holds, and is worth a look",
+    "failed": "Doesn't hold",
+    "undone": "Could not be seen",
+    "skipped": "Doesn't apply to this site",
+    "seen": "What was seen: {{name}}",
+    "more_one": "and {{count}} more",
+    "more_other": "and {{count}} more"
   },
   "tests": {
     "failed": "Failed",
@@ -226,6 +251,147 @@
     "none": {
       "title": "No Playwright test in this workspace",
       "description": "The panel looks for a playwright.config file, up to six folders deep. Add one to your project, or send a folder of tests from your computer with: opsifier tests run <project>/<service> --from ./tests"
+    }
+  },
+  "ready": {
+    "title": "Run a ready-made check",
+    "description": "A real browser looks at one thing that many sites have to get right, and says what holds and what doesn't. There is nothing to write.",
+    "check": "What to check",
+    "about": {
+      "first-visit": "Visits the site for the first time, on a computer and on a phone: what it sends before the visitor chooses, after a refusal, and once accepted.",
+      "sign-in": "Signs in with the account below, and checks that the password alone isn't enough, that a wrong code is refused and that the right one opens the page.",
+      "content-policy": "Opens the pages and lists what the site's content policy refuses, then slips a script in to see whether the policy stops it."
+    },
+    "allow": "Allowed before a choice",
+    "allowHint": "One per line: a tool by its name, a site by its address, or a cookie by its name.",
+    "allowError": "One per line, at most 30, each shorter than 120 characters.",
+    "buttons": "If the cookie buttons are not found",
+    "accept": "Button that accepts",
+    "refuse": "Button that refuses",
+    "buttonHint": "The words on it, or how a style sheet names it, such as #accept.",
+    "path": "Sign-in page",
+    "pathHint": "The one with the fields for the name and the password.",
+    "page": "Page that only opens once signed in",
+    "pageHint": "If it opens to anybody, the check proves nothing.",
+    "pageError": "Start with a slash, such as /contact.",
+    "user": "Account",
+    "userHint": "Use one made for tests, with no right over real data.",
+    "password": "Password",
+    "passwordHint": "Used for this run only. The panel doesn't keep it and writes it nowhere.",
+    "secret": "Authenticator key",
+    "secretHint": "The key the site gave when the app that makes the codes was set up. Without it, no code is typed.",
+    "secretError": "It has letters from A to Z and digits from 2 to 7, or starts with otpauth://.",
+    "details": "More about this site",
+    "shows": "Words only shown once signed in",
+    "showsHint": "Such as Log out. Needed when a closed page answers as if it were open.",
+    "refusal": "Words that refuse an account without a second step",
+    "refusalHint": "For a site that turns such an account away: it is then the right answer.",
+    "userField": "Field for the account",
+    "passwordField": "Field for the password",
+    "codeField": "Field for the code",
+    "submitField": "Button that sends",
+    "fieldHint": "How a style sheet names it, such as #username, if it is not found by itself.",
+    "heldTo": "Policy to look at",
+    "heldToOf": {
+      "own": "The site's own",
+      "reported": "The one it only reports on, enforced",
+      "other": "Another one, to try"
+    },
+    "heldToHint": {
+      "own": "As visitors get it.",
+      "reported": "This browser refuses what the site only reports. Nothing changes for visitors.",
+      "other": "This browser is held to it in place of the site's own. Nothing changes for visitors."
+    },
+    "policy": "Policy to try",
+    "policyHint": "What the Content-Security-Policy header would hold. Several lines make one.",
+    "keepUnaccepted": "Leave the cookies unaccepted",
+    "keepUnacceptedHint": "They are accepted otherwise, so that everything the site uses is there.",
+    "required": "Fill this in.",
+    "tooLong": "This is too long.",
+    "run": "Run the check"
+  },
+  "load": {
+    "title": "Under load",
+    "description": "Many visitors open the pages at once, with one copy of the service and with more: how fast they come, and what happens when a copy ends.",
+    "start": "Measure under load",
+    "about": "Each number of copies runs in turn, with the same visitors every time. What is saved of the service does not change.",
+    "empty": "Never measured yet. It takes a minute or two, and the site is slow meanwhile.",
+    "busy": "A measure is already running.",
+    "running": "Measuring under load",
+    "cancel": "Stop the measure",
+    "done": "The measure is over",
+    "failed": "The measure did not go to its end",
+    "shown": "Measure",
+    "shownHint": "The newest ones are kept, to compare before and after a change.",
+    "unavailable": {
+      "not_supported": "Only an app that shows pages can be measured.",
+      "not_deployed": "Deploy this service first.",
+      "not_running": "Start this service first.",
+      "no_domain": "Add a domain to this service first.",
+      "locked": "Nobody has a password for this server's sites yet. An administrator gives one in Settings, under Purpose.",
+      "in_production": "People depend on this service, or on its server. Copy the project with a date to go, and measure the copy."
+    },
+    "visitors": "Visitors at once",
+    "visitorsHint": "Each asks for a page as soon as it has the one before, so they weigh more than as many people.",
+    "seconds": "Seconds",
+    "secondsHint": "For each number of copies.",
+    "between": "A whole number from {{from}} to {{to}}.",
+    "copies": "Copies in turn",
+    "copiesHint": "Between commas: 1, 2 compares one copy with two, and 1, 2, 2, 1 goes back and forth.",
+    "copiesFixed": "This service has a port of its server, which one copy alone can hold.",
+    "copiesError": "At most {{steps}} numbers between commas, each from 1 to {{to}}.",
+    "stop": "End a copy at once",
+    "stopHint": "As in a crash, to see what visitors get until it is back. With one copy alone, the site goes away.",
+    "uncached": "Ask past the caches",
+    "uncachedHint": "Each request gets an address of its own, so that the app makes every page.",
+    "confirm": "Type {{service}} to confirm",
+    "confirmHint_one": "Its copies end and start. {{count}} runs again afterwards, as now.",
+    "confirmHint_other": "Its copies end and start. {{count}} run again afterwards, as now.",
+    "confirmError": "Type {{service}}.",
+    "headline": "{{when}}: {{visitors}} visitors for {{seconds}} seconds each time.",
+    "count_one": "{{count}} copy",
+    "count_other": "{{count}} copies",
+    "of": "{{failed}} of {{total}}",
+    "never": "Never",
+    "notBack": "Not in time",
+    "stops": "When a copy ends at once",
+    "byPage": "Page by page, 95 in 100 within",
+    "columns": {
+      "copies": "Copies",
+      "perSecond": "Pages a second",
+      "half": "Half within",
+      "most": "95 in 100",
+      "nearlyAll": "99 in 100",
+      "failed": "Failed",
+      "memory": "Memory",
+      "cores": "Cores",
+      "away": "No page for",
+      "back": "Back in",
+      "page": "Page"
+    },
+    "failure": "{{what}} ({{count}})",
+    "failures": {
+      "timeout": "no answer",
+      "cut": "connection cut"
+    },
+    "instead": "With {{copies}}, in place of a page: {{failures}}.",
+    "ended_one": "With {{copies}}, {{count}} copy ended under load: {{reason}}.",
+    "ended_other": "With {{copies}}, {{count}} copies ended under load: {{reason}}.",
+    "reasons": {
+      "memory_limit": "it used all the memory it may",
+      "server_memory": "the server had no memory left",
+      "unhealthy": "its health check failed too often",
+      "other": "the service's logs may say why"
+    },
+    "unfinished": "This measure did not go to its end: its log says why.",
+    "simulated": "These figures are made up: this panel runs without Docker.",
+    "wasUncached": "Each request had an address of its own, which no cache had seen.",
+    "notes": {
+      "emulated": "This service isn't made for the processor of its server, which has to imitate another: it is faster on one it is made for.",
+      "server-full": "The server had no processor left to give: more copies can't help here, and its other services were slowed down.",
+      "asker-full": "The service was faster than these visitors: it can give more pages than this.",
+      "few-answers": "Few pages came: the slowest in a hundred is one or two of them.",
+      "password-unknown": "This site asks for a password, and the panel keeps no copy of it: nobody could watch a copy end. Set it again in the Security tab."
     }
   },
   "send": {

@@ -10,13 +10,29 @@ import { Button, EmptyState, ErrorState, MonoValue, SectionIntro, Skeleton, toas
 import { useProjectRole } from "../../../auth/identity";
 import { useServiceParams } from "../../api";
 import { LiveActionPanel, useActionLog, useLiveAction } from "../../LiveAction";
-import { PAGES_ACTION_TYPE, SUITE_ACTION_TYPE, testRunQuery, testsApi, testsKey, testsQuery } from "./api";
+import {
+  PAGES_ACTION_TYPE,
+  READY_ACTION_TYPE,
+  SUITE_ACTION_TYPE,
+  testRunQuery,
+  testsApi,
+  testsKey,
+  testsQuery,
+} from "./api";
 import { History } from "./History";
+import { LoadSection } from "./LoadSection";
+import { ReadyCheckButton } from "./ReadyCheckDialog";
 import { RunSuiteButton } from "./RunSuiteDialog";
 import { RunView } from "./RunView";
 import { TestSettings } from "./TestSettings";
 
-const TYPES = [PAGES_ACTION_TYPE, SUITE_ACTION_TYPE];
+const TYPES = [PAGES_ACTION_TYPE, READY_ACTION_TYPE, SUITE_ACTION_TYPE];
+
+const RUNNING: Record<string, "pages" | "ready" | "suite"> = {
+  [PAGES_ACTION_TYPE]: "pages",
+  [READY_ACTION_TYPE]: "ready",
+  [SUITE_ACTION_TYPE]: "suite",
+};
 
 const pageClass = "grid max-w-[1100px] grid-cols-1 gap-8 px-4 py-6 md:px-6 lg:px-8";
 
@@ -43,7 +59,7 @@ function SendSuite({ project, service, refused }: { project: string; service: st
 
 /**
  * The tests of a service: its pages opened in a real browser, on a computer's screen and on a phone's,
- * and the project's own Playwright suite when it has one.
+ * the checks that are ready to use, and the project's own Playwright suite when it has one.
  */
 export function TestsTab() {
   const { t, i18n } = useTranslation(["service-tests", "common"]);
@@ -78,11 +94,14 @@ export function TestsTab() {
     const kept = queryClient.getQueryData<ServiceTests>(query.queryKey)?.runs.find((one) => one.id === id);
     if (kept === undefined) {
       toast.error(t("ended.error"), reason ?? undefined);
-    } else if (kept.status === "passed") {
-      toast.success(t(`ended.${kept.kind}Passed`));
+      return;
+    }
+    const what = kept.check === null ? kept.kind : "ready";
+    if (kept.status === "passed") {
+      toast.success(t(`ended.${what}Passed`));
     } else {
       // None of them failed: something else stopped them.
-      toast.error(t(kept.counts.failed === 0 ? "ended.stopped" : `ended.${kept.kind}Failed`));
+      toast.error(t(kept.counts.failed === 0 ? "ended.stopped" : `ended.${what}Failed`));
     }
   };
 
@@ -149,6 +168,7 @@ export function TestsTab() {
       >
         {t("checkPages")}
       </Button>
+      <ReadyCheckButton tests={data} disabledReason={pagesReason} onRun={start} />
       {data.hasWorkspace && (
         <RunSuiteButton
           project={project}
@@ -212,7 +232,7 @@ export function TestsTab() {
       {live !== null && (
         <LiveActionPanel
           live={live}
-          title={t(live.type === SUITE_ACTION_TYPE ? "running.suite" : "running.pages")}
+          title={t(`running.${RUNNING[live.type] ?? "pages"}`)}
           stopLabel={t("running.stop")}
         />
       )}
@@ -255,6 +275,14 @@ export function TestsTab() {
         tests={data}
         links={links}
         disabledReason={readOnly}
+      />
+
+      <LoadSection
+        key={`load ${project}/${service}`}
+        project={project}
+        service={service}
+        disabledReason={readOnly}
+        onLog={openLog}
       />
 
       {!data.hasWorkspace && suiteUnavailable !== "not_supported" && (

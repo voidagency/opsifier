@@ -79,8 +79,12 @@ export const routedNetworks = (project: string, aliases: string[]) => [
 ];
 
 /** Where an App lives on the network: what any deployment of it joins, whatever came before. */
-export const appNetworks = (project: string, service: string, copyOf: readonly CopiedFrom[] = []) =>
-  routedNetworks(project, projectAliases(project, service, copyOf));
+export const appNetworks = (
+  project: string,
+  service: string,
+  copyOf: readonly CopiedFrom[] = [],
+  others: readonly string[] = [],
+) => routedNetworks(project, [...new Set([...projectAliases(project, service, copyOf), ...others])]);
 
 /** The project a network of ours belongs to, going by its name. Null when it isn't one of those. */
 export function projectOfNetwork(name: string): string | null {

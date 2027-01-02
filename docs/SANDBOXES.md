@@ -26,20 +26,21 @@ A project can't be chosen when one of its services is a Compose stack or an imag
 
 ## What a program can ask
 
-| To                                             | Call, under `/api/v1`                                                                       |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| See what it reaches                            | `GET auth/identity`                                                                         |
-| See the rules, what it can copy, its sandboxes | `GET sandboxes`                                                                             |
-| Have one made                                  | `POST sandboxes` with `model`, and `hours` and `requestKey` if it likes                     |
-| See how one stands                             | `GET sandboxes/{sandbox}`                                                                   |
-| See its services and their addresses           | `GET projects/{project}`, `GET projects/{project}/services/{service}`                       |
-| Send it files                                  | `GET …/import`, `POST …/import/files/upload`                                                |
-| Run a saved script and read what it printed    | `GET …/scripts`, `POST …/script-runs`, `GET …/script-runs/{id}`, `POST …/{id}/cancel`       |
-| Restart a service                              | `POST …/restart`                                                                            |
-| Read the logs of a service                     | `GET …/logs/search`                                                                         |
-| Open pages in a real browser, with pictures    | `GET …/tests`, `POST …/tests/runs`, `GET …/tests/runs/{run}`, and its pictures in `…/files` |
-| Follow what goes on                            | `GET actions/{id}`                                                                          |
-| Remove one before its time                     | `DELETE sandboxes/{sandbox}`                                                                |
+| To                                                                               | Call, under `/api/v1`                                                                       |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| See what it reaches                                                              | `GET auth/identity`                                                                         |
+| See the rules, what it can copy, its sandboxes                                   | `GET sandboxes`                                                                             |
+| Have one made                                                                    | `POST sandboxes` with `model`, and `hours` and `requestKey` if it likes                     |
+| See how one stands                                                               | `GET sandboxes/{sandbox}`                                                                   |
+| See its services and their addresses                                             | `GET projects/{project}`, `GET projects/{project}/services/{service}`                       |
+| Send it files                                                                    | `GET …/import`, `POST …/import/files/upload`                                                |
+| Run a saved script and read what it printed                                      | `GET …/scripts`, `POST …/script-runs`, `GET …/script-runs/{id}`, `POST …/{id}/cancel`       |
+| Restart a service                                                                | `POST …/restart`                                                                            |
+| Read the logs of a service                                                       | `GET …/logs/search`                                                                         |
+| Open pages in a real browser, with pictures                                      | `GET …/tests`, `POST …/tests/runs`, `GET …/tests/runs/{run}`, and its pictures in `…/files` |
+| Read the mail it would have sent, when the project has a [mailbox](HELD-MAIL.md) | `GET …/mailbox/messages`, `GET …/messages/{message}`, `DELETE …/messages`                   |
+| Follow what goes on                                                              | `GET actions/{id}`                                                                          |
+| Remove one before its time                                                       | `DELETE sandboxes/{sandbox}`                                                                |
 
 Any other call answers `403 sandbox_key`: it deploys nothing, changes no setting, gives no domain and no port, moves no date, and reads no secret. The model, every other project, and the sandboxes of another key are `404`, as if there were none.
 
@@ -48,7 +49,7 @@ Any other call answers `403 sandbox_key`: it deploys nothing, changes no setting
 1. **Ask for one**: `{ "model": "shop-demo", "hours": 4, "requestKey": "ticket-12" }`. The answer comes as soon as nothing stands in the way, with its `id` and its `project`, such as `shop-demo-sandbox-1`: that is the name every other call takes. Sent again with the same `requestKey`, it makes nothing more, and says what became of the first.
 2. **Wait for its `state`** to be `ready`: its data is in, and its services run. They are made one after the other, so one may wait for its turn. `failed` comes with its `error`, and what was made of it is removed at once.
 3. **Send the change**: an archive, zip, tar, 7z or rar, unpacked into a volume, in a `folder` of it if you name one. It adds files and writes over those that have the same name. The rest stays.
-4. **Run the scripts, read the logs, open the pages.** A run says how it ended (`status`, `exitCode`) and the last 64 KB it printed. The address of a site is `primaryUrl` of its service: a page check opens it by itself, and gets past the password of the server. As many times as it takes.
+4. **Run the scripts, read the logs, open the pages.** A run says how it ended (`status`, `exitCode`) and the last 64 KB it printed. The address of a site is `primaryUrl` of its service: a page check opens it by itself, and gets past the password. As many times as it takes.
 5. **Remove it** as soon as it is of no more use, so that the next one can be made. Left alone, it goes at its time.
 
 What comes out of it is what the program read there: no call gives a file back. Keep the change where it was made, and send it on from there.
@@ -97,7 +98,7 @@ Once the switch is off, no other is made, and those there are stay until their t
 | `sandbox_limit`                               | 409    | There are as many as the panel holds at once. `params.wait` says when the next one goes at the latest, and `Retry-After` in seconds |
 | `sandbox_model_unknown`                       | 404    | The project is not one that may be copied, or not by this key                                                                       |
 | `sandbox_model_unfit`                         | 409    | The project can't be copied as it is now. `params.problem` says why, and `params.service` which service                             |
-| `database_not_running`                        | 409    | A database of the project is stopped                                                                                                |
+| `database_not_running`                        | 409    | A database of the project should run and does not                                                                                   |
 | `capacity_exceeded`, `node_capacity_exceeded` | 409    | The server is past its [limits](PRODUCTION.md): ask again later. They hold for sandboxes on a node that was never told to           |
 | `key_reused`                                  | 409    | The `requestKey` was for a sandbox of another project                                                                               |
 | `sandbox_not_found`                           | 404    | There is no such sandbox any more, or it is not this key's                                                                          |
@@ -107,7 +108,7 @@ Once the switch is off, no other is made, and those there are stay until their t
 ## What this doesn't hold back
 
 - **What is copied can be read.** The code in a sandbox has the passwords and the data of the project in hand, as the site itself has. It can't send them out, and the program that put it there can read what it prints.
-- **The sites of a sandbox are open to visitors**, as those of any project. Give the server [a password](DOMAINS.md) and they ask for it.
+- **The sites of a sandbox ask visitors for a password**: [the server's](DOMAINS.md#protected-servers), or one of their own where the server has none. What is asked of the panel, such as opening pages, gets past both.
 - **The sites of that server can be asked for**, through the proxy, as any visitor would. What asks for a password there asks for it from a sandbox too.
 - **A sandbox shares the server's kernel**, as every container does. For code you wouldn't run beside your sites, keep a node for sandboxes.
 - **Nothing limits the disk that one of them fills**, but its end when that disk is about to be full.

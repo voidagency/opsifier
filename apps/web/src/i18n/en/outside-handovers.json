@@ -1,0 +1,156 @@
+{
+  "title": "Versions handed over",
+  "about": "For a site that somebody else installs: what they are given, and whether it is online since. Nothing is sent to them from here.",
+  "prepare": "Prepare a version",
+  "one": "{{version}} of {{name}}",
+  "late": "It is late.",
+  "gone": "This version is no longer written here",
+  "list": {
+    "draft": "Being written",
+    "handed": "Handed over on {{when}}",
+    "open": "Open",
+    "openOne": "Open {{version}}",
+    "more_one": "Show {{count}} more",
+    "more_other": "Show {{count}} more"
+  },
+  "look": {
+    "label": "Look now",
+    "all": "Look at all of them now",
+    "done": "The sites were looked at",
+    "failed": "The sites could not be looked at"
+  },
+  "facts": {
+    "handed": "Handed over",
+    "notYet": "Not yet",
+    "seen": "Last look",
+    "never": "Never",
+    "installed": "First seen online",
+    "written": "Written"
+  },
+  "signs": {
+    "title": "What the site showed",
+    "none": "Nothing says what tells this version from the one before. Say it, and the panel can tell whether it is online."
+  },
+  "document": {
+    "title": "To give them",
+    "about": "All they need to install it. Nothing in it names this panel.",
+    "language": "Language of the document",
+    "page": "Page",
+    "text": "Text",
+    "copy": "Copy",
+    "copied": "Copied"
+  },
+  "handed": {
+    "label": "It was handed over",
+    "title": "{{version}} was handed over",
+    "hint": "Say so once they have it. From then on what they were given stays as it is, and the panel looks for it on the site.",
+    "at": "Day",
+    "atHint": "The day they got it. The days they have to install it are counted from there.",
+    "noDay": "Say which day.",
+    "future": "This day is still to come.",
+    "noSigns": "Nothing says what tells this version from the one before, so the panel won't be able to tell whether it is online.",
+    "done": "{{version}} is handed over"
+  },
+  "change": {
+    "label": "Change",
+    "signs": "Change what tells it"
+  },
+  "remove": {
+    "label": "Remove",
+    "title": "Remove {{version}}?",
+    "hint": "What was written of it goes away from here, with what was seen of it. The site is not touched.",
+    "done": "{{version}} was removed"
+  },
+  "form": {
+    "new": "A version of {{name}} for somebody else to install",
+    "change": "Change {{version}}",
+    "after": "The steps, the checks and the way back are those of {{version}}, the last one handed over. Correct what is different.",
+    "given": "This version was handed over, so the document stays as it was given. Only what tells it from the one before can change. For anything else, prepare another version.",
+    "version": "The version",
+    "name": "Version",
+    "nameHint": "The one they will ask for, such as 1.4.0.",
+    "reference": "Reference",
+    "referenceHint": "A ticket, or anything else that says why.",
+    "brings": "What it brings",
+    "bringsHint": "What changes for whoever uses the site, in plain words.",
+    "install": "Installing it",
+    "installHint": "This goes in the document, in this order. Never write a password in it: say where to find it.",
+    "back": "Going back",
+    "backHint": "What to do if it goes wrong. Nobody should install a version without a way back.",
+    "signs": "What tells it from the one before",
+    "signsHint": "What is only true of the site once this version is there, such as a new text on a page or an address that is now closed. It stays here, and is what the panel looks for. Leave it blank for a site whose own program says which version runs.",
+    "save": "Save",
+    "saved": "{{version}} is written"
+  },
+  "blocks": {
+    "steps": {
+      "title": "Steps",
+      "hint": "In the order they are done, one thing in each.",
+      "add": "Add a step",
+      "row": "step {{number}}",
+      "remove": "Remove step {{number}}",
+      "text": "What to do",
+      "commands": "What to type, if anything"
+    },
+    "checks": {
+      "title": "Checks",
+      "hint": "What to look at once it is installed.",
+      "add": "Add a check",
+      "row": "check {{number}}",
+      "remove": "Remove check {{number}}",
+      "gesture": "Do this",
+      "expected": "What should be seen"
+    },
+    "proofs": {
+      "title": "What was tried",
+      "hint": "Where it was tried before, and what that gave. A link they can open is best.",
+      "add": "Add a proof",
+      "row": "proof {{number}}",
+      "remove": "Remove proof {{number}}",
+      "text": "What it shows",
+      "url": "Link, if any"
+    }
+  },
+  "table": {
+    "about": "Every version handed over to somebody else, the longest ago first. The panel looks at each site from outside, as a visitor would.",
+    "shows": "Which ones are shown",
+    "all_one": "{{count}} version",
+    "all_other": "{{count}} versions",
+    "late_one": "{{count}} late",
+    "late_other": "{{count}} late",
+    "none": "Nothing is late.",
+    "download": "Download the table",
+    "site": "Site",
+    "version": "Version",
+    "handed": "Handed over",
+    "standing": "Standing",
+    "seen": "Last look",
+    "emptyTitle": "Nothing was handed over yet",
+    "emptyHint": "Open a site that somebody else installs, and prepare a version for them."
+  },
+  "month": {
+    "title": "Each month",
+    "about": "The panel can look at all of them by itself once a month, in the morning, and tell the channels that ask for sites elsewhere what is late. One message for all, and none when nothing is late.",
+    "day": "Day of the month",
+    "dayHint": "From 1 to 28. Left blank, they are only looked at on demand.",
+    "dayWrong": "Enter a day from 1 to 28, or leave it blank.",
+    "days": "Days to install a version",
+    "daysHint": "After that many days, one that is not online is late.",
+    "daysWrong": "Enter a whole number from 1 to 365.",
+    "off": "They are only looked at on demand.",
+    "next": "Next look: {{when}}",
+    "saved": "Saved"
+  },
+  "errors": {
+    "required": "This is needed.",
+    "long": "This is too long.",
+    "control": "This holds characters that can't be typed.",
+    "secret": "This looks like a password or a key, and the document leaves this panel. Say where to find it instead.",
+    "url": "Enter a whole address that starts with https://.",
+    "noStep": "Say how to install it: one step at least.",
+    "noCheck": "Say what to look at afterwards: one check at least.",
+    "version": "Use letters, digits, dots, dashes, pluses and underscores.",
+    "versionTaken": "This version is written here already.",
+    "tooMany": "There are too many of them."
+  }
+}

@@ -28,6 +28,13 @@ export const duplicateProjectRequest = z.object({
    */
   closedNetwork: z.boolean().optional(),
   /**
+   * Gives the copy a mailbox on each of its servers, before anything else in it starts: what its services send to
+   * the mail servers that their variables name is kept there, and reaches nobody. It runs even when nothing else is
+   * deployed, for whoever starts the rest. A project that has a mailbox has it copied either way, without its
+   * messages.
+   */
+  holdMail: z.boolean().optional(),
+  /**
    * Makes no copy on a server that is over its limits for ephemeral projects, even where they hold nobody back: for
    * whatever makes copies by itself. Left out, those limits count as each server has them.
    */

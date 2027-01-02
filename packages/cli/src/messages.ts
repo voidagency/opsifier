@@ -3,8 +3,11 @@ import { approvalsEn, approvalsFr } from "./messages-approvals";
 import { checkedEn, checkedFr } from "./messages-checked";
 import { dnsEn, dnsFr } from "./messages-dns";
 import { imagesEn, imagesFr } from "./messages-images";
+import { loadEn, loadFr } from "./messages-load";
+import { mailEn, mailFr } from "./messages-mail";
 import { outsideEn, outsideFr } from "./messages-outside";
 import { outsideDeliveriesEn, outsideDeliveriesFr } from "./messages-outside-deliveries";
+import { outsideHandoversEn, outsideHandoversFr } from "./messages-outside-handovers";
 import { outsideLogsEn, outsideLogsFr } from "./messages-outside-logs";
 import { pipelineEn, pipelineFr } from "./messages-pipeline";
 import { sandboxesEn, sandboxesFr } from "./messages-sandboxes";
@@ -17,6 +20,7 @@ import { workspaceEn, workspaceFr } from "./messages-workspace";
 const en = {
   ...workspaceEn,
   ...testsEn,
+  ...loadEn,
   ...securityEn,
   ...serversEn,
   ...dnsEn,
@@ -27,6 +31,8 @@ const en = {
   ...sandboxesEn,
   ...outsideEn,
   ...outsideDeliveriesEn,
+  ...mailEn,
+  ...outsideHandoversEn,
   ...outsideLogsEn,
   ...seriesEn,
   "help.title":
@@ -152,6 +158,7 @@ const en = {
 
   "usage.unknownCommand": 'Unknown command "{name}".',
   "usage.keyFlag": "API keys are only read from OPSIFIER_API_KEY, never from an argument.",
+  "usage.repeatedFlag": "--{flag} is given several times, and takes one value.",
   "usage.target": 'Give the service as project/service, for example shop/web, not "{value}".',
   "usage.missingArgument": "Missing argument: {name}.",
   "usage.extraArgument": 'Unexpected argument: "{value}".',
@@ -361,6 +368,7 @@ const en = {
   "col.address": "ADDRESS",
   "col.port": "PORT",
   "col.primary": "PRIMARY",
+  "col.password": "PASSWORD",
   "col.redirectTo": "SENDS VISITORS TO",
   "col.name": "NAME",
   "col.schedule": "SCHEDULE",
@@ -388,6 +396,9 @@ const en = {
 
   "domains.unknown": "No domain {host} on this service. See opsifier domains.",
   "domains.primaryMark": "yes",
+  "domains.noPassword": "none",
+  "domains.password.server": "the server's",
+  "domains.password.service": "its own",
   "domains.added": "{target} now answers at {url}.",
   "domains.addedPrimary": "{target} now answers at {url}, its primary address.",
   "domains.addedRedirect": "{url} now sends its visitors on to {host}.",
@@ -557,6 +568,7 @@ export type MessageKey = keyof typeof en;
 const fr: Record<MessageKey, string> = {
   ...workspaceFr,
   ...testsFr,
+  ...loadFr,
   ...securityFr,
   ...serversFr,
   ...dnsFr,
@@ -567,6 +579,8 @@ const fr: Record<MessageKey, string> = {
   ...sandboxesFr,
   ...outsideFr,
   ...outsideDeliveriesFr,
+  ...mailFr,
+  ...outsideHandoversFr,
   ...outsideLogsFr,
   ...seriesFr,
   "help.title":
@@ -693,6 +707,7 @@ const fr: Record<MessageKey, string> = {
 
   "usage.unknownCommand": "Commande inconnue : « {name} ».",
   "usage.keyFlag": "Les clés API ne sont lues que dans OPSIFIER_API_KEY, jamais dans un argument.",
+  "usage.repeatedFlag": "--{flag} est donné plusieurs fois, et ne prend qu'une valeur.",
   "usage.target":
     "Indiquez le service sous la forme projet/service, par exemple shop/web, et non « {value} ».",
   "usage.missingArgument": "Argument manquant : {name}.",
@@ -911,6 +926,7 @@ const fr: Record<MessageKey, string> = {
   "col.address": "ADRESSE",
   "col.port": "PORT",
   "col.primary": "PRINCIPAL",
+  "col.password": "MOT DE PASSE",
   "col.redirectTo": "VISITEURS ENVOYÉS VERS",
   "col.name": "NOM",
   "col.schedule": "PLANIFICATION",
@@ -939,6 +955,9 @@ const fr: Record<MessageKey, string> = {
 
   "domains.unknown": "Aucun domaine {host} sur ce service. Voir opsifier domains.",
   "domains.primaryMark": "oui",
+  "domains.noPassword": "aucun",
+  "domains.password.server": "celui du serveur",
+  "domains.password.service": "le sien",
   "domains.added": "{target} répond désormais à {url}.",
   "domains.addedPrimary": "{target} répond désormais à {url}, son adresse principale.",
   "domains.addedRedirect": "{url} envoie désormais ses visiteurs vers {host}.",

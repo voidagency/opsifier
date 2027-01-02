@@ -1,6 +1,7 @@
 import type {
   ApprovalCall,
   ApprovalStatus,
+  AskedLoad,
   BranchAudit,
   BranchException,
   BranchSpec,
@@ -25,11 +26,14 @@ import type {
   ImageScanSummary,
   ImageSource,
   InventoryPackage,
+  LoadCheck,
+  LoadFindings,
   MaintenanceEvent,
   NodeProblem,
   NodeSystem,
   OutsideDelivery,
   OutsideExpectation,
+  OutsideHandover,
   OutsideLogCount,
   OutsideProgram,
   OutsideReading,
@@ -39,6 +43,7 @@ import type {
   ProjectGrant,
   PublicationGrant,
   PullRecord,
+  ReadyCheck,
   ScenarioRun,
   SeriesFinding,
   SeriesRecipe,
@@ -102,6 +107,15 @@ export interface DeployedImage {
   madeFor?: string | null;
   /** Stands for the name and the password a registry gave an image of this service to last, when they were typed. */
   acceptedAs?: string;
+  /** Of a mailbox only. */
+  answeredMail?: AnsweredMail;
+}
+
+/** Since when a mailbox answers to each of its names, those that took its place without a gap counted as one. */
+export interface AnsweredMail {
+  /** Docker's task this is said of. Another one that runs in its place may have left a gap. */
+  task: string;
+  since: Record<string, string>;
 }
 
 export const users = sqliteTable(
@@ -1000,6 +1014,8 @@ export const testRuns = sqliteTable(
     serviceName: text("service_name").notNull(),
     actionId: text("action_id"),
     kind: text("kind").$type<TestKind>().notNull(),
+    /** Which of the ready-made checks it is, for a suite that the panel brought along. */
+    check: text("ready_check").$type<ReadyCheck>(),
     status: text("status").$type<TestRun["status"]>().notNull(),
     counts: text("counts", { mode: "json" }).$type<TestCounts>().notNull(),
     warnings: integer("warnings").notNull().default(0),
@@ -1021,6 +1037,35 @@ export const testRuns = sqliteTable(
       foreignColumns: [services.projectName, services.name],
     }).onDelete("cascade"),
     index("test_runs_service_idx").on(table.projectName, table.serviceName, table.startedAt),
+  ],
+);
+
+/**
+ * What a service did under many visitors, with one number of copies after another: the newest measures of each.
+ * `copiesBefore` is how many ran until then. A panel that stops in the middle of one puts them back when it starts.
+ */
+export const loadChecks = sqliteTable(
+  "load_checks",
+  {
+    /** The id of its Action. */
+    id: text("id").primaryKey(),
+    projectName: text("project_name").notNull(),
+    serviceName: text("service_name").notNull(),
+    status: text("status").$type<LoadCheck["status"]>().notNull(),
+    copiesBefore: integer("copies_before").notNull(),
+    asked: text("asked", { mode: "json" }).$type<AskedLoad>().notNull(),
+    found: text("found", { mode: "json" }).$type<LoadFindings>().notNull(),
+    simulated: integer("simulated", { mode: "boolean" }).notNull().default(false),
+    startedAt: millis("started_at").notNull(),
+    durationMs: integer("duration_ms").notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: "load_checks_service_fk",
+      columns: [table.projectName, table.serviceName],
+      foreignColumns: [services.projectName, services.name],
+    }).onDelete("cascade"),
+    index("load_checks_service_idx").on(table.projectName, table.serviceName, table.startedAt),
   ],
 );
 
@@ -2651,6 +2696,33 @@ export const outsideDeliveries = sqliteTable(
     endedAt: millis("ended_at"),
   },
   (table) => [index("outside_deliveries_site_idx").on(table.siteId, table.at)],
+);
+
+/** A version given to whoever runs a site elsewhere, for them to install: what they were told, and whether it is there. */
+export const outsideHandovers = sqliteTable(
+  "outside_handovers",
+  {
+    id: text("id").primaryKey(),
+    siteId: text("site_id")
+      .notNull()
+      .references(() => outsideSites.id, { onDelete: "cascade" }),
+    version: text("version").notNull(),
+    brings: text("brings").notNull(),
+    reference: text("reference"),
+    steps: text("steps", { mode: "json" }).$type<OutsideHandover["steps"]>().notNull(),
+    checks: text("checks", { mode: "json" }).$type<OutsideHandover["checks"]>().notNull(),
+    back: text("back").notNull(),
+    proofs: text("proofs", { mode: "json" }).$type<OutsideHandover["proofs"]>().notNull(),
+    signs: text("signs", { mode: "json" }).$type<OutsideExpectation[]>().notNull(),
+    /** Null while it is being written. */
+    handedAt: millis("handed_at"),
+    handedBy: text("handed_by"),
+    seen: text("seen", { mode: "json" }).$type<OutsideHandover["seen"]>(),
+    installedAt: millis("installed_at"),
+    changedBy: text("changed_by").notNull(),
+    changedAt: millis("changed_at").notNull(),
+  },
+  (table) => [index("outside_handovers_site_idx").on(table.siteId, table.handedAt)],
 );
 
 /** What the access log of a site elsewhere said of some days, in numbers. The log itself never comes here. */

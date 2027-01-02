@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { projectName } from "./common";
+import { type ReadyCheck, readyPoint } from "./ready-checks";
 import { MAX_TEST_PATHS, pageProblem } from "./service-tabs/site-tests";
 
 /**
@@ -108,9 +109,60 @@ export const seriesStep = z
 export type SeriesStep = z.infer<typeof seriesStep>;
 const steps = z.array(seriesStep).max(MAX_SERIES_STEPS, `At most ${MAX_SERIES_STEPS} steps`).default([]);
 
+const page = () => line().regex(/^\//, "Start with a slash, such as /contact");
+const pages = z
+  .array(page())
+  .min(1, "Add at least one page")
+  .max(MAX_TEST_PATHS, `At most ${MAX_TEST_PATHS} pages`);
+
+/** Each check that is ready to use, by its name in a recipe. */
+export const seriesReadyChecks = {
+  firstVisit: "first-visit",
+  signIn: "sign-in",
+  contentPolicy: "content-policy",
+} as const satisfies Record<string, ReadyCheck>;
+export type SeriesReadyName = keyof typeof seriesReadyChecks;
+const readyNames = Object.keys(seriesReadyChecks) as SeriesReadyName[];
+
+/** What the panel asks of them is read once the words of a project are in place: any of it can be one. */
+const ready = {
+  firstVisit: z.strictObject({
+    pages,
+    accept: line(200).optional(),
+    refuse: line(200).optional(),
+    allow: z.array(line(120)).max(30, "At most 30").optional(),
+  }),
+  signIn: z.strictObject({
+    /** The page with the fields for the name and the password, and one that only somebody signed in can open. */
+    path: page(),
+    page: page(),
+    user: line(300),
+    /** Of an account that the recipe makes in the copy: a recipe is kept, and every administrator reads it. */
+    password: line(1000),
+    secret: line(1000).optional(),
+    shows: line(200).optional(),
+    refusal: line(200).optional(),
+    fields: z
+      .strictObject({
+        user: line(200).optional(),
+        password: line(200).optional(),
+        code: line(200).optional(),
+        submit: line(200).optional(),
+      })
+      .optional(),
+  }),
+  contentPolicy: z.strictObject({
+    pages,
+    policy: line(16_000).optional(),
+    enforce: z.boolean().optional(),
+    accept: line(200).optional(),
+    keepUnaccepted: z.boolean().optional(),
+  }),
+} satisfies Record<SeriesReadyName, z.ZodType>;
+
 /**
- * One check, by what it names: a `script`, or a saved one to `run`, whose lines say what it found, or `pages`, opened
- * in a real browser. A script says `ok - what holds` or `not ok - what doesn't`, a line each, as TAP has it, with
+ * One check, by what it names: a `script`, or a saved one to `run`, whose lines say what it found, `pages`, opened in
+ * a real browser, or one of those that are ready to use: `firstVisit`, `signIn`, `contentPolicy`. A script says `ok - what holds` or `not ok - what doesn't`, a line each, as TAP has it, with
  * `# SKIP why` after what doesn't apply there. One that says none of it passes when it ends without an error.
  */
 export const seriesCheck = z
@@ -120,17 +172,20 @@ export const seriesCheck = z
     script: text.optional(),
     run: line(120).optional(),
     minutes: minutes.optional(),
-    pages: z
-      .array(line().regex(/^\//, "Start with a slash, such as /contact"))
-      .min(1, "Add at least one page")
-      .max(MAX_TEST_PATHS, `At most ${MAX_TEST_PATHS} pages`)
-      .optional(),
+    pages: pages.optional(),
+    firstVisit: ready.firstVisit.optional(),
+    signIn: ready.signIn.optional(),
+    contentPolicy: ready.contentPolicy.optional(),
   })
   .superRefine((check, ctx) => {
-    const what = only(check, ["script", "run", "pages"]);
+    const what = only(check, ["script", "run", "pages", ...readyNames]);
     if (what.length !== 1) {
       const path = [what[1] ?? "script"];
-      ctx.addIssue({ code: "custom", path, message: "Say one thing to check with: script, run or pages" });
+      ctx.addIssue({
+        code: "custom",
+        path,
+        message: `Say one thing to check with: script, run, pages, ${readyNames.slice(0, -1).join(", ")} or ${readyNames.at(-1)}`,
+      });
     } else if (check.script === undefined && check.minutes !== undefined) {
       ctx.addIssue({ code: "custom", path: ["minutes"], message: "Only a script written here takes a time" });
     }
@@ -201,6 +256,12 @@ export const seriesRecipe = z
             "On the services themselves, only a script they have already can run: name it under run",
           );
         }
+        if (check.signIn !== undefined) {
+          issue(
+            ["checks", index, "signIn"],
+            "A recipe is kept: no password of the services themselves goes in it. Sign in on copies, or from the Tests tab",
+          );
+        }
       });
     }
   });
@@ -241,6 +302,8 @@ export const seriesPoint = z.object({
   note: z.object({ code: seriesNoteCode, detail: z.string().nullable() }).nullable(),
   /** The first thing wrong with a page. Null for anything else. */
   problem: pageProblem.nullable(),
+  /** What a check that is ready to use says of it, and where: its name is the same in English. Null for others. */
+  ready: readyPoint.pick({ code: true, reason: true, page: true }).nullable().default(null),
 });
 export type SeriesPoint = z.infer<typeof seriesPoint>;
 
@@ -353,6 +416,7 @@ export type SeriesEffect = "mended" | "broken" | "still_failing" | null;
 export interface SeriesComparison {
   check: string;
   name: string;
+  ready: SeriesPoint["ready"];
   before: SeriesOutcome | null;
   after: SeriesOutcome | null;
   effect: SeriesEffect;
@@ -364,12 +428,12 @@ export function compareSeries({ before, after }: Pick<SeriesRow, "before" | "aft
   const note = (round: SeriesFinding[] | null, when: "before" | "after") => {
     for (const { check, points: found } of round ?? []) {
       const seen = new Map<string, number>();
-      for (const { name, outcome } of found) {
+      for (const { name, outcome, ready = null } of found) {
         // Two points of a check can have the same name: the first is told apart from the second.
         const nth = (seen.get(name) ?? 0) + 1;
         seen.set(name, nth);
         const key = JSON.stringify([check, name, nth]);
-        const known = points.get(key) ?? { check, name, before: null, after: null, effect: null };
+        const known = points.get(key) ?? { check, name, ready, before: null, after: null, effect: null };
         points.set(key, { ...known, [when]: outcome });
       }
     }

@@ -2,21 +2,23 @@ import {
   createBoxRequest,
   createComposeRequest,
   createDatabaseRequest,
+  createMailboxRequest,
   createRegistryRequest,
   createServiceRequest,
   installTemplateRequest,
   MAIN_NODE,
+  maySendMail,
   renameServiceRequest,
   serviceDefinitionRequest,
 } from "@opsifier/contract";
 import type { Context } from "hono";
 import type { z } from "zod";
 import type { AppDeps, AppEnv } from "../../core/context";
-import { type AppError, conflict, forbidden } from "../../core/errors";
+import { type AppError, badRequest, conflict, forbidden } from "../../core/errors";
 import { requestAccess, requireProjectLevel } from "../access/guard";
 import { type Access, canReachHost } from "../access/rules";
 import { assertProgramMayChange } from "../pipeline/barrier";
-import { findService } from "../services/repo";
+import { findService, listServiceRecords } from "../services/repo";
 import {
   assertAddressFree,
   assertNameFits,
@@ -24,7 +26,14 @@ import {
   requireProject,
   type ServiceTarget,
 } from "../services/service";
-import { findNodeService, isOnNode, leaveNameToNode, releaseName, reserveName } from "./directory";
+import {
+  findNodeService,
+  isOnNode,
+  leaveNameToNode,
+  listNodeServices,
+  releaseName,
+  reserveName,
+} from "./directory";
 import { assertSameVersion, bringUpToDate, named, type Place, settle, succeeded } from "./exchange";
 import { forwarded } from "./forward";
 import { nodesOf } from "./manager";
@@ -36,12 +45,37 @@ import { getNode, requireNode } from "./service";
 interface Creation {
   schema: z.ZodType;
   names(body: never): string[];
+  /** The node it goes on when the request names none. This panel's own server without it, or when it says null. */
+  placed?(deps: AppDeps, project: string): string | null;
 }
 
-const creation = <T extends z.ZodType>(schema: T, names: (body: z.output<T>) => string[]): Creation => ({
-  schema,
-  names,
-});
+const creation = <T extends z.ZodType>(
+  schema: T,
+  names: (body: z.output<T>) => string[],
+  placed?: Creation["placed"],
+): Creation => ({ schema, names, placed });
+
+/**
+ * Where a mailbox goes when nobody says. It holds what is sent from its own server and nothing else, so on
+ * another one it would seem to hold the mail of the project while all of it leaves.
+ */
+function besideSenders(deps: AppDeps, project: string): string | null {
+  if (listServiceRecords(deps.db, project).some(({ type }) => maySendMail(type))) {
+    return null;
+  }
+  const senders = listNodeServices(deps.db, { project }).filter(({ summary }) => maySendMail(summary.type));
+  const [only, ...others] = new Set(senders.map(({ nodeName }) => nodeName));
+  if (only !== undefined && others.length > 0) {
+    const nodes = [only, ...others].join(", ");
+    throw badRequest(
+      "mailbox_server_needed",
+      `${project} runs on several servers (${nodes}), and a mailbox only holds the mail of its own. Name one in node, and make a mailbox on each.`,
+      { node: "Choose a server" },
+      { project, nodes },
+    );
+  }
+  return only ?? null;
+}
 
 /** Under `projects/{project}/`, everything that brings new services into a project. */
 const CREATIONS: Record<string, Creation> = {
@@ -53,6 +87,7 @@ const CREATIONS: Record<string, Creation> = {
   ),
   compose: creation(createComposeRequest, ({ name }) => [name]),
   registries: creation(createRegistryRequest, ({ name }) => [name]),
+  mailboxes: creation(createMailboxRequest, ({ name }) => [name], besideSenders),
   // One that uses a database that is there already creates no other in its place.
   templates: creation(installTemplateRequest, ({ services }) =>
     Object.values(services).flatMap(({ name, existing }) => (existing === null ? [name] : [])),
@@ -168,7 +203,9 @@ export async function createOnNode(
     return null;
   }
   const body: unknown = await c.req.json().catch(() => undefined);
-  if (typeof body !== "object" || body === null || !("node" in body) || body.node === MAIN_NODE) {
+  const fields = typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
+  const chosen = "node" in fields ? fields.node : (kind.placed?.(deps, project) ?? MAIN_NODE);
+  if (chosen === MAIN_NODE) {
     assertTakesNew(deps, null);
     return null;
   }
@@ -176,7 +213,7 @@ export async function createOnNode(
   if (!request.success) {
     return null;
   }
-  const { node: chosen, ...rest } = body;
+  const { node: _, ...rest } = fields;
   requireProject(deps, project);
   const access = requestAccess(deps, c);
   const node = requireNode(deps, getNode(deps, chosen as string, access).name);

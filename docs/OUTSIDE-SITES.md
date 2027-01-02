@@ -6,6 +6,8 @@ It is for what you answer for without running it: a site you handed over, one a 
 
 Its [new versions can be put online from here](OUTSIDE-DELIVERIES.md) as well, and [what its access log says](OUTSIDE-LOGS.md) counted, by a program that a person puts on its server. That is a choice of its own: a site that is only looked at stays so.
 
+When somebody else installs them, the panel keeps [the versions you handed over](OUTSIDE-HANDOVERS.md), writes the document to give them, and says whether each one is online.
+
 ## What can be expected
 
 Each expectation has an answer of its own:

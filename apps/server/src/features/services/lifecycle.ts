@@ -29,6 +29,7 @@ import { assertBinaryLogsUnread, removeUnreadBinaryLogs } from "../databases/bin
 import { copyBeforeMajorChange } from "../databases/major-version";
 import { databaseAvailability, isDatabaseRecord } from "../databases/service";
 import { deleteRepositoryHook } from "../github/hooks";
+import { answeredSince, outgoingMailbox } from "../mailbox/standing";
 import { fetchImage, fitAgain, fitImage } from "../processors/fit";
 import type { Processor } from "../processors/kinds";
 import { assertCapacityAllows } from "../project-expiry/capacity";
@@ -80,6 +81,7 @@ import {
   deleteServiceRow,
   findService,
   type ServiceRecord,
+  saveDeployed,
   saveRuntimeUncertain,
   saveServiceSpec,
 } from "./repo";
@@ -94,11 +96,11 @@ import {
 } from "./service";
 import type { AppServiceSpec } from "./spec";
 
-function withReplicas(spec: SwarmServiceSpec, replicas: number): SwarmServiceSpec {
+export function withReplicas(spec: SwarmServiceSpec, replicas: number): SwarmServiceSpec {
   return { ...spec, Mode: { Replicated: { Replicas: replicas } } };
 }
 
-function currentReplicas(spec: SwarmServiceSpec): number {
+export function currentReplicas(spec: SwarmServiceSpec): number {
   return spec.Mode?.Replicated?.Replicas ?? 0;
 }
 
@@ -707,13 +709,15 @@ export async function runDeploy(
     );
   }
 
-  await assertDeploySpace(
-    deps,
-    plan.source.type === "image"
-      ? await imageDiskNeed(deps, plan.source.image, record.deployed?.image ?? null)
-      : await buildDiskNeed(deps, target),
-    ctx,
-  );
+  if (record.spec.mailbox === null) {
+    await assertDeploySpace(
+      deps,
+      plan.source.type === "image"
+        ? await imageDiskNeed(deps, plan.source.image, record.deployed?.image ?? null)
+        : await buildDiskNeed(deps, target),
+      ctx,
+    );
+  }
 
   await prepareNetwork(deps, target, ctx);
 
@@ -778,6 +782,7 @@ export async function runDeploy(
             plan.swarmSpec.TaskTemplate.ContainerSpec.Image,
             ctx,
           );
+  const mail = await outgoingMailbox(deps, target, record);
   const answering = await replaceRunningTasks(deps, target, ctx, {
     swarmSpec,
     compiled: plan.compiled,
@@ -799,6 +804,8 @@ export async function runDeploy(
     rollbackOf: null,
     answering,
     desired: currentReplicas(swarmSpec),
+    answeredMail:
+      mail === null ? undefined : await answeredSince(deps, target, mail, record.spec.mailbox?.hosts ?? []),
     keepRelease: options.keepRelease,
   });
   await releaseOutgoingImage(deps, outgoing);
@@ -1005,8 +1012,14 @@ async function runRestart(
   const spec = record.spec.deploy.zeroDowntime
     ? neverTwoAtOnce(again, imageNamesOf(record.spec))
     : stoppingFirst(again);
+  const mail = await outgoingMailbox(deps, target, record);
   await deps.docker.updateService(name, spec, { registryAuth: identityFor(deps, target, spec) });
   await waitForItAgain(deps, target, ctx, currentReplicas(swarm.spec), previous);
+  if (mail !== null && record.deployed !== null) {
+    // What is saved since waits for the next deployment: it answers to the names it had.
+    const answeredMail = await answeredSince(deps, target, mail, [...mail.names.keys()]);
+    saveDeployed(deps.db, target.projectName, target.serviceName, { ...record.deployed, answeredMail });
+  }
   ctx.log("Restarted");
   if (isDatabaseRecord(record)) {
     await logDatabaseAvailability(deps, target, ctx, "Restarted");
@@ -1239,13 +1252,15 @@ export async function enqueueStart(
   actorEmail: string | undefined,
 ): Promise<ActionRow> {
   const record = requireService(deps, target);
-  if (record.spec.stopped) {
+  // A database that only runs to be read goes down again. A start asked for meanwhile comes after that.
+  const isDown = record.spec.stopped || (record.spec.database?.awake ?? null) !== null;
+  if (isDown) {
     assertMayStart(deps, record);
   }
   if (record.spec.compose !== null) {
     return enqueueComposeStart(deps, target, actorEmail);
   }
-  if (!record.spec.stopped) {
+  if (!isDown) {
     assertDeployed(await inspectOwnedService(deps, target));
     throw conflict("service_running", "This service is already running.");
   }

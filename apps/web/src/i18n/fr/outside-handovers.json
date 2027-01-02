@@ -1,0 +1,156 @@
+{
+  "title": "Versions remises",
+  "about": "Pour un site que quelqu'un d'autre installe : ce qu'on lui donne, et si c'est en ligne depuis. Rien ne lui est envoyé d'ici.",
+  "prepare": "Préparer une version",
+  "one": "{{version}} de {{name}}",
+  "late": "Elle est en retard.",
+  "gone": "Cette version n'est plus écrite ici",
+  "list": {
+    "draft": "En préparation",
+    "handed": "Remise le {{when}}",
+    "open": "Ouvrir",
+    "openOne": "Ouvrir {{version}}",
+    "more_one": "En montrer {{count}} de plus",
+    "more_other": "En montrer {{count}} de plus"
+  },
+  "look": {
+    "label": "Regarder maintenant",
+    "all": "Tout regarder maintenant",
+    "done": "Les sites ont été regardés",
+    "failed": "Les sites n'ont pas pu être regardés"
+  },
+  "facts": {
+    "handed": "Remise",
+    "notYet": "Pas encore",
+    "seen": "Dernier regard",
+    "never": "Jamais",
+    "installed": "Vue en ligne la première fois",
+    "written": "Écrite"
+  },
+  "signs": {
+    "title": "Ce que le site a montré",
+    "none": "Rien ne dit à quoi reconnaître cette version. Dites-le, et le panneau saura si elle est en ligne."
+  },
+  "document": {
+    "title": "À leur donner",
+    "about": "Tout ce qu'il faut pour l'installer. Rien n'y nomme ce panneau.",
+    "language": "Langue du document",
+    "page": "Page",
+    "text": "Texte",
+    "copy": "Copier",
+    "copied": "Copié"
+  },
+  "handed": {
+    "label": "Elle a été remise",
+    "title": "{{version}} a été remise",
+    "hint": "Dites-le une fois qu'ils l'ont. Ce qui leur a été donné ne change plus ensuite, et le panneau la cherche sur le site.",
+    "at": "Jour",
+    "atHint": "Le jour où ils l'ont reçue. Le délai pour l'installer se compte à partir de là.",
+    "noDay": "Dites quel jour.",
+    "future": "Ce jour n'est pas encore venu.",
+    "noSigns": "Rien ne dit à quoi reconnaître cette version : le panneau ne pourra pas dire si elle est en ligne.",
+    "done": "{{version}} est remise"
+  },
+  "change": {
+    "label": "Modifier",
+    "signs": "Modifier à quoi la reconnaître"
+  },
+  "remove": {
+    "label": "Retirer",
+    "title": "Retirer {{version}} ?",
+    "hint": "Ce qui en est écrit part d'ici, avec ce qui en a été vu. Le site n'est pas touché.",
+    "done": "{{version}} a été retirée"
+  },
+  "form": {
+    "new": "Une version de {{name}} que quelqu'un d'autre installera",
+    "change": "Modifier {{version}}",
+    "after": "Les étapes, les contrôles et le retour arrière sont ceux de {{version}}, la dernière remise. Corrigez ce qui change.",
+    "given": "Cette version a été remise : le document reste comme il a été donné. Seul ce qui la fait reconnaître peut changer. Pour le reste, préparez une autre version.",
+    "version": "La version",
+    "name": "Version",
+    "nameHint": "Celle qu'ils demanderont, comme 1.4.0.",
+    "reference": "Référence",
+    "referenceHint": "Un ticket, ou tout ce qui dit pourquoi.",
+    "brings": "Ce qu'elle apporte",
+    "bringsHint": "Ce qui change pour ceux qui utilisent le site, en mots simples.",
+    "install": "L'installer",
+    "installHint": "Ceci va dans le document, dans cet ordre. N'y écrivez jamais un mot de passe : dites où le trouver.",
+    "back": "Retour arrière",
+    "backHint": "Que faire si cela se passe mal. Personne ne devrait installer une version sans retour possible.",
+    "signs": "À quoi la reconnaître",
+    "signsHint": "Ce qui n'est vrai du site qu'avec cette version, comme un nouveau texte sur une page ou une adresse désormais fermée. Cela reste ici, et c'est ce que le panneau cherche. À laisser vide pour un site dont le programme dit lui-même quelle version tourne.",
+    "save": "Enregistrer",
+    "saved": "{{version}} est écrite"
+  },
+  "blocks": {
+    "steps": {
+      "title": "Étapes",
+      "hint": "Dans l'ordre où elles se font, une seule chose dans chacune.",
+      "add": "Ajouter une étape",
+      "row": "étape {{number}}",
+      "remove": "Retirer l'étape {{number}}",
+      "text": "Que faire",
+      "commands": "Que taper, s'il y a lieu"
+    },
+    "checks": {
+      "title": "Contrôles",
+      "hint": "Ce qu'il faut regarder une fois la version installée.",
+      "add": "Ajouter un contrôle",
+      "row": "contrôle {{number}}",
+      "remove": "Retirer le contrôle {{number}}",
+      "gesture": "Geste",
+      "expected": "Ce qu'on doit voir"
+    },
+    "proofs": {
+      "title": "Ce qui a été essayé",
+      "hint": "Où elle a été essayée avant, et ce que cela a donné. Un lien qu'ils peuvent ouvrir est le mieux.",
+      "add": "Ajouter une preuve",
+      "row": "preuve {{number}}",
+      "remove": "Retirer la preuve {{number}}",
+      "text": "Ce qu'elle montre",
+      "url": "Lien, s'il y en a un"
+    }
+  },
+  "table": {
+    "about": "Toutes les versions remises à quelqu'un d'autre, la plus ancienne d'abord. Le panneau regarde chaque site de l'extérieur, comme un visiteur.",
+    "shows": "Lesquelles sont montrées",
+    "all_one": "{{count}} version",
+    "all_other": "{{count}} versions",
+    "late_one": "{{count}} en retard",
+    "late_other": "{{count}} en retard",
+    "none": "Rien n'est en retard.",
+    "download": "Télécharger le tableau",
+    "site": "Site",
+    "version": "Version",
+    "handed": "Remise le",
+    "standing": "État",
+    "seen": "Dernier regard",
+    "emptyTitle": "Rien n'a encore été remis",
+    "emptyHint": "Ouvrez un site que quelqu'un d'autre installe, et préparez-lui une version."
+  },
+  "month": {
+    "title": "Chaque mois",
+    "about": "Le panneau peut toutes les regarder de lui-même une fois par mois, le matin, et dire ce qui est en retard aux canaux qui suivent les sites extérieurs. Un seul message pour toutes, et aucun quand rien n'est en retard.",
+    "day": "Jour du mois",
+    "dayHint": "De 1 à 28. Laissé vide, elles ne sont regardées qu'à la demande.",
+    "dayWrong": "Entrez un jour de 1 à 28, ou laissez vide.",
+    "days": "Jours pour installer une version",
+    "daysHint": "Passé ce nombre de jours, une version qui n'est pas en ligne est en retard.",
+    "daysWrong": "Entrez un nombre entier de 1 à 365.",
+    "off": "Elles ne sont regardées qu'à la demande.",
+    "next": "Prochain regard : {{when}}",
+    "saved": "Enregistré"
+  },
+  "errors": {
+    "required": "Il manque quelque chose ici.",
+    "long": "C'est trop long.",
+    "control": "Il y a ici des caractères qu'on ne peut pas taper.",
+    "secret": "Cela ressemble à un mot de passe ou à une clé, et le document sort de ce panneau. Dites plutôt où le trouver.",
+    "url": "Entrez une adresse entière, qui commence par https://.",
+    "noStep": "Dites comment l'installer : une étape au moins.",
+    "noCheck": "Dites quoi regarder ensuite : un contrôle au moins.",
+    "version": "Lettres, chiffres, points, tirets, plus et soulignés seulement.",
+    "versionTaken": "Cette version est déjà écrite ici.",
+    "tooMany": "Il y en a trop."
+  }
+}

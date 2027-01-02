@@ -7,6 +7,7 @@ import { actions, checkedDeploySettings, siteTestSettings, templateInstalls } fr
 import { AppError, conflict } from "../../core/errors";
 import { serviceFileName } from "../../core/proxy";
 import { findRefusedEntry } from "../backups/archive";
+import { databaseStateOf } from "../backups/awake";
 import { backupOpsFor } from "../backups/engines";
 import { findUnresolvedRestore, listConfigs } from "../backups/repo";
 import {
@@ -171,9 +172,13 @@ export async function surveyProject(
     let exported = false;
     if (isDatabaseRecord(record)) {
       const exportable = backupOpsFor(record.spec.database.engine) !== null;
-      exported = running && exportable;
-      if (status === "stopped" && exportable) {
-        block("database_stopped", `${name} is stopped, so its data can't be read. Start it first.`);
+      const isDown = !running && exportable && (await databaseStateOf(deps, record)) === "down";
+      exported = exportable && (running || isDown);
+      if (isDown) {
+        warn(
+          "database_down",
+          `${name} is not running. It is started for as long as its data is read, where nothing can reach it, and is not running on the other server either.`,
+        );
       }
       if (status !== "undeployed" && !exportable) {
         warn("starts_empty", `${name} has no export, so it starts empty on the other server.`, {
@@ -186,7 +191,8 @@ export async function surveyProject(
     }
 
     // Not worth stopping for: the engine is asked again when its data is exported.
-    const dataBytes = exported ? ((await instanceBytes(deps, target, ctx.signal).catch(() => null)) ?? 0) : 0;
+    const dataBytes =
+      exported && running ? ((await instanceBytes(deps, target, ctx.signal).catch(() => null)) ?? 0) : 0;
     exports += dataBytes * PLAIN_SPACE_RATIO;
 
     const volumes: SurveyedService["volumes"] = [];
@@ -211,7 +217,7 @@ export async function surveyProject(
       }
     }
 
-    if (running && spec.source !== null && spec.source.type !== "image") {
+    if (running && spec.source !== null && spec.source.type !== "image" && spec.mailbox === null) {
       warn("rebuilt", `${name} is built again on the other server, from what runs now.`);
     }
     if (running && hasPendingChanges(deps, target, record)) {
@@ -263,7 +269,11 @@ export async function surveyProject(
     });
   }
   const needed = Math.ceil(exports) + SPACE_MARGIN_BYTES;
-  const free = exports === 0 ? null : await freeBytes(deps.config.dataDir).catch(() => null);
+  // Nobody can ask one that is down how much it holds. Without the room that any export is refused for, it is
+  // said here, and not once the sites are stopped.
+  const free = services.some(({ exported }) => exported)
+    ? await freeBytes(deps.config.dataDir).catch(() => null)
+    : null;
   if (free !== null && free < needed) {
     blockers.push({
       code: "disk_here",
@@ -387,7 +397,10 @@ export async function packProject(
       ),
       volumes,
       database: spec.database !== null,
-      exported: running && isDatabaseRecord(record) && backupOpsFor(record.spec.database.engine) !== null,
+      exported:
+        isDatabaseRecord(record) &&
+        backupOpsFor(record.spec.database.engine) !== null &&
+        (running || (await databaseStateOf(deps, record)) === "down"),
       uploaded: spec.source?.type === "upload" && (await exists(uploadedArchive(deps, target))),
     });
   }
@@ -521,9 +534,16 @@ export async function resumeServices(
   for (const entry of about.services) {
     if (findService(deps.db, about.project, entry.name)?.id === entry.id) {
       const target = targetOf({ project: about.project, service: entry.name });
+      // A database that is down runs while it is exported, and may have been left at that.
+      const isLeftUp = async () => !entry.running && (await hasTasks(deps, target));
       const back = {
-        isDone: async () => !(await isShutOff(deps, target)),
-        work: () => letBackIn(deps, target, ctx),
+        isDone: async () => !(await isShutOff(deps, target)) && !(await isLeftUp()),
+        work: async () => {
+          if (await isLeftUp()) {
+            await runStop(deps, target, asAction(ctx, about.move));
+          }
+          await letBackIn(deps, target, ctx);
+        },
       };
       parts.push(await insist(deps, entry, ctx, back));
     }

@@ -26,8 +26,9 @@ import { errorResponse, jsonBody, jsonResponse } from "../../core/openapi";
 import { requestAccess } from "../access/guard";
 import { requireService, type ServiceTarget } from "../services/service";
 import { listProviderOptions } from "../storage-providers/service";
+import { finishInterrupted } from "./awake";
 import { listRunningBackups, listRunningRestores, updateBackup } from "./repo";
-import { recoverInterruptedRestores } from "./restore";
+import { recoverInterruptedRestores, removeLeftServers } from "./restore";
 import { removeStoredFile } from "./run";
 import { startScheduler, stopScheduler } from "./schedule";
 import {
@@ -238,6 +239,7 @@ async function recoverAtBoot(deps: AppDeps): Promise<void> {
     }
   }
   await recoverInterruptedRestores(deps, listRunningRestores(deps.db));
+  await removeLeftServers(deps);
 }
 
 export const feature: Feature = {
@@ -245,6 +247,8 @@ export const feature: Feature = {
     await recoverAtBoot(deps);
     startScheduler(deps);
   },
+
+  ready: (deps) => finishInterrupted(deps),
 
   shutdown(deps) {
     stopScheduler(deps);

@@ -197,6 +197,10 @@ The guides below are also published, with search, at [opsifier.com/docs](https:/
 - [Keep an eye on a site that runs elsewhere](docs/OUTSIDE-SITES.md): what to expect of its pages, headers, certificate and DNS, and an alert when that changes.
 - [Put its new versions online](docs/OUTSIDE-DELIVERIES.md) without the panel ever going into that server, and have the one before come back by itself when the site is not as it was.
 - [Count what its access log says](docs/OUTSIDE-LOGS.md) of a day: errors, pages not found, what a robot was answered, and no line of the log ever leaves its server.
+- [Hand a version over](docs/OUTSIDE-HANDOVERS.md) to whoever installs it: the document to give them, and whether it is online since, looked at from outside.
+- [Read the mail of a project instead of sending it](docs/HELD-MAIL.md): a copy whose forms and imports write to nobody, and the messages to read.
+- [Look at cookies, sign-in and refused scripts](docs/SITE-CHECKS.md): what a site sends before a visitor chooses, whether its second step holds, and what its content policy refuses.
+- [Measure an app under load](docs/LOAD-CHECKS.md): one copy or two, side by side under the same visitors, and what they see when a copy ends.
 - [Run the same checks on several projects](docs/SERIES.md): one recipe, on copies that leave nothing behind, and one table of what holds in each.
 - [See who attacks your sites](docs/ATTACK_WATCH.md): what CrowdSec would block, and what it doesn't see.
 - [Domains and HTTPS](docs/DOMAINS.md): default addresses, your own domains, certificates, paths and wildcards.

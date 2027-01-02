@@ -25,8 +25,8 @@ import {
   rewriteAllRoutes,
   updateDomain,
 } from "./changes";
+import { listDomainEntries } from "./entries";
 import { findDomain } from "./repo";
-import { listDomainEntries } from "./service";
 
 const tags = ["Service domains"];
 const BASE = "/api/v1/projects/{project}/services/{service}/domains";

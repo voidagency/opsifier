@@ -2,6 +2,7 @@
   "title": "Sites extérieurs",
   "description": "Des sites qui tournent sur le serveur de quelqu'un d'autre. Le panneau regarde chacun de l'extérieur, comme un visiteur, n'y change rien, et dit ce qui n'est pas comme vous l'attendez.",
   "add": "Ajouter un site",
+  "handovers": "Versions remises",
   "since": "Depuis le {{when}}",
   "changed": "Ce site a été modifié ici après sa dernière lecture. Ce qui suit peut encore parler de ce qui était attendu avant.",
   "counts_one": "{{held}} comme attendu, {{broken}} en écart, {{count}} non mesuré",

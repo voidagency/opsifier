@@ -15,6 +15,10 @@ Opsifier is an open-source, self-hosted control panel that deploys apps and data
 - [Keep an eye on a site that runs elsewhere](OUTSIDE-SITES.md): say what to expect of it, and be told when that changes, without touching it.
 - [Put new versions online on somebody else's server](OUTSIDE-DELIVERIES.md): a program there asks this panel once a minute, and a version that costs the site anything does not stay.
 - [Count what the access log of a site elsewhere says](OUTSIDE-LOGS.md): the errors of a day, the pages that were not found, what a robot was answered, in numbers that are made on its own server.
+- [Hand a version over to whoever installs it](OUTSIDE-HANDOVERS.md): for a site that somebody else puts online, the document to give them, and whether that version is there since.
+- [Read the mail of a project instead of sending it](HELD-MAIL.md): a copy whose forms and imports write to nobody, and the messages to read in the panel or from a script.
+- [Look at cookies, sign-in and refused scripts](SITE-CHECKS.md): what a site sends before a visitor chooses, whether its second step holds, and what its content policy refuses, in a real browser.
+- [Measure an app under load](LOAD-CHECKS.md): how many pages a second one copy gives, and two, on a copy of the project, and what visitors see when a copy ends at once.
 - [Run the same checks on several projects](SERIES.md): one recipe, on copies that leave nothing behind, and one table of what holds in each project, before a change and after it.
 - [Domains and HTTPS](DOMAINS.md): default addresses, your own domains, where their DNS leads, certificates, paths, wildcards and destinations outside the panel.
 - [See who attacks your sites](ATTACK_WATCH.md): what CrowdSec would block on a server, whom it would block by mistake, and what it doesn't see.

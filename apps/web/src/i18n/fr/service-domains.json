@@ -108,5 +108,6 @@
     "unknown": "État du certificat inconnu"
   },
   "pathStripped": "Chemin retiré",
-  "noBasicAuth": "Sans authentification basique"
+  "noBasicAuth": "Sans authentification basique",
+  "ownPassword": "Demande son propre mot de passe"
 }

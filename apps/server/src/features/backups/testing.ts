@@ -14,6 +14,8 @@ export interface FakeEngineOptions {
   /** What a dump writes to stdout. */
   dump?: Buffer | string;
   dumpExit?: number;
+  /** Has a dump write it over and over until it is told to stop, as one of a large database does for hours. */
+  endlessDump?: boolean;
   importExit?: number;
   importStderr?: string;
   /** Leaves the completion marker out of the import's output, as a cut-short import would. */
@@ -191,6 +193,17 @@ export function fakeEngine(context: TestContext, options: FakeEngineOptions = {}
           }
           if (isDump(command)) {
             engine.dumps.push(execOptions);
+            if (engine.options.endlessDump === true) {
+              const piece = framed(1, Buffer.from(engine.options.dump as Buffer | string));
+              const goOn = () => {
+                if (!session.destroyed) {
+                  session.push(piece);
+                  setTimeout(goOn, 1);
+                }
+              };
+              goOn();
+              return;
+            }
             respond(
               session,
               Buffer.from(engine.options.dump as Buffer | string),

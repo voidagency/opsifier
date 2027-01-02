@@ -588,6 +588,8 @@ describe("what happens through a tool", () => {
   });
 
   it("reads the same data the API does", async () => {
+    // The one before restarts it, and its state would change between the two readings.
+    await untilIdle("shop", "web");
     const viaTool = await callTool(full, "get_service", { project: "shop", service: "web" });
     const viaApi = await panel.direct<ServiceDetail>(fullKey, "GET", WEB);
 

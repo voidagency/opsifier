@@ -11,9 +11,12 @@ export const SCAN_ACTION_TYPE = "service.scan";
 
 type Unavailable = ServiceVulnerabilities["unavailable"];
 
-/** Apps and databases run one image each. A stack runs several, and a box is somebody's workspace. */
+/**
+ * Apps and databases run one image each. A stack runs several, a box is somebody's workspace, and the image a
+ * mailbox runs in is the panel's, which nobody changes from there.
+ */
 function unavailableFor(record: ServiceRecord): Unavailable {
-  if (record.spec.compose !== null || record.spec.box !== null) {
+  if (record.spec.compose !== null || record.spec.box !== null || record.spec.mailbox !== null) {
     return "not_supported";
   }
   return record.deployed === null ? "not_deployed" : null;

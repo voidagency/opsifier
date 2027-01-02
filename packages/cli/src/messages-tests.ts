@@ -1,17 +1,38 @@
 /** The texts of `opsifier tests`. `messages.ts` puts them with the others. */
 export const testsEn = {
   "cmd.tests":
-    "Show what a service's last tests found, open its pages in a real browser, or run the project's Playwright tests",
+    "Show what a service's last tests found, look at its site in a real browser, or run the project's Playwright tests",
 
   "flag.testsPath":
     "A page, from the site's root, such as /contact. Repeat it, or separate pages with commas. With set, the pages every check opens",
+  "flag.testsAccept":
+    "The words on the button that accepts cookies, or #its-name, when it is not found without it",
+  "flag.testsRefuse": "The words on the button that refuses them, or #its-name",
+  "flag.testsAllow":
+    "What may run before a choice: a tool, a site or a cookie, by its name. Repeat it for several. “Google consent mode” allows Google's tools as long as they say that nobody agreed",
+  "flag.testsPage": "A page that only somebody signed in can open",
+  "flag.testsUser": "The account to sign in with: one made for tests",
+  "flag.testsPasswordFrom":
+    "The variable of this machine that holds its password. It is used for this run, and never kept",
+  "flag.testsSecretFrom":
+    "The variable that holds the key an authenticator app was given for it. Without it, no code is typed",
+  "flag.testsShows": "Words that the page only shows to somebody signed in",
+  "flag.testsRefusal":
+    "What the site says to an account that has no second step yet, when it has to refuse it",
+  "flag.testsField":
+    "How a style sheet would name a field that is not found without it: user, password, code or submit",
+  "flag.testsPolicy": "A content policy to try in place of the site's own. Nothing changes on the site",
+  "flag.testsPolicyFile": "The same, from a file of this machine",
+  "flag.testsEnforce": "Hold this browser to the policy that the site only reports on",
+  "flag.testsNoAccept":
+    "Leave the cookies unaccepted. They are accepted otherwise, so that all of the site is there",
   "flag.testsFolder":
     "The folder with the Playwright configuration, in the box's workspace, or in what --from sends",
   "flag.testsFrom":
     "Send this folder of this machine and run the tests in it. Installed packages and earlier reports are left out",
   "flag.testsGrep": "Only the tests whose title matches this expression",
   "flag.testsProject": "Only this project of the Playwright configuration. Repeat it for several",
-  "flag.testsFile": "Only the test files whose path matches this. Repeat it for several",
+  "flag.testsFile": "Only this test file, or those whose path matches this expression. Repeat it for several",
   "flag.testsPublic": "Open the site through its domain, as a visitor, instead of beside its container",
   "flag.testsTrace": "Keep a trace of each test that fails in the report: the page, step by step",
   "flag.testsEnv":
@@ -25,6 +46,8 @@ export const testsEn = {
 
   "col.page": "PAGE",
   "col.problem": "WHAT IS WRONG",
+  "col.point": "POINT",
+  "col.seen": "WHAT WAS SEEN",
   "col.tested": "TESTED",
   "col.result": "RESULT",
   "col.duration": "DURATION",
@@ -43,9 +66,16 @@ export const testsEn = {
   "tests.pagesHeading": "{target}: pages of {address}, checked on {date} in {duration}",
   "tests.suiteHeading":
     "{target}: tests ({place}) on {address}, run on {date} in {duration} with Playwright {playwright}",
+  "tests.readyHeading": "{target}: {check} on {address}, checked on {date} in {duration}",
   "tests.sentRoot": "sent folder",
   "tests.sentFolder": "{folder} in the sent folder",
   "tests.pageCounts": "Pages with errors: {failed} of {total}. Warnings: {warnings}.",
+  "tests.pointCounts":
+    "Points that hold: {passed} of {total}. Worth a look: {warned}. Don't hold: {failed}. Could not be seen: {undone}. Don't apply: {skipped}.",
+  "tests.moreSeen": "and {count} more",
+  "tests.readyFailed":
+    "{check}: some points of {target} don't hold ({failed}), or could not be seen ({undone}).",
+  "tests.readyStopped": "{check}: the check of {target} stopped before its end.",
   "tests.counts": "{failed} failed, {flaky} unstable, {passed} passed, {skipped} skipped",
   "tests.stoppedOutside": "The tests stopped on an error outside any of them.",
   "tests.pagesFailed": "Some pages of {target} have errors: {failed} of {total}.",
@@ -64,6 +94,8 @@ export const testsEn = {
   "tests.state.flaky": "unstable",
   "tests.state.warning": "warning",
   "tests.state.passed": "passed",
+  "tests.state.skipped": "-",
+  "tests.state.unseen": "unseen",
   "tests.problem.unreachable": "The page did not open",
   "tests.problem.timeout": "No answer within {detail} seconds",
   "tests.problem.crashed": "The page made the browser's tab crash",
@@ -106,6 +138,12 @@ export const testsEn = {
   "tests.notSaved": "Could not write {file}: {reason}",
 
   "usage.testsEnv": "{name} has no value here. Write it as {name}=value, or set it first.",
+  "usage.testsNeeds": "{flag} is needed here, once: opsifier tests --help shows how.",
+  "usage.testsSecret":
+    "{name} has no value here. Set it first: what a password is never goes in the command itself.",
+  "usage.testsField": "Write a field as name=selector, such as code=#otp. Names: {names}.",
+  "usage.testsPolicyTwice": "Give --policy or --policy-file, not both.",
+  "usage.testsPolicyFile": "Could not read {file}: {reason}",
   "usage.testsSecretsAlone": "--include-secrets goes with --from.",
   "usage.testsBothWays": "Give --after-deploy or --no-after-deploy, not both.",
   "usage.testsNothing": "Say what changes: --path, --after-deploy, --no-after-deploy or --folder.",
@@ -113,17 +151,40 @@ export const testsEn = {
 
 export const testsFr: Record<keyof typeof testsEn, string> = {
   "cmd.tests":
-    "Afficher ce que les derniers tests d'un service ont trouvé, ouvrir ses pages dans un vrai navigateur, ou lancer les tests Playwright du projet",
+    "Afficher ce que les derniers tests d'un service ont trouvé, regarder son site dans un vrai navigateur, ou lancer les tests Playwright du projet",
 
   "flag.testsPath":
     "Une page, depuis la racine du site, comme /contact. À répéter, ou plusieurs séparées par des virgules. Avec set, les pages ouvertes à chaque vérification",
+  "flag.testsAccept":
+    "Les mots du bouton qui accepte les cookies, ou #son-nom, s'il n'est pas trouvé sans cela",
+  "flag.testsRefuse": "Les mots du bouton qui les refuse, ou #son-nom",
+  "flag.testsAllow":
+    "Ce qui peut démarrer avant tout choix : un outil, un site ou un cookie, par son nom. À répéter pour plusieurs. « Google consent mode » permet les outils de Google tant qu'ils disent que personne n'a accepté",
+  "flag.testsPage": "Une page réservée aux personnes connectées",
+  "flag.testsUser": "Le compte à employer : un compte fait pour les essais",
+  "flag.testsPasswordFrom":
+    "La variable de cette machine qui contient son mot de passe. Il sert pour cet essai, et n'est jamais conservé",
+  "flag.testsSecretFrom":
+    "La variable qui contient la clé donnée à une application d'authentification. Sans elle, aucun code n'est tapé",
+  "flag.testsShows": "Des mots que la page ne montre qu'à une personne connectée",
+  "flag.testsRefusal":
+    "Ce que le site dit à un compte qui n'a pas encore de seconde étape, quand il doit le refuser",
+  "flag.testsField":
+    "Comment une feuille de style nommerait un champ qui n'est pas trouvé sans cela : user, password, code ou submit",
+  "flag.testsPolicy":
+    "Une politique de contenu à essayer à la place de celle du site. Rien ne change sur le site",
+  "flag.testsPolicyFile": "La même chose, depuis un fichier de cette machine",
+  "flag.testsEnforce": "Appliquer dans ce navigateur la politique que le site ne fait qu'observer",
+  "flag.testsNoAccept":
+    "Ne pas accepter les cookies. Ils le sont sinon, pour que tout ce que le site emploie soit là",
   "flag.testsFolder":
     "Le dossier qui contient la configuration de Playwright, dans l'espace de travail de la box, ou dans ce que --from envoie",
   "flag.testsFrom":
     "Envoyer ce dossier de cette machine et lancer ses tests. Les paquets installés et les anciens rapports sont laissés de côté",
   "flag.testsGrep": "Seulement les tests dont le titre correspond à cette expression",
   "flag.testsProject": "Seulement ce projet de la configuration Playwright. À répéter pour plusieurs",
-  "flag.testsFile": "Seulement les fichiers de test dont le chemin correspond. À répéter pour plusieurs",
+  "flag.testsFile":
+    "Seulement ce fichier de test, ou ceux dont le chemin correspond à cette expression. À répéter pour plusieurs",
   "flag.testsPublic": "Ouvrir le site par son domaine, comme un visiteur, plutôt qu'à côté de son conteneur",
   "flag.testsTrace": "Garder dans le rapport une trace de chaque test qui échoue : la page, étape par étape",
   "flag.testsEnv":
@@ -137,6 +198,8 @@ export const testsFr: Record<keyof typeof testsEn, string> = {
 
   "col.page": "PAGE",
   "col.problem": "CE QUI NE VA PAS",
+  "col.point": "POINT",
+  "col.seen": "CE QUI A ÉTÉ VU",
   "col.tested": "TESTÉ",
   "col.result": "RÉSULTAT",
   "col.duration": "DURÉE",
@@ -157,9 +220,16 @@ export const testsFr: Record<keyof typeof testsEn, string> = {
   "tests.pagesHeading": "{target} : pages de {address}, vérifiées le {date} en {duration}",
   "tests.suiteHeading":
     "{target} : tests ({place}) sur {address}, lancés le {date}, terminés en {duration}, avec Playwright {playwright}",
+  "tests.readyHeading": "{target} : {check} sur {address}, vérifié le {date} en {duration}",
   "tests.sentRoot": "dossier envoyé",
   "tests.sentFolder": "{folder} dans le dossier envoyé",
   "tests.pageCounts": "Pages avec des erreurs : {failed} sur {total}. Avertissements : {warnings}.",
+  "tests.pointCounts":
+    "Points bons : {passed} sur {total}. À regarder : {warned}. Mauvais : {failed}. Pas pu être vus : {undone}. Sans objet : {skipped}.",
+  "tests.moreSeen": "et {count} de plus",
+  "tests.readyFailed":
+    "{check} : des points de {target} sont mauvais ({failed}), ou n'ont pas pu être vus ({undone}).",
+  "tests.readyStopped": "{check} : la vérification de {target} s'est arrêtée avant la fin.",
   "tests.counts": "échoués : {failed}, instables : {flaky}, réussis : {passed}, ignorés : {skipped}",
   "tests.stoppedOutside": "Les tests se sont arrêtés sur une erreur en dehors d'eux.",
   "tests.pagesFailed": "Des pages de {target} ont des erreurs : {failed} sur {total}.",
@@ -178,6 +248,8 @@ export const testsFr: Record<keyof typeof testsEn, string> = {
   "tests.state.flaky": "instable",
   "tests.state.warning": "à regarder",
   "tests.state.passed": "réussi",
+  "tests.state.skipped": "-",
+  "tests.state.unseen": "pas vu",
   "tests.problem.unreachable": "La page ne s'est pas ouverte",
   "tests.problem.timeout": "Pas de réponse en {detail} secondes",
   "tests.problem.crashed": "La page a fait planter l'onglet du navigateur",
@@ -221,6 +293,12 @@ export const testsFr: Record<keyof typeof testsEn, string> = {
   "tests.notSaved": "Impossible d'écrire {file} : {reason}",
 
   "usage.testsEnv": "{name} n'a pas de valeur ici. Écrivez {name}=valeur, ou définissez-la d'abord.",
+  "usage.testsNeeds": "{flag} est nécessaire ici, une fois : opsifier tests --help montre comment.",
+  "usage.testsSecret":
+    "{name} n'a pas de valeur ici. Donnez-lui-en une d'abord : un mot de passe ne s'écrit jamais dans la commande.",
+  "usage.testsField": "Écrivez un champ sous la forme nom=sélecteur, comme code=#otp. Noms : {names}.",
+  "usage.testsPolicyTwice": "Donnez --policy ou --policy-file, pas les deux.",
+  "usage.testsPolicyFile": "Impossible de lire {file} : {reason}",
   "usage.testsSecretsAlone": "--include-secrets va avec --from.",
   "usage.testsBothWays": "Donnez --after-deploy ou --no-after-deploy, pas les deux.",
   "usage.testsNothing": "Dites ce qui change : --path, --after-deploy, --no-after-deploy ou --folder.",

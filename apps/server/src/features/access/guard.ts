@@ -34,6 +34,10 @@ import {
 
 const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
+/** The one thing a key that only reads is refused although it is read, and what it is given in its place. */
+const MAIL_TAKES_A_WRITER =
+  "This API key can only read, which doesn't cover who the messages of a mailbox are for nor what they say. When each came and how large it is: GET /api/v1/projects/{project}/services/{service}/mailbox/arrivals.";
+
 function requireLevel(
   access: Access,
   method: string,
@@ -60,6 +64,9 @@ function requireLevel(
         : forbidden("forbidden", "You don't have access to this.");
   }
   assertWriteAllowed(access, method);
+  if (requirement.writer === true && !access.canWrite) {
+    throw forbidden("read_only_key", MAIL_TAKES_A_WRITER);
+  }
 }
 
 /**

@@ -97,6 +97,7 @@ export function effectiveOf(deps: CompileDeps, target: ServiceTarget, record: Se
       sha256: createHash("sha256").update(content).digest("hex"),
     })),
     build: buildInputs(deps, record.spec),
+    mailHosts: record.spec.mailbox?.hosts,
   };
 }
 

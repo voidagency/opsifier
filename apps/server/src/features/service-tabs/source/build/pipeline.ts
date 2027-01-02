@@ -7,6 +7,7 @@ import { assertCliFeature, assertEngineSupported, OtherProcessorError } from "..
 import { ToolNotFoundError, ToolTimeoutError } from "../../../../core/tools";
 import { getGithubToken, isGithubConfigured } from "../../../github/service";
 import { knownHostLines } from "../../../known-hosts/service";
+import { takePanelImage } from "../../../mailbox/image";
 import { emulatorsOf } from "../../../processors/emulators";
 import { fitImage } from "../../../processors/fit";
 import { otherThan, type Processor, platformOf, processorName } from "../../../processors/kinds";
@@ -592,6 +593,9 @@ export async function buildServiceImage(
   const { source, build } = record.spec;
   if (source === null || source.type === "image") {
     throw new Error("This source has nothing to build.");
+  }
+  if (record.spec.mailbox !== null) {
+    return { image: await takePanelImage(deps, target), gitSha: null, madeFor: null };
   }
   await assertEngineSupported(deps.docker);
 

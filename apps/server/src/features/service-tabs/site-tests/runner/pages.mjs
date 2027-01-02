@@ -180,7 +180,7 @@ function readPage(mostText) {
     return box.width > 1 && box.height > 1;
   };
   const body = document.body;
-  // biome-ignore lint/performance/useDomNodeTextContent: text nobody sees, such as a script's, is not a page's
+  // Text nobody sees, such as a script's, is not a page's.
   const text = (body?.innerText ?? "").trim();
   const words = text === "" ? 0 : text.split(/\s+/).length;
   const hasPicture =

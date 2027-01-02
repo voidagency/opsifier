@@ -16,7 +16,7 @@ import {
   usesSaved,
 } from "@opsifier/contract";
 import type { z } from "zod";
-import type { ActionRow } from "../../core/actions";
+import type { ActionContext, ActionRow } from "../../core/actions";
 import type { AppDeps } from "../../core/context";
 import { isDatabaseFailure } from "../../core/db";
 import { badRequest, conflict, notFound, unauthorized } from "../../core/errors";
@@ -213,37 +213,63 @@ export class OutsideDeliveries {
   /** Has the program say which version runs, and change nothing: how it is tried once it is there. */
   askVersion(site: SiteRow, program: ProgramRow): ActionRow {
     this.assertReady(site, program, { onlyLooks: true });
-    const { deps, exchange } = this;
+    const { deps } = this;
     const sites = outsideSitesOf(deps);
     const action = deps.actions.enqueue({
       type: "outside.version",
       title: `Ask which version of ${site.name} runs`,
       lane: laneOf(site),
       run: async (ctx) => {
-        exchange.begin(site.id);
         try {
-          ctx.log(exchange.asking(site.id));
-          const done = await exchange.have(site.id, versionJob(ctx.id), ctx.signal);
-          for (const line of linesOf(done)) {
-            ctx.log(line);
-          }
-          const version = versionIn(done);
-          if (version === null) {
-            throw new Error(
-              done.exitCode === 0
-                ? "The last line of its first step has to be a version, and is not."
-                : `Its first step failed, with code ${done.exitCode}.`,
-            );
-          }
-          changeProgram(deps.db, site.id, { version, versionAt: new Date(deps.now()) });
+          await this.hearVersion(site, ctx);
         } finally {
-          exchange.end(site.id);
           sites.release(site.id);
         }
       },
     });
     sites.hold(site.id, action.id, { onlyLooks: true });
     return action;
+  }
+
+  /**
+   * The version the program says runs, for an Action that wants to know among other things. Null without a program
+   * that can be asked now, whatever keeps it from it.
+   */
+  async versionFor(site: SiteRow, ctx: ActionContext): Promise<string | null> {
+    const sites = outsideSitesOf(this.deps);
+    if (sites.holderOf(site.id) !== null || this.standingOf(site.id) !== "ready") {
+      return null;
+    }
+    sites.hold(site.id, ctx.id, { onlyLooks: true });
+    try {
+      return await this.hearVersion(site, ctx);
+    } finally {
+      sites.release(site.id);
+    }
+  }
+
+  private async hearVersion(site: SiteRow, ctx: ActionContext): Promise<string> {
+    const { deps, exchange } = this;
+    exchange.begin(site.id);
+    try {
+      ctx.log(exchange.asking(site.id));
+      const done = await exchange.have(site.id, versionJob(ctx.id), ctx.signal);
+      for (const line of linesOf(done)) {
+        ctx.log(line);
+      }
+      const version = versionIn(done);
+      if (version === null) {
+        throw new Error(
+          done.exitCode === 0
+            ? "The last line of its first step has to be a version, and is not."
+            : `Its first step failed, with code ${done.exitCode}.`,
+        );
+      }
+      changeProgram(deps.db, site.id, { version, versionAt: new Date(deps.now()) });
+      return version;
+    } finally {
+      exchange.end(site.id);
+    }
   }
 
   /**

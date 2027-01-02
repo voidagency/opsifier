@@ -78,7 +78,7 @@
     "name": "Name",
     "prefix": "Key",
     "level": "Level",
-    "levelHint": "Read keys can only read.",
+    "levelHint": "Read keys can only read, and not what the messages of a mailbox say.",
     "levels": {
       "read": "Read",
       "write": "Write",

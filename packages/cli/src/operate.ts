@@ -93,16 +93,27 @@ function domainNamed(context: CommandContext, domains: readonly DomainEntry[], v
   return matching[0] as DomainEntry;
 }
 
+/** What visitors of an address are asked for. One that sends them on asks for nothing, and shows nothing. */
+function passwordOf({ t }: CommandContext, { passwordAskedBy, redirectTo }: DomainEntry): string {
+  if (passwordAskedBy === undefined || redirectTo) {
+    return "";
+  }
+  return t(passwordAskedBy === null ? "domains.noPassword" : `domains.password.${passwordAskedBy}`);
+}
+
 function domainsTable(context: CommandContext, domains: readonly DomainEntry[]): string {
   if (domains.length === 0) {
     return context.t("empty.domains");
   }
   const sendsOn = domains.some((domain) => domain.redirectTo);
+  // An older panel doesn't say it, and nothing is said in its place.
+  const saysPassword = domains.some((domain) => domain.passwordAskedBy !== undefined);
   return renderTable(
     [
       context.t("col.address"),
       context.t("col.port"),
       context.t("col.primary"),
+      ...(saysPassword ? [context.t("col.password")] : []),
       ...(sendsOn ? [context.t("col.redirectTo")] : []),
     ],
     domains.map((domain) => [
@@ -110,6 +121,7 @@ function domainsTable(context: CommandContext, domains: readonly DomainEntry[]):
       // One that sends its visitors on sends nobody to a port.
       domain.redirectTo ? "" : String(domain.port),
       domain.primary ? context.t("domains.primaryMark") : "",
+      ...(saysPassword ? [passwordOf(context, domain)] : []),
       ...(sendsOn ? [domain.redirectTo ?? ""] : []),
     ]),
   );

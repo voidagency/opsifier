@@ -1157,6 +1157,17 @@ describe("the proxy's plain container", () => {
     });
   });
 
+  it("says when any container was last started", async () => {
+    const startOf = (StartedAt: string) => {
+      respond = (_request, response) => json(response, 200, { Id: "c1", State: { StartedAt } });
+      return driver.containerStartedAt("c1");
+    };
+    expect(await startOf("2026-12-31T17:00:00.123456789Z")).toBe("2026-12-31T17:00:00.123456789Z");
+    expect(await startOf("0001-01-01T00:00:00Z")).toBeNull();
+    respond = (_request, response) => json(response, 404, { message: "No such container: c1" });
+    expect(await driver.containerStartedAt("c1")).toBeNull();
+  });
+
   it("says how a container ended, once it did", async () => {
     const endOf = (State: unknown, Memory = 0, Healthcheck?: unknown) => {
       respond = (_request, response) =>
@@ -1492,5 +1503,19 @@ describe("copyIntoVolume", () => {
     put = () => asked.abort(new Error("cancelled"));
     await expect(copy({ signal: asked.signal })).rejects.toThrow("cancelled");
     expect(requests.filter((request) => request.startsWith("DELETE"))).toHaveLength(3);
+  });
+
+  it("ends a container at once, and takes one that no longer runs for done", async () => {
+    respond = (_request, response) => {
+      response.writeHead(204).end();
+    };
+    await expect(driver.killContainer("c1")).resolves.toBeUndefined();
+    expect(requests.at(-1)).toBe("POST /containers/c1/kill");
+    for (const code of [404, 409]) {
+      respond = (_request, response) => json(response, code, { message: "not running" });
+      await expect(driver.killContainer("c1")).resolves.toBeUndefined();
+    }
+    respond = (_request, response) => json(response, 500, { message: "the engine is out of order" });
+    await expect(driver.killContainer("c1")).rejects.toThrow("out of order");
   });
 });

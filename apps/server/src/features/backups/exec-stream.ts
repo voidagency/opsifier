@@ -8,10 +8,24 @@ const HEADER_BYTES = 8;
 /** Of a longer line only the start is kept: MariaDB's client repeats the statement that failed, whole. */
 const MAX_STDERR_LINE_CHARS = 64 * 1024;
 
+const heard = () => {};
+
+/**
+ * Has somebody listen to the errors of a stream from now on, for as long as it lasts. Node ends the whole
+ * panel for one that nobody listens to, and a full disk is enough for that. Whoever reads the stream, writes
+ * to it or waits for its end is told all the same.
+ */
+export function hear(stream: Readable | Writable | null | undefined): void {
+  if (stream != null && !stream.listeners("error").includes(heard)) {
+    stream.on("error", heard);
+  }
+}
+
 /**
  * Splits Docker's exec stream into stdout, which may be gigabytes of a dump, and stderr, which is
  * reported line by line. Output is passed on as it arrives, and waits while its destination catches up,
- * so memory stays bounded however large the dump is.
+ * so memory stays bounded however large the dump is. It fails as soon as its destination does, and with the
+ * same error.
  */
 class ExecDemuxer extends Writable {
   private header: Buffer = Buffer.alloc(0);
@@ -26,6 +40,21 @@ class ExecDemuxer extends Writable {
     private readonly onStderr: (line: string) => void,
   ) {
     super({ highWaterMark: 1 << 20 });
+    hear(this);
+    if (stdout === null) {
+      return;
+    }
+    const lost = () => {
+      if (!this.writableFinished) {
+        this.destroy(stdout.errored ?? new Error("What the command writes to was closed before its end."));
+      }
+    };
+    if (stdout.destroyed || stdout.errored !== null) {
+      lost();
+      return;
+    }
+    stdout.once("error", lost).once("close", lost);
+    this.once("close", () => stdout.off("error", lost).off("close", lost));
   }
 
   override _write(chunk: Buffer, _encoding: string, callback: (error?: Error | null) => void): void {
@@ -86,7 +115,7 @@ class ExecDemuxer extends Writable {
   }
 
   private async toStdout(data: Buffer): Promise<void> {
-    if (this.stdout === null || data.length === 0) {
+    if (this.stdout === null || data.length === 0 || this.stdout.destroyed) {
       return;
     }
     if (!this.stdout.write(data)) {
@@ -122,7 +151,10 @@ function isFramed(data: Buffer): boolean {
 export interface SessionOptions {
   /** Sent to the process's stdin. Null closes stdin straight away. */
   stdin?: Readable | null;
-  /** Receives stdout. Never ended here: the caller decides when its pipeline is done. */
+  /**
+   * Receives stdout. Never ended here: the caller decides when its pipeline is done. One that fails ends the
+   * process, and this with its own error. What closing it brings is for the caller to wait for.
+   */
   stdout?: Writable | null;
   onStderr?: (line: string) => void;
   signal?: AbortSignal;
@@ -146,15 +178,22 @@ export interface BinaryExecResult {
 /** Runs one process in a service's container with its stdin and stdout attached to streams. */
 export async function runBinaryExec(options: BinaryExecOptions): Promise<BinaryExecResult> {
   const { docker, service, plan, ...streams } = options;
-  streams.signal?.throwIfAborted();
-
-  const session = await docker.execAttach({
-    service,
-    command: plan.command,
-    env: plan.env,
-    tty: false,
-    ...(plan.user === undefined ? {} : { user: plan.user }),
-  });
+  hear(streams.stdin);
+  hear(streams.stdout);
+  let session: ExecSession;
+  try {
+    streams.signal?.throwIfAborted();
+    session = await docker.execAttach({
+      service,
+      command: plan.command,
+      env: plan.env,
+      tty: false,
+      ...(plan.user === undefined ? {} : { user: plan.user }),
+    });
+  } catch (error) {
+    streams.stdin?.destroy();
+    throw error;
+  }
   return driveSession(session, streams);
 }
 
@@ -164,8 +203,9 @@ export async function runBinaryExec(options: BinaryExecOptions): Promise<BinaryE
  */
 export async function driveSession(session: ExecSession, options: SessionOptions): Promise<BinaryExecResult> {
   const { stdin = null, stdout = null, onStderr = () => {}, signal, timeoutMs } = options;
-  session.stream.on("error", () => {});
-  session.messages?.on("error", () => {});
+  for (const stream of [session.stream, session.messages, stdin, stdout]) {
+    hear(stream);
+  }
 
   const outputs = [session.stream.pipe(new ExecDemuxer(stdout, onStderr))];
   if (session.messages !== undefined) {
@@ -173,8 +213,20 @@ export async function driveSession(session: ExecSession, options: SessionOptions
     outputs.push(session.messages.pipe(new ExecDemuxer(null, onStderr)));
   }
 
+  const broken = Promise.race(
+    outputs.map(
+      (output) =>
+        new Promise<{ error: Error }>((resolve) => {
+          output.once("error", (error) => resolve({ error }));
+        }),
+    ),
+  );
+
   let stdinFailed = false;
   if (stdin === null) {
+    session.stream.end();
+  } else if (stdin.destroyed) {
+    stdinFailed = true;
     session.stream.end();
   } else {
     // Not `pipeline`, which would tear the socket down on a read error and lose the process's stderr.
@@ -195,11 +247,16 @@ export async function driveSession(session: ExecSession, options: SessionOptions
   let exitCode: number | null;
   try {
     const outcome = await Promise.race([
+      broken,
       session.exited().catch(() => null),
       sleep(timeoutMs, "timeout" as const, { signal: anySignal([signal, timer.signal]), ref: false }).catch(
         () => "aborted" as const,
       ),
     ]);
+    if (typeof outcome === "object" && outcome !== null) {
+      await stopExec(session);
+      throw outcome.error;
+    }
     if (outcome === "timeout" || outcome === "aborted") {
       await stopExec(session);
       if (outcome === "timeout") {
@@ -214,14 +271,17 @@ export async function driveSession(session: ExecSession, options: SessionOptions
 
   // With a real daemon the streams have already ended by now. Test doubles only end them on request.
   await new Promise((resolve) => setImmediate(resolve));
-  for (const output of outputs) {
-    if (!output.writableEnded) {
-      output.end();
+  try {
+    for (const output of outputs) {
+      if (!output.writableEnded) {
+        output.end();
+      }
+      await finished(output);
     }
-    await finished(output).catch(() => {});
+  } finally {
+    session.stream.destroy();
+    session.messages?.destroy();
   }
-  session.stream.destroy();
-  session.messages?.destroy();
   return { exitCode, stdinFailed };
 }
 

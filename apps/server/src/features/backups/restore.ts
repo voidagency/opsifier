@@ -49,7 +49,7 @@ import {
   type ServerExportOps,
   systemDatabaseFilter,
 } from "./engines";
-import { runBinaryExec } from "./exec-stream";
+import { hear, runBinaryExec } from "./exec-stream";
 import { findBackupOfFile, insertRestore, type RestoreRow, updateRestore } from "./repo";
 import {
   credentialsOf,
@@ -59,7 +59,7 @@ import {
   engineVersionOf,
   freeBytes,
   humanSize,
-  makeWorkDir,
+  makeWorkDirOr,
   manifestPathOf,
   queryEngine,
   redactorFor,
@@ -253,10 +253,13 @@ function assertVersionCompatible(
 
 export function dumpStream(file: string, gzipped: boolean): Readable {
   const source = createReadStream(file);
+  // Nobody may be reading yet when it turns out that the file can't be.
+  hear(source);
   if (!gzipped) {
     return source;
   }
   const gunzip = createGunzip();
+  hear(gunzip);
   source.on("error", (error) => gunzip.destroy(error));
   // Whatever reads this may stop early: the file must not stay open behind it.
   gunzip.once("close", () => source.destroy());
@@ -810,7 +813,6 @@ export async function performDatabaseRestore(
     createdAt: new Date(deps.now()),
   });
   ctx.phase("verifying");
-  const temp = await makeWorkDir(deps);
 
   let importing = false;
   let safetyFile: string | null = null;
@@ -825,6 +827,7 @@ export async function performDatabaseRestore(
       finishedAt: new Date(deps.now()),
     });
   };
+  const temp = await makeWorkDirOr(deps, fail);
 
   /**
    * The data is in place by then. Whoever counts on it being exactly the copy's has to know that it is, from a
@@ -1022,6 +1025,8 @@ export interface InstanceRestoreRequest {
   actorEmail: string | undefined;
 }
 
+const ISOLATED_LABEL = "opsifier.restore";
+
 /** Where an instance restore is put together, kept apart from the service it will replace. */
 export const isolatedServerName = (restoreId: string): string => `opsifier-restore-${restoreId}`;
 
@@ -1041,7 +1046,7 @@ function isolatedServerSpec(
   return {
     ...compiled,
     Name: name,
-    Labels: { "opsifier.restore": restoreId },
+    Labels: { [ISOLATED_LABEL]: restoreId },
     TaskTemplate: {
       ...compiled.TaskTemplate,
       ContainerSpec: {
@@ -1166,7 +1171,6 @@ export async function performInstanceRestore(
     actionId: ctx.id,
     createdAt: new Date(deps.now()),
   });
-  const temp = await makeWorkDir(deps);
   const credentials = credentialsOf(deps, record);
   const redactor = redactorFor(credentials);
   const isolated = isolatedServerName(row.id);
@@ -1183,6 +1187,7 @@ export async function performInstanceRestore(
       finishedAt: new Date(deps.now()),
     });
   };
+  const temp = await makeWorkDirOr(deps, fail);
 
   try {
     ctx.log(`Restore of ${source.remotePath} into the whole server`);
@@ -1509,7 +1514,6 @@ export async function performVolumeRestore(
     createdAt: new Date(deps.now()),
   });
   ctx.phase("verifying");
-  const temp = await makeWorkDir(deps);
   const staging = join(dirname(current), stagingName(row.id));
   const earlier = join(dirname(current), earlierCopyName(volumeName, row.id));
 
@@ -1522,6 +1526,7 @@ export async function performVolumeRestore(
       finishedAt: new Date(deps.now()),
     });
   };
+  const temp = await makeWorkDirOr(deps, fail);
 
   try {
     ctx.log(`Restore of ${source.remotePath} into volume ${volumeName}`);
@@ -1678,6 +1683,26 @@ export async function recoverInterruptedRestores(deps: AppDeps, rows: readonly R
         error: `The panel restarted during this ${workOf(row)} and could not work out where it stopped: ${describeFailure(error)}`,
         finishedAt: new Date(deps.now()),
       });
+    }
+  }
+}
+
+/**
+ * Removes the temporary servers of a panel that stopped while it loaded data into one: nothing drives them any
+ * more, and no page shows them. The volumes they were filling stay. Call it at boot, once the interrupted restores
+ * are settled and before any work begins.
+ */
+export async function removeLeftServers(deps: AppDeps): Promise<void> {
+  for (const { name, spec } of await deps.docker.listServices()) {
+    const id = spec.Labels?.[ISOLATED_LABEL];
+    if (id === undefined || name !== isolatedServerName(id)) {
+      continue;
+    }
+    try {
+      await deps.docker.removeService(name);
+      deps.logger.warn({ service: name }, "Removed the temporary server of an import that was cut short");
+    } catch (error) {
+      deps.logger.warn({ err: error, service: name }, "Could not remove a temporary server left behind");
     }
   }
 }

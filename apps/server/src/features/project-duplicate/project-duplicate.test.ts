@@ -1,15 +1,24 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ActionEntry, ProjectSummary } from "@opsifier/contract";
-import { eq } from "drizzle-orm";
+import {
+  type ActionEntry,
+  type BasicAuthList,
+  type DomainList,
+  duplicateActionType,
+  type ProjectSummary,
+  type RevealedSecret,
+} from "@opsifier/contract";
+import { and, eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { projectMembers, users } from "../../core/db/schema";
+import { actions, projectMembers, users } from "../../core/db/schema";
 import { requirementFor } from "../access/policy";
 import { updateRestore } from "../backups/repo";
 import { fakeEngine, noteRestore } from "../backups/testing";
 import { apiErrorOf, type DatabaseTestContext, PROJECT, setupDatabaseTests } from "../databases/testing";
+import * as barrier from "../pipeline/barrier";
 import { noteCapacityReading } from "../project-expiry/capacity";
 import { findProject } from "../projects/repo";
+import { seedProtection } from "../server-purpose/repo";
 import { listDomainRows } from "../service-tabs/domains/service";
 import { listSchedulesOf } from "../service-tabs/scripts/repo";
 import { findService, saveServiceSpec } from "../services/repo";
@@ -537,19 +546,233 @@ describe("duplicating a project", () => {
     expect((await duplicated({ name: "stage", data: "none" })).status).toBe("succeeded");
   });
 
-  it("refuses to copy the data of a database that is not running, but copies its settings", async () => {
-    await suite.deployed({ engine: "postgres" });
-    expect((await suite.run(`${suite.service()}/stop`)).status).toBe("succeeded");
+  describe("of a database that is not running", () => {
+    const logOfSource = async () => {
+      const [row] = db()
+        .select()
+        .from(actions)
+        .where(and(eq(actions.projectName, PROJECT), eq(actions.type, duplicateActionType)))
+        .all();
+      return row === undefined ? undefined : await suite.waitFor(row.id);
+    };
+    const runs = async (name: string) =>
+      (await docker().listTasks({ service: name })).some(
+        ({ state, desiredState }) => state === "running" && desiredState === "running",
+      );
 
-    const refused = await duplicate({ name: "stage" });
+    it("starts one that was stopped for as long as it is read, and stops it again", async () => {
+      await suite.deployed({ engine: "postgres", databaseName: "app", user: "owner" });
+      const engine = fakeEngine(suite.context, { dump: "CREATE TABLE orders ();\n" });
+      expect((await suite.run(`${suite.service()}/stop`)).status).toBe("succeeded");
 
-    expect(refused.status).toBe(409);
-    expect(apiErrorOf(refused)).toMatchObject({ code: "database_not_running", params: { service: "db" } });
-    expect(findProject(db(), "stage")).toBeUndefined();
+      const action = await duplicated({ name: "stage" });
 
-    const action = await duplicated({ name: "stage", data: "none" });
-    expect(action.status).toBe("succeeded");
-    expect(action.log).toContain("db was not running");
+      expect(action.error).toBeNull();
+      expect(action.log).toContain(`db: is not running in ${PROJECT}. It is started there`);
+      expect(engine.imports.some(({ stdin }) => stdin.toString("utf8").includes("CREATE TABLE orders"))).toBe(
+        true,
+      );
+      // It is as it was, and its own Activity says what happened to it.
+      expect(serviceOf(PROJECT, "db").spec.stopped).toBe(true);
+      expect(await runs("shop_db")).toBe(false);
+      const own = await logOfSource();
+      expect(own).toMatchObject({
+        status: "succeeded",
+        serviceName: "db",
+        title: expect.stringContaining("stage"),
+      });
+      expect(own?.log).toContain("db: stopped again, as it was");
+      // The copy is as its source: with its data, and not running.
+      expect(await docker().inspectVolume("stage_db_data")).not.toBeNull();
+      expect(action.log).toContain("db was not running");
+      expect(await runs("stage_db")).toBe(false);
+    });
+
+    it("reads what a copy that was never started was given", async () => {
+      await suite.deployed({ engine: "postgres", databaseName: "app", user: "owner" });
+      const engine = fakeEngine(suite.context, { dump: "CREATE TABLE orders ();\n" });
+      expect((await duplicated({ name: "stage", deploy: false })).status).toBe("succeeded");
+      expect(serviceOf("stage", "db").applied).toBeNull();
+      engine.imports.length = 0;
+
+      const action = await duplicated({ name: "second" }, "stage");
+
+      expect(action.error).toBeNull();
+      expect(action.log).toContain("db: is not running in stage");
+      expect(engine.imports.some(({ stdin }) => stdin.toString("utf8").includes("CREATE TABLE orders"))).toBe(
+        true,
+      );
+      expect(await runs("stage_db")).toBe(false);
+    });
+
+    it("has nothing to copy from one that never ran", async () => {
+      await suite.deployed({ engine: "postgres" });
+      const engine = fakeEngine(suite.context);
+      await duplicated({ name: "stage", data: "none", deploy: false });
+
+      const action = await duplicated({ name: "second" }, "stage");
+
+      expect(action.status).toBe("succeeded");
+      expect(action.log).toContain("db: never ran and holds nothing yet");
+      expect(engine.imports).toEqual([]);
+      expect(await docker().inspectService("stage_db")).toBeNull();
+    });
+
+    it("stops it again when it can't be read", async () => {
+      await suite.deployed({ engine: "postgres" });
+      const engine = fakeEngine(suite.context);
+      await suite.run(`${suite.service()}/stop`);
+      engine.options.dumpExit = 1;
+
+      const action = await duplicated({ name: "stage" });
+
+      expect(action.status).toBe("failed");
+      expect(action.error).toContain("db: its data could not be copied");
+      expect(serviceOf(PROJECT, "db").spec.stopped).toBe(true);
+      expect(await runs("shop_db")).toBe(false);
+    });
+
+    it("lets two copies read it one after the other", async () => {
+      await suite.deployed({ engine: "postgres" });
+      const engine = fakeEngine(suite.context);
+      await suite.run(`${suite.service()}/stop`);
+
+      const both = await Promise.all(["one", "two"].map((name) => duplicated({ name })));
+
+      expect(both.map(({ error }) => error)).toEqual([null, null]);
+      expect(engine.imports).toHaveLength(2);
+      expect(await runs("shop_db")).toBe(false);
+    });
+
+    it("leaves one that fails to somebody, but copies its settings", async () => {
+      await suite.deployed({ engine: "postgres" });
+      await suite.run(`${suite.service()}/stop`);
+      docker().taskFailure = () => "it does not start";
+      const started = await suite.run(`${suite.service()}/start`);
+      expect(started.status).toBe("failed");
+
+      const refused = await duplicate({ name: "stage" });
+
+      expect(refused.status).toBe(409);
+      expect(apiErrorOf(refused)).toMatchObject({ code: "database_not_running", params: { service: "db" } });
+      expect(findProject(db(), "stage")).toBeUndefined();
+      docker().taskFailure = null;
+      expect((await duplicated({ name: "stage", data: "none" })).status).toBe("succeeded");
+    });
+
+    it("is never started in production for a program", async () => {
+      await suite.deployed({ engine: "postgres" });
+      await suite.run(`${suite.service()}/stop`);
+      vi.spyOn(barrier, "mayChangeNow").mockReturnValue(false);
+
+      const refused = await duplicate({ name: "stage" });
+
+      expect(apiErrorOf(refused)).toMatchObject({ code: "database_not_running" });
+      expect(serviceOf(PROJECT, "db").spec.stopped).toBe(true);
+    });
+  });
+
+  describe("on a server that asks its visitors for no password", () => {
+    const domainsOf = async (project: string, service: string) =>
+      (await suite.api<DomainList>(`/projects/${project}/services/${service}/domains`)).body.domains;
+    const passwordOf = async (service: string) => {
+      const path = `/projects/stage/services/${service}/basic-auth`;
+      const [entry] = (await suite.api<BasicAuthList>(path)).body.entries;
+      const revealed = await suite.api<RevealedSecret>(`${path}/${entry?.id}/reveal`, "POST");
+      return { username: entry?.username, password: revealed.body.value };
+    };
+
+    it("closes the copy with a password of its own, which its people can read", async () => {
+      await app("web", true);
+      await app("docs", true);
+      expect(await domainsOf(PROJECT, "web")).toMatchObject([{ passwordAskedBy: null }]);
+
+      const action = await duplicated({ name: "stage" });
+
+      expect(action.log).toContain(
+        "web: this server asks visitors for no password, so the copy asks for one",
+      );
+      const web = await passwordOf("web");
+      expect(web).toEqual({ username: "copy", password: expect.stringMatching(/^[a-z0-9]{20}$/) });
+      // One for all of it, since its sites are looked at together.
+      expect(await passwordOf("docs")).toEqual(web);
+      expect(action.log).not.toContain(web.password);
+      expect(await domainsOf("stage", "web")).toMatchObject([{ passwordAskedBy: "service" }]);
+      expect(serviceOf(PROJECT, "web").spec.basicAuth).toEqual([]);
+      const routes = readFileSync(join(suite.context.dataDir, "traefik/dynamic/stage__web.yaml"), "utf8");
+      expect(routes).toContain("copy:$2");
+    });
+
+    it("leaves it to the server's password where there is one", async () => {
+      seedProtection(db(), "staging", new Date());
+      await app("web");
+
+      const action = await duplicated({ name: "stage", deploy: false });
+
+      expect(action.log).not.toContain("asks visitors for no password");
+      expect(serviceOf("stage", "web").spec.basicAuth).toEqual([]);
+      expect(await domainsOf("stage", "web")).toMatchObject([{ passwordAskedBy: "server" }]);
+    });
+  });
+
+  describe("when a service of the copy does not start", () => {
+    /** As an app that ends at once for as long as what it calls is not there. */
+    const needs = (name: string, other: string | null) => {
+      const create = docker().createService.bind(docker());
+      return vi.spyOn(docker(), "createService").mockImplementation(async (spec, ...rest) => {
+        if (
+          spec.Name === `stage_${name}` &&
+          (other === null || (await docker().inspectService(`stage_${other}`)) === null)
+        ) {
+          throw new Error(`host not found in upstream "${other ?? "nowhere"}"`);
+        }
+        return create(spec, ...rest);
+      });
+    };
+
+    it("goes on with the rest, and tries again once all of it had its turn", async () => {
+      await app("api", true);
+      await app("web", true);
+      needs("api", "web");
+
+      const action = await duplicated({ name: "stage" });
+
+      expect(action.error).toBeNull();
+      expect(action.status).toBe("succeeded");
+      expect(action.log).toMatch(/api does not start yet: .*host not found in upstream "web"/);
+      expect(action.log).toContain("api: trying again");
+      expect(action.log).toContain("api is up");
+      expect(action.log).toContain("the names that shop calls its services by, such as shop_api, lead to");
+    });
+
+    it("says what is up and what is not, and keeps the copy", async () => {
+      await app("api", true);
+      await app("web", true);
+      needs("api", null);
+
+      const action = await duplicated({ name: "stage" });
+
+      expect(action.status).toBe("failed");
+      expect(action.error).toContain(
+        "stage is made, with all of its data, but not all of it starts. web is up.",
+      );
+      expect(action.error).toMatch(/api: .*host not found in upstream "nowhere"/);
+      expect(await docker().inspectService("stage_web")).not.toBeNull();
+      expect(findProject(db(), "stage")).not.toBeUndefined();
+    });
+
+    it("starts nothing without its databases", async () => {
+      await suite.deployed({ engine: "postgres" });
+      fakeEngine(suite.context);
+      await app("web", true);
+      needs("db", null);
+
+      const action = await duplicated({ name: "stage" });
+
+      expect(action.status).toBe("failed");
+      expect(action.log).not.toContain("Deploying web");
+      expect(await docker().inspectService("stage_web")).toBeNull();
+    });
   });
 
   it("looks at the room for the copy of an empty project, as for a new one", async () => {

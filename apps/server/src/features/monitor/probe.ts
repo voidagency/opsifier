@@ -3,12 +3,13 @@ import { cpus, freemem, loadavg, totalmem } from "node:os";
 import type { MetricOrigin } from "@opsifier/contract";
 import type { AppDeps } from "../../core/context";
 
-interface CpuTimes {
+export interface CpuTimes {
   idle: number;
   total: number;
 }
 
-function cpuTimes(): CpuTimes | null {
+/** What its processors have done since the machine started. Null when it can't be told. */
+export function cpuTimes(): CpuTimes | null {
   try {
     const list = cpus();
     if (list.length === 0) {
@@ -25,6 +26,12 @@ function cpuTimes(): CpuTimes | null {
     return null;
   }
 }
+
+/** How busy they were between two such readings. Null when no time went by. */
+export const busyPercent = (previous: CpuTimes | null, now: CpuTimes | null): number | null =>
+  now !== null && previous !== null && now.total > previous.total
+    ? Math.min(100, Math.max(0, (1 - (now.idle - previous.idle) / (now.total - previous.total)) * 100))
+    : null;
 
 export interface HostReading {
   cpuPercent: number | null;
@@ -88,16 +95,8 @@ export class HostProbe implements HostReader {
 
   async read(): Promise<HostReading> {
     const now = cpuTimes();
-    const previous = this.lastCpu;
+    const cpuPercent = busyPercent(this.lastCpu, now);
     this.lastCpu = now;
-
-    let cpuPercent: number | null = null;
-    if (now !== null && previous !== null && now.total > previous.total) {
-      cpuPercent = Math.min(
-        100,
-        Math.max(0, (1 - (now.idle - previous.idle) / (now.total - previous.total)) * 100),
-      );
-    }
 
     let cores: number | null = null;
     let load: [number, number, number] | null = null;

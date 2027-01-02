@@ -18,10 +18,12 @@
     "data": "Data",
     "copy": "Copy the data",
     "none": "Settings only",
-    "copyHint": "Each database is exported while it runs and each volume is copied. Every database to copy has to be running.",
+    "copyHint": "Each database is exported while it runs and each volume is copied. One that is stopped is started for as long as it is read, then stopped again.",
     "noneHint": "The copy's databases and volumes start empty.",
     "deploy": "Deploy the copy",
     "deployHint": "Starts the services that run here, databases first, once their data is in. One that works in a database outside the project, or in a folder of the server, is not started, for its copy would work in the same data: you can deploy it afterwards.",
+    "holdMail": "Hold the mail of this copy",
+    "holdMailHint": "A mailbox takes what it sends before anything in it starts, and you read it in the copy. Mail sent over the web, through the API of a provider, still leaves.",
     "submit": "Duplicate",
     "started": "Duplicating into {{name}}"
   }

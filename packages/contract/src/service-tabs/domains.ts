@@ -184,6 +184,13 @@ export const saveDomainRequest = z
 export type SaveDomainRequest = z.input<typeof saveDomainRequest>;
 export type SaveDomainFields = z.output<typeof saveDomainRequest>;
 
+/**
+ * Who asks for a password before an address shows anything: its `server`, with the one that holds for all the sites
+ * there, or the `service`, with one of its own.
+ */
+export const passwordAskedBy = z.enum(["server", "service"]);
+export type PasswordAskedBy = z.infer<typeof passwordAskedBy>;
+
 /** One place a service can be reached. */
 export const domainEntry = z.object({
   id: z.string(),
@@ -204,6 +211,8 @@ export const domainEntry = z.object({
   composeService: z.string().nullable().default(null),
   /** The hostname its visitors are sent on to, instead of reaching the service. */
   redirectTo: z.string().nullable().default(null),
+  /** Null when nobody is asked for one. Left out where it wasn't looked at, and by a server of an older version. */
+  passwordAskedBy: passwordAskedBy.nullable().optional(),
   /** What a browser opens. */
   url: z.string(),
   /** Where the proxy sends the traffic. Identical to the upstream in the generated configuration. */

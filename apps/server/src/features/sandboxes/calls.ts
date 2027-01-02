@@ -32,6 +32,10 @@ const SANDBOX_CALLS: readonly Pattern[] = [
   "POST projects/*/services/*/tests/runs",
   "GET projects/*/services/*/tests/runs/*",
   "GET projects/*/services/*/tests/runs/*/files/*",
+  "GET projects/*/services/*/mailbox",
+  "GET projects/*/services/*/mailbox/messages",
+  "GET projects/*/services/*/mailbox/messages/*",
+  "DELETE projects/*/services/*/mailbox/messages",
 ];
 
 export function isSandboxCall(method: string, path: string): boolean {

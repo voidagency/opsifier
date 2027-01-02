@@ -1,8 +1,11 @@
 import {
   actionEntry,
+  type ServiceLoadChecks,
   type ServiceTests,
   type SiteTestSettings,
+  type StartLoadCheckRequest,
   type StartTestRunRequest,
+  serviceLoadChecks,
   serviceTests,
   siteTestSettings,
   TEST_REPORT_FILE,
@@ -17,8 +20,11 @@ import { serviceKey } from "../../api";
 /** The Action types of a run, as the server records them. */
 export const PAGES_ACTION_TYPE = "service.pages-check";
 export const SUITE_ACTION_TYPE = "service.tests-run";
+export const READY_ACTION_TYPE = "service.ready-check";
+export const LOAD_ACTION_TYPE = "service.load-check";
 
 const path = (project: string, service: string) => `/projects/${project}/services/${service}/tests`;
+const loadPath = (project: string, service: string) => `/projects/${project}/services/${service}/load-checks`;
 const filePath = (project: string, service: string, run: string, file: string) =>
   `${path(project, service)}/runs/${encodeURIComponent(run)}/files/${encodeURIComponent(file)}`;
 
@@ -30,6 +36,18 @@ export const testsQuery = (project: string, service: string) =>
   queryOptions({
     queryKey: testsKey(project, service),
     queryFn: ({ signal }) => api.get<ServiceTests>(path(project, service), { schema: serviceTests, signal }),
+    staleTime: 0,
+  });
+
+export const loadChecksKey = (project: string, service: string) =>
+  [...serviceKey(project, service), "load-checks"] as const;
+
+/** Whether an app can be measured under load, and the measures that are kept. */
+export const loadChecksQuery = (project: string, service: string) =>
+  queryOptions({
+    queryKey: loadChecksKey(project, service),
+    queryFn: ({ signal }) =>
+      api.get<ServiceLoadChecks>(loadPath(project, service), { schema: serviceLoadChecks, signal }),
     staleTime: 0,
   });
 
@@ -69,6 +87,8 @@ export const reportUrl = (project: string, service: string, run: string): string
 export const testsApi = {
   run: (project: string, service: string, request: StartTestRunRequest) =>
     api.post(`${path(project, service)}/runs`, { body: request, schema: actionEntry }),
+  measure: (project: string, service: string, request: StartLoadCheckRequest) =>
+    api.post(loadPath(project, service), { body: request, schema: actionEntry }),
   save: (project: string, service: string, settings: SiteTestSettings) =>
     api.put(`${path(project, service)}/settings`, { body: settings, schema: siteTestSettings }),
 };

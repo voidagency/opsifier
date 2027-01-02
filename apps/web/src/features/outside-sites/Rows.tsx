@@ -107,6 +107,7 @@ export interface RowTools<R> {
 
 /** A block of things that are expected one by one: a row for each, and a button for another. */
 export function Rows<R extends { key: string }>({
+  ns = "outside-sites",
   block,
   rows,
   problems,
@@ -116,7 +117,9 @@ export function Rows<R extends { key: string }>({
   render,
   children,
 }: {
-  block: "pages" | "redirects" | "headers" | "records";
+  /** Whose words name the block, its rows and their cells. */
+  ns?: "outside-sites" | "outside-handovers";
+  block: string;
   rows: readonly R[];
   problems: DraftProblems;
   /** Whether a row takes a single line on a wide screen. */
@@ -127,7 +130,7 @@ export function Rows<R extends { key: string }>({
   /** Other ways to add rows. */
   children?: ReactNode;
 }) {
-  const { t } = useTranslation("outside-sites");
+  const { t } = useTranslation([ns, "outside-sites"]);
   const titleId = useId();
   return (
     <section className="grid grid-cols-1 gap-3" aria-labelledby={titleId}>
@@ -161,7 +164,7 @@ export function Rows<R extends { key: string }>({
                       // Level with the controls, which have their names over them.
                       className={cn("mt-5.5", !named && "@4xl:mt-0.5")}
                       aria-label={t(`blocks.${block}.remove`, { number })}
-                      tooltip={t("form.removeRow")}
+                      tooltip={t("outside-sites:form.removeRow")}
                       onClick={() => onChange(rows.filter(({ key }) => key !== row.key))}
                     >
                       <X aria-hidden="true" className="size-4" />

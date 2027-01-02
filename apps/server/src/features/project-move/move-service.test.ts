@@ -451,7 +451,7 @@ describe("a project on three servers", () => {
     const { error } = await servers.finished(action);
 
     expect(error).toBe(
-      "west went away meanwhile. What was moving was started again where it was. web stays stopped until the server it is on is back.",
+      "west went away meanwhile. What was moving was started again where it was. What was copied of db is kept on south, as something may have been written to it there. Delete it under Monitor, Storage, once nobody needs it. web stays stopped until the server it is on is back.",
     );
     expect(await isUp("main", "db")).toBe(true);
     expect(namesOn("south")).toEqual([]);

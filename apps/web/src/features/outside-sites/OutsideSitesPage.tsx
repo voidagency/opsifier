@@ -219,7 +219,14 @@ export function OutsideSitesPage() {
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5 px-4 py-6 md:px-6 lg:px-8">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <SectionIntro pictogram="domain" title={t("title")} description={t("description")} />
-        {data !== undefined && data.sites.length > 0 && <AddLink />}
+        {data !== undefined && data.sites.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            <Link to="/settings/outside-sites/handovers" className={buttonClass("secondary")}>
+              {t("handovers")}
+            </Link>
+            <AddLink />
+          </div>
+        )}
       </div>
       {data === undefined ? (
         isError ? (

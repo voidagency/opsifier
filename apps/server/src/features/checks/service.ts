@@ -269,10 +269,14 @@ async function work(
       let threw = false;
       try {
         await checkedSuite(d, { ...ctx, signal }, t, origin, suite.config, suite.readOnlySpecs);
-      } catch {
+      } catch (error) {
         // A completed suite with assertion failures is recorded before the runner throws.
         signal.throwIfAborted();
         threw = true;
+        // One that never ran has no run to read, and its own words are only in what it threw.
+        if (error instanceof Error && error.message !== "" && findTestRun(d.db, t, ctx.id) === undefined) {
+          ctx.log(error.message);
+        }
       }
       const run = findTestRun(d.db, t, ctx.id);
       if (run) suiteId = run.id;

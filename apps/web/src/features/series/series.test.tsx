@@ -54,6 +54,7 @@ const point = (name: string, more: Partial<SeriesPoint> = {}): SeriesPoint => ({
   outcome: "passed",
   note: null,
   problem: null,
+  ready: null,
   ...more,
 });
 function finding(check: string, points: SeriesPoint[]): SeriesFinding {

@@ -154,11 +154,15 @@ export interface DockerDriver {
   createPlainContainer(spec: PlainContainerSpec): Promise<string>;
   /** Null when no container has that name or id. */
   inspectPlainContainer(nameOrId: string): Promise<PlainContainerInfo | null>;
+  /** When any container was last started. Null once it has gone, or when it never was. */
+  containerStartedAt(id: string): Promise<string | null>;
   /** How a container that no longer runs ended. Null once Docker has removed it, or while it runs. */
   containerEnd(id: string): Promise<ContainerEnd | null>;
   startContainer(nameOrId: string): Promise<void>;
   /** Stopping a container that is not running is not an error. */
   stopContainer(nameOrId: string, options?: { timeoutSeconds?: number }): Promise<void>;
+  /** Ends a container at once, as a crash would: its program hears nothing of it. Not running is not an error. */
+  killContainer(nameOrId: string): Promise<void>;
   renameContainer(nameOrId: string, name: string): Promise<void>;
   /**
    * Joins a container to an attachable network while it runs, with no restart. Already on it is not an

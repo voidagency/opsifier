@@ -73,12 +73,14 @@ describe("duplicating a project", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Settings only" }));
     expect(within(dialog).getByText("The copy's databases and volumes start empty.")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("switch", { name: /Deploy the copy/ }));
+    fireEvent.click(within(dialog).getByRole("switch", { name: /Hold the mail of this copy/ }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Duplicate" }));
 
     await waitFor(() => expect(server.calls.some((call) => call.method === "POST")).toBe(true));
     expect(server.calls.find((call) => call.method === "POST")?.body).toMatchObject({
       data: "none",
       deploy: false,
+      holdMail: true,
     });
   });
 

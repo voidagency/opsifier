@@ -171,6 +171,114 @@ describe("checking the pages of a site", () => {
   });
 });
 
+describe("the checks that are ready to use", () => {
+  const SIGN_IN = ["sign-in", "shop/web", "--path", "/login", "--page", "/account", "--user", "someone"];
+
+  it("asks for what each of them is told", async () => {
+    const visit = await asked(
+      ...["first-visit", "shop/web", "--path", "/,/contact", "--accept", "Yes to all", "--refuse", "#no"],
+      ...["--allow", "Matomo", "--allow", "Google consent mode"],
+    );
+    expect(visit.run).toEqual({
+      kind: "first-visit",
+      paths: ["/", "/contact"],
+      accept: "Yes to all",
+      refuse: "#no",
+      allow: ["Matomo", "Google consent mode"],
+    });
+    expect((await asked("content-policy", "shop/web", "--enforce", "--no-accept")).run).toEqual({
+      kind: "content-policy",
+      enforce: true,
+      keepUnaccepted: true,
+    });
+    await writeFile(join(folder, "policy.txt"), "default-src 'self';\n  script-src 'self' cdn.example.com\n");
+    expect((await asked("content-policy", "shop/web", "--policy-file", "policy.txt")).run).toEqual({
+      kind: "content-policy",
+      policy: "default-src 'self'; script-src 'self' cdn.example.com",
+    });
+  });
+
+  it("takes a password from this machine, and never in the command", async () => {
+    const { result, run } = await asked(
+      ...[...SIGN_IN, "--password-from", "CUSTOMER_PASSWORD", "--shows", "Log out", "--field", "code=#a=b"],
+    );
+    expect(run).toEqual({
+      kind: "sign-in",
+      path: "/login",
+      page: "/account",
+      user: "someone",
+      password: "from here",
+      shows: "Log out",
+      fields: { code: "#a=b" },
+    });
+    expect(result.stdout + result.stderr).not.toContain("from here");
+
+    const unset = await asked(...SIGN_IN, "--password-from", "NOT_SET");
+    expect([unset.result.code, unset.run]).toEqual([2, undefined]);
+    expect(unset.result.stderr).toContain("NOT_SET has no value here");
+  });
+
+  it.each([
+    [["sign-in", "shop/web", "--page", "/a"], "--path"],
+    [["sign-in", "shop/web", "--path", "/a", "--user", "b"], "--page"],
+    [[...SIGN_IN], "--password-from"],
+    [
+      [...SIGN_IN, "--password-from", "CUSTOMER_PASSWORD", "--field", "otp=#otp"],
+      "user, password, code, submit",
+    ],
+    [["content-policy", "shop/web", "--policy", "a", "--policy-file", "b"], "not both"],
+    [["content-policy", "shop/web", "--policy-file", "nothing.txt"], "nothing.txt"],
+  ])("says what is missing before anything is asked", async (argv, words) => {
+    const { result, run } = await asked(...argv);
+    expect([result.code, run]).toEqual([2, undefined]);
+    expect(result.stderr).toContain(words);
+  });
+
+  it("says each point once, with what was seen of those that don't hold", async () => {
+    const text = await textOf("first-visit", "shop/web");
+    expect(text).toContain("First visit and cookies on ");
+    expect(text).toContain("Points that hold: 9 of 10. Worth a look: 1. Don't hold: 0.");
+    const lines = text.split("\n").filter((line) => /^(passed|warning) /.test(line));
+    expect(lines).toHaveLength(10);
+    expect(lines).toContainEqual(expect.stringMatching(/^warning +Before a choice, no other site .+fonts\./));
+    // It is told apart from the project's own tests where the runs are listed.
+    expect(await textOf("history", "shop/web")).toMatch(/First visit and cookies +passed, warnings: \d/);
+  });
+
+  it("fails when a point does, and says which on both screens or on one", async () => {
+    const point = (device: string, more: object) => ({
+      ...{
+        code: "asked",
+        device,
+        page: null,
+        outcome: "passed",
+        reason: null,
+        seen: [],
+        more: 0,
+        pictures: [],
+      },
+      ...more,
+    });
+    const points = [
+      point("desktop", { code: "nothing-sent-before", outcome: "failed", seen: ["Tool: t.example.com/c"] }),
+      point("phone", { code: "nothing-sent-before", outcome: "failed", seen: ["Tool: t.example.com/c"] }),
+      point("desktop", {}),
+      point("phone", { outcome: "undone", reason: "no-banner" }),
+    ];
+    const failed = await testsLeaving(
+      { "results.json": { version: 1, problem: null, notes: [], points } },
+      "first-visit",
+      "shop/web",
+    );
+    expect(failed.code).toBe(1);
+    expect(failed.stderr).toContain("some points of shop/web don't hold (1), or could not be seen (1)");
+    expect(failed.stdout).toMatch(
+      /failed +Before a choice, nothing is sent to a measurement tool +Tool: t\.ex/,
+    );
+    expect(failed.stdout).toMatch(/unseen +The visitor is asked to choose +on a phone only/);
+  });
+});
+
 describe("the runs that are kept", () => {
   it("are listed from the newest, and each can be shown", async () => {
     const { runs } = await documentOf();
@@ -179,7 +287,7 @@ describe("the runs that are kept", () => {
     expect(jsonOf(await tests("history", "shop/web"))).toEqual({ runs });
     const listed = (await textOf("history", "shop/web")).split("\n").filter((line) => /^\d{4}-/.test(line));
     expect(listed.map((line) => line.split(/\s+/).at(-1))).toEqual(runs.map(({ id }) => id));
-    const failed = runs.find(({ counts }) => counts.failed > 0) as TestRunDetail;
+    const failed = runs.find(({ kind, counts }) => kind === "pages" && counts.failed > 0) as TestRunDetail;
     expect(await textOf("shop/web", "--run", failed.id)).toContain("/missing");
     expect((await tests("shop/web", "--run", "unknown")).code).toBe(5);
   });

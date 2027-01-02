@@ -1033,6 +1033,8 @@ describe("a channel that people read", () => {
       subject: "Security watch: 2 new, 1 not surveyed",
       body: "One and two.\n\nShop.\n\nThe rest is in the panel.",
     });
+    // It is written down once whoever carries it has answered.
+    await vi.waitFor(() => expect(states()).toEqual(["night sent"]));
     repo.updateChannel(context.deps.db, channelId, {
       events: { ...defaultNotificationEvents, vulnerabilityNew: false, scheduleMissed: false },
     });

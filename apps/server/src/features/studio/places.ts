@@ -47,7 +47,7 @@ function whyNot(
 ): [code: string, message: string] | null {
   const { projectName, name, spec } = record;
   const label = `${projectName}/${name}`;
-  const kinds = [spec.database, spec.compose, spec.box, spec.registry];
+  const kinds = [spec.database, spec.compose, spec.box, spec.registry, spec.mailbox];
   if (kinds.some((kind) => kind !== null) || spec.source === null || withoutId(record)) {
     return ["studio_place_not_an_app", `${label} is no app with an image or a source of its own.`];
   }

@@ -20,7 +20,7 @@ interface SettingsForm extends Record<string, unknown> {
 /** Pages offered at a time, of those the site's first page links to. */
 const MAX_OFFERED = 8;
 
-const linesOf = (text: string): string[] =>
+export const linesOf = (text: string): string[] =>
   text
     .split("\n")
     .map((line) => line.trim())

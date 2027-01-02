@@ -1,6 +1,14 @@
 import { access, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
+import {
+  type ReadyOutcome,
+  type ReadyPointCode,
+  type ReadyReason,
+  type StartReadyRunRequest,
+  type TestDevice,
+  testDevices,
+} from "@opsifier/contract";
 import type { Site } from "./site";
 
 /** Results for a panel without Docker: what the real scripts write, made up, with drawings for pictures. */
@@ -136,6 +144,110 @@ export async function simulatePages(
   }
   const links = ["/about", "/contact", "/blog"].filter((path) => !paths.includes(path));
   await write(folder, "results.json", { version: 1, notes: [], links, pages });
+}
+
+interface MadeUp {
+  code: ReadyPointCode;
+  outcome?: ReadyOutcome;
+  reason?: ReadyReason;
+  seen?: string[];
+  page?: string;
+}
+
+const TOOL = "Google Analytics: www.google-analytics.com/g/collect";
+
+/** What a ready-made check would say of a site that gets it right, or of one whose image is said to be broken. */
+function madeUp(request: StartReadyRunRequest, paths: readonly string[], broken: boolean): MadeUp[] {
+  switch (request.kind) {
+    case "first-visit":
+      return [
+        { code: "nothing-kept-before" },
+        broken
+          ? { code: "nothing-sent-before", outcome: "failed", seen: [TOOL] }
+          : { code: "nothing-sent-before" },
+        { code: "no-tool-before" },
+        { code: "no-other-site-before", outcome: "warned", seen: ["fonts.example.com"] },
+        { code: "asked", seen: ["Accept all", "Refuse all"] },
+        { code: "can-refuse", seen: ["Accept all", "Refuse all"] },
+        { code: "nothing-kept-refused" },
+        { code: "nothing-sent-refused" },
+        { code: "refusal-remembered" },
+        { code: "measures-accepted", seen: [TOOL] },
+      ];
+    case "sign-in": {
+      const after: MadeUp[] =
+        request.secret === undefined
+          ? [
+              { code: "refuses-a-wrong-code", outcome: "skipped", reason: "no-key" },
+              { code: "opens-with-the-code", outcome: "skipped", reason: "no-key" },
+            ]
+          : [
+              { code: "refuses-a-wrong-code", seen: [`${request.page}: 403`] },
+              { code: "opens-with-the-code", seen: [`${request.page}: 200`] },
+            ];
+      const stopped: MadeUp[] = [
+        {
+          code: "needs-a-code",
+          outcome: "failed",
+          reason: "password-enough",
+          seen: [`${request.page}: 200`],
+        },
+        { code: "refuses-a-wrong-code", outcome: "undone", reason: "password-enough" },
+        { code: "opens-with-the-code", outcome: "undone", reason: "password-enough" },
+      ];
+      return [
+        { code: "closed-to-visitors", seen: [`${request.page}: 403`] },
+        ...(broken
+          ? stopped
+          : [{ code: "needs-a-code", seen: [`${request.page}: 403`] } as MadeUp, ...after]),
+      ];
+    }
+    case "content-policy":
+      return paths.flatMap((page): MadeUp[] => [
+        {
+          code: "has-a-policy",
+          page,
+          ...(request.policy === undefined ? {} : { reason: "policy-tried" as const }),
+          seen: [request.policy ?? "default-src 'self'"],
+        },
+        broken
+          ? { code: "nothing-refused", page, outcome: "failed", seen: ["script-src-elem inline (/:12)"] }
+          : { code: "nothing-refused", page },
+        { code: "refuses-a-slipped-script", page },
+      ]);
+  }
+}
+
+export async function simulateReady(
+  folder: string,
+  request: StartReadyRunRequest,
+  paths: readonly string[],
+  image: string | null,
+): Promise<void> {
+  if (await exists(join(folder, "results.json"))) {
+    return;
+  }
+  const broken = /:[^/]*broken/.test(image ?? "");
+  const points: unknown[] = [];
+  const devices: readonly TestDevice[] = request.kind === "sign-in" ? ["desktop"] : testDevices;
+  for (const device of devices) {
+    const picture = `test-${devices.indexOf(device) + 1}.png`;
+    const [width, height] = device === "desktop" ? [640, 420] : [220, 420];
+    await writeFile(join(folder, picture), drawPage(width, height, broken ? ALARM : ACCENT));
+    madeUp(request, paths, broken).forEach((point, index) => {
+      points.push({
+        device,
+        page: null,
+        outcome: "passed",
+        reason: null,
+        seen: [],
+        more: 0,
+        pictures: index === 0 ? [picture] : [],
+        ...point,
+      });
+    });
+  }
+  await write(folder, "results.json", { version: 1, problem: null, notes: [], points });
 }
 
 const FAILURE = [

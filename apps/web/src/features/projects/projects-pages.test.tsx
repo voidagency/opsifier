@@ -136,7 +136,7 @@ describe("the project page", () => {
 });
 
 describe("the create-service page", () => {
-  it("shows the three tabs in the URL and lists the ten types", async () => {
+  it("shows the three tabs in the URL and lists the eleven types", async () => {
     installFakeServer(list());
     const app = renderApp("/projects/shop/create");
 
@@ -150,6 +150,7 @@ describe("the create-service page", () => {
       "Box",
       "Compose",
       "Image registry",
+      "Mailbox",
       "WordPress",
     ]) {
       expect(await screen.findByText(name)).toBeTruthy();

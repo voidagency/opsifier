@@ -119,7 +119,7 @@ const runRoute = createRoute({
   path: `${PATH}/runs`,
   tags,
   description:
-    "Tests the service in a container of its own, with Chromium and Playwright. `pages` opens pages of its site on a computer's screen and on a phone's, and reports what is wrong with them. `suite` runs the project's own Playwright tests: those of a box's workspace, or those sent for this run. The Action fails when a test does, and the run is kept either way. The first run on a server, and the first with another version of Playwright, prepares the browser.",
+    "Tests the service in a container of its own, with Chromium and Playwright. `pages` opens pages of its site on a computer's screen and on a phone's, and reports what is wrong with them. `suite` runs the project's own Playwright tests: those of a box's workspace, or those sent for this run. Three checks are ready to use, and say a point at a time what holds: `first-visit` looks at what a site keeps and sends before its visitor has chosen, once they refused, and once they accepted; `sign-in` at what opens with a password alone, with a wrong code and with the right one, for an account given for this run and never kept; `content-policy` at what the site's content policy refuses, or what another one would. The Action fails when a test does, and the run is kept either way. The first run on a server, and the first with another version of Playwright, prepares the browser.",
   request: { params: servicePath, body: jsonBody(startTestRunRequest) },
   responses: {
     202: jsonResponse(actionEntry, "The Action running the tests. The run it leaves has the same id."),

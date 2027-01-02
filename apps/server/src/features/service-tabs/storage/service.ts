@@ -15,6 +15,7 @@ import { childOf, ifStillThere, namesIn, shownPath } from "../../../core/paths";
 import { writeFileAtomic } from "../../../core/proxy";
 import { requireHostAccessFor, requireToGiveHostAccess } from "../../access/guard";
 import type { Access } from "../../access/rules";
+import { assertNotMailbox } from "../../mailbox/limits";
 import { assertNotRegistry } from "../../registry/limits";
 import {
   bindMountRisk,
@@ -141,6 +142,7 @@ export function addMount(
  */
 function assertMountsAreTheirs(record: ServiceRecord, mount?: MountSpec): void {
   assertNotRegistry(record, "A registry keeps its images in one volume, which the panel sets up.");
+  assertNotMailbox(record, "A mailbox keeps its messages in one volume, which the panel sets up.");
   if (record.spec.box !== null && mount?.type === "volume" && mount.name === BOX_WORKSPACE_VOLUME) {
     throw conflict(
       "box_workspace_mount",

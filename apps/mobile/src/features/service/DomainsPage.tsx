@@ -106,6 +106,9 @@ export function DomainsPage({ target }: { target: ServiceRef }) {
                       : t("pages.domains.sendsTo", { host: domain.redirectTo }),
                     domain.wildcard ? t("pages.domains.wildcard") : null,
                     domain.https ? null : t("pages.domains.httpOnly"),
+                    domain.passwordAskedBy === undefined || domain.redirectTo !== null
+                      ? null
+                      : t(`pages.domains.password.${domain.passwordAskedBy ?? "nobody"}`),
                   ]
                     .filter((part) => part !== null)
                     .join(" · ")}

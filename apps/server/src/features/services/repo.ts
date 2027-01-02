@@ -14,6 +14,7 @@ import { moveFileSources } from "../file-sources/repo";
 import { moveWatchRecords } from "../security-watch/repo";
 import { moveDependencyRecords } from "../service-tabs/box-dependencies/repo";
 import { moveCheckedRecords } from "../service-tabs/checked-deploys/repo";
+import { moveLoadChecks } from "../service-tabs/load-checks/repo";
 import { moveScriptRecords } from "../service-tabs/scripts/repo";
 import { moveTestRecords } from "../service-tabs/site-tests/repo";
 import { moveScanRecords } from "../service-tabs/vulnerabilities/repo";
@@ -56,6 +57,8 @@ export function listServiceRecords(db: DbHandle, project?: string): ServiceRecor
 
 export interface ServiceIdentity extends Pick<ServiceRow, "projectName" | "name" | "type"> {
   copyOf: CopiedFrom[];
+  /** The mail servers it answers for, when it is a mailbox. */
+  mailHosts: string[];
 }
 
 /** What it takes to work out who answers to which address, without reading the rest of any spec. */
@@ -66,10 +69,15 @@ export function listServiceIdentities(db: DbHandle): ServiceIdentity[] {
       name: services.name,
       type: services.type,
       copyOf: sql<string | null>`json_extract(${services.spec}, '$.copyOf')`,
+      mailHosts: sql<string | null>`json_extract(${services.spec}, '$.mailbox.hosts')`,
     })
     .from(services)
     .all()
-    .map((row) => ({ ...row, copyOf: JSON.parse(row.copyOf ?? "[]") as CopiedFrom[] }));
+    .map((row) => ({
+      ...row,
+      copyOf: JSON.parse(row.copyOf ?? "[]") as CopiedFrom[],
+      mailHosts: JSON.parse(row.mailHosts ?? "[]") as string[],
+    }));
 }
 
 export function countServices(db: DbHandle, project: string): number {
@@ -276,6 +284,7 @@ export function moveServiceRow(db: Db, from: ServiceKey, to: ServiceKey, now: Da
     moveScanRecords(tx, from, to);
     moveDependencyRecords(tx, from, to);
     moveTestRecords(tx, from, to);
+    moveLoadChecks(tx, from, to);
     moveCheckedRecords(tx, from, to);
     moveFileSources(tx, from, to);
     moveWatchRecords(tx, from, to);

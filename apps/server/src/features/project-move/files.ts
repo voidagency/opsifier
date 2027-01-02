@@ -6,6 +6,7 @@ import { createGzip } from "node:zlib";
 import type { AppDeps } from "../../core/context";
 import { childOf, ifStillThere, namesIn } from "../../core/paths";
 import { archiveBlocks, readableBlocks } from "../backups/archive";
+import { whileAwake } from "../backups/awake";
 import { untilDatabaseAnswers } from "../backups/restore";
 import { exportInstanceToFile, volumeDirectory } from "../backups/run";
 import { uploadedArchive } from "../service-tabs/source/build/pipeline";
@@ -59,8 +60,9 @@ export function pathOf(deps: AppDeps, file: MovingFile): string {
 }
 
 /**
- * Writes a running database's data to a file, where {@link openFile} finds it. Nothing can reach it from
- * then on: what somebody wrote after its export would be lost, and they would have been told it was kept.
+ * Writes a database's data to a file, where {@link openFile} finds it. Nothing can reach it from then on: what
+ * somebody wrote after its export would be lost, and they would have been told it was kept. One that is down runs
+ * for as long as that takes, as far out of reach.
  */
 export async function exportDatabase(
   deps: AppDeps,
@@ -69,11 +71,16 @@ export async function exportDatabase(
 ): Promise<{ bytes: number }> {
   const target = targetOf({ project, service });
   await shutOff(deps, target, ctx);
-  await untilDatabaseAnswers(deps, target);
   const folder = join(workFolder(deps, move), `.${service}`);
   await rm(folder, { recursive: true, force: true });
   await mkdir(folder, { recursive: true, mode: 0o700 });
-  const exported = await exportInstanceToFile(deps, target, folder, asAction(ctx, move));
+  const action = asAction(ctx, move);
+  const exported = await whileAwake(deps, target, action, async () => {
+    // One that Docker knew nothing of until now was made with the networks of its project.
+    await shutOff(deps, target, ctx);
+    await untilDatabaseAnswers(deps, target);
+    return exportInstanceToFile(deps, target, folder, action);
+  });
   if (exported === null) {
     throw new Error(`${service}: this engine has no export.`);
   }

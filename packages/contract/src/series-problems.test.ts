@@ -50,6 +50,13 @@ const WRONG: object[] = [
       { name: "c", in: "web", pages: ["contact"] },
       { name: "d", in: "web", pages: many(21, (i) => `/${i}`) },
       { ...check, minutes: 3 },
+      { name: "e", in: "web", firstVisit: { pages: ["/"], allow: many(31, String) } },
+    ],
+  }),
+  recipe({
+    on: "services",
+    checks: [
+      { name: "a", in: "web", signIn: { path: "/login", page: "/me", user: "someone", password: "secret" } },
     ],
   }),
 ];

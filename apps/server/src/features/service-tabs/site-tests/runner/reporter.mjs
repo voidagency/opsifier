@@ -1,7 +1,7 @@
 /**
  * The reporter a project's Playwright suite runs with, in the test container: writes what became of each
  * test to one file the panel reads, and keeps the pictures beside it. With OPSIFIER_REPORT_MODE=list it
- * only says which projects the suite has and the browser each one asks for.
+ * only says which files would run, which projects the suite has and the browser each one asks for.
  */
 import { copyFileSync, mkdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -70,7 +70,13 @@ export default class OpsifierReporter {
       };
     });
     if (listing) {
-      save("list.json", { version: config.version, workers: config.workers, projects });
+      const files = suite.suites.flatMap((one) => one.suites.map(({ location }) => location.file));
+      save("list.json", {
+        version: config.version,
+        workers: config.workers,
+        projects,
+        files: [...new Set(files)].map((file) => relative(process.cwd(), file)).sort(),
+      });
       return;
     }
     this.#total = suite.allTests().length;

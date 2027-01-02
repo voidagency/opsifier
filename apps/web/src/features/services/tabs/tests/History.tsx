@@ -1,8 +1,9 @@
-import { KEPT_TEST_RUNS, type TestRun } from "@opsifier/contract";
+import { KEPT_TEST_RUNS, readyCheckName, type TestRun } from "@opsifier/contract";
 import { ScrollText } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { formatDateTime, formatElapsed, formatRelativeTime } from "../../../../lib/format";
 import { Badge, Button, SectionIntro, Table, TBody, TD, TH, THead, TR } from "../../../../ui";
+import { useReadyLanguage } from "./ReadyResults";
 import { Counts, RunStatus } from "./status";
 
 /** The runs that are kept, the newest first. */
@@ -18,6 +19,7 @@ export function History({
   onLog: (actionId: string) => Promise<void>;
 }) {
   const { t, i18n } = useTranslation("service-tests");
+  const language = useReadyLanguage();
   return (
     <section className="grid grid-cols-1 gap-4">
       <SectionIntro
@@ -46,7 +48,7 @@ export function History({
                 </span>
               </TD>
               <TD>
-                {t(`history.${run.kind}`)}
+                {run.check === null ? t(`history.${run.kind}`) : readyCheckName(run.check, language)}
                 {run.folder !== null && run.folder !== "." && (
                   <span className="ml-1.5 font-mono text-xs text-muted">{run.folder}</span>
                 )}
@@ -54,7 +56,7 @@ export function History({
               <TD>
                 <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
                   <RunStatus run={run} />
-                  {run.kind === "suite" && <Counts counts={run.counts} />}
+                  {run.kind === "suite" && run.check === null && <Counts counts={run.counts} />}
                   {run.warnings > 0 && (
                     <span className="text-muted">{t("counts.warnings", { count: run.warnings })}</span>
                   )}

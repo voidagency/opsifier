@@ -176,6 +176,7 @@ async function duplicate(context: CommandContext): Promise<CommandResult> {
     deploy: flags["no-deploy"] !== true,
     ...(expiry === undefined ? {} : { expiry }),
     ...network,
+    ...(flags["hold-mail"] === true ? { holdMail: true } : {}),
   });
   return started(context, action, "duplicate.queued", name, { source });
 }
@@ -256,13 +257,14 @@ export const EPHEMERAL_COMMANDS: readonly Command[] = [
     name: "duplicate",
     group: "everyday",
     args: "<project> <new name> [--no-data] [--no-deploy] [--expires 7d [--delete-volumes]] [--wait]",
-    more: ["duplicate <project> <new name> (--closed-network | --open-network)"],
+    more: ["duplicate <project> <new name> [--hold-mail] [--closed-network | --open-network]"],
     options: {
       "no-data": { type: "boolean", description: "flag.noData" },
       "no-deploy": { type: "boolean", description: "flag.noDeploy" },
       ...expiryOptions,
       ...closedOption,
       "open-network": { type: "boolean", description: "flag.openNetwork" },
+      "hold-mail": { type: "boolean", description: "flag.holdMail" },
       ...waitOption,
     },
     run: duplicate,

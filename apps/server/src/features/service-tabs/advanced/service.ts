@@ -12,6 +12,7 @@ import { badRequest, conflict, notFound } from "../../../core/errors";
 import { requireHostAccessFor, requireToGiveHostAccess } from "../../access/guard";
 import type { Access } from "../../access/rules";
 import { isDatabaseRecord } from "../../databases/service";
+import { assertNotMailbox } from "../../mailbox/limits";
 import { assertMayPublish } from "../../projects/closed-network";
 import { assertNotRegistry } from "../../registry/limits";
 import { databaseFolder } from "../../services/compile/database-folder";
@@ -76,6 +77,7 @@ export function saveDeploySettings(
     );
   }
   assertNotRegistry(record, "A registry runs one task at a time, on the settings the panel gives it.");
+  assertNotMailbox(record, "A mailbox runs one task at a time, on the settings the panel gives it.");
   if (settings.replicas < 1 && !record.spec.stopped) {
     throw replicasError();
   }
@@ -168,6 +170,7 @@ export async function addPort(deps: AppDeps, target: ServiceTarget, port: PortSp
     record,
     "A registry is reached on its domains, through the proxy, and publishes no port.",
   );
+  assertNotMailbox(record, "A mailbox only takes the mail of its own project, and publishes no port.");
   const { ports, deploy } = record.spec;
   if (ports.length >= MAX_PORTS) {
     throw badRequest("too_many_ports", "This service publishes as many ports as it can hold.");

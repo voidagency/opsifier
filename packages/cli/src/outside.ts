@@ -15,6 +15,7 @@ import { asPerson } from "./accounts";
 import { formatTime, renderFields, renderTable } from "./format";
 import { localeFrom } from "./messages";
 import { DELIVERY_FORMS, deliveryOptions, deliveryVerbs } from "./outside-deliveries";
+import { HANDOVER_FORMS, handoverOptions, handoverVerbs } from "./outside-handovers";
 import { LOG_FORMS, logOptions, logVerbs } from "./outside-logs";
 import {
   type Command,
@@ -302,7 +303,16 @@ async function remove(context: CommandContext, from: number): Promise<CommandRes
   return { data: { removed: site }, text: () => t("outside.removed", { name: site.name }) };
 }
 
-const VERBS = { show, check, history, save, remove, ...deliveryVerbs(idOf), ...logVerbs(idOf) } as const;
+const VERBS = {
+  show,
+  check,
+  history,
+  save,
+  remove,
+  ...deliveryVerbs(idOf),
+  ...logVerbs(idOf),
+  ...handoverVerbs(idOf),
+} as const;
 
 export const OUTSIDE_COMMANDS: readonly Command[] = [
   {
@@ -318,10 +328,12 @@ export const OUTSIDE_COMMANDS: readonly Command[] = [
       "outside remove <site> --yes",
       ...DELIVERY_FORMS,
       ...LOG_FORMS,
+      ...HANDOVER_FORMS,
     ],
     options: {
       ...deliveryOptions,
       ...logOptions,
+      ...handoverOptions,
       limit: { type: "string", description: "flag.limit" },
       ...yesOption,
       ...waitOption,

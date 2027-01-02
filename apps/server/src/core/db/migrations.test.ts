@@ -926,6 +926,34 @@ describe("upgrading the database", () => {
     }
   });
 
+  it("has no version handed over until somebody writes one, and lets go of it with the site", () => {
+    scratch = mkdtempSync(join(tmpdir(), "opsifier-migrations-"));
+    const file = join(scratch, "panel.db");
+    const before = openDatabase(file, migrationsBefore("0071_outside_handovers"));
+    before.db.$client.exec(`
+      INSERT INTO outside_sites (id,name,host,witness,expectations,notify,told,changed_at)
+        VALUES ('s1','Shop','www.shop.example','/','[]',1,'{}',12), ('s2','News','news.example','/','[]',1,'{}',12);
+    `);
+    before.close();
+
+    const after = openDatabase(file);
+    try {
+      const sql = after.db.$client;
+      const handovers = () => sql.prepare("SELECT id, site_id FROM outside_handovers ORDER BY id").all();
+      expect(handovers()).toEqual([]);
+      sql.exec(`
+        INSERT INTO outside_handovers (id,site_id,version,brings,steps,checks,back,proofs,signs,changed_by,changed_at)
+          VALUES ('h1','s1','1.2','A banner','[]','[]','The one before','[]','[]','a@example.com',13),
+            ('h2','s2','1.2','A banner','[]','[]','The one before','[]','[]','a@example.com',13);
+        DELETE FROM outside_sites WHERE id = 's1';
+      `);
+      expect(handovers()).toEqual([{ id: "h2", site_id: "s2" }]);
+      expect(sql.pragma("foreign_key_check")).toEqual([]);
+    } finally {
+      after.close();
+    }
+  });
+
   it("keeps no series until one is asked for, and lets go of its rows with it", () => {
     scratch = mkdtempSync(join(tmpdir(), "opsifier-migrations-"));
     const file = join(scratch, "panel.db");

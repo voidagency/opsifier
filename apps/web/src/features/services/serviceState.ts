@@ -59,6 +59,7 @@ const typePictograms: Readonly<Record<string, PictogramName>> = {
   compose: "compose",
   box: "box",
   registry: "registry",
+  mailbox: "mailbox",
   wordpress: "wordpress",
   postgres: "postgres",
   mysql: "mysql",

@@ -2,6 +2,7 @@
   "title": "Tests",
   "description": "Ouvre les pages du site de ce service dans un vrai navigateur, sur un écran d'ordinateur et sur un téléphone, et dit ce qui ne va pas. Un projet qui a ses propres tests Playwright peut aussi les lancer ici.",
   "checkPages": "Vérifier les pages",
+  "runReady": "Lancer une vérification prête",
   "runSuite": "Lancer les tests du projet",
   "busy": "Des tests sont déjà en cours.",
   "opensElsewhere": "(s'ouvre dans un nouvel onglet)",
@@ -42,12 +43,15 @@
   },
   "running": {
     "pages": "Vérification des pages",
+    "ready": "Vérification prête à l'emploi en cours",
     "suite": "Tests du projet en cours",
     "stop": "Arrêter les tests"
   },
   "ended": {
     "pagesPassed": "Toutes les pages s'ouvrent sans erreur",
     "pagesFailed": "Des pages ont des erreurs",
+    "readyPassed": "Tous les points sont bons",
+    "readyFailed": "Des points sont mauvais, ou n'ont pas pu être vus",
     "suitePassed": "Tous les tests sont passés",
     "suiteFailed": "Des tests ont échoué",
     "stopped": "Les tests se sont arrêtés sur une erreur",
@@ -64,7 +68,17 @@
     "warned_one": "Toutes les pages s'ouvrent, avec {{count}} avertissement",
     "warned_other": "Toutes les pages s'ouvrent, avec {{count}} avertissements",
     "failed_one": "{{count}} page a des erreurs, sur {{total}} vérifiées",
-    "failed_other": "{{count}} pages ont des erreurs, sur {{total}} vérifiées"
+    "failed_other": "{{count}} pages ont des erreurs, sur {{total}} vérifiées",
+    "points": {
+      "passed_one": "{{count}} point bon",
+      "passed_other": "{{count}} points bons",
+      "warned_one": "{{count}} à regarder",
+      "warned_other": "{{count}} à regarder",
+      "failed_one": "{{count}} mauvais",
+      "failed_other": "{{count}} mauvais",
+      "undone_one": "{{count}} n'a pas pu être vu",
+      "undone_other": "{{count}} n'ont pas pu être vus"
+    }
   },
   "counts": {
     "failed_one": "{{count}} échoué",
@@ -109,6 +123,7 @@
   },
   "results": {
     "pages": "Pages",
+    "points": "Points",
     "tests": "Tests",
     "errors": "Erreurs en dehors des tests",
     "stopped": "Ce qui a arrêté la vérification",
@@ -149,6 +164,16 @@
     "left-site": "Cette adresse mène à un autre site",
     "times_one": "({{count}} fois)",
     "times_other": "({{count}} fois)"
+  },
+  "points": {
+    "passed": "Bon",
+    "warned": "Bon, et à regarder",
+    "failed": "Mauvais",
+    "undone": "N'a pas pu être vu",
+    "skipped": "Sans objet pour ce site",
+    "seen": "Ce qui a été vu : {{name}}",
+    "more_one": "et {{count}} de plus",
+    "more_other": "et {{count}} de plus"
   },
   "tests": {
     "failed": "Échoué",
@@ -226,6 +251,147 @@
     "none": {
       "title": "Aucun test Playwright dans cet espace de travail",
       "description": "Le panneau cherche un fichier playwright.config, jusqu'à six dossiers de profondeur. Ajoutez-en un à votre projet, ou envoyez un dossier de tests depuis votre ordinateur avec : opsifier tests run <projet>/<service> --from ./tests"
+    }
+  },
+  "ready": {
+    "title": "Lancer une vérification prête",
+    "description": "Un vrai navigateur regarde une chose que beaucoup de sites doivent faire correctement, et dit ce qui est bon et ce qui ne l'est pas. Rien à écrire.",
+    "check": "Quoi vérifier",
+    "about": {
+      "first-visit": "Visite le site pour la première fois, sur un ordinateur et sur un téléphone : ce qu'il envoie avant le choix du visiteur, après un refus, et une fois accepté.",
+      "sign-in": "Se connecte avec le compte ci-dessous, et vérifie que le mot de passe seul ne suffit pas, qu'un code faux est refusé et que le bon ouvre la page.",
+      "content-policy": "Ouvre les pages et liste ce que la politique de contenu du site refuse, puis glisse un script pour voir si elle l'arrête."
+    },
+    "allow": "Permis avant le choix",
+    "allowHint": "Un par ligne : un outil par son nom, un site par son adresse, ou un cookie par son nom.",
+    "allowError": "Un par ligne, 30 au plus, de moins de 120 caractères chacun.",
+    "buttons": "Si les boutons des cookies ne sont pas trouvés",
+    "accept": "Bouton qui accepte",
+    "refuse": "Bouton qui refuse",
+    "buttonHint": "Ses mots, ou son nom dans une feuille de style, comme #accept.",
+    "path": "Page de connexion",
+    "pathHint": "Celle qui a les champs du nom et du mot de passe.",
+    "page": "Page qui ne s'ouvre qu'une fois connecté",
+    "pageHint": "Si elle s'ouvre à tout le monde, la vérification ne prouve rien.",
+    "pageError": "Commencez par une barre oblique, comme /contact.",
+    "user": "Compte",
+    "userHint": "Prenez un compte fait pour les essais, sans droit sur de vraies données.",
+    "password": "Mot de passe",
+    "passwordHint": "Sert à cet essai seulement. Le panneau ne le garde pas et ne l'écrit nulle part.",
+    "secret": "Clé d'authentification",
+    "secretHint": "La clé donnée par le site au réglage de l'application qui fait les codes. Sans elle, aucun code n'est tapé.",
+    "secretError": "Elle a des lettres de A à Z et des chiffres de 2 à 7, ou commence par otpauth://.",
+    "details": "Préciser pour ce site",
+    "shows": "Mots visibles une fois connecté",
+    "showsHint": "Comme Se déconnecter. Utile quand une page fermée répond comme si elle était ouverte.",
+    "refusal": "Mots qui refusent un compte sans seconde étape",
+    "refusalHint": "Pour un site qui renvoie un tel compte : c'est alors la bonne réponse.",
+    "userField": "Champ du compte",
+    "passwordField": "Champ du mot de passe",
+    "codeField": "Champ du code",
+    "submitField": "Bouton qui envoie",
+    "fieldHint": "Son nom dans une feuille de style, comme #username, s'il n'est pas trouvé tout seul.",
+    "heldTo": "Politique à regarder",
+    "heldToOf": {
+      "own": "Celle du site",
+      "reported": "Celle qu'il ne fait qu'observer, appliquée",
+      "other": "Une autre, à essayer"
+    },
+    "heldToHint": {
+      "own": "Telle que les visiteurs la reçoivent.",
+      "reported": "Ce navigateur refuse ce que le site ne fait qu'observer. Rien ne change pour les visiteurs.",
+      "other": "Ce navigateur l'applique à la place de celle du site. Rien ne change pour les visiteurs."
+    },
+    "policy": "Politique à essayer",
+    "policyHint": "Ce que dirait l'en-tête Content-Security-Policy. Plusieurs lignes n'en font qu'une.",
+    "keepUnaccepted": "Ne pas accepter les cookies",
+    "keepUnacceptedHint": "Ils sont acceptés sinon, pour que tout ce que le site emploie soit là.",
+    "required": "À remplir.",
+    "tooLong": "C'est trop long.",
+    "run": "Lancer la vérification"
+  },
+  "load": {
+    "title": "Sous charge",
+    "description": "Beaucoup de visiteurs ouvrent les pages en même temps, avec un exemplaire du service puis avec plusieurs : à quelle vitesse elles viennent, et ce qui se passe quand un exemplaire s'arrête.",
+    "start": "Mesurer sous charge",
+    "about": "Les nombres d'exemplaires donnés tournent l'un après l'autre, avec les mêmes visiteurs à chaque fois. Rien de ce qui est enregistré pour le service ne change.",
+    "empty": "Jamais mesuré. Cela prend une ou deux minutes, et le site est lent pendant ce temps.",
+    "busy": "Une mesure est déjà en cours.",
+    "running": "Mesure sous charge en cours",
+    "cancel": "Arrêter la mesure",
+    "done": "La mesure est terminée",
+    "failed": "La mesure n'est pas allée au bout",
+    "shown": "Mesure",
+    "shownHint": "Les dernières sont gardées, pour comparer avant et après un changement.",
+    "unavailable": {
+      "not_supported": "Seule une application qui montre des pages peut être mesurée.",
+      "not_deployed": "Déployez d'abord ce service.",
+      "not_running": "Démarrez d'abord ce service.",
+      "no_domain": "Ajoutez d'abord un domaine à ce service.",
+      "locked": "Personne n'a encore de mot de passe pour les sites de ce serveur. Un administrateur en donne un dans Réglages, sous Rôle du serveur.",
+      "in_production": "Des gens dépendent de ce service, ou de son serveur. Copiez le projet avec une date de fin, et mesurez la copie."
+    },
+    "visitors": "Visiteurs à la fois",
+    "visitorsHint": "Chacun demande une page dès qu'il a la précédente : ils pèsent plus que le même nombre de personnes.",
+    "seconds": "Secondes",
+    "secondsHint": "Pour chaque nombre d'exemplaires.",
+    "between": "Un nombre entier de {{from}} à {{to}}.",
+    "copies": "Exemplaires, tour à tour",
+    "copiesHint": "Séparés par des virgules : 1, 2 compare un exemplaire à deux, et 1, 2, 2, 1 fait l'aller et le retour.",
+    "copiesFixed": "Ce service a un port de son serveur, qu'un seul exemplaire peut tenir.",
+    "copiesError": "Au plus {{steps}} nombres séparés par des virgules, chacun de 1 à {{to}}.",
+    "stop": "Arrêter un exemplaire d'un coup",
+    "stopHint": "Comme dans une panne, pour voir ce que reçoivent les visiteurs jusqu'à son retour. S'il est seul, le site disparaît.",
+    "uncached": "Passer outre les caches",
+    "uncachedHint": "Chaque demande a une adresse à elle, pour que l'application fabrique toutes les pages.",
+    "confirm": "Tapez {{service}} pour confirmer",
+    "confirmHint_one": "Ses exemplaires s'arrêtent et démarrent. Il en tourne ensuite {{count}}, comme maintenant.",
+    "confirmHint_other": "Ses exemplaires s'arrêtent et démarrent. Il en tourne ensuite {{count}}, comme maintenant.",
+    "confirmError": "Tapez {{service}}.",
+    "headline": "{{when}} : {{visitors}} visiteurs pendant {{seconds}} secondes à chaque fois.",
+    "count_one": "{{count}} exemplaire",
+    "count_other": "{{count}} exemplaires",
+    "of": "{{failed}} sur {{total}}",
+    "never": "Jamais",
+    "notBack": "Pas à temps",
+    "stops": "Quand un exemplaire s'arrête d'un coup",
+    "byPage": "Page par page, 95 sur 100 en",
+    "columns": {
+      "copies": "Exemplaires",
+      "perSecond": "Pages par seconde",
+      "half": "La moitié en",
+      "most": "95 sur 100",
+      "nearlyAll": "99 sur 100",
+      "failed": "Échecs",
+      "memory": "Mémoire",
+      "cores": "Cœurs",
+      "away": "Sans page",
+      "back": "Revenu en",
+      "page": "Page"
+    },
+    "failure": "{{what}} ({{count}})",
+    "failures": {
+      "timeout": "aucune réponse",
+      "cut": "connexion coupée"
+    },
+    "instead": "Avec {{copies}}, à la place d'une page : {{failures}}.",
+    "ended_one": "Avec {{copies}}, {{count}} exemplaire s'est arrêté sous la charge : {{reason}}.",
+    "ended_other": "Avec {{copies}}, {{count}} exemplaires se sont arrêtés sous la charge : {{reason}}.",
+    "reasons": {
+      "memory_limit": "toute la mémoire permise était prise",
+      "server_memory": "le serveur n'avait plus de mémoire",
+      "unhealthy": "son contrôle de santé échouait trop souvent",
+      "other": "les journaux du service disent peut-être pourquoi"
+    },
+    "unfinished": "Cette mesure n'est pas allée au bout : son journal dit pourquoi.",
+    "simulated": "Ces chiffres sont inventés : ce panneau tourne sans Docker.",
+    "wasUncached": "Chaque demande avait une adresse à elle, qu'aucun cache ne connaissait.",
+    "notes": {
+      "emulated": "Ce service n'est pas fait pour le processeur de son serveur, qui doit en imiter un autre : il est plus rapide sur le sien.",
+      "server-full": "Le serveur n'avait plus de processeur à donner : plus d'exemplaires n'y changent rien, et ses autres services ont été ralentis.",
+      "asker-full": "Le service était plus rapide que ces visiteurs : il peut donner plus de pages que cela.",
+      "few-answers": "Peu de pages sont venues : la plus lente sur cent tient à une ou deux d'entre elles.",
+      "password-unknown": "Ce site demande un mot de passe dont le panneau n'a pas de copie : personne n'a pu regarder un exemplaire s'arrêter. Redonnez-le dans l'onglet Sécurité."
     }
   },
   "send": {

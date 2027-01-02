@@ -20,10 +20,27 @@ const MAX_CPUS = 2;
 const INPUT = "/input";
 const OUTPUT = "/output";
 
-const SCRIPTS = ["pages.mjs", "suite.mjs"] as const;
+const SCRIPTS = [
+  "pages.mjs",
+  "suite.mjs",
+  "first-visit.mjs",
+  "sign-in.mjs",
+  "content-policy.mjs",
+  "load.mjs",
+] as const;
 export type TestScript = (typeof SCRIPTS)[number];
-/** What those two bring along. */
-const HELPERS = ["certificate.mjs", "reporter.mjs", "settle.mjs"] as const;
+/** What those bring along. */
+const HELPERS = [
+  "banner.mjs",
+  "certificate.mjs",
+  "one-time-code.mjs",
+  "points.mjs",
+  "reporter.mjs",
+  "requests.mjs",
+  "settle.mjs",
+  "trackers.mjs",
+  "visitor.mjs",
+] as const;
 
 /** Next to this file in the sources, and next to the bundle once built. Read when first needed. */
 const readScript = (name: string): Promise<string> =>

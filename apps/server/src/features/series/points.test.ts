@@ -1,6 +1,12 @@
-import { MAX_SERIES_POINTS, type PageProblem, type TestRunDetail } from "@opsifier/contract";
+import {
+  MAX_SERIES_POINTS,
+  type PageProblem,
+  type ReadyPoint,
+  type TestEntry,
+  type TestRunDetail,
+} from "@opsifier/contract";
 import { describe, expect, it } from "vitest";
-import { findingOf, goneSince, pagePoints, point, readPoints, worstOf } from "./points";
+import { findingOf, goneSince, pagePoints, point, readPoints, readyPoints, worstOf } from "./points";
 
 const CHECK = "Form";
 const read = (output: string, exitCode = 0, truncated = false) =>
@@ -165,6 +171,64 @@ describe("what a browser found", () => {
       { name: "/late", outcome: "undone", note: { code: "not_run" } },
       { name: "/gone", outcome: "undone", note: { code: "not_run" } },
     ]);
+  });
+});
+
+describe("what a check that is ready to use found", () => {
+  const seen = (project: "desktop" | "phone", ready: Partial<ReadyPoint>) =>
+    ({
+      project,
+      pictures: [],
+      ready: { code: "asked", outcome: "passed", reason: null, page: null, seen: [], more: 0, ...ready },
+    }) as unknown as TestEntry;
+  const found = (tests: TestEntry[], more: Partial<TestRunDetail> = {}) =>
+    readyPoints("Cookies", { tests, errors: [], notes: [], ...more });
+
+  it("is each of its points once, as the screen it is worst on says it", () => {
+    expect(
+      found([
+        seen("desktop", { code: "asked" }),
+        seen("phone", { code: "asked", outcome: "failed", reason: "no-banner" }),
+        seen("desktop", { code: "no-tool-before", outcome: "warned", reason: "only-manager", seen: ["A"] }),
+        seen("phone", { code: "no-tool-before", outcome: "warned", reason: "only-manager", seen: ["A"] }),
+        seen("desktop", { code: "has-a-policy", outcome: "undone", page: "/a", seen: ["x", "y"], more: 3 }),
+      ]),
+    ).toEqual([
+      {
+        name: "The visitor is asked to choose",
+        outcome: "failed",
+        note: null,
+        problem: null,
+        ready: { code: "asked", reason: "no-banner", page: null },
+      },
+      {
+        name: "Before a choice, no measurement tool is loaded",
+        outcome: "passed",
+        note: { code: "said", detail: "A" },
+        problem: null,
+        ready: { code: "no-tool-before", reason: "only-manager", page: null },
+      },
+      {
+        name: "/a: The page has a content policy",
+        outcome: "undone",
+        note: { code: "said", detail: "x, y, +3" },
+        problem: null,
+        ready: { code: "has-a-policy", reason: null, page: "/a" },
+      },
+    ]);
+  });
+
+  it("is not taken for good when it stopped before its end", () => {
+    const tests = [seen("desktop", {})];
+    expect(found(tests, { errors: ["The browser stopped."] }).at(-1)).toMatchObject({
+      name: "Cookies",
+      outcome: "undone",
+      note: { code: "not_run", detail: "The browser stopped." },
+    });
+    expect(found(tests, { notes: [{ code: "out-of-time", detail: null }] }).at(-1)).toMatchObject({
+      outcome: "undone",
+    });
+    expect(found(tests)).toHaveLength(1);
   });
 });
 

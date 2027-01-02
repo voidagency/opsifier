@@ -1,4 +1,5 @@
 import {
+  pointName,
   type SeriesDetail,
   type SeriesFlaw,
   type SeriesRow,
@@ -287,7 +288,7 @@ function Flaws({ detail }: { detail: SeriesDetail }) {
                   <div className="min-w-0">
                     <p className="flex flex-wrap items-center gap-x-2">
                       <span className="wrap-anywhere">
-                        {point.name}
+                        {pointName(point, language)}
                         {point.name !== check && <span className="text-muted"> · {check}</span>}
                       </span>
                       {effect !== null && (

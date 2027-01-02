@@ -114,6 +114,48 @@ describe("an id that starts with a dash, as one in 64 does", () => {
   });
 });
 
+describe("an option given twice", () => {
+  /** What a command says and asks of a panel that answers everything with nothing. */
+  async function ask(argv: string[], env: Record<string, string> = {}) {
+    const calls: string[] = [];
+    const result = await run([...argv, "--json"], {
+      env: { OPSIFIER_URL: panel.url, OPSIFIER_API_KEY: key, ...env },
+      fetch: async (url, init) => {
+        const { pathname, search } = new URL(String(url));
+        calls.push(`${init?.method ?? "GET"} ${pathname}${search}`);
+        return Response.json({});
+      },
+    });
+    return { ...result, calls };
+  }
+
+  it.each([
+    ["tags", ["builds", "start", "shop/web", "--tag", "1.4.0", "--tag", "1.5.0"], "--tag"],
+    ["ids, as they come", ["scan", "diff", "shop/web", "--from", "a", "--from=b", "--to", "c"], "--from"],
+    ["the same value", ["tests", "shop/web", "--run", "a", "--run", "a"], "--run"],
+  ])("is refused by name when it takes one value: %s", async (_what, argv, flag) => {
+    const { code, stderr, calls } = await ask(argv);
+    expect([code, calls]).toEqual([2, []]);
+    expect(errorOf({ code, stderr, stdout: "" })).toMatchObject({
+      code: "usage",
+      message: `${flag} is given several times, and takes one value.`,
+    });
+    const french = await ask(argv, { LANG: "fr_FR.UTF-8" });
+    expect(errorOf(french).message).toBe(`${flag} est donné plusieurs fois, et ne prend qu'une valeur.`);
+  });
+
+  it("is refused by its whole name when its letter was given", async () => {
+    const { code, stderr } = await ask(["api", "post", "/projects", "-d", "{}", "--data", "{}"]);
+    expect(code).toBe(2);
+    expect(stderr).toContain("--data is given several times");
+  });
+
+  it("goes through when it takes several values, or none", async () => {
+    const several = await ask(["api", "get", "/projects", "-q", "a=1", "--query", "b=2", "--json"]);
+    expect([several.code, several.calls]).toEqual([0, ["GET /api/v1/projects?a=1&b=2"]]);
+  });
+});
+
 const jsonOf = <T = unknown>(result: CliResult): T => JSON.parse(result.stdout) as T;
 const errorOf = (result: CliResult) =>
   (JSON.parse(result.stderr) as { error: { code: string; message: string } }).error;

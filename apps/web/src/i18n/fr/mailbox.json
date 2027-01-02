@@ -1,0 +1,173 @@
+{
+  "tabs": {
+    "label": "Sections de la boîte aux lettres",
+    "overview": "Courriels",
+    "servers": "Serveurs de courriel",
+    "resources": "Ressources",
+    "deployments": "Déploiements"
+  },
+  "create": {
+    "title": "Retenir les courriels de ce projet",
+    "description": "Une boîte aux lettres prend ce que les services de {{project}} envoient, et n'en envoie rien. Vous le lisez ici.",
+    "warning": "Dès lors, plus personne ne reçoit les courriels de {{project}}, une fois redémarrés les services qui tournent déjà : la page de la boîte les nomme. Pour un projet qui a de vrais utilisateurs, retenez plutôt ceux d'une copie.",
+    "nodeHint": "Elle retient les courriels des services de ce serveur. Créez-en une sur chaque serveur qui en a.",
+    "submit": "Retenir ses courriels",
+    "created": "{{name}} démarre"
+  },
+  "toolbar": {
+    "start": {
+      "action": "Démarrer",
+      "done": "La boîte est en marche",
+      "failed": "La boîte n'a pas démarré"
+    },
+    "stop": {
+      "action": "Arrêter",
+      "done": "La boîte est arrêtée",
+      "failed": "La boîte ne s'est pas arrêtée",
+      "title": "Arrêter cette boîte ?",
+      "leaves": "Tant qu'elle est arrêtée, les services envoient leurs courriels aux vrais serveurs, et ils arrivent à leurs destinataires."
+    },
+    "redeploy": {
+      "action": "Redéployer",
+      "done": "Redéploiement terminé",
+      "failed": "Le redéploiement n'a pas abouti"
+    }
+  },
+  "destroy": {
+    "title": "Supprimer cette boîte ?",
+    "description": "Vous allez supprimer",
+    "confirm": "Supprimer la boîte",
+    "copyName": "Copier le nom",
+    "started": "Suppression de {{name}}",
+    "removed": "La boîte, et les serveurs de courriel dont elle prend la place.",
+    "kept": "Les courriels qu'elle retient, dans leur volume. Supprimez-le plus tard dans Supervision, Stockage.",
+    "leaves": "Une fois supprimée, les services envoient leurs courriels aux vrais serveurs, et ils arrivent à leurs destinataires."
+  },
+  "leaving": {
+    "title_one": "Les courriels pour un serveur partent encore",
+    "title_other": "Les courriels pour {{count}} serveurs partent encore",
+    "server": "{{service}} envoie à {{host}} ({{variable}}).",
+    "serverElsewhere": "{{service}} envoie à {{host}}.",
+    "address": "{{service}} envoie à {{host}} ({{variable}}), par son adresse et non par un nom.",
+    "addressElsewhere": "{{service}} envoie à {{host}}, par son adresse et non par un nom.",
+    "notYet": "{{service}} envoie à {{host}} ({{variable}}), ce qui sera retenu une fois cette boîte déployée.",
+    "notYetElsewhere": "{{service}} envoie à {{host}}, ce qui sera retenu une fois cette boîte déployée.",
+    "notYetByHand": "Ce qui est envoyé à {{host}} sera retenu une fois cette boîte déployée.",
+    "add": "Les retenir aussi",
+    "out": {
+      "title": "Les courriels arrivent à leurs destinataires",
+      "what": "Cette boîte ne tourne pas : les services envoient aux vrais serveurs. Démarrez-la pour retenir leurs courriels."
+    }
+  },
+  "restart": {
+    "title_one": "Un service envoie peut-être encore pour de vrai",
+    "title_other": "{{count}} services envoient peut-être encore pour de vrai",
+    "why": "Ils tournent depuis avant que cette boîte réponde, et ont pu garder la connexion ou l'adresse du vrai serveur. Leurs courriels sont retenus une fois qu'ils ont redémarré.",
+    "service": "{{service}} : {{hosts}}",
+    "action_one": "Le redémarrer",
+    "action_other": "Les redémarrer",
+    "hint": "Chacun garde la version qu'il fait tourner.",
+    "failed": "{{service}} n'a pas redémarré"
+  },
+  "messages": {
+    "search": "Chercher une personne ou un objet",
+    "count_one": "Un courriel",
+    "count_other": "{{count}} courriels",
+    "foundOf_one": "{{found}} sur un courriel",
+    "foundOf_other": "{{found}} sur {{count}} courriels",
+    "subject": "Courriel",
+    "from": "De",
+    "size": "Taille",
+    "came": "Arrivé",
+    "for": "Pour {{people}}",
+    "noSubject": "(sans objet)",
+    "none": "Rien ne correspond à « {{search}} ».",
+    "showAll": "Tout afficher",
+    "latest": "Les {{max}} derniers sont affichés. Cherchez-en un plus ancien.",
+    "empty": {
+      "title": "Rien n'est encore arrivé",
+      "description": "Envoyez un formulaire, ou faites écrire le site à quelqu'un : le courriel s'affiche ici tout seul, et personne d'autre ne le reçoit."
+    },
+    "closed": {
+      "title": "Les courriels sont pour les opérateurs",
+      "description": "Un courriel peut contenir un lien qui ouvre un compte : les lire demande d'être opérateur du projet."
+    }
+  },
+  "clear": {
+    "action": "Vider",
+    "title": "Vider cette boîte ?",
+    "description_one": "Le courriel qu'elle retient est supprimé pour de bon.",
+    "description_other": "Les {{count}} courriels qu'elle retient sont supprimés pour de bon.",
+    "confirm": "La vider",
+    "done_one": "Un courriel supprimé",
+    "done_other": "{{count}} courriels supprimés"
+  },
+  "message": {
+    "back": "Tous les courriels",
+    "view": "Afficher",
+    "views": {
+      "page": "Page",
+      "text": "Texte",
+      "headers": "En-têtes"
+    },
+    "facts": {
+      "from": "De",
+      "to": "Pour",
+      "cc": "Copie",
+      "hidden": "Copie cachée",
+      "replyTo": "Répondre à",
+      "came": "Arrivé"
+    },
+    "save": "Enregistrer (.eml)",
+    "cut": "Il est plus long que ce qui est affiché. Le fichier enregistré l'a en entier.",
+    "frame": "Page du courriel « {{subject}} »",
+    "frameHint": "Affichée sans script, et sans les images qu'elle prend sur d'autres sites.",
+    "nothing": "Rien n'y est écrit.",
+    "links": "Où mènent ses liens",
+    "attachments": "Pièces jointes",
+    "gone": {
+      "title": "Ce courriel n'est plus là",
+      "description": "La boîte a été vidée, ou des courriels plus récents ont pris sa place."
+    }
+  },
+  "servers": {
+    "title": "Elle prend la place de",
+    "description": "Un service de {{project}} qui envoie à l'un de ces noms trouve cette boîte, sans rien changer chez lui. Les autres projets, et le reste du monde, trouvent toujours le vrai serveur.",
+    "none": "Aucun serveur pour l'instant : seul ce qui est envoyé à cette boîte par son nom est retenu.",
+    "remove": "Ne plus prendre la place de {{host}}",
+    "missing": "Les variables du projet nomment aussi",
+    "byAddress": "Donnés par leur adresse, hors de portée d'une boîte",
+    "byAddressHint": "Une boîte prend la place d'un nom. Dans la variable, écrivez plutôt {{address}}, port {{port}}.",
+    "add": "Ajouter",
+    "addThis": "Ajouter {{host}}",
+    "full": "{{max}} noms au plus",
+    "name": "Un autre serveur de courriel",
+    "nameHint": "Pour un serveur réglé ailleurs que dans une variable, comme dans les réglages du site lui-même.",
+    "invalid": "Entrez le nom d'un serveur de courriel, comme smtp.example.com",
+    "there": "Il est déjà dans la liste",
+    "save": "Enregistrer et redéployer",
+    "saveHint": "La nouvelle liste vaut une fois la boîte redémarrée. D'ici là, rien ne part pour les noms qu'elle garde. Pour un nom nouveau, ce qui tourne déjà est à redémarrer.",
+    "applied": "Elle suit la nouvelle liste",
+    "notApplied": "La nouvelle liste est enregistrée, mais pas encore suivie"
+  },
+  "byHand": {
+    "title": "Pour un service sans serveur de courriel",
+    "description": "Donnez ces réglages à un service, et ce qu'il envoie arrive ici.",
+    "server": "Serveur",
+    "copyServer": "Copier le nom du serveur",
+    "port": "Port",
+    "ports": "{{port}} (ou {{others}})",
+    "encryption": "Chiffrement",
+    "noEncryption": "Aucun. Un service qui l'exige reçoit une erreur, et son courriel ne part pas.",
+    "signIn": "Identifiant et mot de passe",
+    "anySignIn": "N'importe lesquels, ou aucun : ils ne sont pas gardés."
+  },
+  "limits": {
+    "title": "Ce qu'elle ne retient pas",
+    "web": "Les courriels envoyés par le web, avec l'API d'un fournisseur, à une adresse en https:// : ils partent toujours.",
+    "stopped": "Ce qui est envoyé pendant qu'elle ne tourne pas.",
+    "before": "Ce qu'envoie un service qui tourne depuis avant qu'elle réponde, tant qu'il n'a pas redémarré.",
+    "node": "Ce qu'envoie un service d'un autre serveur. Créez-y une boîte aussi.",
+    "kept": "Plus de 500 courriels, ou de 200 Mo : les plus anciens partent d'abord."
+  }
+}

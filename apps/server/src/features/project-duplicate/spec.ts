@@ -50,6 +50,7 @@ export function copiedSpec(
             exposedPort: 0,
             companions: {},
             rotation: null,
+            awake: null,
           },
     registry,
     box:

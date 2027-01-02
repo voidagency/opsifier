@@ -1,4 +1,10 @@
-import type { SeriesCheck, SeriesProject, SeriesRecipe, SeriesStep } from "@opsifier/contract";
+import type {
+  SeriesCheck,
+  SeriesProject,
+  SeriesRecipe,
+  SeriesStep,
+  StartReadyRunRequest,
+} from "@opsifier/contract";
 import { DEFAULT_SERIES_MINUTES } from "@opsifier/contract";
 import { badRequest } from "../../core/errors";
 
@@ -13,6 +19,7 @@ export type Check = { name: string; service: string } & (
   | { how: "script"; script: string; minutes: number }
   | { how: "run"; run: string }
   | { how: "pages"; pages: string[] }
+  | { how: "ready"; request: StartReadyRunRequest }
 );
 
 /** A recipe as one project has it. */
@@ -96,6 +103,34 @@ function planWith(recipe: SeriesRecipe, words: Words, refuse: (problem: Problem)
     );
     return { do: "file", service, path: line(`${path}.file`, step.file ?? ""), content };
   };
+  /** The same, with the words in place in each of its texts. */
+  const filled = <T>(path: string, part: T): T => {
+    if (typeof part === "string") {
+      return line(path, part) as T;
+    }
+    if (Array.isArray(part)) {
+      return part.map((one, index) => filled(`${path}.${index}`, one)) as T;
+    }
+    return typeof part === "object" && part !== null
+      ? (Object.fromEntries(
+          Object.entries(part).map(([name, value]) => [name, filled(`${path}.${name}`, value)]),
+        ) as T)
+      : part;
+  };
+  const readyOf = (path: string, check: SeriesCheck): StartReadyRunRequest | null => {
+    if (check.firstVisit !== undefined) {
+      const { pages, ...rest } = filled(`${path}.firstVisit`, check.firstVisit);
+      return { kind: "first-visit", paths: [...new Set(pages)], ...rest };
+    }
+    if (check.signIn !== undefined) {
+      return { kind: "sign-in", ...filled(`${path}.signIn`, check.signIn) };
+    }
+    if (check.contentPolicy !== undefined) {
+      const { pages, ...rest } = filled(`${path}.contentPolicy`, check.contentPolicy);
+      return { kind: "content-policy", paths: [...new Set(pages)], ...rest };
+    }
+    return null;
+  };
   const checkOf = (path: string, check: SeriesCheck): Check => {
     const { name } = check;
     const service = line(`${path}.in`, check.in);
@@ -105,6 +140,10 @@ function planWith(recipe: SeriesRecipe, words: Words, refuse: (problem: Problem)
     }
     if (check.run !== undefined) {
       return { name, service, how: "run", run: line(`${path}.run`, check.run) };
+    }
+    const request = readyOf(path, check);
+    if (request !== null) {
+      return { name, service, how: "ready", request };
     }
     const pages = (check.pages ?? []).map((page, index) => line(`${path}.pages.${index}`, page));
     return { name, service, how: "pages", pages: [...new Set(pages)] };

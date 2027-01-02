@@ -216,10 +216,12 @@ const CHANGES_SOMETHING: Readonly<Record<Exclude<keyof DockerDriver, "kind">, bo
   removeContainer: true,
   createPlainContainer: true,
   inspectPlainContainer: false,
+  containerStartedAt: false,
   containerEnd: false,
   startContainer: true,
   // Stopping the proxy would take every site down: not the harmless kind of ending.
   stopContainer: true,
+  killContainer: true,
   renameContainer: true,
   connectNetwork: true,
   disconnectNetwork: true,

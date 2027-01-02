@@ -60,7 +60,9 @@ describe("a recipe", () => {
     [{ checks: [] }, ["checks: Add at least one check"]],
     [
       { checks: [{ name: "Up", in: "web" }] },
-      ["checks.0.script: Say one thing to check with: script, run or pages"],
+      [
+        "checks.0.script: Say one thing to check with: script, run, pages, firstVisit, signIn or contentPolicy",
+      ],
     ],
     [
       { checks: [{ name: "Up", in: "web", run: "look", minutes: 3 }] },
@@ -113,13 +115,41 @@ describe("a recipe", () => {
   });
 });
 
+describe("a check that is ready to use", () => {
+  const signIn = { path: "/login", page: "/account", user: "someone", password: "{{password}}" };
+  const check = (part: object) => ({ checks: [{ name: "Ready", in: "web", ...part }] });
+
+  it("is asked for by its name, with what it looks at", () => {
+    for (const part of [
+      { firstVisit: { pages: ["/", "/{{page}}"], accept: "Yes to all", allow: ["Google consent mode"] } },
+      { signIn: { ...signIn, secret: "{{key}}", fields: { code: "#otp" } } },
+      { contentPolicy: { pages: ["/"], policy: "default-src 'self'", enforce: true } },
+    ]) {
+      expect(wrongIn(check(part))).toEqual([]);
+    }
+    expect(wrongIn(check({ firstVisit: { pages: [] } }))).toEqual([
+      "checks.0.firstVisit.pages: Add at least one page",
+    ]);
+    expect(wrongIn(check({ firstVisit: { pages: ["/"] }, contentPolicy: { pages: ["/"] } }))).toEqual([
+      "checks.0.contentPolicy: Say one thing to check with: script, run, pages, firstVisit, signIn or contentPolicy",
+    ]);
+  });
+
+  it("puts no password of a service itself in a recipe, which is kept", () => {
+    expect(wrongIn({ on: "services", ...check({ signIn }) })).toEqual([
+      "checks.0.signIn: A recipe is kept: no password of the services themselves goes in it. Sign in on copies, or from the Tests tab",
+    ]);
+    expect(wrongIn({ on: "services", ...check({ firstVisit: { pages: ["/"] } }) })).toEqual([]);
+  });
+});
+
 describe("what a change did", () => {
   const round = (points: Array<[string, SeriesOutcome]>, check = "Form"): SeriesFinding[] => [
     {
       check,
       outcome: "passed",
       counts: { passed: 0, failed: 0, skipped: 0, undone: 0 },
-      points: points.map(([name, outcome]) => ({ name, outcome, note: null, problem: null })),
+      points: points.map(([name, outcome]) => ({ name, outcome, note: null, problem: null, ready: null })),
       omitted: 0,
       seconds: 1,
     },
@@ -153,7 +183,7 @@ describe("what a change did", () => {
   it("is nothing where there was no change", () => {
     const before = round([["title", "failed"]]);
     expect(compareSeries({ before, after: null })).toEqual([
-      { check: "Form", name: "title", before: "failed", after: null, effect: null },
+      { check: "Form", name: "title", ready: null, before: "failed", after: null, effect: null },
     ]);
     expect(compareSeries({ before: null, after: null })).toEqual([]);
   });

@@ -84,10 +84,6 @@ export function toEntry(row: DomainRow): DomainEntry {
   };
 }
 
-export function listDomainEntries(deps: Pick<AppDeps, "db">, target: ServiceTarget): DomainEntry[] {
-  return listDomainRows(deps.db, target).map(toEntry);
-}
-
 /** What the toolbar's Open link points at. */
 export function primaryUrl(db: DbHandle, target: ServiceTarget): string | null {
   const primary = listDomainRows(db, target).find((row) => row.isPrimary);

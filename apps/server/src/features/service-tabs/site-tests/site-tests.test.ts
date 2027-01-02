@@ -196,6 +196,173 @@ afterEach(async () => {
   await context.close();
 });
 
+describe("the checks that are ready to use", () => {
+  const point = (more: object = {}) => ({
+    code: "nothing-sent-before",
+    device: "desktop",
+    page: null,
+    outcome: "passed",
+    reason: null,
+    seen: [],
+    more: 0,
+    pictures: [],
+    ...more,
+  });
+  const answerWith = (points: object[], more: object = {}) =>
+    answerTests((output) => {
+      write(output, "results.json", { version: 1, problem: null, notes: [], points, ...more });
+      return undefined;
+    });
+  const SIGN_IN = { kind: "sign-in", path: "/login", page: "/account", user: "someone" } as const;
+
+  it("looks at a first visit on both screens, and says each point once it is over", async () => {
+    await deployWeb();
+    await save({ paths: ["/", "/contact"] });
+    let input: Record<string, unknown> = {};
+    answerTests((output, given) => {
+      input = given;
+      write(output, "test-1.png", Buffer.from("89504e470d0a1a0a", "hex").toString("latin1"));
+      const points = [
+        point({ device: "phone" }),
+        point({ device: "phone", code: "asked", outcome: "warned", reason: "no-banner" }),
+        point({ code: "asked", outcome: "skipped" }),
+        point({ outcome: "failed", reason: "without-consent", seen: ["Tool: t.example.com/c"], more: 2 }),
+      ];
+      write(output, "results.json", { version: 1, problem: null, notes: [], points });
+      return undefined;
+    });
+
+    const action = await test({ kind: "first-visit", accept: "Yes", allow: ["Matomo"], justDeployed: true });
+
+    expect(input).toMatchObject({
+      origin: ORIGIN,
+      paths: ["/", "/contact"],
+      devices: ["desktop", "phone"],
+      accept: "Yes",
+      refuse: null,
+      allow: ["Matomo"],
+      settleMs: 45_000,
+    });
+    expect(action).toMatchObject({ type: "service.ready-check", status: "failed" });
+    expect(action.error).toContain("Before a choice, nothing is sent to a measurement tool");
+    const { latest } = await state();
+    expect(latest).toMatchObject({
+      kind: "suite",
+      check: "first-visit",
+      status: "failed",
+      counts: { passed: 2, failed: 1, flaky: 0, skipped: 1 },
+      warnings: 1,
+    });
+    // In the order they are read, whichever screen was first to say them.
+    expect(latest?.tests.map(({ ready, project }) => `${ready?.code} ${project} ${ready?.outcome}`)).toEqual([
+      "nothing-sent-before desktop failed",
+      "nothing-sent-before phone passed",
+      "asked desktop skipped",
+      "asked phone warned",
+    ]);
+    expect(latest?.tests[0]?.ready).toEqual({
+      code: "nothing-sent-before",
+      outcome: "failed",
+      reason: "without-consent",
+      page: null,
+      seen: ["Tool: t.example.com/c"],
+      more: 2,
+    });
+  });
+
+  it("never takes what could not be seen for good", async () => {
+    await deployWeb();
+    answerWith([point(), point({ code: "asked", outcome: "undone", reason: "page-failed" })]);
+    const action = await test({ kind: "first-visit" });
+    expect(action.status).toBe("failed");
+    expect((await state()).latest).toMatchObject({ status: "failed", counts: { passed: 1, failed: 1 } });
+  });
+
+  it("is not good when nothing at all was said", async () => {
+    await deployWeb();
+    answerWith([]);
+    expect((await test({ kind: "content-policy" })).status).toBe("failed");
+  });
+
+  it("leaves out what is none of its points, whoever wrote it", async () => {
+    await deployWeb();
+    answerWith([
+      point({ code: "has-a-policy" }),
+      point({ code: "nothing-sent-before" }),
+      { code: 3 },
+      null as never,
+    ]);
+    await test({ kind: "content-policy", paths: ["/"] });
+    expect((await state()).latest?.tests.map(({ ready }) => ready?.code)).toEqual(["has-a-policy"]);
+  });
+
+  it("writes what it takes to sign in nowhere, whatever a site says back", async () => {
+    await deployWeb();
+    const [password, secret] = ["correct horse battery", "JBSWY3DPEHPK3PXP"];
+    let input: Record<string, unknown> = {};
+    answerTests((output, given, request) => {
+      input = given;
+      const said = `Typed ${password}, with the key ${secret}`;
+      request.onLine?.(request.redact?.apply(said) ?? said);
+      write(output, "results.json", {
+        version: 1,
+        problem: null,
+        notes: [],
+        points: [point({ code: "needs-a-code", seen: [`The site says: ${password} ${secret}`] })],
+      });
+      return undefined;
+    });
+
+    const action = await test({ ...SIGN_IN, password, secret, shows: "Log out", fields: { code: "#otp" } });
+
+    expect(input).toMatchObject({
+      user: "someone",
+      password,
+      secret,
+      shows: "Log out",
+      fields: { code: "#otp" },
+    });
+    const kept = JSON.stringify([action, await state(), await api("/actions?limit=50")]);
+    for (const hidden of [password, secret]) {
+      expect(kept).not.toContain(hidden);
+    }
+    // Neither in what the container is started with, which the server's list of programs shows.
+    expect(testRuns()[0]?.args.join(" ")).not.toContain(password);
+    expect(readdirSync(join(context.dataDir, "tmp"))).toEqual([]);
+  });
+
+  it("refuses what it could not look at", async () => {
+    await deployWeb();
+    const wrong = async (body: object) =>
+      Object.keys(apiErrorOf(await api(`${WEB}/tests/runs`, "POST", body)).fields ?? {});
+    expect(await wrong({ ...SIGN_IN })).toEqual(["password"]);
+    expect(await wrong({ ...SIGN_IN, password: "a", secret: "not a key!" })).toEqual(["secret"]);
+    expect(await wrong({ kind: "content-policy", policy: "default-src 'self'\nscript-src *" })).toEqual([
+      "policy",
+    ]);
+    expect(await wrong({ kind: "first-visit", paths: ["contact"] })).toEqual(["paths.0"]);
+  });
+
+  it("is made up by the panel's own simulation, which fails on an image that is said to be broken", async () => {
+    await deployWeb();
+    for (const request of [
+      { kind: "first-visit" },
+      { ...SIGN_IN, password: "a", secret: "JBSWY3DPEHPK3PXP" },
+      { kind: "content-policy" },
+    ] as StartTestRunRequest[]) {
+      expect((await test(request)).status).toBe("succeeded");
+      expect((await state()).latest).toMatchObject({
+        status: "passed",
+        simulated: true,
+        check: request.kind,
+      });
+    }
+    await api(`${WEB}/source`, "PUT", { image: "example/site:broken" });
+    await run(`${WEB}/deploy`);
+    expect((await test({ kind: "content-policy" })).status).toBe("failed");
+  });
+});
+
 describe("checking the pages of a site", () => {
   it("has nothing to open before the service is deployed, or without a domain", async () => {
     expect(await state()).toEqual({
@@ -841,6 +1008,24 @@ describe("running a suite that is sent", () => {
     expect(await refusal({ kind: "suite", upload: id })).toEqual({ status: 404, code: "not_found" });
   });
 
+  it("takes no option for the name of a file", async () => {
+    await deployWeb();
+    const { id } = (await send(PACKED)).body;
+    const withFile = (file: string) => refusal({ kind: "suite", upload: id, files: ["home.spec.ts", file] });
+    expect(await withFile("--pass-with-no-tests")).toEqual({ status: 400, code: "validation_failed" });
+    expect(testRuns()).toEqual([]);
+    let input: Record<string, unknown> = {};
+    answerTests((output, given) => {
+      input = given;
+      writeSuite(output, {});
+      return undefined;
+    });
+    await test({ kind: "suite", upload: id, files: ["./-home.spec.ts"] });
+    expect(input).toMatchObject({ files: ["./-home.spec.ts"] });
+    // Only a check that was promised some files says which ones may run.
+    expect(input).not.toHaveProperty("only");
+  });
+
   it("gives a suite to the service it was sent for, and to no other", async () => {
     await api("/projects/shop/services", "POST", { name: "other" });
     await deployWeb();
@@ -975,6 +1160,9 @@ describe("running a suite that is sent", () => {
 
   it.each([
     ["no-tests", null, "No test of the suite matches what was asked."],
+    ["no-tests", "absent.spec.ts", "No test of the suite is in a file that matches absent.spec.ts."],
+    ["dash-file", "--list", "--list begins with a dash, as an option does."],
+    ["other-files", "pay.spec.ts", "would also run pay.spec.ts, which this check was not promised."],
     ["install-failed", "npm error 404 left-pad", "packages could not be installed. npm error 404 left-pad"],
     ["no-folder", "e2e", "There is no folder named e2e in what was sent."],
     ["no-chromium", "firefox", "asks for a browser the panel doesn't have (firefox)"],

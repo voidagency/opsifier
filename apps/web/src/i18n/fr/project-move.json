@@ -74,6 +74,7 @@
   },
   "warning": {
     "starts_empty": "{{service}} démarre vide : les données de ce type de base ne s'exportent pas.",
+    "database_down": "{{service}} n'est pas démarrée : elle l'est le temps de lire ses données, hors de portée de tout, et arrive arrêtée.",
     "rebuilt": "{{service}} est reconstruit là-bas, à partir du même code.",
     "processor": "Le processeur change, de {{oldProcessor}} à {{newProcessor}}. Ce qui est construit à partir du code est reconstruit pour le nouveau.",
     "emulated": "L'image de {{service}} n'existe que pour {{oldProcessor}}. Le déplacement installe un émulateur sur l'autre serveur : le service tournera, plus lentement.",

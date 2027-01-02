@@ -84,6 +84,8 @@ export const en = {
   },
   warning: {
     starts_empty: "{{service}} starts empty: what this kind of database holds can't be exported.",
+    database_down:
+      "{{service}} is not running: it is started for as long as its data is read, where nothing can reach it, and arrives stopped.",
     rebuilt: "{{service}} is built again there, from the same code.",
     processor:
       "The processor changes, from {{oldProcessor}} to {{newProcessor}}. What is built from code is built again for the new one.",
@@ -201,6 +203,8 @@ export const fr: Shape<typeof en> = {
   },
   warning: {
     starts_empty: "{{service}} démarre vide : les données de ce type de base ne s'exportent pas.",
+    database_down:
+      "{{service}} n'est pas démarrée : elle l'est le temps de lire ses données, hors de portée de tout, et arrive arrêtée.",
     rebuilt: "{{service}} est reconstruit là-bas, à partir du même code.",
     processor:
       "Le processeur change, de {{oldProcessor}} à {{newProcessor}}. Ce qui est construit à partir du code est reconstruit pour le nouveau.",

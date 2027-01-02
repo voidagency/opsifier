@@ -11,9 +11,13 @@ export const onNode = (node: string): { node?: string } => (node === MAIN_NODE ?
 
 /**
  * Where something new goes, until it is said otherwise: the server the pages are showing, else the panel's
- * own, else the first that takes new services. Each opening of the form starts from there again.
+ * own, else the first that takes new services. What only works beside other services is given `among`, the
+ * servers that run some. Each opening of the form starts from there again.
  */
-export function useNodeForNew(open: boolean): [string, (node: string) => void] {
+export function useNodeForNew(
+  open: boolean,
+  among: readonly string[] = [],
+): [string, (node: string) => void] {
   const shown = useServerNode() ?? MAIN_NODE;
   const [picked, setPicked] = useState<string | null>(null);
   const servers = useServers();
@@ -23,7 +27,8 @@ export function useNodeForNew(open: boolean): [string, (node: string) => void] {
     }
   }, [open]);
   const ready = servers.filter((server) => refusalOf(server) === null).map(({ key }) => key);
-  const first = [shown, MAIN_NODE].find((key) => ready.includes(key)) ?? ready[0];
+  const wanted = [shown, MAIN_NODE].filter((key) => among.length === 0 || among.includes(key));
+  const first = [...wanted, ...among].find((key) => ready.includes(key)) ?? ready[0];
   return [picked ?? first ?? MAIN_NODE, setPicked];
 }
 

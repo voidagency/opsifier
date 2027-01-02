@@ -143,6 +143,8 @@ interface FakeTask extends TaskInfo {
   memoryLimitBytes: number | null;
   /** Whether it ended for lack of memory. */
   starved: boolean;
+  /** When its container started, which Swarm says nothing of. */
+  startedAt: string | null;
   /** What its container was given, from the service's spec when the task was made. */
   access: TaskAccess;
 }
@@ -972,14 +974,7 @@ export class FakeDriver implements DockerDriver {
     if (existing !== undefined) {
       return { ...existing };
     }
-    const volume: VolumeInfo = {
-      name: options.name,
-      driver: options.driver ?? "local",
-      mountpoint: `/var/lib/docker/volumes/${options.name}/_data`,
-      labels: options.labels ?? {},
-      createdAt: new Date().toISOString(),
-      options: { ...(options.driverOptions ?? {}) },
-    };
+    const volume = emptyVolume(options);
     this.volumes.set(options.name, volume);
     return { ...volume };
   }
@@ -1211,6 +1206,8 @@ export class FakeDriver implements DockerDriver {
 
   /** The containers of a simulated stack, as a test or the fake `docker compose` left them. */
   readonly composeContainers: ComposeContainerInfo[] = [];
+  /** When each of those last started, by its id. */
+  readonly composeStarts = new Map<string, string>();
 
   async containerStats(id: string, _options?: { signal?: AbortSignal }): Promise<TaskStats | null> {
     this.check("containerStats");
@@ -1647,6 +1644,16 @@ export class FakeDriver implements DockerDriver {
     return id;
   }
 
+  async containerStartedAt(id: string): Promise<string | null> {
+    this.check("containerStartedAt");
+    return (
+      this.findPlainContainer(id)?.startedAt ??
+      this.taskOf(id)?.startedAt ??
+      this.composeStarts.get(id) ??
+      null
+    );
+  }
+
   async containerEnd(id: string): Promise<ContainerEnd | null> {
     this.check("containerEnd");
     const task = this.taskOf(id);
@@ -1724,6 +1731,27 @@ export class FakeDriver implements DockerDriver {
     container.state = "exited";
     container.exitCode = 0;
     this.appendLog(this.containerLogSource(container.id), "stdout", `[fake] ${container.name} stopped`);
+  }
+
+  async killContainer(nameOrId: string): Promise<void> {
+    this.check("killContainer");
+    assertContainerRef(nameOrId);
+    for (const service of this.services.values()) {
+      const task = service.tasks.find(({ containerId }) => containerId === nameOrId);
+      if (task?.state === "running") {
+        this.setState(task, "failed", "started");
+        task.error = "task: non-zero exit (137)";
+        task.desiredState = "shutdown";
+        if (service.spec.TaskTemplate.RestartPolicy?.Condition !== "none") {
+          this.restartTask(service, task);
+        }
+      }
+    }
+    const container = this.findPlainContainer(nameOrId);
+    if (container?.state === "running") {
+      container.state = "exited";
+      container.exitCode = 137;
+    }
   }
 
   async renameContainer(nameOrId: string, name: string): Promise<void> {
@@ -1959,6 +1987,7 @@ export class FakeDriver implements DockerDriver {
         stopping: false,
         memoryLimitBytes: service.spec.TaskTemplate.Resources?.Limits?.MemoryBytes || null,
         starved: false,
+        startedAt: null,
         mounts: service.spec.TaskTemplate.ContainerSpec.Mounts ?? [],
         access: taskAccessOf(service.spec),
         ...(nanoCpus > 0 ? { cpuLimitCores: nanoCpus / 1e9 } : {}),
@@ -1978,6 +2007,7 @@ export class FakeDriver implements DockerDriver {
       message: "created",
       error: null,
       starved: false,
+      startedAt: null,
       createdAt: now,
       updatedAt: now,
     });
@@ -2032,10 +2062,21 @@ export class FakeDriver implements DockerDriver {
     this.setState(task, next, next);
     if (next === "starting") {
       task.containerId = randomUUID().replaceAll("-", "");
+      task.startedAt = task.updatedAt;
+      this.makeVolumesOf(service.spec);
       this.appendLog(service, "stdout", `[fake] task ${task.slot} pulling ${task.image}`);
     }
     if (next === "running") {
       this.appendLog(service, "stdout", `[fake] task ${task.slot} is running`);
+    }
+  }
+
+  /** Docker makes the volumes that a container names and that are not there yet, along with it. */
+  private makeVolumesOf(spec: SwarmServiceSpec): void {
+    for (const { Type, Source, VolumeOptions } of spec.TaskTemplate.ContainerSpec.Mounts ?? []) {
+      if (Type === "volume" && Source !== undefined && !this.volumes.has(Source)) {
+        this.volumes.set(Source, emptyVolume({ name: Source, labels: VolumeOptions?.Labels }));
+      }
     }
   }
 
@@ -2089,6 +2130,15 @@ function toTaskInfo(task: FakeTask): TaskInfo {
   const { stopping: _stopping, access: _access, ...info } = task;
   return info;
 }
+
+const emptyVolume = ({ name, driver, labels, driverOptions }: CreateVolumeOptions): VolumeInfo => ({
+  name,
+  driver: driver ?? "local",
+  mountpoint: `/var/lib/docker/volumes/${name}/_data`,
+  labels: labels ?? {},
+  createdAt: new Date().toISOString(),
+  options: { ...(driverOptions ?? {}) },
+});
 
 function taskAccessOf(spec: SwarmServiceSpec): TaskAccess {
   const container = spec.TaskTemplate.ContainerSpec as {

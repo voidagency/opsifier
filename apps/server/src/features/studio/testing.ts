@@ -60,6 +60,8 @@ export function run(command: string, args: string[], env: NodeJS.ProcessEnv, inp
     });
     child.on("error", reject);
     child.on("close", (code) => resolve({ code: code ?? -1, out, err }));
+    // A program may end before it reads what it was sent: how it ended says all there is to say.
+    child.stdin?.on("error", () => undefined);
     child.stdin?.end(input);
   });
 }

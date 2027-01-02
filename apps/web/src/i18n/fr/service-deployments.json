@@ -151,7 +151,8 @@
       "dockerfile-path": "Chemin du Dockerfile",
       "env-file": "Fichier d'environnement",
       "file": "Fichier Compose",
-      "networks": "Réseaux"
+      "networks": "Réseaux",
+      "mail-servers": "Serveurs de courriel dont elle prend la place"
     }
   },
   "versions": {

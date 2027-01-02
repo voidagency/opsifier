@@ -149,6 +149,10 @@
         "name": "Image registry",
         "hint": "Keeps your container images on your own server."
       },
+      "mailbox": {
+        "name": "Mailbox",
+        "hint": "Holds the mail of the project instead of sending it."
+      },
       "wordpress": {
         "name": "WordPress",
         "hint": "A site with its database."
@@ -215,7 +219,8 @@
     "mariadb": "MariaDB",
     "mongo": "Mongo",
     "redis": "Redis",
-    "registry": "Image registry"
+    "registry": "Image registry",
+    "mailbox": "Mailbox"
   },
   "notice": {
     "stopped": {

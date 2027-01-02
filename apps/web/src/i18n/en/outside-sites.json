@@ -2,6 +2,7 @@
   "title": "Sites elsewhere",
   "description": "Sites that run on somebody else's server. The panel looks at each of them from outside, as a visitor would, changes nothing there, and says what is not as you expect.",
   "add": "Add a site",
+  "handovers": "Versions handed over",
   "since": "Since {{when}}",
   "changed": "This site was changed here after its last reading. What follows may still speak of what was expected before.",
   "counts_one": "{{held}} as expected, {{broken}} not, {{count}} not measured",

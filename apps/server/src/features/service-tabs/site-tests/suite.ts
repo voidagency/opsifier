@@ -38,6 +38,8 @@ const MAX_REASON_CHARS = 600;
 
 export interface SuiteRun {
   pinnedConfig?: string;
+  /** The only files that may run, whatever `files` finds. With any other one in the suite, none does. */
+  pinnedFiles?: readonly string[];
   /** In the workspace, or in what was sent. */
   folder: string;
   sent: SentSuite | null;
@@ -250,7 +252,13 @@ function describeProblem({ code, detail }: NonNullable<SuiteSummary["problem"]>,
     case "playwright-version":
       return `The suite uses Playwright ${reason(detail)}, which the panel can't run. Use ${OLDEST_PLAYWRIGHT_VERSION} or newer.`;
     case "no-tests":
-      return "No test of the suite matches what was asked.";
+      return detail === null
+        ? "No test of the suite matches what was asked."
+        : `No test of the suite is in a file that matches ${reason(detail)}.`;
+    case "dash-file":
+      return `${reason(detail)} begins with a dash, as an option does. Write ./ in front of a file's name that does.`;
+    case "other-files":
+      return `The suite would also run ${reason(detail)}, which this check was not promised. None of it was run.`;
     case "unreadable-suite":
       return `Playwright could not read the suite. ${reason(detail)}`;
     case "no-chromium":
@@ -332,6 +340,7 @@ export async function runSuite(
         grep: run.grep,
         files: run.files,
         ...(run.pinnedConfig ? { config: run.pinnedConfig } : {}),
+        ...(run.pinnedFiles ? { only: run.pinnedFiles } : {}),
         trace: run.trace,
         workers: MAX_WORKERS,
         budgetMs: BUDGET_MS,

@@ -10,6 +10,7 @@ import {
 } from "@opsifier/contract";
 import type { ActionContext, ActionRow } from "../../core/actions";
 import type { AppDeps } from "../../core/context";
+import type { AnsweredMail } from "../../core/db/schema";
 import type { ServiceInfo, SwarmServiceSpec } from "../../core/docker";
 import { conflict, notFound } from "../../core/errors";
 import { findAction, noteDeployment } from "../actions/repo";
@@ -64,10 +65,13 @@ export function releasesKept(deps: Pick<AppDeps, "db">): number {
 
 /**
  * One container per service: Compose stacks are not. The data files of an engine or of a registry can't go
- * backwards either, and the panel picks what a registry runs.
+ * backwards either, and the panel picks what a registry and a mailbox run.
  */
 export const hasReleases = (record: ServiceRecord): boolean =>
-  record.spec.compose === null && !isDatabaseRecord(record) && record.spec.registry === null;
+  record.spec.compose === null &&
+  !isDatabaseRecord(record) &&
+  record.spec.registry === null &&
+  record.spec.mailbox === null;
 
 export interface DeploymentResult {
   /** Stands for the typed name and password its registry gave it to, when it was asked. */
@@ -84,6 +88,8 @@ export interface DeploymentResult {
   rollbackOf: number | null;
   answering: boolean | null;
   desired: number;
+  /** Of a mailbox: since when it answers to its names. */
+  answeredMail?: AnsweredMail;
   /** An earlier version that stays, however few are kept. */
   keepRelease?: number;
 }
@@ -147,6 +153,7 @@ export async function recordSuccess(
       release: number,
       madeFor: result.madeFor,
       ...(acceptedAs === undefined ? {} : { acceptedAs }),
+      ...(result.answeredMail === undefined ? {} : { answeredMail: result.answeredMail }),
     });
     if (serviceId !== null && number !== null) {
       insertReleaseRow(tx, {

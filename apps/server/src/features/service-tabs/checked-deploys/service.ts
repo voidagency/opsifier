@@ -80,10 +80,11 @@ const otherSites = (deps: Pick<AppDeps, "db">, { projectName, serviceName }: Ser
   });
 
 /**
- * A box shows the work somebody is in the middle of, and a registry has no page to speak of: they can be chosen
+ * A box shows the work somebody is in the middle of, and a registry or a mailbox has no page to speak of: they can be chosen
  * to say whether another service is well, and never do so by themselves.
  */
-const speaksForOthers = ({ spec }: ServiceRecord): boolean => spec.box === null && spec.registry === null;
+const speaksForOthers = ({ spec }: ServiceRecord): boolean =>
+  spec.box === null && spec.registry === null && spec.mailbox === null;
 
 /**
  * The other services whose pages have to hold today: those that were chosen. A service without a site of its own

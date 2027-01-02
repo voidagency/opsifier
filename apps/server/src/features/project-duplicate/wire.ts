@@ -1,4 +1,9 @@
-import { duplicateProjectRequest, MAX_SERVICES_PER_PROJECT, sandboxLimits } from "@opsifier/contract";
+import {
+  duplicateProjectRequest,
+  MAX_MAILBOX_HOSTS,
+  MAX_SERVICES_PER_PROJECT,
+  sandboxLimits,
+} from "@opsifier/contract";
 import { z } from "zod";
 import { actionSource } from "../../core/actions/source";
 
@@ -10,6 +15,14 @@ import { actionSource } from "../../core/actions/source";
 
 const name = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,62}$/);
 const text = z.string().max(1000);
+
+const heldMail = z.object({
+  /** The mail servers it answers for in the copy. */
+  hosts: z.array(z.string().max(253)).max(MAX_MAILBOX_HOSTS),
+  /** Whether the copy is given it, for a source that has none there. */
+  isGiven: z.boolean(),
+});
+
 /** One service of the copy, and what it takes from the source. */
 export const plannedService = z.object({
   name,
@@ -19,6 +32,8 @@ export const plannedService = z.object({
   isDatabase: z.boolean(),
   /** Whether the database server's data is exported and loaded into the copy. */
   database: z.boolean(),
+  /** Whether that database, when it is down, may be started for as long as it is read. */
+  startable: z.boolean(),
   /** Whether it was built from an uploaded archive, which the copy needs too. */
   upload: z.boolean(),
   /** Whether it ran in the source, so that the copy runs too. */
@@ -31,6 +46,8 @@ export const plannedService = z.object({
   published: z.boolean(),
   /** What it goes on answering to in the copy, for having been copied. */
   formerNames: z.array(z.string().max(255)),
+  /** What it does for the mail of the copy. Null when it is no mailbox. */
+  mailbox: heldMail.nullable(),
   /** Notes for the log, about what the copy does not take. */
   notes: z.array(text),
 });
@@ -66,6 +83,10 @@ export const askedPlan = about.extend({
   /** Whether those limits hold it back where nobody turned them on too. */
   onlyWithRoom: z.boolean(),
   sandbox: z.boolean(),
+  /** What to call the mailbox that the copy is given on this server. Null when it is given none. */
+  mailbox: name.nullable(),
+  /** Whether a database that is down may be started for as long as its data is read. */
+  startsDatabases: z.boolean(),
 });
 export type AskedPlan = z.infer<typeof askedPlan>;
 export const plannedPart = z.object({ services: z.array(plannedService).max(MAX_SERVICES_PER_PROJECT) });
@@ -73,6 +94,8 @@ export type PlannedPart = z.infer<typeof plannedPart>;
 
 export const askedServices = about.extend({
   services: z.array(name).max(MAX_SERVICES_PER_PROJECT),
+  /** Its mailboxes there, with the mail servers that each answers for in the copy. */
+  mailboxes: z.array(heldMail.extend({ name })).max(MAX_SERVICES_PER_PROJECT),
   /** Made by the steps of a scenario, which start what they need and nothing else. */
   unattended: z.boolean(),
   /** What each service of a sandbox is held to. Null for any other copy. */

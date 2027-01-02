@@ -57,6 +57,7 @@ import { bySeverity, formatTime, renderFields, renderTable, sizeText, WAKE_MARK 
 import { IMAGES_COMMAND } from "./images";
 import { INVENTORY_COMMAND } from "./inventory";
 import { findLink, removeLink, writeLink } from "./link";
+import { MAIL_COMMAND } from "./mail";
 import { MAINTENANCE_COMMAND } from "./maintenance";
 import type { MessageKey } from "./messages";
 import { chosenNode, NODES_COMMAND, nodeColumn, nodeField, nodeOption, projectsOn } from "./nodes";
@@ -864,6 +865,7 @@ export const COMMANDS: readonly Command[] = [
   IMPORT_COMMAND,
   FILES_COMMAND,
   ...EPHEMERAL_COMMANDS,
+  MAIL_COMMAND,
   {
     name: "destroy",
     group: "everyday",

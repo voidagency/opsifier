@@ -1,4 +1,11 @@
 import { z } from "zod";
+import {
+  contentPolicyOptions,
+  firstVisitOptions,
+  readyCheck,
+  readyPoint,
+  signInOptions,
+} from "../ready-checks";
 import { servicePath } from "../services";
 import { workspaceFolder } from "./box-modules";
 
@@ -85,6 +92,40 @@ const environmentName = z
   .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "Use letters, digits and underscores");
 
 const filter = z.string().min(1, "Required").max(300, "This is too long");
+const fileFilter = filter.refine(
+  (value) => !value.startsWith("-"),
+  "Write ./ in front of a name that begins with a dash",
+);
+
+/** Whether the site was deployed a moment ago: it is then given the time to start before it is judged. */
+const justDeployed = z.boolean().optional();
+
+/** The checks that are ready to use, each asked for by its name. */
+export const startReadyRunRequest = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("first-visit"),
+    /** Instead of the pages the service's settings name. */
+    paths: testPaths.optional(),
+    justDeployed,
+    ...firstVisitOptions,
+  }),
+  z.strictObject({
+    kind: z.literal("sign-in"),
+    /** The page with the fields for the name and the password. */
+    path: testPath,
+    /** A page that only somebody signed in can open. */
+    page: testPath,
+    justDeployed,
+    ...signInOptions,
+  }),
+  z.strictObject({
+    kind: z.literal("content-policy"),
+    paths: testPaths.optional(),
+    justDeployed,
+    ...contentPolicyOptions,
+  }),
+]);
+export type StartReadyRunRequest = z.infer<typeof startReadyRunRequest>;
 
 /** POST /api/v1/projects/{project}/services/{service}/tests/runs */
 export const startTestRunRequest = z.discriminatedUnion("kind", [
@@ -92,8 +133,7 @@ export const startTestRunRequest = z.discriminatedUnion("kind", [
     kind: z.literal("pages"),
     /** Instead of the pages the service's settings name. */
     paths: testPaths.optional(),
-    /** Whether the site was deployed a moment ago: it is then given the time to start before its pages are judged. */
-    justDeployed: z.boolean().optional(),
+    justDeployed,
   }),
   z.strictObject({
     kind: z.literal("suite"),
@@ -107,8 +147,8 @@ export const startTestRunRequest = z.discriminatedUnion("kind", [
     projects: z.array(filter).max(MAX_TEST_FILTERS).optional(),
     /** Runs only the tests whose title matches this expression. */
     grep: filter.optional(),
-    /** Runs only the test files whose path matches one of these. */
-    files: z.array(filter).max(MAX_TEST_FILTERS).optional(),
+    /** Runs only the test files these name, or whose path matches one of them. */
+    files: z.array(fileFilter).max(MAX_TEST_FILTERS).optional(),
     address: suiteAddress.optional(),
     /** Keeps a trace of each test that fails: what the page was, step by step. */
     trace: z.boolean().optional(),
@@ -118,6 +158,7 @@ export const startTestRunRequest = z.discriminatedUnion("kind", [
       .refine((env) => Object.keys(env).length <= MAX_TEST_ENV, `At most ${MAX_TEST_ENV} variables`)
       .optional(),
   }),
+  ...startReadyRunRequest.options,
 ]);
 export type StartTestRunRequest = z.infer<typeof startTestRunRequest>;
 export type StartSuiteRunRequest = Extract<StartTestRunRequest, { kind: "suite" }>;
@@ -211,6 +252,11 @@ export const testEntry = z.object({
     })
     .nullable(),
   problems: z.array(pageProblem),
+  /**
+   * What a ready-made check says of one point. Its title is that point in English, and its errors what was seen, for
+   * whoever doesn't know of these. Null for a page, for a suite's test, and from a server behind this version.
+   */
+  ready: readyPoint.nullable().default(null),
 });
 export type TestEntry = z.infer<typeof testEntry>;
 
@@ -245,7 +291,9 @@ export const testRun = z.object({
   id: z.string(),
   /** The Action that ran it, for its log. */
   actionId: z.string().nullable(),
+  /** A ready-made check is a suite that the panel brings along: `check` says which. */
   kind: testKind,
+  check: readyCheck.nullable().default(null),
   /** Failed when a test did, or when the suite stopped on an error of its own. */
   status: z.enum(["passed", "failed"]),
   counts: testCounts,

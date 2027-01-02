@@ -19,8 +19,11 @@ export type Requirement =
   | { kind: "host" }
   /** The sandboxes: an administrator, or a key made for them, whose routes keep to those it asked for. */
   | { kind: "sandboxes" }
-  /** Inside one project. Out of reach looks the same as missing. */
-  | { kind: "project"; project: string; level: ProjectLevel; session: boolean }
+  /**
+   * Inside one project. Out of reach looks the same as missing. `writer` keeps out a key that only reads, where
+   * reading gives more than the state of things.
+   */
+  | { kind: "project"; project: string; level: ProjectLevel; session: boolean; writer?: true }
   /**
    * A Studio project, named by its preview's service: an administrator, or an account it is shared
    * with, at a browser. Out of reach looks the same as missing.
@@ -147,6 +150,11 @@ function projectRequirement(method: string, project: string, rest: readonly stri
   }
   if (rest[2] === "box" && rest[3] === "repository") {
     return boxRepositoryRequirement(method, project, rest[4]);
+  }
+  if (rest[2] === "mailbox" && rest[3] === "messages") {
+    // Who a site writes to and what it says, with the links that open an account. A key made to watch a project
+    // is told when messages came and how large they are, which is another route.
+    return { kind: "project", project, level: "operator", session: false, writer: true };
   }
   if (rest[2] === "registry") {
     return registryRequirement(method, project, rest[3], rest[4]);
@@ -423,11 +431,17 @@ export function requirementFor(method: string, path: string): Requirement {
     case "outside-sites":
       // Which servers of somebody else's the panel knocks on is said by an administrator, and by no key. So is
       // what puts a version online there, which holds commands, and each version that is. Counting changes nothing.
+      // A version that somebody else is to install is written by a program as well, and given to them by a person.
+      if (rest[0] === "handovers") {
+        return method === "DELETE" || rest[2] === "handed" ? SERVER_ADMIN : ADMIN;
+      }
       return (isSafeMethod(method) && rest[0] !== "program") ||
         rest[0] === "readings" ||
         rest[0] === "log-counts"
         ? ADMIN
         : SERVER_ADMIN;
+    case "outside-handovers":
+      return second === "settings" ? SERVER_ADMIN : ADMIN;
     case "outside-programs":
       // The program on the server of such a site asks what there is to do, with a key made for it alone.
       return OWN_CREDENTIAL;

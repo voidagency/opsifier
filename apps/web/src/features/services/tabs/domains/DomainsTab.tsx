@@ -151,6 +151,7 @@ function DomainRow({
           {domain.wildcard && <Badge tone="accent">{t("wildcard")}</Badge>}
           {domain.stripPath && domain.path !== "/" && <Badge>{t("pathStripped")}</Badge>}
           {exempt && <Badge>{t("noBasicAuth")}</Badge>}
+          {domain.passwordAskedBy === "service" && !registry && <Badge>{t("ownPassword")}</Badge>}
         </span>
         {registry ? null : domain.redirectTo === null ? (
           <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted">

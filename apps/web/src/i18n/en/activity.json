@@ -85,6 +85,8 @@
       "env-reveal": "Variables shown",
       "scan": "Image scan",
       "pages-check": "Page check",
+      "ready-check": "Ready-made check",
+      "load-check": "Measured under load",
       "tests-run": "Project's tests",
       "tests-settings": "Test settings changed",
       "file-source": "Server to copy files from changed",
@@ -93,7 +95,8 @@
       "rollback": "Rollback",
       "checked-deploy": "Checked deployment",
       "checked-revert": "Deployment undone",
-      "checked-deploy-settings": "Checked deployment settings changed"
+      "checked-deploy-settings": "Checked deployment settings changed",
+      "mailbox": "Mail servers of a mailbox changed"
     },
     "database": {
       "create": "Database created",
@@ -261,7 +264,11 @@
     "scan": "Looking for vulnerabilities",
     "tests-image": "Preparing the browser",
     "tests-pages": "Opening the pages",
+    "tests-ready": "Looking at each point",
     "tests-suite": "Running the tests",
+    "load-copies": "Setting the number of copies",
+    "load-visit": "Visitors open the pages",
+    "load-stop": "Ending a copy",
     "copy-volumes": "Copying the volumes",
     "copy-databases": "Copying the databases",
     "deploy-copy": "Deploying the copy",

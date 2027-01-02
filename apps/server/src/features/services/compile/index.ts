@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { REGISTRY_TYPE } from "@opsifier/contract";
+import { MAILBOX_TYPE, REGISTRY_TYPE } from "@opsifier/contract";
 import type { SwarmServiceSpec } from "../../../core/docker";
 import type { AppServiceSpec } from "../spec";
 import { databaseFolder } from "./database-folder";
@@ -7,6 +7,7 @@ import { compileDeploy } from "./deploy";
 import { type CompiledDomains, compileDomains, type DomainInput } from "./domains";
 import { compileEnv } from "./env";
 import { exceptionConditions, exemptDomainIds } from "./exceptions";
+import { compileMailbox } from "./mailbox";
 import { compileMiddlewares } from "./middlewares";
 import { compileMounts, MANAGER_ONLY, type MountFile, type MountVolume } from "./mounts";
 import { appNetworks, builtImageName, idLabel, qualifiedName } from "./names";
@@ -60,8 +61,8 @@ export interface CompiledService {
 }
 
 /** What a service is, as the panel reads it back from Docker. */
-const typeLabel = ({ box, registry }: AppServiceSpec): string =>
-  registry !== null ? REGISTRY_TYPE : box !== null ? "box" : "app";
+const typeLabel = ({ box, mailbox, registry }: AppServiceSpec): string =>
+  registry !== null ? REGISTRY_TYPE : mailbox !== null ? MAILBOX_TYPE : box !== null ? "box" : "app";
 
 /** The configuration of one service as a Swarm spec and Traefik routes. Pure: no I/O. */
 export function compileService(input: CompileInput): CompiledService {
@@ -123,14 +124,14 @@ export function compileService(input: CompileInput): CompiledService {
     dataDir: input.dataDir,
     id: service.id,
   });
-  const folders = compileStudioFolders(spec.studio, {
-    env: ownEnv,
-    directory: join(input.dataDir, "projects", project.name, service.name),
-  });
+  const directory = join(input.dataDir, "projects", project.name, service.name);
+  const mailbox = compileMailbox(spec.mailbox, directory);
+  const folders = compileStudioFolders(spec.studio, { env: [...ownEnv, ...mailbox.env], directory });
   const constraints = folders.mounts.length > 0 ? [MANAGER_ONLY] : mounts.constraints;
   const containerMounts = [
     ...mounts.mounts,
     ...folders.mounts,
+    ...mailbox.mounts,
     ...(spec.registry === null ? [] : [registrySettingsMount(input.dataDir, project.name, service.name)]),
   ];
   const deploy = compileDeploy({
@@ -155,11 +156,12 @@ export function compileService(input: CompileInput): CompiledService {
         Env: folders.env,
         ...(spec.registry === null ? {} : { Labels: { [START_SETTINGS_LABEL]: REGISTRY_START_MARK } }),
         ...deploy.container,
+        ...mailbox.container,
         ...(containerMounts.length > 0 ? { Mounts: containerMounts } : {}),
       },
       Resources: compileResources(spec.resources),
       Placement: constraints.length > 0 ? { Constraints: constraints } : {},
-      Networks: appNetworks(project.name, service.name, spec.copyOf),
+      Networks: appNetworks(project.name, service.name, spec.copyOf, mailbox.aliases),
       ...deploy.task,
     },
     Mode: deploy.Mode,
@@ -168,7 +170,12 @@ export function compileService(input: CompileInput): CompiledService {
     EndpointSpec: compilePorts(spec.ports),
   };
 
-  return { swarmSpec, proxyConfig, files: [...mounts.files, ...folders.files], volumes: mounts.volumes };
+  return {
+    swarmSpec,
+    proxyConfig,
+    files: [...mounts.files, ...folders.files, ...mailbox.files],
+    volumes: mounts.volumes,
+  };
 }
 
 export { internalUrl } from "./domains";

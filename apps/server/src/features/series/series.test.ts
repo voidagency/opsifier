@@ -585,6 +585,43 @@ describe("what a series says of a project", () => {
   });
 });
 
+describe("a series with the checks that are ready to use", () => {
+  const SIGN_IN = { path: "/login", page: "/account", user: "a", password: "made-for-the-copy" };
+
+  it("has a browser look at the copy, and says each point of what it found", async () => {
+    await app("site");
+    await suite.api("/projects/site/services/web/domains", "POST", {
+      host: "site.example.com",
+      port: 80,
+      path: "/",
+    });
+    const asked = vi.spyOn(siteTests, "startTestRun");
+    const done = await run({
+      name: "Ready",
+      projects: ["site"],
+      checks: [
+        { name: "Cookies", in: "web", firstVisit: { pages: ["/"], refuse: "No" } },
+        {
+          name: "Sign-in",
+          in: "web",
+          signIn: SIGN_IN,
+        },
+        { name: "Key", in: "web", signIn: { ...SIGN_IN, secret: "not a key!" } },
+      ],
+    });
+    expect(asked.mock.calls.map(([, , request]) => request)).toMatchObject([
+      { kind: "first-visit", paths: ["/"], refuse: "No", justDeployed: true },
+      { kind: "sign-in", path: "/login", page: "/account" },
+    ]);
+    const [cookies, signIn, key] = done.rows[0]?.before ?? [];
+    expect(cookies?.points.map(({ ready }) => ready?.code)).toContain("nothing-sent-before");
+    expect(signIn?.points.map(({ ready }) => ready?.code)).toContain("needs-a-code");
+    // What the panel refuses of it is said in its words.
+    expect(key).toMatchObject({ outcome: "undone", points: [{ note: { code: "not_run" } }] });
+    expect(key?.points[0]?.note?.detail).toContain("key of an authenticator");
+  });
+});
+
 describe("a series on the services themselves", () => {
   it("runs the scripts they have already, and changes nothing in them", async () => {
     for (const project of ["shop", "blog"]) {

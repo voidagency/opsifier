@@ -141,67 +141,69 @@ opsifier open
 
 ## Everyday use
 
-| Task                                   | Command                                                                 |
-| -------------------------------------- | ----------------------------------------------------------------------- |
-| Who am I, and what can I reach         | `opsifier whoami`                                                       |
-| Everything at a glance, problems first | `opsifier status`                                                       |
-| One project's services                 | `opsifier services shop`                                                |
-| One service in detail                  | `opsifier status shop/web`                                              |
-| The panel's other servers              | `opsifier nodes`                                                        |
-| Move a service to another server       | `opsifier move shop/db --to edge --yes --wait`                          |
-| Where services find each other         | `opsifier network shop`                                                 |
-| Where names lead                       | `opsifier dns`                                                          |
-| Images a project can take              | `opsifier images shop`                                                  |
-| The versions of one                    | `opsifier images shop registry.example.com/team/site`                   |
-| The projects a registry is open to     | `opsifier images tools/images`                                          |
-| The builds of an image                 | `opsifier builds shop/site`                                             |
-| Build one, and follow it               | `opsifier builds start shop/site --branch main`                         |
-| Send a name here                       | `opsifier dns point shop.example.com --yes --wait`                      |
-| Recent logs                            | `opsifier logs shop/web`                                                |
-| Logs of the last hour, only errors     | `opsifier logs shop/web --since 1h --level error`                       |
-| Search logs                            | `opsifier logs shop/web --grep timeout -n 50`                           |
-| Keep watching new lines                | `opsifier logs shop/web --follow`                                       |
-| Deploy                                 | `opsifier deploy shop/web`                                              |
-| Deploy without any build cache         | `opsifier deploy shop/web --force`                                      |
-| Deploy, go back if a page got worse    | `opsifier deploy shop/web --check --tag 2.4.1`                          |
-| The same with what a build made        | `opsifier deploy shop/web --check --image site --build 12`              |
-| What delivery pipelines may do         | `opsifier pipeline`, `opsifier pipeline shop`                           |
-| Restart                                | `opsifier restart shop/web`                                             |
-| Stop or start                          | `opsifier stop shop/web --yes`, `opsifier start shop/web`               |
-| Recent activity                        | `opsifier actions --project shop -n 20`                                 |
-| How did that deploy go                 | `opsifier action <id>`, its end only with `--lines 50`                  |
-| Deployment history                     | `opsifier deployments shop/web`                                         |
-| Cancel what is running                 | `opsifier cancel <id>`                                                  |
-| Deploy, and follow it to the end       | `opsifier deploy shop/web --wait`                                       |
-| Send this folder's code and deploy it  | `opsifier push --wait`                                                  |
-| Versions the service keeps             | `opsifier releases shop/web`                                            |
-| The copies of an image registry        | `opsifier copies tools/images`                                          |
-| Go back to the previous version        | `opsifier rollback shop/web --confirm web`                              |
-| Undo a checked one, databases included | `opsifier rollback shop/web --with-databases --confirm web`             |
-| The service's variables, names only    | `opsifier config shop/web`                                              |
-| Set variables, then deploy             | `opsifier config set shop/web MODE=live --deploy`                       |
-| The service's address                  | `opsifier open shop/web`                                                |
-| What it uses: processor, memory        | `opsifier ps shop/web`                                                  |
-| Its domains                            | `opsifier domains shop/web`                                             |
-| Add a domain                           | `opsifier domains add shop/web shop.example.com --port 3000`            |
-| Keep an old name working               | `opsifier domains add shop/web example.org --redirect-to example.com`   |
-| Show a maintenance page                | `opsifier maintenance on shop/web --yes`                                |
-| A database's credentials, masked       | `opsifier db shop/db`                                                   |
-| Run a saved script                     | `opsifier run shop/web migrate`                                         |
-| Backups, and take one now              | `opsifier backups shop/db`, `opsifier backups run shop/db`              |
-| Copy a project for a few days          | `opsifier duplicate shop shop-try --expires 3d --delete-volumes --wait` |
-| Copies made for a program              | `opsifier sandboxes`, `opsifier sandbox start shop-demo --wait`         |
-| Sites that run elsewhere               | `opsifier outside`, `opsifier outside check Shop --wait`                |
-| The same checks on several projects    | `opsifier series run recipe.yml --wait`                                 |
-| What a box contains                    | `opsifier box shop/site --text`                                         |
-| A box's packages: newer, vulnerable    | `opsifier deps check shop/site`                                         |
-| A box's repository and its changes     | `opsifier git shop/site`                                                |
-| Vulnerabilities of a service's image   | `opsifier scan run shop/web`                                            |
-| What changed since the last survey     | `opsifier scan diff shop/web`                                           |
-| Open a site's pages in a browser       | `opsifier tests pages shop/web`                                         |
-| Run a project's Playwright tests       | `opsifier tests run shop/web --from ./e2e`                              |
-| Load a SQL file into a database        | `opsifier import sql shop/db dump.sql --confirm shop --wait`            |
-| Take the files of another server       | `opsifier files shop/web`, `opsifier files compare shop/web`            |
+| Task                                     | Command                                                                         |
+| ---------------------------------------- | ------------------------------------------------------------------------------- |
+| Who am I, and what can I reach           | `opsifier whoami`                                                               |
+| Everything at a glance, problems first   | `opsifier status`                                                               |
+| One project's services                   | `opsifier services shop`                                                        |
+| One service in detail                    | `opsifier status shop/web`                                                      |
+| The panel's other servers                | `opsifier nodes`                                                                |
+| Move a service to another server         | `opsifier move shop/db --to edge --yes --wait`                                  |
+| Where services find each other           | `opsifier network shop`                                                         |
+| Where names lead                         | `opsifier dns`                                                                  |
+| Images a project can take                | `opsifier images shop`                                                          |
+| The versions of one                      | `opsifier images shop registry.example.com/team/site`                           |
+| The projects a registry is open to       | `opsifier images tools/images`                                                  |
+| The builds of an image                   | `opsifier builds shop/site`                                                     |
+| Build one, and follow it                 | `opsifier builds start shop/site --branch main`                                 |
+| Send a name here                         | `opsifier dns point shop.example.com --yes --wait`                              |
+| Recent logs                              | `opsifier logs shop/web`                                                        |
+| Logs of the last hour, only errors       | `opsifier logs shop/web --since 1h --level error`                               |
+| Search logs                              | `opsifier logs shop/web --grep timeout -n 50`                                   |
+| Keep watching new lines                  | `opsifier logs shop/web --follow`                                               |
+| Deploy                                   | `opsifier deploy shop/web`                                                      |
+| Deploy without any build cache           | `opsifier deploy shop/web --force`                                              |
+| Deploy, go back if a page got worse      | `opsifier deploy shop/web --check --tag 2.4.1`                                  |
+| The same with what a build made          | `opsifier deploy shop/web --check --image site --build 12`                      |
+| What delivery pipelines may do           | `opsifier pipeline`, `opsifier pipeline shop`                                   |
+| Restart                                  | `opsifier restart shop/web`                                                     |
+| Stop or start                            | `opsifier stop shop/web --yes`, `opsifier start shop/web`                       |
+| Recent activity                          | `opsifier actions --project shop -n 20`                                         |
+| How did that deploy go                   | `opsifier action <id>`, its end only with `--lines 50`                          |
+| Deployment history                       | `opsifier deployments shop/web`                                                 |
+| Cancel what is running                   | `opsifier cancel <id>`                                                          |
+| Deploy, and follow it to the end         | `opsifier deploy shop/web --wait`                                               |
+| Send this folder's code and deploy it    | `opsifier push --wait`                                                          |
+| Versions the service keeps               | `opsifier releases shop/web`                                                    |
+| The copies of an image registry          | `opsifier copies tools/images`                                                  |
+| Go back to the previous version          | `opsifier rollback shop/web --confirm web`                                      |
+| Undo a checked one, databases included   | `opsifier rollback shop/web --with-databases --confirm web`                     |
+| The service's variables, names only      | `opsifier config shop/web`                                                      |
+| Set variables, then deploy               | `opsifier config set shop/web MODE=live --deploy`                               |
+| The service's address                    | `opsifier open shop/web`                                                        |
+| What it uses: processor, memory          | `opsifier ps shop/web`                                                          |
+| Its domains, and who asks for a password | `opsifier domains shop/web`                                                     |
+| Add a domain                             | `opsifier domains add shop/web shop.example.com --port 3000`                    |
+| Keep an old name working                 | `opsifier domains add shop/web example.org --redirect-to example.com`           |
+| Show a maintenance page                  | `opsifier maintenance on shop/web --yes`                                        |
+| A database's credentials, masked         | `opsifier db shop/db`                                                           |
+| Run a saved script                       | `opsifier run shop/web migrate`                                                 |
+| Backups, and take one now                | `opsifier backups shop/db`, `opsifier backups run shop/db`                      |
+| Copy a project for a few days            | `opsifier duplicate shop shop-try --expires 3d --delete-volumes --wait`         |
+| The mail of a copy, held                 | `opsifier duplicate shop shop-try --hold-mail --wait`, `opsifier mail shop-try` |
+| Copies made for a program                | `opsifier sandboxes`, `opsifier sandbox start shop-demo --wait`                 |
+| Sites that run elsewhere                 | `opsifier outside`, `opsifier outside check Shop --wait`                        |
+| The same checks on several projects      | `opsifier series run recipe.yml --wait`                                         |
+| What a box contains                      | `opsifier box shop/site --text`                                                 |
+| A box's packages: newer, vulnerable      | `opsifier deps check shop/site`                                                 |
+| A box's repository and its changes       | `opsifier git shop/site`                                                        |
+| Vulnerabilities of a service's image     | `opsifier scan run shop/web`                                                    |
+| What changed since the last survey       | `opsifier scan diff shop/web`                                                   |
+| Open a site's pages in a browser         | `opsifier tests pages shop/web`                                                 |
+| Look at its cookies, or its sign-in      | `opsifier tests first-visit shop/web`, `tests sign-in`                          |
+| Run a project's Playwright tests         | `opsifier tests run shop/web --from ./e2e`                                      |
+| Load a SQL file into a database          | `opsifier import sql shop/db dump.sql --confirm shop --wait`                    |
+| Take the files of another server         | `opsifier files shop/web`, `opsifier files compare shop/web`                    |
 
 A deployment, a restart and anything else slow is an Action on the panel: the command returns as soon as the panel has taken it on, with the Action's id. Read it with `opsifier action <id>` to see how it is going and how it ended, including its output.
 
@@ -211,7 +213,7 @@ A deployment, a restart and anything else slow is an Action on the panel: the co
 
 `--wait` keeps a command that starts something running until that has ended: `deploy`, `restart`, `start`, `stop`, `rollback`, `push`, `create --deploy`, `config ... --deploy`, `backups run`, `duplicate`, `sandbox start`, `sandbox end`, `move`, `import`, `box process restart`, and what changes a box with `--deploy`. At a terminal it prints the action's output as it comes, then how long it took; for a script it prints the finished action as JSON.
 
-Work that is only worth something once it has ended is followed without asking: `deploy --check`, `builds start`, `run`, `scan run`, `tests pages`, `tests run`, `deps check`, `deps update`, and what `opsifier git` does in a box. `--detach` starts it and returns at once.
+Work that is only worth something once it has ended is followed without asking: `deploy --check`, `builds start`, `run`, `scan run`, `tests pages`, `tests first-visit`, `tests sign-in`, `tests content-policy`, `tests run`, `deps check`, `deps update`, and what `opsifier git` does in a box. `--detach` starts it and returns at once.
 
 An action that fails ends the command with exit code 1. A script then has the finished action on standard output and the reason on standard error. Interrupting stops the waiting only: the action goes on at the panel.
 
@@ -221,6 +223,7 @@ An action that fails ends the command with exit code 1. A script then has the fi
 opsifier config shop/web                          # names only: values stay hidden
 opsifier config get shop/web DATABASE_URL --yes   # print values
 opsifier config set shop/web MODE=live "GREETING=hello there"
+opsifier tests load shop-try/web --confirm web # its copies end, and its server works hard
 opsifier config unset shop/web OLD_FLAG --yes
 opsifier config set --project shop REGION=eu      # shared by every service of the project
 ```
@@ -375,13 +378,17 @@ opsifier expiry set shop-try 1w --yes                                  # later, 
 opsifier expiry clear shop-try                                         # it stays after all
 ```
 
-`opsifier duplicate` makes a new project from one that exists, to try something without touching the first. The copy has the services with their settings, variables and passwords, the members, the saved scripts with their schedules, and the data of the databases and volumes, read while the source runs. Then it deploys the services that ran in the source. `--no-data` leaves the databases and volumes empty, and `--no-deploy` deploys nothing. Every database whose data is copied has to be running, and a Compose stack's volumes are not copied.
+`opsifier duplicate` makes a new project from one that exists, to try something without touching the first. The copy has the services with their settings, variables and passwords, the members, the saved scripts with their schedules, and the data of the databases and volumes, read while the source runs. Then it deploys the services that ran in the source. `--no-data` leaves the databases and volumes empty, and `--no-deploy` deploys nothing. A database that is stopped is started for as long as its data is read, then stopped again, and its copy is left stopped. If the panel stops in the middle, its next start stops that database again, and the Action of the copy says whether the copy is complete: delete one that isn't, and make it again. A Compose stack's volumes are not copied.
 
 Each service is copied on the server it runs on, so a project spread over several gives a copy spread the same way. Each of those servers has to be connected and to run the panel's version.
 
+A service that doesn't start is tried again after the others, for it may be waiting for one of them. When it still doesn't, the command ends with an error that says what is up and what is not: the copy is there, with all of its data, and only what is missing has to be deployed again.
+
+On a server that asks its visitors for no password, a copy would be open to whoever finds its address, so its sites ask for one of their own. Its name and its password are in the **Security** tab of each. `opsifier domains shop-try/web` says who asks for a password at each address: the server, the service itself, or nobody.
+
 A database outside the project is not copied. A service that is given the address of one, as with `DB_HOST=192.0.2.10`, would work in the source's data, so the copy has it without starting it, and the action's log names the variable. The same goes for a service that is given a folder of the server, or a volume by a name that a Compose file fixes. Say where the copy keeps its data, then deploy it, or deploy it as it is when that does no harm. On a project spread over several servers without a private network, the services that may call a database by a port it publishes on another server are not started either. Files kept out of the project, as in an S3 bucket, are shared too: the service is started, and the log names the variable, as what the copy deletes there is gone for the source. Only variables, commands, Compose files, the files mounted into a service and its scripts that run by themselves are read: what an image or a volume says is yours to check.
 
-The copy gets addresses of its own, and its services find each other under the names their variables already hold. What belongs to the source stays with it: its domains, published ports, webhooks and deployment token, and what opens the repository of a box. Variables that hold an address of the source, such as the one a front end calls, go on leading to the source until you change them, and the log names them too. Scheduled scripts do come along and run in the copy too, on its data: when the source sends mail or calls other systems, copy with `--no-deploy`, change the variables that say where, then deploy.
+The copy gets addresses of its own, and its services find each other under the names their variables already hold. What belongs to the source stays with it: its domains, published ports, webhooks and deployment token, and what opens the repository of a box. Variables that hold an address of the source, such as the one a front end calls, go on leading to the source until you change them, and the log names them too. Scheduled scripts do come along and run in the copy too, on its data: when the source calls other systems, copy with `--no-deploy`, change the variables that say where, then deploy. For its mail, `--hold-mail` is enough in most cases: see [below](#hold-the-mail-of-a-project).
 
 Duplicating takes an administrator, as creating a project does, or their key when it is not narrowed to some projects. A project that counts on images opened to it by name in a registry of the panel is only copied for somebody signed in.
 
@@ -390,6 +397,26 @@ Duplicating takes an administrator, as creating a project does, or their key whe
 `opsifier capacity` shows the load past which the server takes no more of them: above 80% of its memory, processor or disk unless changed, no project with a date is created, and no service of one is deployed. Projects that stay always are. `opsifier capacity set --memory 85` moves a limit, `on` and `off` turn the whole check on and off, and all of it takes an administrator [signed in as a person](#sign-in-as-a-person). Each server has its own limits: `--node edge` shows or changes those of a node, which holds nothing back until you turn it on there with `opsifier capacity on --node edge`. Once something is [in production](PIPELINES.md#what-is-in-production) on the panel, or pipelines may act on it, these limits are changed on its pages only.
 
 `--closed-network`, with `duplicate` and with `create`, gives the new project [a network that leads nowhere](SANDBOXES.md#what-a-closed-network-lets-through): nothing that runs in it sends mail, calls an outside service or reaches the server's own network, and its sites still answer. It is how to try something in a copy that must not write to anybody. The copy of a project with a closed network has one as well, unless you give `--open-network`. It can't be changed afterwards.
+
+### Hold the mail of a project
+
+```sh
+opsifier duplicate shop shop-try --hold-mail --wait              # a copy whose mail reaches nobody
+opsifier mail shop-try --text                                    # what it sent, the latest first
+opsifier mail shop-try --to orders@example.com --since 1h        # some of it
+opsifier mail show shop-try --text                               # the latest in full, with its links
+opsifier mail wait shop-try --subject "Confirm" --timeout 60     # the next one that matches, or exit code 1
+opsifier mail hold shop --restart --wait                         # the same for a project that runs already
+opsifier mail clear shop-try --yes                               # delete what came
+```
+
+`--hold-mail` gives the copy a [mailbox](HELD-MAIL.md) before anything else in it starts, even with `--no-deploy`. It answers for the mail servers that the variables of the project name, so nothing has to be changed in the services. `opsifier mail` says which of those it doesn't answer for, and `opsifier mail hold` adds them, or another one with `--host`. One given by its address in numbers can't be added: `opsifier mail` says which variable to change. Mail that goes over the web, through the API of a provider, is not held.
+
+In a project that runs already, a service that started before the mailbox answered may [go on sending for real](HELD-MAIL.md#in-a-project-that-runs-already) until it is restarted. `opsifier mail` and `opsifier mail hold` name those services, and `mail hold --restart` restarts them all, each with the version it runs. In JSON, `mail hold` with nothing left to add gives the state, where `toRestart` names them, and with `--restart` what it `restarted` and the `mailbox` by then.
+
+`mail hold` makes the mailbox on the server that runs the project. On several servers it takes [one on each](HELD-MAIL.md#on-several-servers): both commands say, on the error output, which services run where there is none, with the command that makes it.
+
+A project with one mailbox needs no more than its name. With several, name the one you mean: `opsifier mail shop/mail-2`. `mail show` takes the id of a message, `--html` prints its page and `--output` saves it as it came. Reading the mail takes an operator of the project, or a key of theirs that can write. With a [key that only reads](HELD-MAIL.md#read-it), `opsifier mail shop-try --text` lists when each message came and how large it is, and the rest is refused.
 
 ### Work in a copy made for a program
 
@@ -651,6 +678,27 @@ A page fails when it doesn't open, answers with an error or stays blank, when it
 
 A check opens the home page, until `tests set --path` names others, 20 at most. `--after-deploy` has them checked after each deployment that succeeds, and a page that fails then sends a notification to the channels that ask for it. `--no-after-deploy` stops that.
 
+### Checks that are ready to use
+
+```sh
+opsifier tests first-visit shop/web --path /,/contact  # what it sends before a visitor chooses, and after they refuse
+opsifier tests content-policy shop/web                 # what its content policy refuses, and lets through
+opsifier tests content-policy shop/web --enforce       # the same, held to the policy it only reports on
+opsifier tests sign-in shop/web --path /login --page /account --user tester --password-from TESTER_PASSWORD
+```
+
+Each looks at one thing in a real browser and says what holds, a point at a time: [what they look at](SITE-CHECKS.md) says it in full. `first-visit` presses the two buttons about cookies, and `sign-in` fills in the sign-in page, with an account made for this. `--password-from` and `--secret-from` name the variables of this machine that hold its password and the key of its authenticator: neither is ever in the command, kept by the panel or written in a log.
+
+### Under load
+
+```sh
+opsifier tests load shop-try/web --confirm web         # ten visitors for 20 seconds, with one copy, then with two
+opsifier tests load shop-try/web --path /,/contact --visitors 50 --copies 1,2,2,1 --no-stop --confirm web
+opsifier tests loads shop-try/web                      # the last measure in full, and the others that are kept
+```
+
+`opsifier tests load` says how many pages a second an app gives, how long they take and what it uses, with one number of copies after another. Then it ends a copy at once and says what visitors saw. It is for a copy of a project, and the panel refuses what people depend on: [Measure an app under load](LOAD-CHECKS.md) says how to read the figures.
+
 ### The project's own tests
 
 ```sh
@@ -658,12 +706,15 @@ opsifier tests run shop/web --from ./e2e               # sends this folder, and 
 opsifier tests suites lab/site                         # the Playwright folders of a box's workspace
 opsifier tests run lab/site --folder tests/e2e
 opsifier tests run lab/site --grep checkout --trace -e LOGIN=ada
+opsifier tests run lab/site --file checkout.spec.ts    # one file: repeat it for several
 opsifier tests report lab/site                         # saves Playwright's report, here
 ```
 
 `opsifier tests run` runs the [Playwright](https://playwright.dev) tests of the folder that has the configuration, `playwright.config.ts` for one. A box has that folder in its workspace. For an app, or for tests that aren't in the box, `--from` sends a folder of this machine, up to 50 MB once packed. Files whose names suggest secrets stop it, as they stop `push`, unless `--include-secrets` says to send them.
 
 The tests run in a container of their own, next to the service's, which has Node.js, Playwright and Chromium: nothing has to be installed in the box. A box's tests run with the version of Playwright in its workspace, and a folder that is sent with the panel's own, or the one `--playwright` names. What its `package.json` asks for besides is installed first, without running the packages' scripts. Projects of the configuration that ask for Firefox, WebKit or Google Chrome are left out, and named.
+
+`--file` takes the path of a test file in that folder, and runs that one alone. Anything else is an expression that whole paths are looked through for, as Playwright does: `--file checkout/` runs what is under a folder of that name. A file that is not there stops the run before its first test.
 
 What a test opens has to come from a variable, so that it goes to this service and not to another:
 
@@ -678,7 +729,7 @@ What a test opens has to come from a variable, so that it goes to this service a
 
 ### What tests leave
 
-`tests pages` and `tests run` end with exit code 1 when a page or a test fails: the result is on standard output, and the reason on standard error. The last ten runs of a service are kept, whether they passed or not. `opsifier tests history shop/web` lists them, and `--run` with one's id shows it, saves its pictures or its report instead of the last one's.
+`tests pages`, `tests run` and the checks that are ready to use end with exit code 1 when a page, a test or a point fails: the result is on standard output, and the reason on standard error. The last ten runs of a service are kept, whether they passed or not. `opsifier tests history shop/web` lists them, and `--run` with one's id shows it, saves its pictures or its report instead of the last one's.
 
 The report is an archive. Unpack it, then open `report/html/index.html`, or run `npx playwright show-report report/html` to see the traces of `--trace`, step by step.
 
@@ -722,6 +773,18 @@ opsifier outside counts Shop --csv                       # the last numbers, one
 ```
 
 The same program can [count what the access log says](OUTSIDE-LOGS.md) of some days, when it has a step that prints it. No line of the log leaves that server, and nothing changes there, so an administrator's key is enough. Days are those of UTC without `--tz`. `--agent Googlebot` counts only what calls itself so, and `--except <from>/<until>` leaves a moment out. With `--wait`, it ends with exit code 1 when nothing could be counted, and says why.
+
+```sh
+opsifier outside handovers                               # what every site was handed, and whether it is online
+opsifier outside handovers --late --csv                  # what is late alone, for a spreadsheet
+opsifier outside prepare Shop handover.json                 # writes a version for them to install, or changes it
+opsifier outside handover Shop 1.4.0 --html > 1.4.0.html # the document to give them, or --markdown
+opsifier outside handed Shop 1.4.0 --on 2026-12-31       # says it was given to them
+opsifier outside look Shop --wait                        # looks for it on the site
+opsifier outside forget Shop 1.4.0 --yes                 # removes what was written of it
+```
+
+For a site that somebody else installs, this keeps [the versions they were handed](OUTSIDE-HANDOVERS.md). A key can write one, print its document and look for it. `handed` and `forget` take an administrator signed in as a person. `--lang fr` prints the document in French, whatever language the command speaks. `look` without a site looks at all that were handed something.
 
 ## Bring data in
 
@@ -794,6 +857,8 @@ The exit code says what happened without any parsing:
 | 6    | Conflict with the current state                                                              |
 | 7    | The panel could not be reached, or answered with a redirect                                  |
 | 130  | Interrupted. An action being followed goes on                                                |
+
+An option that takes one value is refused when it is given twice, with exit code 2, and nothing is asked of the panel: no command picks one of the two for you.
 
 ## Destructive commands
 
@@ -888,7 +953,7 @@ The [MCP server](MCP.md) is the other way to connect an agent, for one that runs
 
 - Send a key anywhere but its panel: requests only ever go to the panel the key was given for, and a redirect is refused outright, wherever it points. If your panel has really moved, log in to its new address, or set `OPSIFIER_URL` to it.
 - Run another program. It starts no browser, no git and no tar: `push` packs the folder itself, `open` prints the address, and `opsifier git` asks the panel to work in a box.
-- Do what the key could not do through the API. A read-only key cannot change anything, a key narrowed to some projects sees nothing outside them, and what takes a person (accounts, other keys, server settings, pushing from a box) is refused to any key.
+- Do what the key could not do through the API. A read-only key cannot change anything, nor see what [held mail](HELD-MAIL.md#read-it) says, a key narrowed to some projects sees nothing outside them, and what takes a person (accounts, other keys, server settings, pushing from a box) is refused to any key.
 
 The command line follows your language (`LC_ALL`, `LC_MESSAGES`, `LANG`): English or French. What the panel itself answers stays as the panel wrote it.
 

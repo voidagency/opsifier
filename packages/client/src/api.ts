@@ -16,6 +16,7 @@ import type {
   CheckedDeploysDocument,
   CheckReport,
   CheckRequest,
+  ClearedMailbox,
   CliLoginCollect,
   CliLoginKind,
   CliLoginSession,
@@ -25,6 +26,7 @@ import type {
   CreateDatabaseRequest,
   CreatedInvitations,
   CreateInvitationsRequest,
+  CreateMailboxRequest,
   CreateProjectRequest,
   CreateRegistryRequest,
   CreateSandboxRequest,
@@ -53,6 +55,10 @@ import type {
   FileSource,
   FileSourceList,
   GrantRequest,
+  HandOverRequest,
+  HeldMessageDetail,
+  HeldMessages,
+  HeldMessagesQuery,
   ImageBuild,
   ImageBuildPage,
   ImagesToPull,
@@ -63,8 +69,12 @@ import type {
   LinkRequest,
   ListActionsQuery,
   ListDeploymentsQuery,
+  LoadCheck,
   LogSearchQuery,
   LogSearchResult,
+  MailArrivals,
+  MailArrivalsQuery,
+  MailboxState,
   MaintenanceReport,
   MaintenanceRequest,
   MaintenanceSettings,
@@ -74,6 +84,9 @@ import type {
   MoveProjectRequest,
   OutsideDeliveryList,
   OutsideDeliveryRequest,
+  OutsideHandover,
+  OutsideHandoverList,
+  OutsideHandoverTable,
   OutsideLogCountList,
   OutsideLogRequest,
   OutsideProgram,
@@ -113,6 +126,7 @@ import type {
   SandboxList,
   SaveDomainRequest,
   SaveFileSourceRequest,
+  SaveOutsideHandoverRequest,
   SaveOutsideProgramRequest,
   SaveOutsideSiteRequest,
   SaveSourceRequest,
@@ -129,6 +143,7 @@ import type {
   ServiceDefinitionRequest,
   ServiceDetail,
   ServiceEnvironment,
+  ServiceLoadChecks,
   ServiceMetrics,
   ServiceSource,
   ServiceTests,
@@ -139,6 +154,7 @@ import type {
   StartCheckedDeployRequest,
   StartedWatchSurvey,
   StartImageBuildRequest,
+  StartLoadCheckRequest,
   StartScriptRunRequest,
   StartTestRunRequest,
   StorageProviderOptions,
@@ -148,6 +164,7 @@ import type {
   TestRunDetail,
   TrackBranchRequest,
   TrackedBranch,
+  UpdateMailboxRequest,
   UpdateUserRequest,
   UploadedSuite,
   UploadFilesQuery,
@@ -203,6 +220,15 @@ export const ROUTES = {
   createService: { method: "POST", path: "/api/v1/projects/{project}/services" },
   createDatabase: { method: "POST", path: "/api/v1/projects/{project}/databases" },
   createRegistry: { method: "POST", path: "/api/v1/projects/{project}/registries" },
+  createMailbox: { method: "POST", path: "/api/v1/projects/{project}/mailboxes" },
+  mailbox: { method: "GET", path: `${SERVICE}/mailbox` },
+  updateMailbox: { method: "PUT", path: `${SERVICE}/mailbox` },
+  mailArrivals: { method: "GET", path: `${SERVICE}/mailbox/arrivals` },
+  heldMessages: { method: "GET", path: `${SERVICE}/mailbox/messages` },
+  clearMailbox: { method: "DELETE", path: `${SERVICE}/mailbox/messages` },
+  heldMessage: { method: "GET", path: `${SERVICE}/mailbox/messages/{message}` },
+  heldMessageRaw: { method: "GET", path: `${SERVICE}/mailbox/messages/{message}/raw` },
+  heldAttachment: { method: "GET", path: `${SERVICE}/mailbox/messages/{message}/attachments/{index}` },
   imagesToPull: { method: "GET", path: "/api/v1/projects/{project}/images-to-pull" },
   tagsToPull: { method: "GET", path: "/api/v1/projects/{project}/images-to-pull/tags" },
   registryShares: { method: "GET", path: `${SERVICE}/registry/projects` },
@@ -231,6 +257,14 @@ export const ROUTES = {
   outsideDeliveries: { method: "GET", path: "/api/v1/outside-sites/{site}/deliveries" },
   deliverOutside: { method: "POST", path: "/api/v1/outside-sites/{site}/deliveries" },
   returnOutside: { method: "POST", path: "/api/v1/outside-sites/{site}/deliveries/{delivery}/back" },
+  outsideHandoverTable: { method: "GET", path: "/api/v1/outside-handovers" },
+  saveOutsideHandoverSettings: { method: "PUT", path: "/api/v1/outside-handovers/settings" },
+  lookForOutsideHandovers: { method: "POST", path: "/api/v1/outside-handovers/look" },
+  outsideHandovers: { method: "GET", path: "/api/v1/outside-sites/{site}/handovers" },
+  writeOutsideHandover: { method: "POST", path: "/api/v1/outside-sites/{site}/handovers" },
+  changeOutsideHandover: { method: "PUT", path: "/api/v1/outside-sites/{site}/handovers/{handover}" },
+  handOverOutside: { method: "POST", path: "/api/v1/outside-sites/{site}/handovers/{handover}/handed" },
+  removeOutsideHandover: { method: "DELETE", path: "/api/v1/outside-sites/{site}/handovers/{handover}" },
   outsideLogCounts: { method: "GET", path: "/api/v1/outside-sites/{site}/log-counts" },
   countOutsideLog: { method: "POST", path: "/api/v1/outside-sites/{site}/log-counts" },
   allSeries: { method: "GET", path: "/api/v1/series" },
@@ -346,6 +380,9 @@ export const ROUTES = {
   startTestRun: { method: "POST", path: `${SERVICE}/tests/runs` },
   testRun: { method: "GET", path: `${SERVICE}/tests/runs/{run}` },
   testRunFile: { method: "GET", path: `${SERVICE}/tests/runs/{run}/files/{file}` },
+  loadChecks: { method: "GET", path: `${SERVICE}/load-checks` },
+  startLoadCheck: { method: "POST", path: `${SERVICE}/load-checks` },
+  loadCheck: { method: "GET", path: `${SERVICE}/load-checks/{check}` },
   ...BOX_ROUTES,
   ...STUDIO_ROUTES,
   ...SERVICE_ROUTES,
@@ -489,6 +526,29 @@ export function panelApi(client: PanelClient) {
         { project: target.project },
         { body: { name: target.service, node } satisfies CreateRegistryRequest },
       ),
+    /** The mail of a project, held instead of sent. */
+    mail: {
+      hold: (project: string, body: CreateMailboxRequest) =>
+        call<ServiceDetail>(ROUTES.createMailbox, { project }, { body }),
+      state: (target: ServiceRef) => call<MailboxState>(ROUTES.mailbox, target),
+      /** In force once the mailbox is deployed. */
+      answerFor: (target: ServiceRef, hosts: string[]) =>
+        call<MailboxState>(ROUTES.updateMailbox, target, { body: { hosts } satisfies UpdateMailboxRequest }),
+      /** When each came and how large it is, which a key that only reads is given as well. */
+      arrivals: (target: ServiceRef, query: MailArrivalsQuery = {}) =>
+        call<MailArrivals>(ROUTES.mailArrivals, target, { query }),
+      messages: (target: ServiceRef, query: HeldMessagesQuery = {}, signal?: AbortSignal) =>
+        call<HeldMessages>(ROUTES.heldMessages, target, { query, signal }),
+      message: (target: ServiceRef, message: string) =>
+        call<HeldMessageDetail>(ROUTES.heldMessage, { ...target, message }),
+      raw: (target: ServiceRef, message: string, signal?: AbortSignal) =>
+        client.download(fillPath(ROUTES.heldMessageRaw.path, { ...target, message }), { signal }),
+      attachment: (target: ServiceRef, message: string, index: number, signal?: AbortSignal) =>
+        client.download(fillPath(ROUTES.heldAttachment.path, { ...target, message, index: String(index) }), {
+          signal,
+        }),
+      clear: (target: ServiceRef) => call<ClearedMailbox>(ROUTES.clearMailbox, target),
+    },
     /** What a project can take from the registries of the panel with no password, the last sent first. */
     imagesToPull: (project: string, query: { search?: string; page?: number } = {}) =>
       call<ImagesToPull>(ROUTES.imagesToPull, { project }, { query }),
@@ -557,6 +617,24 @@ export function panelApi(client: PanelClient) {
       /** The answer is the Action that is counting. */
       ask: (site: string, body: OutsideLogRequest) =>
         call<ActionEntry>(ROUTES.countOutsideLog, { site }, { body }),
+    },
+    /** Versions of those sites that somebody else installs: what they were given, and whether it is online. */
+    outsideHandovers: {
+      table: () => call<OutsideHandoverTable>(ROUTES.outsideHandoverTable),
+      list: (site: string) => call<OutsideHandoverList>(ROUTES.outsideHandovers, { site }),
+      write: (site: string, body: SaveOutsideHandoverRequest) =>
+        call<OutsideHandover>(ROUTES.writeOutsideHandover, { site }, { body }),
+      /** Replaces all of it. Once it was handed over, only its signs can change. */
+      change: (site: string, handover: string, body: SaveOutsideHandoverRequest) =>
+        call<OutsideHandover>(ROUTES.changeOutsideHandover, { site, handover }, { body }),
+      /** Only a person says that it was given to them. */
+      handOver: (site: string, handover: string, body: HandOverRequest) =>
+        call<OutsideHandover>(ROUTES.handOverOutside, { site, handover }, { body }),
+      remove: (site: string, handover: string) =>
+        call<unknown>(ROUTES.removeOutsideHandover, { site, handover }),
+      /** The answer is the Action that is looking, at one site or at all of them. */
+      look: (site: string | null) =>
+        call<ActionEntry>(ROUTES.lookForOutsideHandovers, {}, { body: { site } }),
     },
     /** The same checks on several projects. For administrators. */
     series: {
@@ -861,6 +939,12 @@ export function panelApi(client: PanelClient) {
           timeoutMs: UPLOAD_TIMEOUT_MS,
           signal,
         }),
+      /** The measures of an app under load that are kept, and whether it can be measured. */
+      loads: (target: ServiceRef) => call<ServiceLoadChecks>(ROUTES.loadChecks, target),
+      /** The measure this leaves has the Action's id. */
+      measure: (target: ServiceRef, request: StartLoadCheckRequest) =>
+        call<ActionEntry>(ROUTES.startLoadCheck, target, { body: request }),
+      load: (target: ServiceRef, check: string) => call<LoadCheck>(ROUTES.loadCheck, { ...target, check }),
     },
 
     /** Everything about a box: what it contains, its packages, its repository and its editor. */

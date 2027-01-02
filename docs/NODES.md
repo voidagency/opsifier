@@ -180,6 +180,8 @@ Until that last step, anything that goes wrong puts everything back as it was, w
 
 The copies are then deleted from the other server, except what may have been written to there before the move went back. The panel says what it kept: delete it from **Monitor** once nobody needs it.
 
+A database that is stopped moves with its data: it is started for as long as it is read, and is stopped on the other server as it was here.
+
 What moves is away for as long as the copy takes: count the size of its files over the speed between the two servers, and a few minutes to export and load a large database. An image registry can go without being away: [make a copy of it there, then put it in its place](REGISTRY.md#keep-a-copy-on-another-server).
 
 Domains that lead to the panel's own server go on working by themselves. One that leads straight to the node it leaves is brought back to the panel's server first, when the panel can change its DNS record: the plan says so, and it takes about ten minutes more, with the site up. Otherwise you have to point it at the other server, and the panel names it.

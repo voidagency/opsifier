@@ -28,9 +28,30 @@ env:
 
 jobs:
   check:
-    name: Lint, types and tests
+    name: Lint and types
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.3
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bun run typecheck
+
+  tests:
+    name: Tests ${{ matrix.part }} of 4
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      # Every part says what fails in it.
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -42,14 +63,12 @@ jobs:
       # What reads and makes archives. The tests that need it are skipped without it.
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libarchive-tools
       - run: bun install --frozen-lockfile
-      - run: bun run lint
-      - run: bun run typecheck
       - name: Tests
         run: |
           # Some tests make commits in throwaway repositories.
           git config --global user.name "Opsifier CI"
           git config --global user.email "ci@opsifier.invalid"
-          bun run test
+          bun run test --shard=${{ matrix.part }}/4
 
   plan:
     name: Version
@@ -90,7 +109,7 @@ jobs:
 
   image:
     name: Image ${{ matrix.platform }}
-    needs: [check, plan]
+    needs: [check, tests, plan]
     strategy:
       fail-fast: true
       matrix:

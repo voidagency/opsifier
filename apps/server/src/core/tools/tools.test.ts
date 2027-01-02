@@ -1,6 +1,8 @@
+import { createReadStream } from "node:fs";
 import { Writable } from "node:stream";
 import { finished } from "node:stream/promises";
 import { describe, expect, it } from "vitest";
+import { diskFull, uncaughtDuring } from "../../testing/failing-streams";
 import {
   LineRedactor,
   REDACTED,
@@ -206,13 +208,56 @@ describe("spawnTool", () => {
     it("lets the program end when the reader has had enough", async () => {
       const closed = new Writable({
         write(_chunk, _encoding, callback) {
-          callback(new Error("enough"));
+          callback();
+          closed.destroy();
         },
       });
-      closed.on("error", () => {});
       const { exitCode } = await spawnTool({ command: NODE, args: print(5_000_000), env, stdout: closed });
       expect(exitCode).toBe(0);
     });
+
+    it.each([
+      ["as it is opened", { construct: (done: (error: Error) => void) => setImmediate(done, diskFull()) }],
+      [
+        "half-way",
+        {
+          highWaterMark: 1,
+          write: (_chunk: unknown, _encoding: string, done: (error: Error) => void) =>
+            void setTimeout(() => done(diskFull()), 20),
+        },
+      ],
+      [
+        "as it is closed",
+        {
+          write: (_chunk: unknown, _encoding: string, done: () => void) => done(),
+          final: (done: (error: Error) => void) => done(diskFull()),
+        },
+      ],
+    ])("stops the program for a disk that is full %s, and fails with that", async (_moment, options) => {
+      const full = new Writable(options);
+      const { uncaught, thrown } = await uncaughtDuring(async () => {
+        const script = `${print(200_000)[1]};setTimeout(() => {}, ${"final" in options ? 300 : 60_000})`;
+        await spawnTool({ command: NODE, args: ["-e", script], env, stdout: full });
+        await finished(full);
+      });
+      expect(uncaught).toEqual([]);
+      expect(thrown).toMatchObject({ code: "ENOSPC" });
+    });
+  });
+
+  it("stops the program when what it is sent can't be read, and fails with that", async () => {
+    const gone = () => createReadStream("/nowhere/code.tar.gz");
+    const read = ["-e", "process.stdin.resume();setTimeout(() => {}, 60_000)"];
+    const sent = await uncaughtDuring(() => spawnTool({ command: NODE, args: read, env, stdin: gone() }));
+    expect(sent.uncaught).toEqual([]);
+    expect(sent.thrown).toMatchObject({ code: "ENOENT" });
+
+    const signal = AbortSignal.abort(new Error("cancelled"));
+    const never = await uncaughtDuring(() =>
+      spawnTool({ command: NODE, args: read, env, stdin: gone(), signal }),
+    );
+    expect(never.uncaught).toEqual([]);
+    expect((never.thrown as Error).message).toBe("cancelled");
   });
 
   it("is what real tools run", () => {

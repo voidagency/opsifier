@@ -24,6 +24,7 @@ const view = (title: string, project: string, problems: PageProblem[] = []): Tes
   errors: [],
   page: null,
   problems,
+  ready: null,
 });
 
 describe("foundPages", () => {

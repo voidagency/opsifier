@@ -4,13 +4,19 @@ import type {
   ProjectSummary,
   SandboxLimits,
 } from "@opsifier/contract";
-import { duplicateActionType } from "@opsifier/contract";
+import { duplicateActionType, MAILBOX_NAME, MAX_SERVICES_PER_PROJECT } from "@opsifier/contract";
 import type { ActionContext, ActionRow } from "../../core/actions";
 import type { AppDeps } from "../../core/context";
 import { AppError, conflict } from "../../core/errors";
 import { requireToGiveHostAccess } from "../access/guard";
 import type { Access } from "../access/rules";
-import { leaveNameToNode, listNodeServices, releaseName, reserveName } from "../nodes/directory";
+import {
+  leaveNameToNode,
+  listNodeServices,
+  namesElsewhere,
+  releaseName,
+  reserveName,
+} from "../nodes/directory";
 import { assertSameVersion } from "../nodes/exchange";
 import { nodesWith } from "../nodes/gather";
 import { nodesOf } from "../nodes/manager";
@@ -18,6 +24,7 @@ import { assertTakesNew } from "../nodes/panel-server";
 import { unreachable } from "../nodes/remote";
 import type { NodeRow } from "../nodes/repo";
 import type { WorkContext } from "../nodes/work";
+import { mayChangeNow } from "../pipeline/barrier";
 import { readProject } from "../private-network/plan";
 import { isNetworked, setNetworked } from "../private-network/repo";
 import { projectMoving } from "../project-move/hold";
@@ -27,7 +34,7 @@ import { createProject } from "../projects/service";
 import { openToCopy, openToSource } from "../registry/projects/copied-project";
 import { modelUnfit } from "../sandboxes/fit";
 import { networkNames } from "../services/compile/names";
-import { countServices } from "../services/repo";
+import { countServices, listServiceIdentities } from "../services/repo";
 import { assertNameFits, requireProject } from "../services/service";
 import { copyMemberships, namesOnNode } from "./repo";
 import { here, type Side, there } from "./sides";
@@ -57,11 +64,16 @@ export interface SandboxCopy {
 /** Sandboxes are made one after the other: several at once would weigh on all that the server runs. */
 const SANDBOX_LANE = "sandboxes";
 
+/** The step that begins once all of the data is in the copy. */
+const DEPLOY_PHASE = "deploy-copy";
+
 interface DuplicatePlan {
   source: string;
   copy: string;
   data: DuplicateDataMode;
   deploy: boolean;
+  /** Whether its mail is held from the start. */
+  holdMail: boolean;
   /** Whether the network of the copy leads nowhere. */
   closed: boolean;
   sandbox: SandboxCopy | null;
@@ -127,21 +139,52 @@ function answeredFor(
   return known.every((name) => said.has(name)) ? known.flatMap((name) => said.get(name) ?? []) : null;
 }
 
+/** A name for the mailbox of each server, which nothing of the project has on any of them. */
+function namesForMailboxes(deps: AppDeps, project: string, count: number): string[] {
+  const taken = new Set([
+    ...listServiceIdentities(deps.db).flatMap(({ projectName, name }) =>
+      projectName === project ? [name] : [],
+    ),
+    ...namesElsewhere(deps.db, project),
+  ]);
+  if (taken.size + count > MAX_SERVICES_PER_PROJECT) {
+    throw conflict(
+      "too_many_services",
+      `${project} holds as many services as a project can, so its copy has no room for a mailbox.`,
+    );
+  }
+  const names: string[] = [];
+  for (let attempt = 1; names.length < count; attempt += 1) {
+    const name = attempt === 1 ? MAILBOX_NAME : `${MAILBOX_NAME}-${attempt}`;
+    if (!taken.has(name)) {
+      names.push(name);
+    }
+  }
+  return names;
+}
+
 /** Asks each server what it would copy. */
 async function planParts(
   deps: AppDeps,
   sides: readonly Side[],
-  { source, copy, ...asked }: { source: string; copy: string } & Omit<AskedPlan, "project" | "copy">,
+  {
+    source,
+    copy,
+    ...asked
+  }: { source: string; copy: string } & Omit<AskedPlan, "project" | "copy" | "mailbox">,
+  /** What to call the mailbox of each, when the copy is given some. */
+  mailboxes: readonly string[],
   asker: AbortSignal,
 ): Promise<Part[]> {
   const parts = await Promise.all(
-    sides.map(async (side): Promise<Part> => {
+    sides.map(async (side, index): Promise<Part> => {
       const { node } = side;
+      const mailbox = mailboxes[index] ?? null;
       // What it still has of a project that was just deleted goes first, or it would seem to be in the way.
       await side.tell();
       const limit = AbortSignal.timeout(copyTiming.planMs);
       const { services } = await side
-        .run("plan", { project: source, copy, ...asked }, quietly(AbortSignal.any([asker, limit])))
+        .run("plan", { project: source, copy, mailbox, ...asked }, quietly(AbortSignal.any([asker, limit])))
         .catch((error: unknown) => {
           // It is there, and never comes to an answer.
           throw node !== null && limit.aborted && !asker.aborted ? unreachable(node.name) : error;
@@ -165,7 +208,19 @@ async function planParts(
           { node: node.name },
         );
       }
-      return { side, services: answered, asked: false };
+      const given = services.filter((one) => one.mailbox?.isGiven === true && one.name === mailbox);
+      // Its services would write to people, when they were to write to nobody.
+      if (mailbox !== null && ![...given, ...answered].some((one) => one.mailbox !== null)) {
+        throw new AppError(
+          409,
+          "node_out_of_step",
+          `${node.name} gives the copy no mailbox, so nothing was copied.`,
+          undefined,
+          undefined,
+          { node: node.name },
+        );
+      }
+      return { side, services: [...given, ...answered], asked: false };
     }),
   );
   return parts.filter(({ services }) => services.length > 0);
@@ -238,8 +293,11 @@ export async function duplicateProject(
     ephemeral: request.expiry !== undefined,
     onlyWithRoom: sandbox !== null || request.onlyWithRoom === true,
     sandbox: sandbox !== null,
+    // A program has nothing started in production, for a moment either, nor do the steps of a scenario anywhere.
+    startsDatabases: access !== null && mayChangeNow(deps, { projectName: sourceName, serviceName: null }),
   };
-  const parts = await planParts(deps, sides, asked, asker);
+  const mailboxes = request.holdMail === true ? namesForMailboxes(deps, sourceName, sides.length) : [];
+  const parts = await planParts(deps, sides, asked, mailboxes, asker);
   const services = parts.flatMap((part) => part.services);
   for (const { name } of services) {
     assertNameFits(request.name, name);
@@ -262,6 +320,7 @@ export async function duplicateProject(
     copy: request.name,
     data: request.data,
     deploy: request.deploy,
+    holdMail: request.holdMail === true,
     closed: closedNetwork,
     sandbox,
     parts,
@@ -311,6 +370,29 @@ export async function duplicateProject(
   }
 }
 
+/**
+ * What there is of a copy that the panel stopped in the middle of. It is never removed, since somebody may be
+ * using it. Nobody looks at a sandbox, which goes by itself.
+ */
+export function whatIsLeftOf(
+  deps: Pick<AppDeps, "db">,
+  { type, projectName: copy, serviceName, phase }: ActionRow,
+): string | null {
+  if (type !== duplicateActionType || copy === null || serviceName !== null) {
+    return null;
+  }
+  const project = findProject(deps.db, copy);
+  if (project === undefined || project.sandbox !== null) {
+    return null;
+  }
+  return phase === DEPLOY_PHASE
+    ? `${copy} is made, but may not all run: deploy what doesn't.`
+    : halfMade(copy);
+}
+
+const halfMade = (copy: string): string =>
+  `${copy} is not complete, and nothing in it was started. Delete it, then make the copy again.`;
+
 /** Gives the copy its variables and its people, and takes the names of what will be made on other servers. */
 function startCopy(deps: AppDeps, { source: sourceName, copy, closed, parts }: DuplicatePlan): void {
   const source = requireProject(deps, sourceName);
@@ -335,7 +417,8 @@ function startCopy(deps: AppDeps, { source: sourceName, copy, closed, parts }: D
 const writingOf = ({ source, copy, sandbox }: DuplicatePlan, { services }: Part, unattended: boolean) => ({
   project: source,
   copy,
-  services: services.map(({ name }) => name),
+  services: services.flatMap(({ name, mailbox }) => (mailbox?.isGiven === true ? [] : [name])),
+  mailboxes: services.flatMap(({ name, mailbox }) => (mailbox === null ? [] : [{ name, ...mailbox }])),
   unattended,
   sandbox: sandbox?.limits ?? null,
 });
@@ -484,8 +567,8 @@ function leftDown(
                 published ? [`${name} on ${other.side.label}`] : [],
               ),
         );
-    for (const { name, isDatabase, outside } of services) {
-      if (isDatabase || (!outside && published.length === 0)) {
+    for (const { name, isDatabase, mailbox, outside } of services) {
+      if (isDatabase || mailbox !== null || (!outside && published.length === 0)) {
         continue;
       }
       names.add(name);
@@ -512,12 +595,20 @@ async function runDuplicate(deps: AppDeps, plan: DuplicatePlan, ctx: ActionConte
     const apart = parts.length > 1 ? ", nor what the copy has on another server" : "";
     ctx.log(`The network of ${copy} is closed: nothing in it reaches the outside${apart}`);
   }
-  // Databases first, wherever they are, since what connects to them comes after.
+  // The mailboxes first, so that nothing is sent before them, then databases, wherever they are, since what
+  // connects to them comes after.
+  const rank = ({ mailbox, isDatabase }: PlannedService) => (mailbox !== null ? 0 : isDatabase ? 1 : 2);
   const steps = parts
     .flatMap(({ side, services }) => services.map((service) => ({ side, service })))
-    .sort((a, b) => Number(!a.service.isDatabase) - Number(!b.service.isDatabase));
+    .sort((a, b) => rank(a.service) - rank(b.service));
   const networked = parts.length > 1 && isNetworked(deps.db, copy);
   const left = leftDown(plan, networked);
+  const [known] = steps.flatMap(({ service }) => service.formerNames);
+  if (known !== undefined) {
+    ctx.log(
+      `Inside ${copy}, the names that ${source} calls its services by, such as ${known}, lead to the copy's own`,
+    );
+  }
   for (const note of [
     ...plan.leftOut,
     ...plan.opened,
@@ -546,18 +637,41 @@ async function runDuplicate(deps: AppDeps, plan: DuplicatePlan, ctx: ActionConte
   ];
   for (const { side, service } of ordered) {
     ctx.phase(service.database ? "copy-databases" : "copy-volumes");
-    await side.run("carry", { project: source, copy, service }, ctx);
+    await side.run("carry", { project: source, copy, service }, ctx).catch((error: unknown) => {
+      ctx.signal.throwIfAborted();
+      // A sandbox goes by itself, and nobody is to look at it.
+      throw plan.sandbox === null
+        ? new Error(`${service.name}: ${reasonOf(error)} ${halfMade(copy)}`, { cause: error })
+        : error;
+    });
     ctx.log(`${service.name}: data copied`);
   }
 
-  if (!plan.deploy) {
+  if (!plan.deploy && !plan.holdMail) {
     ctx.log("The copy is ready. Nothing was deployed, as asked.");
     return;
   }
-  ctx.phase("deploy-copy");
+  ctx.phase(DEPLOY_PHASE);
+  if (!plan.deploy) {
+    for (const { side, service } of steps.filter(({ service }) => service.mailbox !== null)) {
+      ctx.log(`Deploying ${service.name}`);
+      await side.run("deploy", { project: source, copy, service: service.name }, ctx);
+    }
+    ctx.log("The copy is ready. Nothing but what holds its mail was deployed, as asked.");
+    return;
+  }
   let waited = !networked;
   const waiting: string[] = [];
-  for (const { side, service } of steps) {
+  const up: string[] = [];
+  const late: typeof steps = [];
+  const deploy = async ({ side, service }: (typeof steps)[number]): Promise<void> => {
+    ctx.log(`Deploying ${service.name}`);
+    await side.run("deploy", { project: source, copy, service: service.name }, ctx);
+    ctx.log(`${service.name} is up`);
+    up.push(service.name);
+  };
+  for (const step of steps) {
+    const { service } = step;
     if (!service.deploy) {
       ctx.log(`${service.name} was not running in ${source}, so it is left as it was`);
       continue;
@@ -567,13 +681,37 @@ async function runDuplicate(deps: AppDeps, plan: DuplicatePlan, ctx: ActionConte
       waiting.push(service.name);
       continue;
     }
-    if (!waited && !service.isDatabase) {
+    if (!waited && !service.isDatabase && service.mailbox === null) {
       waited = true;
       await reachDatabases(deps, plan, left.names, ctx);
     }
-    ctx.log(`Deploying ${service.name}`);
-    await side.run("deploy", { project: source, copy, service: service.name }, ctx);
-    ctx.log(`${service.name} is up`);
+    try {
+      await deploy(step);
+    } catch (error) {
+      // Nothing of a copy works without its databases, nor is started before what holds its mail.
+      if (ctx.signal.aborted || service.isDatabase || service.mailbox !== null) {
+        throw error;
+      }
+      ctx.log(`${service.name} does not start yet: ${reasonOf(error)}`);
+      late.push(step);
+    }
+  }
+  // Some only start once another one answers, and nothing says which.
+  const down: string[] = [];
+  for (const step of late) {
+    ctx.log(`${step.service.name}: trying again, now that the rest had its turn`);
+    await deploy(step).catch((error: unknown) => {
+      if (ctx.signal.aborted) {
+        throw error;
+      }
+      down.push(`${step.service.name}: ${reasonOf(error)}`);
+    });
+  }
+  if (down.length > 0) {
+    const running = up.length === 0 ? "" : ` ${up.join(", ")} ${up.length === 1 ? "is" : "are"} up.`;
+    throw new Error(
+      `${copy} is made, with all of its data, but not all of it starts.${running} ${down.join(" ")} Deploy again what is missing once that is put right.`,
+    );
   }
   ctx.log(
     waiting.length === 0

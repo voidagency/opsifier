@@ -17,6 +17,7 @@ import {
   useDocumentTitle,
 } from "../../ui";
 import { VersionsSection } from "../outside-deliveries/VersionsSection";
+import { HandoversSection } from "../outside-handovers/HandoversSection";
 import { LogsSection } from "../outside-logs/LogsSection";
 import { outsideSiteQuery, useLiveOutsideSites, useOutsideHistory } from "./api";
 import { Fact, Facts } from "./Facts";
@@ -258,6 +259,7 @@ function Site({ id }: { id: string }) {
           <Head site={data} />
           <HowItIsRead site={data} />
           <VersionsSection site={data} />
+          <HandoversSection site={data} />
           <LogsSection site={data} />
           <Found site={data} />
         </>

@@ -348,11 +348,23 @@ function diffStack(before: Fields, after: Fields): ConfigChange[] {
   return changes;
 }
 
+/** The mail servers a mailbox answers for. They are names on its network, which nothing else says. */
+function diffMailHosts(before: unknown, after: unknown): ConfigChange[] {
+  const named = (hosts: unknown) => asList(hosts).map(String).sort().join(", ") || undefined;
+  const was = named(before);
+  const is = named(after);
+  return was === is ? [] : [changeOf("advanced", "mail-servers", was, is)];
+}
+
 /** What it would take to get from one record to the other. Empty when they would run the same. */
 export function diffEffective(before: unknown, after: unknown): ConfigChange[] {
   const was = asFields(before);
   const is = asFields(after);
   return was.swarm === undefined && is.swarm === undefined
     ? diffStack(was, is)
-    : [...diffSwarm(was, is), ...diffBuildInputs(was.build, is.build)];
+    : [
+        ...diffSwarm(was, is),
+        ...diffMailHosts(was.mailHosts, is.mailHosts),
+        ...diffBuildInputs(was.build, is.build),
+      ];
 }

@@ -18,10 +18,12 @@
     "data": "Données",
     "copy": "Copier les données",
     "none": "Réglages seuls",
-    "copyHint": "Chaque base est exportée pendant qu'elle tourne et chaque volume est copié. Chaque base à copier doit être démarrée.",
+    "copyHint": "Chaque base est exportée pendant qu'elle tourne et chaque volume est copié. Une base arrêtée est démarrée le temps d'être lue, puis arrêtée de nouveau.",
     "noneHint": "Les bases et les volumes de la copie démarrent vides.",
     "deploy": "Déployer la copie",
     "deployHint": "Démarre les services qui tournent ici, les bases d'abord, une fois leurs données en place. Un service qui travaille dans une base hors du projet, ou dans un dossier du serveur, n'est pas démarré, car sa copie travaillerait dans les mêmes données : vous pourrez le déployer ensuite.",
+    "holdMail": "Retenir les courriels de la copie",
+    "holdMailHint": "Une boîte aux lettres prend ce qu'elle envoie avant que rien n'y démarre, et vous le lisez dans la copie. Les courriels envoyés par le web, avec l'API d'un fournisseur, partent toujours.",
     "submit": "Dupliquer",
     "started": "Duplication vers {{name}} lancée"
   }

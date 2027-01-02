@@ -57,6 +57,12 @@ export const servicePictograms = {
       <rect x="13" y="14" width="4" height="4" {...amberFill} />
     </>
   ),
+  mailbox: (
+    <>
+      <rect x="3" y="5" width="18" height="14" />
+      <path d="M3 6 12 13 21 6" {...amber} />
+    </>
+  ),
   wordpress: (
     <>
       <g transform="rotate(45 12 12)">

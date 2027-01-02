@@ -108,5 +108,6 @@
     "unknown": "Certificate state unknown"
   },
   "pathStripped": "Path removed",
-  "noBasicAuth": "No basic auth"
+  "noBasicAuth": "No basic auth",
+  "ownPassword": "Asks for its own password"
 }

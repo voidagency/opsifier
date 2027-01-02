@@ -29,10 +29,15 @@ export interface ToolRequest {
   onLine?: (line: string) => void;
   /**
    * Receives stdout as bytes instead, for a program whose output is a file. It is ended with that
-   * output, and the program waits while it catches up. `onLine` and the tail then only see stderr.
+   * output, and the program waits while it catches up. `onLine` and the tail then only see stderr. Once it
+   * fails, on a full disk for one, the program is stopped and this fails with the same error. One that is
+   * only closed has had enough, and the program goes on to its end.
    */
   stdout?: Writable;
-  /** Sent to the program's stdin, which is closed when it ends. Without one there is nothing to read. */
+  /**
+   * Sent to the program's stdin, which is closed when it ends. Without one there is nothing to read. Once it
+   * can't be read any further, the program is stopped and this fails with the same error.
+   */
   stdin?: Readable;
   redact?: Redactor;
 }
@@ -110,6 +115,11 @@ export function spawnTool(request: ToolRequest): Promise<ToolResult> {
   const redactor = request.redact ?? new Redactor();
 
   return new Promise<ToolResult>((resolve, reject) => {
+    let stop: (reason: unknown) => void = () => {};
+    // From the start and for as long as they last: an error that nobody listens to ends the whole panel.
+    for (const end of [request.stdin, request.stdout]) {
+      end?.on("error", (error: Error) => stop(error));
+    }
     if (signal?.aborted) {
       reject(abortReason(signal));
       return;
@@ -172,8 +182,8 @@ export function spawnTool(request: ToolRequest): Promise<ToolResult> {
       }
     };
 
-    const stop = (reason: unknown) => {
-      if (stopReason !== undefined) {
+    stop = (reason) => {
+      if (stopReason !== undefined || settled) {
         return;
       }
       stopReason = reason;

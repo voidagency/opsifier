@@ -62,6 +62,7 @@ const onSite = (list: Partial<OutsideDeliveryList> = {}, more: Partial<OutsideSi
   [`GET ${API}`]: shop(more),
   [`GET ${API}/deliveries`]: { program: state(), deliveries: [], ...list },
   [`GET ${API}/log-counts`]: { program: state(), counts: [] },
+  [`GET ${API}/handovers`]: { handovers: [] },
 });
 const onProgram = (written: OutsideProgram, more: Partial<OutsideSite> = {}): FakeRoute => ({
   ...onSite({ program: written.state }, more),

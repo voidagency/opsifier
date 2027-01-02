@@ -59,6 +59,15 @@ const base = (extra: FakeRoute = {}): FakeRoute => ({
     networkTxBytes: 0,
     readAt: null,
   },
+  // What is measured under load has tests of its own.
+  [`GET ${SERVICE}/load-checks`]: {
+    unavailable: "not_supported",
+    fixedPort: false,
+    copies: 1,
+    limits: { cpus: null, memoryMb: null },
+    paths: ["/"],
+    checks: [],
+  },
   ...extra,
 });
 
@@ -95,6 +104,7 @@ const page = (
     fingerprint: null,
   },
   problems,
+  ready: null,
 });
 
 const MISSING = problem({ status: 404 });
@@ -105,6 +115,7 @@ const pagesRun = (overrides: Partial<TestRunDetail> = {}): TestRunDetail => ({
   id: "r1",
   actionId: "r1",
   kind: "pages",
+  check: null,
   status: "failed",
   counts: { passed: 2, failed: 2, flaky: 0, skipped: 0 },
   warnings: 2,
@@ -141,6 +152,7 @@ const suiteTest = (overrides: Partial<TestEntry>): TestEntry => ({
   errors: [],
   page: null,
   problems: [],
+  ready: null,
   ...overrides,
 });
 
@@ -401,6 +413,149 @@ describe("the tests tab", () => {
 
     expect(await screen.findByText("Waiting for other tests")).toBeTruthy();
     expect(screen.queryByText(/Cancellation requested/)).toBeNull();
+  });
+
+  it("starts each of the checks that are ready to use with what it was told", async () => {
+    const server = installFakeServer(
+      base({
+        [`GET ${PATH}`]: after(pagesRun(), {
+          settings: { ...defaultSiteTestSettings, paths: ["/", "/contact"] },
+        }),
+        [`POST ${PATH}/runs`]: withStatus(409, { error: { code: "busy", message: "Not now." } }),
+      }),
+    );
+    open();
+    const launch = async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Run a ready-made check" }));
+      return within(await screen.findByRole("dialog", { name: "Run a ready-made check" }));
+    };
+    const pick = async (dialog: Awaited<ReturnType<typeof launch>>, label: string, name: string) => {
+      fireEvent.keyDown(dialog.getByRole("combobox", { name: label }), { key: "Enter" });
+      fireEvent.click(await screen.findByRole("option", { name }));
+    };
+    const write = (dialog: Awaited<ReturnType<typeof launch>>, label: string, value: string) =>
+      fireEvent.change(dialog.getByLabelText(label), { target: { value } });
+    const sent = async (count: number) => {
+      await waitFor(() => expect(server.calls.filter(({ method }) => method === "POST")).toHaveLength(count));
+      return server.calls.filter(({ method }) => method === "POST").at(-1)?.body;
+    };
+
+    const dialog = await launch();
+    write(dialog, "Allowed before a choice", "Matomo\n cdn.example.com \n");
+    fireEvent.click(dialog.getByRole("button", { name: "Run the check" }));
+    expect(await sent(1)).toEqual({
+      kind: "first-visit",
+      paths: ["/", "/contact"],
+      allow: ["Matomo", "cdn.example.com"],
+    });
+
+    await pick(dialog, "What to check", "Content policy");
+    await pick(dialog, "Policy to look at", "Another one, to try");
+    fireEvent.click(dialog.getByRole("button", { name: "Run the check" }));
+    expect(await dialog.findByText("Fill this in.")).toBeTruthy();
+    write(dialog, "Policy to try", "default-src 'self';\n  script-src 'self'");
+    fireEvent.click(dialog.getByRole("button", { name: "Run the check" }));
+    expect(await sent(2)).toEqual({
+      kind: "content-policy",
+      paths: ["/", "/contact"],
+      policy: "default-src 'self'; script-src 'self'",
+    });
+
+    await pick(dialog, "What to check", "Sign-in with a code");
+    fireEvent.click(dialog.getByRole("button", { name: "Run the check" }));
+    expect(await dialog.findAllByText("Start with a slash, such as /contact.")).toHaveLength(2);
+    write(dialog, "Sign-in page", "/login");
+    write(dialog, "Page that only opens once signed in", "/account");
+    write(dialog, "Account", "tester");
+    write(dialog, "Password", "not a real one");
+    write(dialog, "Authenticator key", "not a key!");
+    fireEvent.click(dialog.getByRole("button", { name: "Run the check" }));
+    expect(await dialog.findByText(/It has letters from A to Z and digits from 2 to 7/)).toBeTruthy();
+    write(dialog, "Authenticator key", "JBSW Y3DP EHPK 3PXP");
+    write(dialog, "Field for the code", "#otp");
+    fireEvent.click(dialog.getByRole("button", { name: "Run the check" }));
+    expect(await sent(3)).toEqual({
+      kind: "sign-in",
+      path: "/login",
+      page: "/account",
+      user: "tester",
+      password: "not a real one",
+      secret: "JBSW Y3DP EHPK 3PXP",
+      fields: { code: "#otp" },
+    });
+
+    // What was typed goes away with the dialog.
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const again = await launch();
+    await pick(again, "What to check", "Sign-in with a code");
+    expect((again.getByLabelText("Password") as HTMLInputElement).value).toBe("");
+  });
+
+  it("says each point of a ready-made check once, with what was seen of it", async () => {
+    const point = (device: string, overrides: Partial<NonNullable<TestEntry["ready"]>>, picture?: string) =>
+      suiteTest({
+        title: "A point",
+        project: device,
+        file: null,
+        line: null,
+        pictures: picture === undefined ? [] : [{ file: picture, name: "screen" }],
+        ready: {
+          ...{ code: "asked", outcome: "passed", reason: null, page: null, seen: [], more: 0 },
+          ...overrides,
+        },
+      });
+    const before: Partial<NonNullable<TestEntry["ready"]>> = {
+      code: "nothing-sent-before",
+      outcome: "failed",
+      reason: "without-consent",
+      seen: ["Tool: t.example.com/collect"],
+      more: 2,
+    };
+    const run = pagesRun({
+      kind: "suite",
+      check: "first-visit",
+      counts: { passed: 1, failed: 3, flaky: 0, skipped: 0 },
+      warnings: 0,
+      folder: null,
+      tests: [
+        point("desktop", before, "point-1.jpg"),
+        point("phone", before, "point-2.jpg"),
+        point("desktop", {}),
+        point("phone", { outcome: "undone", reason: "no-banner" }),
+      ],
+    });
+    const server = installFakeServer(
+      base({
+        [`GET ${PATH}`]: state(),
+        [`POST ${PATH}/runs`]: action({ type: "service.ready-check" }),
+        "GET /actions/r1": withLog(action({ type: "service.ready-check", status: "running" }), "Visiting\n"),
+        [`GET ${PATH}/runs/r1/files/point-1.jpg`]: PICTURE,
+        [`GET ${PATH}/runs/r1/files/point-2.jpg`]: PICTURE,
+      }),
+    );
+    const app = open();
+    fireEvent.click(await screen.findByRole("button", { name: "Run a ready-made check" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Run the check" }));
+    expect(await screen.findByRole("region", { name: "Running a ready-made check" })).toBeTruthy();
+
+    server.set({ [`GET ${PATH}`]: after(run) });
+    app.emit(actionsTopic, action({ type: "service.ready-check", status: "failed", error: "1 point." }));
+
+    expect(await screen.findByText("Some points don't hold, or could not be seen")).toBeTruthy();
+    const shown = within(await screen.findByRole("region", { name: "First visit and cookies" }));
+    expect(shown.getByText("1 doesn't hold · 1 could not be seen")).toBeTruthy();
+    const list = within(shown.getByRole("list", { name: "Points" }));
+    const sentBefore = "Before a choice, nothing is sent to a measurement tool";
+    expect(list.getAllByText(sentBefore)).toHaveLength(1);
+    expect(list.getAllByText("Tool: t.example.com/collect")).toHaveLength(1);
+    expect(list.getByText("and 2 more")).toBeTruthy();
+    expect(list.getByText(/No button to accept or refuse was found/)).toBeTruthy();
+    expect(list.getByText(/on a phone only/)).toBeTruthy();
+    expect(list.getByRole("img", { name: "Could not be seen" })).toBeTruthy();
+    expect(await list.findByRole("button", { name: `Enlarge: ${sentBefore} on a phone` })).toBeTruthy();
+    // The list of past runs says which check it was.
+    expect(within(screen.getByRole("table")).getByText("First visit and cookies")).toBeTruthy();
   });
 
   it("does not say that pages have errors when the check itself was cut short", async () => {

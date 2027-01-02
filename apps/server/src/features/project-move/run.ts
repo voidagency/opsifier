@@ -7,7 +7,7 @@ import type { DbHandle } from "../../core/db";
 import { domains, type MovingService, nodeServices, siteRelays } from "../../core/db/schema";
 import { AppError } from "../../core/errors";
 import { LINK_PREFIX, type LinkService, linkServices } from "../../core/link/protocol";
-import { humanSize } from "../backups/run";
+import { describeFailure, humanSize } from "../backups/run";
 import { directVisitorsOf } from "../direct-visitors/visitors";
 import { bringProject, factsOf, listNodeServices } from "../nodes/directory";
 import { nodesOf } from "../nodes/manager";
@@ -491,7 +491,10 @@ const fileOf = (
   name = "",
 ): MovingFile => ({ ...about, service: service.name, kind, name });
 
-/** Nothing writes to what is copied: apps are stopped by now, and databases stop once they are exported. */
+/**
+ * Nothing writes to what is copied: apps are stopped by now, and databases stop once they are exported. One that
+ * was down already only runs for its export.
+ */
 async function copyData(
   packed: PackedProject,
   from: Side,
@@ -508,7 +511,7 @@ async function copyData(
       }
       await transfer(from, to, fileOf(about, service, "volume", volume.name), ctx);
     }
-    if (!service.database || !running) {
+    if (!service.database || (!running && !service.exported)) {
       continue;
     }
     if (service.exported) {
@@ -520,7 +523,9 @@ async function copyData(
         throw new Error(`${name}: ${copied} bytes of its export arrived, of ${bytes}.`);
       }
     }
-    await from.run("stop", { ...about, services: services.filter((entry) => entry.name === name) }, ctx);
+    if (running) {
+      await from.run("stop", { ...about, services: services.filter((entry) => entry.name === name) }, ctx);
+    }
     if (service.exported) {
       await to.run("load", { ...about, service: name, version }, ctx);
     }
@@ -563,7 +568,7 @@ async function transfer(from: Side, to: Side, file: MovingFile, ctx: MoveContext
     const reason = isAway(error) || cut === undefined ? error : cut;
     throw isAway(reason)
       ? reason
-      : new Error(`${label} could not be copied: ${reasonOf(reason)}`, { cause: error });
+      : new Error(`${label} could not be copied: ${describeFailure(reason)}`, { cause: error });
   } finally {
     clearInterval(progress);
     counter.destroy();
@@ -877,15 +882,18 @@ export async function goBack(
   }
 
   const failed: string[] = [];
+  // What stays on the other server says nothing of how it runs here.
+  const kept: string[] = [];
+  const sayAll = (...said: readonly string[]): string => [...said, ...kept].join(" ");
   if (move.step === "discard") {
     // Where the copies are, their names still lead to them.
     move = await wakeUsers(deps, move, (server) => server !== toNode, failed, calm);
     const outcome = await tryOn(deps, toNode, calm, async (side) => {
-      const { kept } = await side.run("discard", { ...asked, last: isLost }, calm);
-      if (kept.length > 0) {
+      const { kept: names } = await side.run("discard", { ...asked, last: isLost }, calm);
+      if (names.length > 0) {
         const why = isLost ? "nothing else has it any more" : "something may have been written to it there";
-        failed.push(
-          `What was copied of ${kept.join(", ")} is kept on ${side.label}, as ${why}. Delete it under Monitor, Storage, once nobody needs it.`,
+        kept.push(
+          `What was copied of ${names.join(", ")} is kept on ${side.label}, as ${why}. Delete it under Monitor, Storage, once nobody needs it.`,
         );
       }
     });
@@ -895,7 +903,7 @@ export async function goBack(
         "away" in outcome
           ? `${outcome.away} can't be reached: the copies on it go as soon as it is back.`
           : `The copies on the other server could not all be removed: ${outcome.failed}`;
-      return sayWaiting(`${left} ${rest}`, move, "until then");
+      return sayWaiting(sayAll(left, rest), move, "until then");
     }
     move = change({ step: "restart" });
   }
@@ -903,14 +911,16 @@ export async function goBack(
   move = await wakeUsers(deps, move, () => true, late, calm);
   left = [left, ...late].join(" ");
   if (move.users.length > 0) {
-    return sayWaiting(left, move, "until the server it is on is back");
+    return sayWaiting(sayAll(left), move, "until the server it is on is back");
   }
   change({ step: "undone", finishedAt: new Date(deps.now()) });
   await catchUp(deps, reached, calm);
   // Somebody who gave it up doesn't wait for its sites, and has them in front of them.
-  return left === STARTED_AGAIN && before.size > 0 && !ctx.signal.aborted
-    ? await sayHowItRuns(reached, before, ctx)
-    : left;
+  return sayAll(
+    left === STARTED_AGAIN && before.size > 0 && !ctx.signal.aborted
+      ? await sayHowItRuns(reached, before, ctx)
+      : left,
+  );
 }
 
 /**

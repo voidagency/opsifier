@@ -90,6 +90,11 @@ export const en = {
     removed: "Domain deleted",
     added: "Domain added",
     primaryDone: "Main domain changed",
+    password: {
+      server: "The server's password",
+      service: "Its own password",
+      nobody: "No password",
+    },
     host: "Hostname",
     hostHint: "The name visitors type, such as shop.example.com. Its DNS must lead to this server.",
     hostInvalid: "Enter a full hostname, such as app.example.com.",
@@ -316,6 +321,11 @@ export const fr: Shape<typeof en> = {
     removed: "Domaine supprimé",
     added: "Domaine ajouté",
     primaryDone: "Domaine principal changé",
+    password: {
+      server: "Mot de passe du serveur",
+      service: "Son propre mot de passe",
+      nobody: "Sans mot de passe",
+    },
     host: "Nom d'hôte",
     hostHint: "Le nom que tapent les visiteurs, comme shop.example.com. Son DNS doit mener à ce serveur.",
     hostInvalid: "Saisissez un nom d'hôte complet, comme app.example.com.",

@@ -1,6 +1,9 @@
 import {
+  foundPoints,
   MAX_SERIES_POINTS,
   type PageProblem,
+  type ReadyOutcome,
+  readyPointName,
   type SeriesFinding,
   type SeriesNoteCode,
   type SeriesOutcome,
@@ -8,6 +11,7 @@ import {
   seriesOutcomes,
   type TestRunDetail,
   testDevices,
+  worstPoints,
 } from "@opsifier/contract";
 
 const MAX_NAME = 200;
@@ -34,6 +38,7 @@ export const point = (
   outcome,
   note: code === undefined ? null : { code, detail: detail === null ? null : short(detail, MAX_NOTE) },
   problem,
+  ready: null,
 });
 
 /** What came of a script that a check ran. */
@@ -167,6 +172,36 @@ export function pagePoints(paths: readonly string[], { tests }: Pick<TestRunDeta
     );
     return isSeen ? point(path, "passed") : point(path, "undone", "not_run");
   });
+}
+
+/** What holds and is worth a look holds: a series only tells what does from what doesn't. */
+const OUTCOME: Record<ReadyOutcome, SeriesOutcome> = {
+  passed: "passed",
+  warned: "passed",
+  failed: "failed",
+  skipped: "skipped",
+  undone: "undone",
+};
+
+/** What a check that is ready to use found, each of its points once, as the screen it is worst on says it. */
+export function readyPoints(
+  check: string,
+  { tests, errors, notes }: Pick<TestRunDetail, "tests" | "errors" | "notes">,
+): SeriesPoint[] {
+  const points = worstPoints(foundPoints(tests)).map((found): SeriesPoint => {
+    const { code, reason, page, outcome, seen, more } = found;
+    const shown = [...seen, ...(more === 0 ? [] : [`+${more}`])].join(", ");
+    const note = outcome === "passed" || shown === "" ? undefined : "said";
+    return {
+      ...point(readyPointName(found, "en"), OUTCOME[outcome], note, shown),
+      ready: { code, reason, page },
+    };
+  });
+  // One that stopped before its end did not look at all there is, and what it saw would look as good without the rest.
+  const isCut = errors.length > 0 || notes.some(({ code }) => code === "out-of-time");
+  return isCut
+    ? [...points, point(check, "undone", "not_run", errors[0] ?? "Time ran out before the end.")]
+    : points;
 }
 
 /** The worst of several outcomes. Nothing at all is as good as what could not be looked at. */

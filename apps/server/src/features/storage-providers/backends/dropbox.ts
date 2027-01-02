@@ -7,6 +7,7 @@ import { isRetryableStatus, type OAuthSession, retryDelayMs } from "./oauth";
 import {
   assertRemotePath,
   delay,
+  downloadFailure,
   isAbortError,
   type RemoteFile,
   type StorageBackend,
@@ -217,7 +218,7 @@ export class DropboxBackend implements StorageBackend {
       if (isAbortError(error)) {
         throw error;
       }
-      throw new StorageError("unreachable", "The download was interrupted.");
+      throw downloadFailure(error, new StorageError("unreachable", "The download was interrupted."));
     }
   }
 

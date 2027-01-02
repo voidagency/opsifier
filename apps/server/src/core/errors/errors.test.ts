@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createErrorHandler } from "./index";
 
 let logged: Array<{ level: number; msg: string }>;
+let arrived: Promise<void>;
 let answered: Promise<number>;
 let server: ReturnType<typeof serve>;
 let port: number;
@@ -13,6 +14,10 @@ let port: number;
 beforeEach(async () => {
   logged = [];
   const logger = pino({ level: "info" }, { write: (line: string) => logged.push(JSON.parse(line)) });
+  let arrive = () => {};
+  arrived = new Promise((resolve) => {
+    arrive = resolve;
+  });
   let answer: (status: number) => void = () => {};
   answered = new Promise((resolve) => {
     answer = resolve;
@@ -21,6 +26,7 @@ beforeEach(async () => {
   const app = new Hono();
   app.onError(createErrorHandler(logger));
   app.use(async (c, next) => {
+    arrive();
     await next();
     answer(c.res.status);
   });
@@ -42,7 +48,9 @@ describe("an unexpected failure", () => {
   it("is not logged when it is the sender who left before the end", async () => {
     const socket = connect(port, "127.0.0.1");
     socket.write("POST /whole HTTP/1.1\r\nHost: panel\r\nContent-Length: 1000\r\n\r\nonly the start");
-    setTimeout(() => socket.destroy(), 50);
+    // Any sooner, and a slow machine never hears of it.
+    await arrived;
+    socket.destroy();
 
     expect(await answered).toBe(400);
     expect(logged).toEqual([]);

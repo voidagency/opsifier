@@ -11,13 +11,14 @@ import type {
   ServiceDetail,
   SourceSettings,
   StartedScriptRun,
+  StartReadyRunRequest,
   StartTestRunRequest,
   StorageDocument,
   TestRunDetail,
 } from "@opsifier/contract";
 import type { SelfCall } from "../requests/self";
 import { imageRepositoryOf } from "../service-tabs/source/identity";
-import { pagePoints, point, pointsSaid, type Ran, readPoints } from "./points";
+import { pagePoints, point, pointsSaid, type Ran, readPoints, readyPoints } from "./points";
 import type { Check, Step } from "./recipe";
 
 export const timing = {
@@ -302,29 +303,26 @@ function pointsOf(check: Check, { run, output, truncated }: RanScript): SeriesPo
   return readPoints(check.name, { output, exitCode, truncated });
 }
 
-async function lookAtPages(
+/** Has a browser look at the site of a service, and gives back all that it found. */
+async function lookAt(
   work: Work,
   project: string,
   service: string,
-  pages: string[],
-): Promise<SeriesPoint[]> {
+  asked: Extract<StartTestRunRequest, { kind: "pages" }> | StartReadyRunRequest,
+): Promise<TestRunDetail> {
   const path = at(project, service);
   const runs = `${path}/tests/runs`;
   await untilTheyAnswer(work);
   // Its port can answer a while before its pages do.
   const justDeployed = work.unseen.delete(path);
-  const request: StartTestRunRequest = {
-    kind: "pages",
-    paths: pages,
-    ...(justDeployed ? { justDeployed } : {}),
-  };
+  const request: StartTestRunRequest = { ...asked, ...(justDeployed ? { justDeployed } : {}) };
   const ended = await followToEnd(work, await ask<ActionEntry>(work, "POST", runs, request));
   const { status, answer } = await work.call("GET", `${runs}/${ended.id}`);
   // A run that never opened a page keeps no record of itself.
   if (status >= 400) {
     throw new Undone(ended.error ?? "The pages were not opened.");
   }
-  return pagePoints(pages, answer as TestRunDetail);
+  return answer as TestRunDetail;
 }
 
 async function pointsBy(work: Work, project: string, check: Check): Promise<SeriesPoint[]> {
@@ -334,7 +332,12 @@ async function pointsBy(work: Work, project: string, check: Check): Promise<Seri
     case "run":
       return pointsOf(check, await runSaved(work, project, check.service, check.run));
     case "pages":
-      return lookAtPages(work, project, check.service, check.pages);
+      return pagePoints(
+        check.pages,
+        await lookAt(work, project, check.service, { kind: "pages", paths: check.pages }),
+      );
+    case "ready":
+      return readyPoints(check.name, await lookAt(work, project, check.service, check.request));
   }
 }
 

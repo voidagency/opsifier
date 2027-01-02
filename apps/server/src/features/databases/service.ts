@@ -216,6 +216,7 @@ export async function prepareDatabaseSpec(
     lean: request.lean === true,
     companions: {},
     rotation: null,
+    awake: null,
   };
 
   const spec = appServiceSpec.parse({

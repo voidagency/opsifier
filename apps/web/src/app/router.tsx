@@ -25,6 +25,7 @@ import { servicePageLink } from "../features/databases/links";
 import { createDatabaseRoutes } from "../features/databases/routes";
 import { DomainsPage } from "../features/domains/DomainsPage";
 import { createImagesRoutes } from "../features/images/routes";
+import { createMailboxRoutes } from "../features/mailbox/routes";
 import { MonitorPage } from "../features/monitor/MonitorPage";
 import { OverviewPage } from "../features/overview/OverviewPage";
 import { ProjectPage } from "../features/projects/ProjectPage";
@@ -423,6 +424,7 @@ const routeTree = rootRoute.addChildren([
       createBoxRoutes(() => projectRoute),
       createInstallRoute(() => projectRoute),
       createRegistryRoutes(() => projectRoute),
+      createMailboxRoutes(() => projectRoute),
       createDatabaseRoutes(() => projectRoute),
     ]),
   ]),

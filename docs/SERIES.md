@@ -82,11 +82,12 @@ On the page, **New series** begins with a recipe to write over. Either way, what
 - `image`, with `in`, gives the service another image. One that runs is deployed with it. An image is downloaded by the server, so the closed network doesn't stand in the way.
 - `file`, with `in` and `content`, puts a file in the service at that path. One that runs is deployed with it.
 
-**A check** looks at one service, in one of three ways:
+**A check** looks at one service, in one of these ways:
 
 - `script` runs a script written in the recipe.
 - `run` runs one that is saved in the service, in its **Scripts** tab, by its name.
 - `pages` opens pages in a real browser, as a computer and a phone show them, and says what is wrong with each, as [the Tests tab](CLI.md#tests-of-a-site) does.
+- `firstVisit`, `signIn` and `contentPolicy` are [the checks that are ready to use](SITE-CHECKS.md). `firstVisit` and `contentPolicy` take `pages`, and `signIn` a `path` to sign in at and a `page` that only opens then, with the `user` and the `password` of an account that the recipe makes in the copy. Each has the options of its command besides, such as `allow` or `policy`.
 
 **A value** is written `{{site}}` in the name of a service, an image, a path, a page, or the content of a file. A script finds it as a variable instead, `"$site"`: whatever it holds, none of it is run. The panel gives two by itself, `project`, and `copy`, the name of the project the checks run in. A value that some project lacks, and a service that it doesn't have, are said before anything is copied, all at once and with the line of the file.
 
@@ -148,7 +149,7 @@ One series runs at a time, and the next ones wait for it. The panel keeps the la
 
 ## On the services themselves
 
-`on: services` looks at the projects as they are, with no copy, for what only reads: whether a site answers, or what its pages say. Nothing can be changed that way, so a recipe has no `prepare`, no `change` and no script of its own. It opens `pages`, and runs scripts that somebody had saved in the services beforehand:
+`on: services` looks at the projects as they are, with no copy, for what only reads: whether a site answers, or what its pages say. Nothing can be changed that way, so a recipe has no `prepare`, no `change` and no script of its own. It opens `pages`, makes a `firstVisit`, looks at a `contentPolicy`, and runs scripts that somebody had saved in the services beforehand:
 
 ```yaml
 name: After the weekend

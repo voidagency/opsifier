@@ -19,7 +19,7 @@ import { proxyStatus } from "../server/proxy";
 import { getDailyCleanup, panelHosts } from "../server/settings";
 import { dueSince, isBeingRestored } from "../server-backup/service";
 import { relayedRoutes, routesByService } from "../service-tabs/domains/repo";
-import { PAGES_ACTION_TYPE } from "../service-tabs/site-tests/service";
+import { PAGES_ACTION_TYPE, READY_ACTION_TYPE } from "../service-tabs/site-tests/service";
 import { SCAN_ACTION_TYPE } from "../service-tabs/vulnerabilities/service";
 import { qualifiedName } from "../services/compile";
 import { describeEnding, endingOf, lastInTrouble, readable, stoppedAgo } from "../services/endings";
@@ -40,6 +40,7 @@ const HARMLESS: ReadonlySet<string> = new Set([
   backupActionTypes.server,
   SCAN_ACTION_TYPE,
   PAGES_ACTION_TYPE,
+  READY_ACTION_TYPE,
   REGISTRY_CLEANUP_ACTION,
   "script.run",
 ]);

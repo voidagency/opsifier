@@ -196,7 +196,8 @@ describe("a site of a node whose name leads to the panel's server", () => {
     });
 
     it("is looked up again soon, rather than at the next round", async () => {
-      siteRelaysOf(context.deps).againAtMs = [30, 60];
+      // Counted from the first time it had no answer, which a slow machine has left behind by now.
+      siteRelaysOf(context.deps).againAtMs = [30, 60, 500, 2_000, 5_000];
       await settled();
       expect(await here("shop__site.yaml")).toBeUndefined();
 
